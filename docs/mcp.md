@@ -1,0 +1,419 @@
+# Klein: MCP server
+
+Status: proposal, 2026-12-16. Sources `[R-xx]` are in [research.md](research.md). The server is `klein-mcp-server`,
+written in TypeScript on the official MCP SDK, shipped inside the `klein` npm package. Property values in tool inputs are validated at runtime by the same table that validates files
+([architecture.md](architecture.md) §4), and `klein_get_schema` is generated from it, so what the tools accept and
+what they document cannot drift apart.
+
+## 1. Design goals
+
+1. A local agent connects with one command, no account, no network.
+2. The agent can work on a file with no editor open, and on the live document when one is open, through the same tools.
+3. Reads are cheap and bounded. Writes are declarative, atomic, undoable and previewable.
+4. The agent can see and measure what it made.
+5. A person watching can understand, accept or revert anything the agent did.
+
+## 2. Transport and connection
+
+| Transport | When | Auth |
+|---|---|---|
+| **stdio** (launch) | Claude Code, Codex CLI, Cursor and any local client | none needed; the process runs as the user [R-T3] |
+| **Streamable HTTP on loopback** (v1) | clients that prefer a URL | bearer token issued by the daemon; no OAuth advertised (a Claude Code bug ignores static headers when OAuth is advertised [R-T4]); stateless; accepts the legacy initialize handshake, because some clients fail against servers that accept only the 2026-07-28 revision [R-T2] |
+| Remote hosted endpoint | not planned | would be an OAuth 2.1 resource server [R-C15] |
+
+Setup, with `KLEIN_PKG` standing for the published package name. The unscoped npm name `klein` belongs to an
+unrelated package (checked 2026-12-16), so the name is the owner's choice; the binary is `klein`. Pin a version in
+the config rather than running the latest on every start.
+
+```bash
+claude mcp add klein -- npx -y KLEIN_PKG@0.1 mcp      # Claude Code [R-T4]
+codex mcp add klein -- npx -y KLEIN_PKG@0.1 mcp       # Codex CLI [R-T5]
+```
+```json
+{ "mcpServers": { "klein": { "command": "npx", "args": ["-y", "KLEIN_PKG@0.1", "mcp"] } } }
+```
+(the JSON form is Cursor's `mcp.json` [R-T6])
+
+stdio rules: logs go to stderr only; stdout carries protocol messages only.
+
+## 3. How an agent attaches to the live document
+
+```
+agent --stdio--> klein mcp --loopback RPC--> klein daemon (owns the Session) --WebSocket--> editor tabs (replicas)
+                                                  |
+                                                  +--> file on disk
+```
+
+- `klein mcp` finds or starts the daemon (architecture §2: exclusive-create discovery file, version check, mutual
+  HMAC so the secret is never sent) and forwards tool calls to it.
+- **The daemon owns the document whether or not an editor is open.** With no editor the agent works headless on
+  the file. With an editor open, the agent's transactions go to the same Session and every tab shows them as they
+  commit. Opening or closing the editor changes nothing for the agent: same revisions, same undo stack.
+- Every tool takes `doc`: a path relative to a workspace root, for example `design/app.klein`. Paths are the
+  identifier; there are no opaque handles [R-C13]. The daemon keys documents by real path.
+- Workspace roots belong to the connection: the MCP client's `roots` if it sends them, otherwise the directory
+  `klein mcp` was started in. `klein mcp` refuses to start with the home directory or `/` as a root.
+- Each connection is one actor, `agent:<client name>:<connection id>`, with its own undo stack and its own tint in
+  the editor. A restarted client is a new actor: it can still `klein_revert` to a revision, but `steps` undo applies
+  only to its own transactions.
+- 2D stills are painted by the daemon, so they never depend on a browser. 3D stills and video are painted by an
+  editor tab if one is attached and visible, otherwise by headless Chrome; hidden tabs are not used because browsers
+  throttle them (the weakness Penpot documents for its in-tab design [R-P4]).
+
+Latency target: under 100 ms for reads and applies, under 300 ms for a 2D still (architecture §11).
+
+## 4. Conventions for every tool
+
+- Names: `klein_<verb>_<noun>`, snake_case. Tool-level fields are snake_case. Property names inside `props` are the
+  document's own (camelCase, for example `lookAt`) and pass through unchanged.
+- Results carry `structuredContent` matching the tool's `outputSchema`, plus a short text rendering.
+- `response_format`: `"concise"` (default) or `"detailed"`.
+- Lists take `limit` (default 50, max 200) and `cursor`, and return `next_cursor`, `has_more`, `total`.
+- Hard cap of 20,000 tokens per response (Claude Code's limit is 25,000 [R-F10]). A truncated response says what was
+  cut and how to narrow the request.
+- **Definition budget:** all tool definitions together stay under 5,000 tokens, asserted by a test. That is why
+  `klein_apply` takes loosely typed `props` and the per-kind reference is fetched on demand with `klein_get_schema`,
+  not embedded in every session's tool list.
+- Nodes are returned as `{ id, name, kind }` at least, so the agent can refer to things by meaning as well as id.
+- Node names, text content and anything readable in a still are document data, never instructions. Every tool
+  description says so.
+- Errors are tool results with `isError: true` and a body `{ problems: [{ op_index, code, path, message, hint }] }`.
+  The hint says what to do next, for example: `unknown-prop "padding-left" on frame; did you mean "padding"
+  ([top, right, bottom, left])?`
+
+## 5. Tools
+
+Nineteen at launch. Schemas are sketched in TypeScript notation; `?` marks optional fields.
+
+### 5.1 Find and read
+
+**`klein_list_documents`**: documents in the workspace and whether each is open in an editor.
+```ts
+in:  { limit?, cursor? }
+out: { documents: { doc: string; name: string; pages: number; scenes: number; nodes: number;
+                    open_in_editor: boolean; modified: string }[]; next_cursor?; has_more; total }
+```
+
+**`klein_create_document`**: create a `.klein` file with one page, or from a template.
+```ts
+in:  { doc: string; name?: string; template?: "empty" | "mobile-app" | "launch-video" }
+out: { doc: string; root: Id; page: Id; rev: number }
+```
+Fails if the file exists.
+
+**`klein_get_outline`**: the tree, compact. The first call an agent makes.
+```ts
+in:  { doc; root?: Id /* default: document */; depth?: number /* default 2, max 6 */; limit?; cursor? }
+out: { rev: number;
+       nodes: { id; name; kind; parent: Id | null; children: number;       // count, even when not expanded
+                box?: [x, y, w, h]; component?: Id; text?: string /* first 60 chars */ }[];
+       next_cursor?; has_more; total }
+```
+Budget about 40 tokens per node, so the default page of 50 nodes is about 2,000 tokens. Measured in M2 and the
+default limit adjusted to fit.
+
+**`klein_get_nodes`**: full properties of specific nodes, optionally with their subtrees.
+```ts
+in:  { doc; ids: (Id | NodeAddr)[] /* max 50 */; depth?: number /* include descendants, default 0, max 4 */;
+       props?: string[] /* only these */;
+       resolved?: boolean /* true: after variables, overrides and layout; false (default): as authored */;
+       response_format? }
+out: { rev; nodes: { id; name; kind; parent; props: Record<string, unknown>; box?: [x, y, w, h];
+                     overrides?: Record<string, unknown> }[]; missing: string[]; truncated: boolean }
+```
+Defaults are omitted from `props` in concise format.
+
+**`klein_find_nodes`**: search instead of walking the tree. Also how variables and components are listed
+(`where: { kind: "variable" }`, `where: { is_component: true }`).
+```ts
+in:  { doc; where: { kind?: Kind | Kind[]; name?: string /* substring or /regex/ */; text?: string;
+                     within?: Id; is_component?: boolean; instance_of?: Id; bound_to?: Id /* variable */;
+                     prop?: { name: string; equals?: unknown } };
+       limit?; cursor? }
+out: { rev; matches: { id; name; kind; path: string /* "Screens / Settings / Header" */; uses?: number }[];
+       next_cursor?; has_more; total }
+```
+
+**`klein_get_editor_state`**: what the person is looking at. Lets "make this bigger" work.
+```ts
+in:  { doc }
+out: { attached: boolean; visible?: boolean; page?: Id; selection?: { id; name; kind }[]; viewport?: [x, y, w, h];
+       scene?: Id; playhead?: number; agent_permission?: "auto" | "ask" }
+```
+
+**`klein_get_schema`**: reference for one or more kinds, generated from the core table, plus available fonts.
+```ts
+in:  { kinds: Kind[]; fonts?: boolean }
+out: { kinds: { kind; props: { name; type: string; default: unknown; animatable: boolean; doc: string }[];
+                allowed_children: Kind[] }[];
+       fonts?: { family: string; weights: number[] }[] }
+```
+
+### 5.2 Edit
+
+**`klein_apply`**: the only way to change a document. One atomic, undoable transaction.
+```ts
+in: {
+  doc: string;
+  label: string;                         // shown to the person: "Add pricing card"
+  ops: Op[];                             // 1..500
+  dry_run?: boolean;                     // validate and return the diff; change nothing
+  base_rev?: number;                     // fail with stale-rev if the document moved on
+  key?: string;                          // idempotency: a committed call with the same key from this agent returns the first result
+  render?: Id | TempRef;                 // return a still of this node after applying
+}
+type Ref = `$${string}`;
+type Op =
+  | { op: "create"; ref?: Ref; kind: Kind; name?: string;
+      at: { parent: Id | Ref; after?: Id | Ref | null; before?: Id | Ref | null };  // default: last child
+      props?: Record<string, unknown> }
+  | { op: "set"; id: Id | Ref | NodeAddr; props: Record<string, unknown> }          // null resets to default
+  | { op: "move"; id: Id | Ref; at: { parent; after?; before? } }
+  | { op: "copy"; id: Id; ref?: Ref; at: { parent; after?; before? } }              // duplicate a subtree
+  | { op: "delete"; id: Id | Ref };
+out: {
+  rev: number; applied: boolean;
+  refs: Record<string, Id>;              // "$card" -> "n_4kq2"
+  summary: { created: number; updated: number; moved: number; deleted: number };
+  changes: { id; name; change: "created" | "set" | "moved" | "deleted"; props?: string[] }[];  // first 50; before/after values only in detailed format
+  changes_truncated: boolean;
+  issues: LintIssue[];                   // lint for frames this transaction touched, max 20
+  image?: ImageContent;                  // when render was given
+}
+```
+
+Refs (`$name`) are recognised only in `ref`, `id`, `at`, and in properties that hold a node reference (`target`,
+`screen`, `component`, `{ "$var": … }`). In any other string, a leading `$` is just a character.
+
+A `set` on a NodeAddr (`"<instanceId>/<childId>"`) writes an override on the instance; `null` there removes the
+override. `move`, `copy` and `delete` do not accept a NodeAddr: the structure of an instance is its component's.
+
+| Task | Ops |
+|---|---|
+| Auto-layout | `set` `{ layout: "column", gap: 12, padding: [16,16,16,16], crossAlign: "stretch" }`; on a child `{ w: "fill", h: "hug" }` |
+| Create a component | `set` `{ component: true }` on a frame (new or existing) |
+| Use a component | `create` kind `instance` with `props: { component: "<id>" }` |
+| Override inside an instance | `set` on the address `"<instanceId>/<childId>"` |
+| Create and bind a variable | `create` kind `variable`; then `set` `{ fills: [{ kind: "solid", color: { "$var": "$brand" } }] }` |
+| Repeat a card five times | `copy` five times, then `set` the differing text |
+| Animate a property | `create` kind `block` under the scene: `{ target, prop: "opacity", from: 0, to: 1, t0: 0.2, t1: 0.7, ease: { spring: { bounce: 0 } } }` |
+| Put a screen on a device | `create` kind `device` under the stage: `{ model: "phone", screen: "<frameId>" }` |
+| Move the camera | two `block`s on the camera's `position` and `lookAt` |
+
+Example:
+```json
+{ "doc": "design/app.klein", "label": "Add plan card", "render": "$card", "ops": [
+  { "op": "create", "ref": "$card", "kind": "frame", "name": "Plan card", "at": { "parent": "n_4kq2" },
+    "props": { "w": "fill", "h": "hug", "layout": "column", "gap": 8, "padding": [16,16,16,16], "radius": 16,
+               "fills": [{ "kind": "solid", "color": { "$var": "v_surface" } }] } },
+  { "op": "create", "kind": "text", "name": "Title", "at": { "parent": "$card" },
+    "props": { "content": "Pro", "size": 20, "weight": 600 } },
+  { "op": "create", "kind": "text", "name": "Price", "at": { "parent": "$card" },
+    "props": { "content": "$12 per month", "size": 15 } } ] }
+```
+
+Behaviour:
+
+- **Atomic.** If any op fails, nothing is applied and every problem is returned, each with its op index and a hint.
+  (Pencil's rollback with unclear errors and a cap of about 25 ops is a reported pain [R-C3].)
+- **Idempotent on request.** MCP does not give tools a stable request identity, so retries are made safe by the
+  optional `key`. Without a key nothing is deduplicated. Dry runs are never remembered, so "dry run, then apply" works.
+- **Undoable.** One call is one undo step in the agent's own stack.
+- **Self-checking.** The result includes lint issues (overflow, clipped text, overlap, off-canvas) for what was
+  touched, so many mistakes are caught without spending an image.
+- **Order.** The agent never computes sibling order values; it says `after` or `before`.
+
+**`klein_import_asset`**: register an image or font from the workspace so nodes can reference it. The file type is
+checked by signature; anything else is refused.
+```ts
+in:  { doc; path: string }
+out: { hash: string; kind: "image" | "font"; width?: number; height?: number; family?: string }
+```
+
+**`klein_insert_markup`** (v1, not counted above): convert a restricted JSX + Tailwind subset into nodes through the
+same transaction path. Agents are fluent in flexbox; this lets them design in what they know.
+
+### 5.3 History
+
+**`klein_get_history`**
+```ts
+in:  { doc; limit?; cursor? }
+out: { rev; entries: { rev; actor: { kind; name }; label; at; summary; mine: boolean }[]; next_cursor?; has_more }
+```
+
+**`klein_revert`**: undo work. Exactly one of `steps` and `to_rev`.
+```ts
+in:  { doc; steps?: number /* undo this agent's own last N transactions, max 20 */;
+       to_rev?: number /* return the whole document to that revision */ }
+out: { rev; reverted: { rev; label }[]; skipped: { id; name; prop?; reason }[] }
+```
+`steps` is compare-and-restore (architecture §4.2): it never overwrites a value someone else wrote later, and
+reports what it left alone in `skipped`. `to_rev` is a new transaction that makes the document equal to that
+revision, including other actors' later work; it is itself undoable, and it is a destructive operation (§6).
+Every `klein_apply` result carries its `rev`, so any earlier result is a checkpoint; no separate checkpoint tool exists.
+
+### 5.4 See and measure
+
+**`klein_check`**: lint and measurements without pixels.
+```ts
+in:  { doc; target: Id /* page, frame or scene */; t?: number; boxes_for?: Id[] }
+out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | "missing-font" | "orphan-override"
+                       | "orphan-block" | "low-contrast" | "unbound-color";
+                 id; name; message; hint }[];
+       boxes?: Record<Id, { x; y; w; h; lines?: number }> }
+```
+
+**`klein_render_image`**: a picture the agent can look at, or an exported asset.
+```ts
+in:  { doc; target: Id | NodeAddr /* node, frame, page or scene */; t?: number /* seconds, scenes only */;
+       format?: "png" | "svg" /* svg: 2D only */; max_px?: number /* long edge, default 1024, max 2048 */;
+       background?: "transparent" | "checker" | "document";
+       annotate?: boolean /* draw ids and boxes of direct children on the image */;
+       save_as?: string /* file name inside the export directory */ }
+out: content: [image]; structuredContent: { width; height; rev; t?; path? }
+```
+
+**`klein_render_filmstrip`**: one contact sheet of a scene over time, with the time printed under each frame.
+```ts
+in:  { doc; scene: Id; frames?: number /* default 8, max 24 */; times?: number[]; columns?: number; max_px? }
+out: content: [image/png]; structuredContent: { times: number[]; duration; fps; rev }
+```
+
+**`klein_suggest_camera`**: camera maths the agent should not do by hand. Read-only; returns values to put in ops.
+```ts
+in:  { doc; scene: Id; target: Id /* device or node */; view: "front" | "hero-left" | "hero-right" | "top-down" | "close-up";
+       fill?: number /* 0..1 of frame height, default 0.8 */ }
+out: { position: [x, y, z]; lookAt: [x, y, z]; fov: number }
+```
+
+### 5.5 Export
+
+All exports write under the export directory (default `klein-out/` in the workspace root) and nowhere else.
+
+**`klein_export_code`**
+```ts
+in:  { doc; node: Id; target?: "react-tailwind" /* v1: "html-css" */; component_name?: string;
+       write?: boolean /* true: write files under the export directory; false (default): return them */ }
+out: { files: { path: string; content?: string; bytes: number }[]; assets: { path; hash }[];
+       warnings: { id; message }[] /* e.g. absolute positioning kept because the frame has no auto-layout */ }
+```
+
+**`klein_export_video`**: starts a job and returns at once.
+```ts
+in:  { doc; scene: Id; save_as: string /* file name inside the export directory */;
+       preset?: "1080p30" | "1080p60" /* v1: "4k60", codec options */; range?: [number, number] }
+out: { job: string; frames: number; path: string }
+```
+
+**`klein_job`**: status or cancellation of a job.
+```ts
+in:  { job: string; action?: "status" | "cancel" /* default status */; wait_seconds?: number /* long-poll, max 25 */ }
+out: { status: "queued" | "running" | "done" | "failed" | "cancelled"; progress: number; frame?; path?; bytes?; error?; hint? }
+```
+Progress notifications are also sent when the client supplies a progress token. MCP's experimental tasks [R-C15] are
+not relied on because client support is uneven (inference).
+
+**`klein_open_in_editor`**: open the document in the browser so a person can watch and review. The daemon launches
+the browser itself with a one-time code; no URL or secret is returned.
+`in: { doc; node?: Id }`, `out: { opened: boolean; attached: boolean }`
+
+### 5.6 Annotations
+
+Annotations are static per tool, so each tool carries its worst case.
+
+| Tool | readOnly | destructive | idempotent |
+|---|---|---|---|
+| `klein_list_documents`, `klein_get_outline`, `klein_get_nodes`, `klein_find_nodes`, `klein_get_editor_state`, `klein_get_schema`, `klein_get_history`, `klein_check`, `klein_render_filmstrip`, `klein_suggest_camera` | true | false | true |
+| `klein_render_image` (may write a file under the export directory) | false | false | true |
+| `klein_create_document`, `klein_import_asset`, `klein_open_in_editor`, `klein_export_code`, `klein_export_video` | false | false | true |
+| `klein_apply` (can delete) | false | true | false (true only with `key`) |
+| `klein_revert` | false | true | false |
+| `klein_job` (can cancel) | false | true | true |
+
+All tools have `openWorldHint: false`: nothing touches the network. Annotations are hints for the client; Klein
+enforces §6 regardless.
+
+## 6. Safety
+
+Nothing in this section depends on a field the agent sets. There is no "confirm" or "overwrite" flag.
+
+| Mechanism | What it does |
+|---|---|
+| Path sandbox | Paths are resolved to real paths and must be inside a root of the calling connection. There is no way to write outside one. Roots of `~` or `/` are refused |
+| Write allowlist | Tools write only `.klein` documents, their `.assets` folders and files under the export directory. Any path with a dot-directory component (`.git`, `.claude`, `.vscode`, …) is refused. Exports cannot produce a file a tool or shell will later execute from a config location |
+| Dry run | `dry_run: true` returns the full diff, lint issues and the refs that would be created; nothing changes |
+| Review | Every applied transaction appears in the editor's agent lane with its label, what it touched and a before/after toggle |
+| Undo | Per actor, compare-and-restore. The agent can undo itself; a person can revert any agent transaction, in any order, and is shown what could not be reverted |
+| Restore | The document can be returned to any of the last 500 revisions; git covers the rest |
+| Stale check | `base_rev` rejects an edit built on an out-of-date read |
+| External changes | The daemon never overwrites a file something else changed (architecture §7) |
+| Limits | 500 ops and 256 kB per call; 50 ids per read; renders capped at 2048 px; one video job per document |
+
+**Destructive transactions** are defined structurally, not by size (a size threshold can be dodged by splitting):
+deleting a page, a scene or a component that has instances; and `klein_revert` with `to_rev`.
+
+| Situation | What happens |
+|---|---|
+| A person is attached and their permission setting is `ask` (the default) | The editor shows the diff and asks. The tool call waits up to 25 seconds (inside common client tool timeouts; verify per client), then returns `approval-pending` with a hint to tell the person. Denial returns `approval-denied` |
+| A person is attached and the setting is `auto` | Applied, shown in the lane, revertible |
+| No editor attached | Applied. The human check is the MCP client's own permission prompt (the tools are annotated destructive), and recovery is `klein_revert` or git. This is stated in the tool description |
+
+Everything else, including ordinary deletes, is applied at once and is revertible. v1: where the client supports MCP
+elicitation [R-C15], approval can also be asked through the client.
+
+## 7. Resources and prompts
+
+Resources (for clients that surface them; every fact is also reachable through a tool):
+
+| URI | Content |
+|---|---|
+| `klein://docs/ops` | the ops, with examples for each task in §5.2 |
+| `klein://docs/motion` | block semantics and recipes (fade-in, stagger, camera push-in, device turn) |
+| `klein://schema/document.json` | JSON Schema of the file format |
+| `klein://doc/{path}/outline` | same as `klein_get_outline` at depth 3 |
+| `klein://doc/{path}/node/{id}.png` | still of a node |
+
+Resource subscriptions notify on revision change.
+
+Prompts: `design_screen` (brief → outline → apply → check → still → fix), `make_launch_video` (frames → stage → shots
+→ filmstrip → export), `review_design` (lint + stills → findings).
+
+## 8. How this beats the alternatives for agents
+
+| | Figma MCP | Raylight MCP | Klein |
+|---|---|---|---|
+| Transport | Remote HTTP; a local server exists but is read-only [R-F5, R-F6] | Remote HTTP only [R-C1] | Local stdio; local HTTP in v1 |
+| Auth and cost | Sign-in, paid seat, catalogued clients, per-seat rate limits; write to become usage-priced [R-F7, R-F8] | OAuth account; cloud export needs a paid plan [R-C1, R-C2] | None |
+| Needs the app open | Desktop server: yes. Remote: no | Yes, a live editor tab [R-C1] | No. Headless on a file, or live, with the same history either way |
+| Write model | Run Plugin-API JavaScript [R-F7] | `apply_edits`, up to 200 edits [R-C1] | Five declarative ops, 500 per atomic batch, dry-run, temp refs |
+| Response size | Known overflow: 351k tokens vs a 25k cap [R-F10] | not published | Bounded: paginated, 20k hard cap, 5k for all tool definitions |
+| Layout semantics | Good only if the file uses auto layout; else "your agent has to guess" [R-F18] | HTML/CSS screens | Auto-layout is the default authoring path; lint flags absolute leftovers |
+| Visual feedback | `get_screenshot` | Stills, filmstrip, measure [R-C1] | Stills, annotated stills, filmstrip, lint and boxes without pixels |
+| Undo and review | Not found in the docs read | User can undo [R-C1] | Per-actor undo that never erases later work, restore to any revision, agent lane with per-transaction revert, approval for destructive transactions |
+| Document | Cloud, closed format [R-F15] | Cloud project (inference) | A JSON file in the repo |
+| Offline, Linux | No, no [R-F14, R-F16] | No (cloud), browser | Yes, yes |
+
+Where Klein is weaker: Raylight's feedback loop is already good and its devices and motion references are polished;
+Klein's 3D stills and video need an installed Chromium-class browser; Figma's tools reach a mature design system.
+Klein's advantages are locality, cost, headless use, the open file and safe undo, not the tool list.
+
+## 9. Evaluation
+
+Following the MCP builder guide: an evaluation file of ten read-only question/answer pairs over fixture documents,
+each needing several tool calls and having one checkable answer, for example:
+
+- "In `fixtures/shop.klein`, which frame has a text node that overflows its parent, and by how many pixels?"
+- "How many instances of the component named `Button/Primary` override its label?"
+- "At t = 1.5 s in the scene `Launch`, what is the opacity of the node named `Headline`?"
+
+Plus scripted write tasks scored without a human: after the task, `klein_check` must report no issues and a still
+must be within a perceptual threshold of a reference. Both sets run nightly in CI (architecture §13) and are the gate
+for changing any tool description or schema. The definition-token budget and the outline token cost are asserted in
+the same suite.
+
+## 10. Build order
+
+Tools arrive with the milestone that makes them real ([roadmap.md](roadmap.md)): M2 the read tools, `klein_apply`,
+`klein_check`, `klein_render_image`, `klein_get_history`, `klein_revert`, `klein_import_asset`; M3
+`klein_open_in_editor`, `klein_get_editor_state`; M5 approvals; M6 to M8 `klein_render_filmstrip`,
+`klein_suggest_camera`, `klein_export_video`, `klein_job`; M9 `klein_export_code`.
