@@ -241,6 +241,46 @@ test("an image is stored with the document by its hash and drawn on the canvas",
     .toBe(false);
 });
 
+test("an agent's change that arrives during a drag survives it", async ({ page }) => {
+  await open(page, "blank.klein");
+  await drawCard(page);
+  const one = named("blank.klein", "Rectangle 1");
+  const r = await where(page, "Rectangle 1");
+  await drag(page, [r.cx, r.cy], [r.cx + 60, r.cy + 40], { release: false });
+  await page.waitForFunction(() => window.__klein.drag === "move" && window.__klein.previews.length > 0);
+
+  // a real MCP client, while the pointer is down: it recolours the very layer being dragged and adds another
+  await agent.apply("blank.klein", "Recolour and add", [
+    { op: "set", id: one.id, props: { fills: [{ kind: "solid", color: "#002FA7" }], radius: 12 } },
+    {
+      op: "create",
+      kind: "ellipse",
+      name: "Agent dot",
+      at: { parent: one.parent },
+      props: { x: 300, y: 200, w: 40, h: 40 },
+    },
+  ]);
+  await expect(page.getByRole("treeitem", { name: "Agent dot" })).toBeVisible(); // it reached the tab mid-drag
+  expect(await page.evaluate(() => window.__klein.drag)).toBe("move"); // and the drag goes on
+  expect((await where(page, "Rectangle 1")).cx).toBeCloseTo(r.cx + 60, 0); // where the pointer has it
+  expect(named("blank.klein", "Rectangle 1").props).toMatchObject({ x: 40, y: 40, radius: 12 }); // not yet the person's
+  await page.mouse.up();
+
+  const both = { x: 100, y: 80, radius: 12, fills: [{ kind: "solid", color: "#002FA7" }] };
+  await expect.poll(() => named("blank.klein", "Rectangle 1").props).toMatchObject(both);
+  expect(named("blank.klein", "Agent dot").kind).toBe("ellipse");
+  const entries = await history("blank.klein");
+  expect(entries.slice(-2).map((e) => [e.actor.kind, e.label])).toEqual([
+    ["agent", "Recolour and add"],
+    ["user", "Move Rectangle 1"],
+  ]);
+  // the two stay two: the agent's change is in its lane, and the person's undo takes back only the person's
+  await expect(page.getByLabel("Agent lane")).toContainText("Recolour and add");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => named("blank.klein", "Rectangle 1").props).toMatchObject({ ...both, x: 40, y: 40 });
+  expect(named("blank.klein", "Agent dot").kind).toBe("ellipse");
+});
+
 test("properties: type a size, step it, drag a grip, pick a colour; each is one change", async ({ page }) => {
   await open(page, "blank.klein");
   await tool(page, "r");
