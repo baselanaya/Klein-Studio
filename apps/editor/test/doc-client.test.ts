@@ -264,6 +264,26 @@ describe.each([
     expect(client.doc!.nodes.size).toBe(session.doc.nodes.size); // the draft is not left beside the real one
   });
 
+  test("changes made faster than they are answered build on each other", async () => {
+    const { client, session, answer } = make();
+    // a held arrow key: each press reads the document and adds one, before any answer has come back
+    const step = () => client.apply("Nudge", moveCard(Number(x("n_card")(client) ?? 0) + 1));
+    const sent = [step(), step(), step()];
+    expect(x("n_card")(client)).toBe(3); // shown at once
+    const g = client.gesture("Move Card"); // and a drag begun on top of them
+    g.preview(moveCard(Number(x("n_card")(client) ?? 0) + 10));
+    expect(x("n_card")(client)).toBe(13);
+    answer();
+    expect((await Promise.all(sent)).every((r) => r.ok)).toBe(true);
+    expect(x("n_card")(session)).toBe(3);
+    expect(x("n_card")(client)).toBe(13); // the drag is still on screen
+    const done = g.commit();
+    answer();
+    await done;
+    expect([x("n_card")(session), x("n_card")(client), client.busy]).toEqual([13, 13, false]);
+    expect(session.history().map((e) => e.label)).toEqual(["Nudge", "Nudge", "Nudge", "Move Card"]);
+  });
+
   test("apply, undo and redo are the person's own", async () => {
     const { client, session, answer } = make();
     const a = client.apply("Move Card", moveCard(4));

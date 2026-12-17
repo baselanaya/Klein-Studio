@@ -420,3 +420,103 @@ test("layers: rename, reorder, reparent and delete, by keyboard and by dragging"
   await expect(row("Badge")).toHaveCount(1);
   expect(inside("Frame 1")).toContain("Badge");
 });
+
+test("a card is designed with the keyboard alone", async ({ page }) => {
+  await open(page, "blank.klein");
+  await page.evaluate(() => {
+    const w = window as unknown as { pointers: number };
+    w.pointers = 0;
+    for (const type of ["pointerdown", "mousedown", "click"])
+      window.addEventListener(type, (e) => (e as MouseEvent).detail !== 0 && w.pointers++, true);
+  });
+  const props = (name: string) => named("blank.klein", name).props;
+  const key = (k: string) => page.keyboard.press(k);
+  /** Tab (or Shift+Tab) until the focus is on what is wanted, as a person would. */
+  const tabTo = async (label: string, back = false) => {
+    for (let i = 0; i < 60; i++) {
+      await key(back ? "Shift+Tab" : "Tab");
+      const at = await page.evaluate(
+        () =>
+          document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.getAttribute("role"),
+      );
+      if (at === label) return;
+    }
+    throw new Error(`Tab never reached ${label}`);
+  };
+  const selected = (name: string) =>
+    expect(page.getByRole("treeitem", { name })).toHaveAttribute("aria-selected", "true");
+
+  // make: a tool's key, then Enter, puts its layer in the middle of the view
+  await canvas(page).focus();
+  await key("f");
+  await key("Enter");
+  await selected("Frame 1");
+  await key("Control+ArrowRight"); // room for what goes inside: 100 wide and high, then 200
+  for (let i = 0; i < 10; i++) await key("Control+Shift+ArrowRight");
+  for (let i = 0; i < 10; i++) await key("Control+Shift+ArrowDown");
+  await expect.poll(() => props("Frame 1")).toMatchObject({ w: 201, h: 200 });
+  for (const n of [1, 2]) {
+    await key("r");
+    await key("Enter");
+    await selected(`Rectangle ${n}`);
+  }
+  const frame = named("blank.klein", "Frame 1");
+  expect(named("blank.klein", "Rectangle 2").parent).toBe(frame.id);
+
+  // select: Page Up to the layer before, Escape out to the frame, Enter back in
+  await key("PageUp");
+  await selected("Rectangle 1");
+  await key("Escape");
+  await selected("Frame 1");
+  await key("Enter");
+  await selected("Rectangle 1");
+  const start = props("Rectangle 1") as { x: number; y: number };
+
+  // move, resize, turn
+  for (let i = 0; i < 3; i++) await key("ArrowRight");
+  await key("Shift+ArrowDown");
+  await expect.poll(() => props("Rectangle 1")).toMatchObject({ x: start.x + 3, y: start.y + 10 });
+  await key("Control+ArrowRight");
+  await key("Control+Shift+ArrowDown");
+  await expect.poll(() => props("Rectangle 1")).toMatchObject({ w: 101, h: 110 });
+  await key("Alt+Shift+ArrowRight");
+  await key("Alt+ArrowLeft");
+  await expect.poll(() => props("Rectangle 1")).toMatchObject({ rotation: 14 });
+
+  // recolour: Tab leaves the canvas for the panel
+  await tabTo("Fill hex");
+  await page.keyboard.type("10362F");
+  await key("Enter");
+  await expect
+    .poll(() => props("Rectangle 1"))
+    .toMatchObject({ fills: [{ kind: "solid", color: "#10362F" }] });
+  await tabTo("Fill opacity");
+  await key("Shift+ArrowDown");
+  await expect
+    .poll(() => props("Rectangle 1"))
+    .toMatchObject({ fills: [{ kind: "solid", color: "#10362FE6" }] });
+
+  // rename, reorder and delete in the layers list
+  await tabTo("treeitem", true);
+  await expect(page.getByRole("treeitem", { name: "Rectangle 1" })).toBeFocused();
+  await key("F2");
+  await page.keyboard.type("Hero");
+  await key("Enter");
+  await expect.poll(() => nodes("blank.klein").map((n) => n.name)).toContain("Hero");
+  await key("Alt+ArrowDown");
+  await expect
+    .poll(() => {
+      const kids = (nodes("blank.klein") as (FileNode & { order: string })[]).filter(
+        (n) => n.parent === frame.id,
+      );
+      return kids.sort((a, b) => (a.order < b.order ? -1 : 1)).map((n) => n.name);
+    })
+    .toEqual(["Rectangle 2", "Hero"]);
+  await key("Delete");
+  await expect.poll(() => nodes("blank.klein").map((n) => n.name)).not.toContain("Hero");
+  await key("Control+z");
+  await expect.poll(() => nodes("blank.klein").map((n) => n.name)).toContain("Hero");
+
+  expect(await page.evaluate(() => (window as unknown as { pointers: number }).pointers)).toBe(0);
+  expect((await history("blank.klein")).every((e) => e.actor.name === "You")).toBe(true);
+});

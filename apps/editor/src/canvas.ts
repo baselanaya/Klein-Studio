@@ -1113,12 +1113,13 @@ export function createCanvas(
       );
     } else if (mod && e.key.toLowerCase() === "a" && d && page) {
       select(childrenOf(d, page).map((n) => n.id));
-    } else if (e.key === "Tab" && state.selection.length && d && !mod) {
-      // focus on the canvas is the selection: Tab goes to the next layer beside it. Escape lets Tab leave.
+    } else if ((e.key === "PageDown" || e.key === "PageUp") && state.selection.length && d && !mod) {
+      // the next layer beside the selected one, in the order the layers list shows. Not Tab: Tab must always
+      // be free to leave the canvas, or the panels cannot be reached from the keyboard.
       const parent = d.nodes.get(state.selection[0] as Id)?.parent;
-      const beside = parent ? childrenOf(d, parent).toReversed() : [];
+      const beside = parent ? childrenOf(d, parent) : [];
       const at = beside.findIndex((n) => n.id === state.selection[0]);
-      const next = beside[(at + (e.shiftKey ? -1 : 1) + beside.length) % beside.length];
+      const next = beside[(at + (e.key === "PageUp" ? -1 : 1) + beside.length) % beside.length];
       if (next) select([next.id]);
     } else if (e.key === "Enter" && d && page && !mod) {
       const tool = state.tool;
@@ -1133,8 +1134,8 @@ export function createCanvas(
           ])
           .then(drawn);
       } else {
-        // into the selected frame, or onto the page's top layer when nothing is selected
-        const inside = childrenOf(d, state.selection[0] ?? page).at(-1);
+        // into the selected frame, or onto the page's first layer when nothing is selected
+        const inside = childrenOf(d, state.selection[0] ?? page)[0];
         if (!inside) return;
         select([inside.id]);
       }

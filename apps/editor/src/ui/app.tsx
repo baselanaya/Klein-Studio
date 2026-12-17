@@ -325,7 +325,7 @@ export function App(props: {
         <canvas
           ref={canvasRef}
           tabIndex={0}
-          aria-label={`Canvas${pageNode ? `, page ${pageNode.name}` : ""}. Enter selects a layer, arrow keys move it, Tab goes to the next one, Escape leaves. With nothing selected, arrow keys pan.`}
+          aria-label={`Canvas${pageNode ? `, page ${pageNode.name}` : ""}. Enter selects a layer, arrow keys move it, Page Down goes to the next one, Escape leaves. With nothing selected, arrow keys pan.`}
           onDoubleClick={() => {
             // shortcut: text is edited in the panel, not on the canvas; typing in place is M5's
             const field = document.getElementById("ed-content") as HTMLTextAreaElement | null;

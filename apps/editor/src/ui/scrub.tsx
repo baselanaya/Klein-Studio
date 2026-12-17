@@ -4,7 +4,7 @@ import { evaluateExpr } from "../expr.ts";
 const tidy = (v: number) => Math.round(v * 100) / 100;
 
 /**
- * A number field: type a number or a sum and press Enter, step with the arrow keys (Shift: ten at a time),
+ * A number field: type a number or a sum and press Enter, step with the arrow keys (Shift: ten at a time, Alt: a tenth),
  * or drag its grip sideways. A drag previews as it goes and is one change when let go; Escape puts it back.
  */
 export function Scrub(props: {
@@ -28,20 +28,13 @@ export function Scrub(props: {
   const [scrubbing, setScrubbing] = useState(false);
   const drag = useRef<{ x: number; from: number; last: number; moved: boolean } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  // What was last asked for from the keyboard. The answer takes a round trip to the daemon, and a held key repeats
-  // faster than that: the next step counts from here, not from the value still on its way.
-  const sent = useRef<number | null>(null);
-  if (sent.current === value) sent.current = null;
   const clamp = (v: number) => tidy(Math.min(max, Math.max(min, v)));
 
   const typed = (): boolean => {
     if (text === null) return true;
     const v = evaluateExpr(text, value ?? 0);
     if (v === null) return false;
-    if (clamp(v) !== (sent.current ?? value)) {
-      sent.current = clamp(v);
-      props.onCommit(sent.current);
-    }
+    if (clamp(v) !== value) props.onCommit(clamp(v));
     setText(null);
     return true;
   };
@@ -109,14 +102,13 @@ export function Scrub(props: {
         autoComplete="off"
         spellCheck={false}
         placeholder={value === null ? "Mixed" : undefined}
-        value={text ?? (value === null ? "" : String(tidy(sent.current ?? value)))}
+        value={text ?? (value === null ? "" : String(tidy(value)))}
         onChange={(e) => {
           setText(e.target.value);
           setInvalid(false);
         }}
         onFocus={(e) => e.target.select()}
         onBlur={() => {
-          sent.current = null;
           if (!typed()) setText(null); // what could not be read is dropped, not kept as a trap
           setInvalid(false);
         }}
@@ -130,13 +122,11 @@ export function Scrub(props: {
             setInvalid(false);
           } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
-            const base =
-              (text === null ? null : evaluateExpr(text, value ?? 0)) ?? sent.current ?? value ?? 0;
-            const by = (e.key === "ArrowUp" ? 1 : -1) * step * (e.shiftKey ? 10 : 1);
+            const base = (text === null ? null : evaluateExpr(text, value ?? 0)) ?? value ?? 0;
+            const by = (e.key === "ArrowUp" ? 1 : -1) * step * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
             setText(null);
             setInvalid(false);
-            sent.current = clamp(base + by);
-            props.onCommit(sent.current);
+            props.onCommit(clamp(base + by));
           }
         }}
       />

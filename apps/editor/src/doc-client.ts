@@ -84,9 +84,11 @@ const editOf = (r: Wire): Edit | null =>
       : { ok: false, message: r.problems[0]?.message ?? "The change could not be applied" };
 
 /**
- * The preview overlay (architecture §2): the document shown is the owner's document with the ops of the
- * gesture in progress applied by the same reducer, as a dry run. When the owner's document changes underneath,
- * the ops are applied again on the new one, so an agent's edit is seen under the drag and kept by its commit.
+ * The preview overlay (architecture §2): the document shown is the owner's document with the person's
+ * unfinished business applied on top by the same reducer, as a dry run: the changes sent and not yet answered,
+ * in order, and then the gesture in progress. So a held arrow key counts from what the person sees, not from
+ * what the daemon has got round to. When the owner's document changes underneath, everything is applied again
+ * on the new one, so an agent's edit is seen under a drag and kept by its commit.
  */
 function overlay(deps: {
   base(): Doc | null;
@@ -94,65 +96,84 @@ function overlay(deps: {
   /** Sends one transaction to the owner. */
   commit(label: string, ops: readonly Op[]): Promise<Wire>;
 }) {
-  type Shown = { ops: readonly Op[]; label: string; doc: Doc; ids: readonly Id[]; sent: boolean };
-  let shown: Shown | null = null;
-  const dry = (label: string, ops: readonly Op[]): { doc: Doc; ids: Id[] } | null => {
-    const base = deps.base();
-    if (!base) return null;
+  type Item = { label: string; ops: readonly Op[]; sent: boolean };
+  /** Sent ones first, oldest first; then at most one that is still a preview. */
+  let items: Item[] = [];
+  let view: { doc: Doc; ids: readonly Id[] } | null = null;
+  const build = (list: readonly Item[]) => {
+    let doc = deps.base();
+    const ids = new Set<Id>();
+    const failed = new Set<Item>();
     let n = 0; // the same ops give the same ids, so a layer being drawn is one layer from frame to frame
-    const r = openSession(base, { mint: () => `draft${++n}` as Id }).apply(
-      { actor: PERSON, label, ops },
-      { dryRun: true },
-    );
-    return r.ok && r.preview ? { doc: r.preview, ids: [...new Set(r.changes.map((c) => c.id))] } : null;
+    for (const it of doc ? list : []) {
+      const r = openSession(doc as Doc, { mint: () => `draft${++n}` as Id }).apply(
+        { actor: PERSON, label: it.label, ops: it.ops },
+        { dryRun: true },
+      );
+      if (r.ok && r.preview) {
+        doc = r.preview;
+        for (const c of r.changes) ids.add(c.id);
+      } else failed.add(it);
+    }
+    return { doc, ids: [...ids], failed };
   };
-  const drop = (): readonly Id[] => {
-    const ids = shown?.ids ?? [];
-    shown = null;
-    return ids;
+  /** Shows these items; answers with every id whose picture may have changed. */
+  const show = (list: readonly Item[], built = build(list)): Id[] => {
+    const before = view?.ids ?? [];
+    // a preview that no longer applies is over (its layer went away); one already sent waits for its answer
+    items = list.filter((it) => it.sent || !built.failed.has(it));
+    view = items.length && built.doc ? { doc: built.doc, ids: built.ids } : null;
+    return [...new Set([...before, ...built.ids])];
+  };
+  const without = (it: Item | null) => items.filter((x) => x !== it);
+  const gesture = (label: string): ClientGesture => {
+    const loose = items.find((it) => !it.sent);
+    if (loose) deps.tell({ ids: show(without(loose)) }); // one gesture at a time: a new one ends the last
+    let mine: Item | null = null;
+    return {
+      preview(ops) {
+        if (mine && !items.includes(mine)) mine = null; // ended underneath us: cancelled, or its layer went away
+        if (mine?.sent) return false;
+        const next: Item = { label, ops, sent: false };
+        const list = [...without(mine), next];
+        const built = build(list);
+        if (!built.doc || built.failed.has(next)) return false;
+        mine = next;
+        deps.tell({ ids: show(list, built) });
+        return true;
+      },
+      async commit() {
+        const m = mine;
+        if (!m || !items.includes(m) || m.sent) return { ok: false, message: "Nothing to apply" };
+        m.sent = true;
+        const r = await deps.commit(label, m.ops);
+        if (items.includes(m)) deps.tell({ ids: show(without(m)) }); // refused, or lost on the way
+        return editOf(r) ?? { ok: false };
+      },
+      cancel() {
+        if (mine && items.includes(mine) && !mine.sent) deps.tell({ ids: show(without(mine)) });
+        mine = null;
+      },
+    };
   };
   return {
     get doc() {
-      return shown?.doc ?? deps.base();
+      return view?.doc ?? deps.base();
     },
     get busy() {
-      return shown !== null;
+      return items.length > 0;
     },
     /** The owner's document changed: what the overlay must now show, as ids to redraw. */
     rebase(tx?: HistoryEntry): readonly Id[] {
-      if (!shown) return [];
-      const before = shown.ids;
-      // our own transaction has landed: the document has it, the overlay has done its work
-      const next = shown.sent && tx?.actor.id === PERSON.id ? null : dry(shown.label, shown.ops);
-      shown = next ? { ...shown, ...next } : null;
-      return [...before, ...(next?.ids ?? [])];
+      if (!items.length) return [];
+      // our own transaction has landed: the document has it, the overlay has done its work for that one
+      return show(items[0]?.sent && tx?.actor.id === PERSON.id ? items.slice(1) : items);
     },
-    gesture(label: string): ClientGesture {
-      if (shown && !shown.sent) deps.tell({ ids: drop() });
-      let mine: Shown | null = null;
-      return {
-        preview(ops) {
-          if (mine && shown !== mine) mine = null; // ended underneath us: cancelled, or its layer went away
-          const next = dry(label, ops);
-          if (!next) return false;
-          const before = shown === mine ? (mine?.ids ?? []) : [];
-          mine = shown = { ops, label, sent: false, ...next };
-          deps.tell({ ids: [...new Set([...before, ...next.ids])] });
-          return true;
-        },
-        async commit() {
-          const m = mine;
-          if (!m || shown !== m) return { ok: false, message: "Nothing to apply" };
-          m.sent = true;
-          const r = await deps.commit(label, m.ops);
-          if (shown === m) deps.tell({ ids: drop() });
-          return editOf(r) ?? { ok: false };
-        },
-        cancel() {
-          if (mine && shown === mine && !mine.sent) deps.tell({ ids: drop() });
-          mine = null;
-        },
-      };
+    gesture,
+    /** One change, shown at once and sent. If it does not apply here it is sent anyway: the owner says why not. */
+    async apply(label: string, ops: readonly Op[]): Promise<Edit> {
+      const g = gesture(label);
+      return g.preview(ops) ? g.commit() : (editOf(await deps.commit(label, ops)) ?? { ok: false });
     },
   };
 }
@@ -259,7 +280,7 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
     get busy() {
       return over.busy;
     },
-    apply: async (label, ops) => editOf((await ask({ type: "apply", label, ops })) ?? null) ?? LOST,
+    apply: over.apply,
     gesture: over.gesture,
     undo: () => travel("undo"),
     redo: () => travel("redo"),
@@ -319,7 +340,7 @@ export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Se
     get busy() {
       return over.busy;
     },
-    apply: async (label, ops) => editOf(session.apply({ actor: PERSON, label, ops })) as Edit,
+    apply: over.apply,
     gesture: over.gesture,
     undo: async () => editOf(session.undo(PERSON)),
     redo: async () => editOf(session.redo(PERSON)),
