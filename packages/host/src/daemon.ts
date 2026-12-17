@@ -1,5 +1,17 @@
 import { randomBytes } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,12 +39,34 @@ function ownDir(dir: string): void {
     throw new Error(`${dir} must be a private directory of yours (mode 0700); it holds the daemon's secret`);
 }
 
+/**
+ * The discovery file, or undefined if there is none. Whoever wrote it chose the secret, so a file that is not
+ * provably ours would let another local user stand in as the daemon: it must be a regular file (never a link),
+ * owned by this user, readable by nobody else, in a directory with the same properties. Anything else throws.
+ */
 export function readDiscovery(dir: string, file = discoveryFile(dir)): Discovery | undefined {
+  ownDir(dir);
+  let fd: number;
   try {
-    const d = JSON.parse(readFileSync(file, "utf8")) as Discovery;
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw new Error(`${file} cannot be trusted as the daemon's discovery file (${(e as Error).message})`);
+  }
+  try {
+    const stat = fstatSync(fd);
+    const uid = process.getuid?.();
+    if (!stat.isFile() || (uid !== undefined && (stat.uid !== uid || stat.mode & 0o077)))
+      throw new Error(
+        `${file} cannot be trusted as the daemon's discovery file: it must be a regular file of yours with mode 0600. Remove it and try again.`,
+      );
+    const d = JSON.parse(readFileSync(fd, "utf8")) as Discovery;
     return typeof d.port === "number" && typeof d.secret === "string" ? d : undefined;
-  } catch {
-    return;
+  } catch (e) {
+    if (e instanceof SyntaxError) return; // ours but unreadable: treated as no daemon
+    throw e;
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -193,7 +227,6 @@ export async function connectDaemon(opts: {
             );
         }
       } else if (!spawned) {
-        ownDir(opts.runtimeDir);
         opts.spawn();
         spawned = true;
       }

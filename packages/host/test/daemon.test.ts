@@ -8,6 +8,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, connect as netConnect, type Socket } from "node:net";
@@ -91,6 +92,47 @@ test("the discovery file is private, and a second daemon does not take it", asyn
 test("a runtime directory that others can enter is refused", async () => {
   chmodSync(dir, 0o755);
   await expect(start()).rejects.toThrow(/private/);
+});
+
+describe("a discovery file that is not provably ours is never dialled", () => {
+  // whoever writes the file chooses the secret, so a planted file would pass the HMAC: the file is the trust root
+  let dialled = 0;
+  let planted: ReturnType<typeof createServer>;
+  const plant = async (write: (text: string) => void) => {
+    planted = createServer(() => dialled++);
+    await new Promise<void>((r) => planted.listen(0, "127.0.0.1", r));
+    const port = (planted.address() as { port: number }).port;
+    write(JSON.stringify({ port, pid: process.pid, version: "1", secret: "aa".repeat(32) }));
+  };
+  beforeEach(() => {
+    dialled = 0;
+  });
+  afterEach(() => new Promise((r) => planted.close(r)));
+
+  test("wrong mode", async () => {
+    await plant((text) => writeFileSync(file(), text, { mode: 0o644 }));
+    chmodSync(file(), 0o644);
+    await expect(client()).rejects.toThrow(/cannot be trusted/);
+    expect(() => readDiscovery(dir)).toThrow(/mode 0600/);
+    expect(dialled).toBe(0);
+  });
+
+  test("a symlink", async () => {
+    await plant((text) => {
+      writeFileSync(join(root, "elsewhere.json"), text, { mode: 0o600 });
+      symlinkSync(join(root, "elsewhere.json"), file());
+    });
+    await expect(client()).rejects.toThrow(/cannot be trusted/);
+    expect(dialled).toBe(0);
+  });
+
+  test("a runtime directory others can enter", async () => {
+    await plant((text) => writeFileSync(file(), text, { mode: 0o600 }));
+    chmodSync(dir, 0o755);
+    await expect(client()).rejects.toThrow(/private directory/);
+    expect(() => readDiscovery(dir)).toThrow(/private directory/);
+    expect(dialled).toBe(0);
+  });
 });
 
 test("a call round-trips and carries the connection's name and roots", async () => {
@@ -196,7 +238,8 @@ test("something else on the port learns nothing from the client, and the stale f
 });
 
 test("a discovery file left by a dead daemon is replaced", async () => {
-  writeFileSync(file(), JSON.stringify({ port: 9, pid: 2 ** 22 + 1, version: "1", secret: "aa".repeat(32) }));
+  const stale = { port: 9, pid: 2 ** 22 + 1, version: "1", secret: "aa".repeat(32) };
+  writeFileSync(file(), JSON.stringify(stale), { mode: 0o600 });
   const c = await client({ spawn: () => void start() });
   expect(await c.call("hello", 1)).toMatchObject({ params: 1 });
   expect(readDiscovery(dir)?.pid).toBe(process.pid);
