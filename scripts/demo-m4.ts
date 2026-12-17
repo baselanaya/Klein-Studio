@@ -258,13 +258,12 @@ try {
 
   await agentWork;
   await sleep(900);
-  // dark, pinned from the View menu, with the card selected
-  await click(240, 250);
-  await page.keyboard.press("Escape"); // out to the card's frame
-  await page.getByRole("button", { name: /^View/ }).click();
-  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  // both done: the card selected, the agent's panel beside it
+  // from the layers list, by pointer: the canvas has no keyboard focus ring in the picture
+  await page.getByRole("treeitem", { name: "Frame 1" }).click();
+  await move(700, 760); // off the artwork
   await sleep(700);
-  await shot("m4-6-dark");
+  await shot("m4-6-done");
   await sleep(600);
 
   await context.close(); // finishes the video

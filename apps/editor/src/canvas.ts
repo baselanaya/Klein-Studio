@@ -66,6 +66,8 @@ type Top = {
   id: Id;
   name: string;
   frame: boolean;
+  /** A frame's corner radius, so its hairline follows its corners. */
+  radius: number;
   layers: readonly ResolvedLayer[];
   rect: Rect;
   bounds: Rect;
@@ -246,7 +248,8 @@ export function createCanvas(
     surface = gr
       ? ck.MakeOnScreenGLSurface(gr, el.width, el.height, ck.ColorSpace.SRGB)
       : ck.MakeSWCanvasSurface(el);
-    if (!fitted && tops.size) fitNow(false);
+    // until the person moves the view it keeps the content in sight: a sheet opening under it (the timeline) refits
+    if (tops.size && (!fitted || following)) fitNow(false);
     paint(); // at once: a resized canvas is blank until it is drawn
   };
 
@@ -280,6 +283,7 @@ export function createCanvas(
       id,
       name: node.name,
       frame: node.kind === "frame",
+      radius: typeof node.props.radius === "number" ? node.props.radius : 0,
       layers,
       rect: own,
       bounds,
@@ -507,7 +511,13 @@ export function createCanvas(
     };
     // a hairline round the scene and each frame: dark artwork on the dark pasteboard still has an edge
     if (scene && !playing) outline(onScreen({ x: 0, y: 0, w: scene.w, h: scene.h }), c.frameEdge, 1);
-    for (const top of shown) if (top.frame) outline(onScreen(top.rect), c.frameEdge, 1);
+    for (const top of shown) {
+      if (!top.frame || !stroke || scene) continue; // in a scene its own edge is the one against the pasteboard
+      const r = top.radius * view.zoom;
+      stroke.setColor(color(c.frameEdge, 1));
+      stroke.setStrokeWidth(1);
+      canvas.drawRRect(ck.RRectXY(onScreen(top.rect), r, r), stroke);
+    }
     labelRects = [];
     for (const top of shown) {
       const p = frameLabel(top);

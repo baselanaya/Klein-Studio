@@ -10,14 +10,13 @@ The screen above was made by [`scripts/demo-m2.ts`](scripts/demo-m2.ts): a scrip
 creates the file, applies the design in four batches, is told by the tools that a footnote overflows its frame,
 fixes it, and renders the still.
 
-![The editor while an agent adds three pricing plans: rose edges on the new layers, one chip per change](docs/demo/m3-2-live.png)
+![The editor while an agent lays out a ferry timetable: rose edges on the new layers, one chip per change](docs/demo/m3-2-live.png)
 
 And you can watch. `klein open design.klein` (or the agent's `klein_open_in_editor`) shows the document in a
 browser tab that follows the daemon live: each transaction an agent commits is on the canvas within a frame or
 two, edged in that agent's tint, with one chip in the lane at the bottom. Pointing at a chip shows what it
-touched. The screenshot is from [`scripts/demo-m3.ts`](scripts/demo-m3.ts), a scripted agent designing a landing
-page with the editor open ([recording](docs/demo/m3-live.gif), [after](docs/demo/m3-4-after.png),
-[dark](docs/demo/m3-5-dark.png)).
+touched. The screenshot is from [`scripts/demo-m3.ts`](scripts/demo-m3.ts), a scripted agent designing a ferry
+timetable poster with the editor open ([recording](docs/demo/m3-live.gif), [after](docs/demo/m3-4-after.png)).
 
 Since M4 a person designs in the same tab: draw frames, shapes, lines, text and images; move, resize and rotate
 with handles; edit fill, stroke, effects and text in the properties panel (scrub fields, a colour picker);
@@ -29,7 +28,7 @@ takes back only the person's changes.
 
 From [`scripts/demo-m4.ts`](scripts/demo-m4.ts) ([recording](docs/demo/m4-editing.webm),
 [multi-select](docs/demo/m4-2-multi-select.png), [rotate](docs/demo/m4-3-rotate.png),
-[layers](docs/demo/m4-5-layers-drag.png), [dark](docs/demo/m4-6-dark.png)).
+[layers](docs/demo/m4-5-layers-drag.png), [done](docs/demo/m4-6-done.png)).
 
 Since M5 an agent's work can be reviewed. Each chip in the agent lane can be accepted or reverted, in any order;
 a revert takes back that change only and lists what it kept because someone changed it later. A chip can show
@@ -44,8 +43,7 @@ palette (Ctrl or Cmd+K).
 From [`scripts/demo-m5.ts`](scripts/demo-m5.ts) ([recording](docs/demo/m5-review.webm),
 [typing](docs/demo/m5-1-typing.png), [snapping](docs/demo/m5-2-snap.png),
 [auto layout](docs/demo/m5-3-auto-layout.png), [palette](docs/demo/m5-4-palette.png),
-[reverted, with what was kept](docs/demo/m5-5-reverted.png), [before](docs/demo/m5-6-before.png),
-[dark](docs/demo/m5-8-dark.png)).
+[reverted, with what was kept](docs/demo/m5-5-reverted.png), [before](docs/demo/m5-6-before.png)).
 
 Since M6 a document can move. A scene sits beside the pages with a length and a frame rate, and blocks on its
 timeline take a layer's property to a value over a span of time, with a curve or a spring. The timeline scrubs
@@ -60,8 +58,7 @@ becomes a pose there. An agent animates with the same four ops and checks its wo
 From [`scripts/demo-m6.ts`](scripts/demo-m6.ts) ([recording](docs/demo/m6-motion.webm),
 [scrubbing](docs/demo/m6-1-scrub.png), [playing](docs/demo/m6-2-playing.png),
 [dragging a block](docs/demo/m6-3-block-drag.png), [a block's properties](docs/demo/m6-4-block-properties.png),
-[recording a pose](docs/demo/m6-5-record.png), [an agent's stagger](docs/demo/m6-6-agent-stagger.png),
-[dark](docs/demo/m6-9-dark.png)).
+[recording a pose](docs/demo/m6-5-record.png), [an agent's stagger](docs/demo/m6-6-agent-stagger.png)).
 
 Status: milestones M0 to M6 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
 daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion). The 3D stage comes

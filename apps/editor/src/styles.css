@@ -1296,6 +1296,10 @@ input.k-range:focus-visible {
 .k-menu-item--note .c-3 {
   font: var(--k-text-caption);
 }
+/* the document before a change cannot be changed: no tools while it is shown, and the banner takes their place */
+.ed-canvas:has(.ed-peek) .k-toolbar {
+  display: none;
+}
 .ed-peek {
   position: absolute;
   left: 50%;
@@ -1398,8 +1402,8 @@ dialog::backdrop {
 }
 dialog.k-cmd {
   width: min(520px, calc(100vw - 32px));
-  max-height: min(420px, calc(100vh - 96px));
-  margin: 72px auto auto;
+  max-height: min(420px, calc(100vh - 128px));
+  margin: 104px auto auto; /* under the canvas toolbar (52 to 92 from the top), not over its edge */
   padding: 0;
   border: 0;
   border-radius: var(--k-radius-xl);

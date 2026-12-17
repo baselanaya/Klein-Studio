@@ -1,0 +1,51 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Ferry timetable","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Winter","parent":"doc","order":"a0","props":{}}
+,{"id":"n_753hom","kind":"frame","name":"Poster","parent":"p1","order":"a0","props":{"clip":true,"fills":[{"color":"#DCE5E8FF","kind":"solid"}],"gap":28,"h":900,"layout":"column","padding":[40,96,96,96],"w":1440,"x":0,"y":0}}
+,{"id":"n_z7kbhn","kind":"frame","name":"Header","parent":"n_753hom","order":"a0","props":{"crossAlign":"center","gap":40,"h":"hug","layout":"row","w":"fill"}}
+,{"id":"n_qu5wqc","kind":"text","name":"Route","parent":"n_z7kbhn","order":"a0","props":{"content":"Route 3  ·  North Quay to Island Pier","fills":[{"color":"#13232EFF","kind":"solid"}],"size":18,"w":"fill","weight":600}}
+,{"id":"n_yyfg2q","kind":"text","name":"Timetable","parent":"n_z7kbhn","order":"a1","props":{"content":"Timetable","fills":[{"color":"#4F6470FF","kind":"solid"}],"size":16,"weight":500}}
+,{"id":"n_cdhxwp","kind":"text","name":"Fares","parent":"n_z7kbhn","order":"a2","props":{"content":"Fares","fills":[{"color":"#4F6470FF","kind":"solid"}],"size":16,"weight":500}}
+,{"id":"n_7bvt2o","kind":"text","name":"Closures","parent":"n_z7kbhn","order":"a3","props":{"content":"Closures","fills":[{"color":"#4F6470FF","kind":"solid"}],"size":16,"weight":500}}
+,{"id":"n_xg6mvn","kind":"frame","name":"Spacer","parent":"n_753hom","order":"a1","props":{"h":"fill","w":"fill"}}
+,{"id":"n_zgcp45","kind":"text","name":"Headline","parent":"n_753hom","order":"a2","props":{"content":"Fourteen minutes\nacross the bay.","fills":[{"color":"#13232EFF","kind":"solid"}],"lineHeight":0.94,"size":148,"weight":600}}
+,{"id":"n_jpvbps","kind":"text","name":"Subhead","parent":"n_753hom","order":"a3","props":{"content":"The winter timetable runs from 1 November to 31 March. Boats leave North Quay every forty minutes from 06:40; bikes ride free.","fills":[{"color":"#4F6470FF","kind":"solid"}],"lineHeight":1.45,"size":22,"w":640,"weight":400}}
+,{"id":"n_jmkbnb","kind":"frame","name":"Departures button","parent":"n_753hom","order":"a4","props":{"crossAlign":"center","fills":[{"color":"#D2412CFF","kind":"solid"}],"h":56,"layout":"row","padding":[0,28,0,28],"radius":28,"w":"hug"}}
+,{"id":"n_jm34yy","kind":"text","name":"Label","parent":"n_jmkbnb","order":"a0","props":{"content":"Today's departures","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"size":18,"weight":600}}
+,{"id":"n_m7yfzk","kind":"frame","name":"Board","parent":"p1","order":"a1","props":{"fills":[{"color":"#13232EFF","kind":"solid"}],"gap":40,"h":900,"layout":"column","padding":[72,64,72,64],"w":960,"x":1560,"y":0}}
+,{"id":"n_bhniv2","kind":"text","name":"Title","parent":"n_m7yfzk","order":"a0","props":{"content":"First boats from\nNorth Quay","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"lineHeight":1.05,"size":52,"weight":600}}
+,{"id":"n_gxawxo","kind":"frame","name":"Days","parent":"n_m7yfzk","order":"a1","props":{"gap":20,"h":"hug","layout":"row","w":"fill"}}
+,{"id":"n_ynz655","kind":"frame","name":"Weekdays","parent":"n_gxawxo","order":"a0","props":{"fills":[{"color":"#1C3240FF","kind":"solid"}],"gap":8,"h":360,"layout":"column","padding":[24,24,24,24],"radius":16,"strokeWidth":1,"strokes":[{"color":"#FFFFFF1F","kind":"solid"}],"w":"fill"}}
+,{"id":"n_jdqp54","kind":"text","name":"Day","parent":"n_ynz655","order":"a0","props":{"content":"Weekdays","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"size":18,"weight":500}}
+,{"id":"n_y7wzcx","kind":"text","name":"First boat","parent":"n_ynz655","order":"a1","props":{"content":"06:40","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":56,"weight":400}}
+,{"id":"n_26n2iw","kind":"text","name":"Then","parent":"n_ynz655","order":"a2","props":{"content":"Then every 40 minutes.","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"lineHeight":1.45,"size":15,"w":"fill","weight":400}}
+,{"id":"n_4527mh","kind":"frame","name":"Spacer","parent":"n_ynz655","order":"a3","props":{"h":"fill","w":"fill"}}
+,{"id":"n_bmuzt3","kind":"text","name":"Last label","parent":"n_ynz655","order":"a4","props":{"content":"Last boat back","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"size":13,"weight":500}}
+,{"id":"n_n46ixn","kind":"text","name":"Last boat","parent":"n_ynz655","order":"a5","props":{"content":"22:20","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":28,"weight":400}}
+,{"id":"n_cm55mc","kind":"frame","name":"Saturday","parent":"n_gxawxo","order":"a1","props":{"fills":[{"color":"#D2412CFF","kind":"solid"}],"gap":8,"h":360,"layout":"column","padding":[24,24,24,24],"radius":16,"strokeWidth":1,"strokes":[],"w":"fill"}}
+,{"id":"n_mqyfnf","kind":"text","name":"Day","parent":"n_cm55mc","order":"a0","props":{"content":"Saturday","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"size":18,"weight":500}}
+,{"id":"n_y4p3rw","kind":"text","name":"First boat","parent":"n_cm55mc","order":"a1","props":{"content":"07:20","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":56,"weight":400}}
+,{"id":"n_teaosz","kind":"text","name":"Then","parent":"n_cm55mc","order":"a2","props":{"content":"Every 40 minutes, and two late boats for the night market.","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"lineHeight":1.45,"size":15,"w":"fill","weight":400}}
+,{"id":"n_xhilt2","kind":"frame","name":"Spacer","parent":"n_cm55mc","order":"a3","props":{"h":"fill","w":"fill"}}
+,{"id":"n_tunfbb","kind":"text","name":"Last label","parent":"n_cm55mc","order":"a4","props":{"content":"Last boat back","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"size":13,"weight":500}}
+,{"id":"n_v3fjsb","kind":"text","name":"Last boat","parent":"n_cm55mc","order":"a5","props":{"content":"23:40","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":28,"weight":400}}
+,{"id":"n_gco55q","kind":"frame","name":"Sunday","parent":"n_gxawxo","order":"a2","props":{"fills":[{"color":"#1C3240FF","kind":"solid"}],"gap":8,"h":360,"layout":"column","padding":[24,24,24,24],"radius":16,"strokeWidth":1,"strokes":[{"color":"#FFFFFF1F","kind":"solid"}],"w":"fill"}}
+,{"id":"n_6g756w","kind":"text","name":"Day","parent":"n_gco55q","order":"a0","props":{"content":"Sunday","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"size":18,"weight":500}}
+,{"id":"n_yg5grm","kind":"text","name":"First boat","parent":"n_gco55q","order":"a1","props":{"content":"08:00","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":56,"weight":400}}
+,{"id":"n_otocxp","kind":"text","name":"Then","parent":"n_gco55q","order":"a2","props":{"content":"Once an hour. No boats on 25 December.","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"lineHeight":1.45,"size":15,"w":"fill","weight":400}}
+,{"id":"n_bnarla","kind":"frame","name":"Spacer","parent":"n_gco55q","order":"a3","props":{"h":"fill","w":"fill"}}
+,{"id":"n_ryiles","kind":"text","name":"Last label","parent":"n_gco55q","order":"a4","props":{"content":"Last boat back","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"size":13,"weight":500}}
+,{"id":"n_nxs6uo","kind":"text","name":"Last boat","parent":"n_gco55q","order":"a5","props":{"content":"20:00","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":28,"weight":400}}
+,{"id":"n_ijjxv2","kind":"frame","name":"Spacer","parent":"n_m7yfzk","order":"a2","props":{"h":"fill","w":"fill"}}
+,{"id":"n_g5td6q","kind":"frame","name":"Fares","parent":"n_m7yfzk","order":"a3","props":{"gap":32,"h":"hug","layout":"row","w":"fill"}}
+,{"id":"n_m6iwhf","kind":"frame","name":"Adult","parent":"n_g5td6q","order":"a0","props":{"gap":4,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"n_dphzay","kind":"text","name":"Who","parent":"n_m6iwhf","order":"a0","props":{"content":"Adult","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"size":15,"weight":500}}
+,{"id":"n_odaumt","kind":"text","name":"Fare","parent":"n_m6iwhf","order":"a1","props":{"content":"3.20","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":28,"weight":400}}
+,{"id":"n_qzg2ua","kind":"frame","name":"Child","parent":"n_g5td6q","order":"a1","props":{"gap":4,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"n_ebee7w","kind":"text","name":"Who","parent":"n_qzg2ua","order":"a0","props":{"content":"Child","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"size":15,"weight":500}}
+,{"id":"n_yt5cga","kind":"text","name":"Fare","parent":"n_qzg2ua","order":"a1","props":{"content":"1.60","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":28,"weight":400}}
+,{"id":"n_omdfiw","kind":"frame","name":"Bike","parent":"n_g5td6q","order":"a2","props":{"gap":4,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"n_gdwjsw","kind":"text","name":"Who","parent":"n_omdfiw","order":"a0","props":{"content":"Bike","fills":[{"color":"#9FB4BFFF","kind":"solid"}],"size":15,"weight":500}}
+,{"id":"n_inyezk","kind":"text","name":"Fare","parent":"n_omdfiw","order":"a1","props":{"content":"free","fills":[{"color":"#DCE5E8FF","kind":"solid"}],"font":"Commit Mono","size":28,"weight":400}}
+]}

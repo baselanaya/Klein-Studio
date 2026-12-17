@@ -155,7 +155,7 @@ try {
   await page.keyboard.press("Escape");
   await field("Font size", "30");
   await page.getByLabel("Weight").selectOption("700");
-  await field("Fill hex", "2F6F5E"); // reads on the light canvas and the dark one
+  await field("Fill hex", "7FC8A9"); // reads on the dark canvas
   await sleep(300);
 
   // --- two blocks; the second is pulled level with the first: a guide shows where it lands ----------------
@@ -184,7 +184,7 @@ try {
   await canvas.press("Shift+A");
   await sleep(500);
   await field("Gap", "20");
-  await field("Padding left", "12");
+  await field("Padding horizontal", "16");
   await sleep(300);
   await shot("m5-3-auto-layout");
 
@@ -235,16 +235,6 @@ try {
   await sleep(300);
   await prompt.getByRole("button", { name: "Deny" }).click();
   console.log(`the agent was told: ${(await asked).slice(0, 160)}`);
-  await sleep(600);
-
-  // --- dark, from the palette -----------------------------------------------------------------------------
-  await page.keyboard.press("Control+k");
-  await sleep(300);
-  await page.keyboard.type("dark", { delay: 80 });
-  await sleep(400);
-  await page.keyboard.press("Enter");
-  await sleep(900);
-  await shot("m5-8-dark");
   await sleep(600);
 
   await context.close(); // finishes the video

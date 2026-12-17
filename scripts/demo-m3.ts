@@ -13,11 +13,15 @@ import { ready, startKlein } from "../e2e/harness.ts";
 const out = "docs/demo";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const solid = (color: string) => [{ kind: "solid", color }];
-const DEEP = "#10362FFF";
-const FOAM = "#EAF4EFFF";
-const MIST = "#9DBDB1FF";
-const SUN = "#F2B84BFF";
-const INK = "#14161AFF";
+// a harbour ferry's winter timetable: a chalk poster, and the departures board beside it
+const CHALK = "#DCE5E8FF";
+const INK = "#13232EFF";
+const SLATE = "#4F6470FF";
+const BOARD = "#13232EFF";
+const CARD = "#1C3240FF";
+const MUTED = "#9FB4BFFF";
+const BUOY = "#D2412CFF";
+const MONO = "Commit Mono";
 type Op = Record<string, unknown>;
 const text = (
   ref: string,
@@ -48,9 +52,9 @@ const browser = await chromium.launch({
 });
 try {
   const agent = await klein.agent("claude-code");
-  const doc = "tide-launch.klein";
-  const { page: p1 } = await agent.call("klein_create_document", { doc, name: "Tide launch" });
-  await agent.apply(doc, "Name the page", [{ op: "set", id: p1, name: "Landing" }]);
+  const doc = "ferry-timetable.klein";
+  const { page: p1 } = await agent.call("klein_create_document", { doc, name: "Ferry timetable" });
+  await agent.apply(doc, "Name the page", [{ op: "set", id: p1, name: "Winter" }]);
 
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -75,13 +79,13 @@ try {
     Object.assign(ids, r.refs);
     await sleep(pause);
   };
-  await step("Add frame Hero", [
-    frame("$hero", p1, "Hero", {
+  await step("Add frame Poster", [
+    frame("$poster", p1, "Poster", {
       x: 0,
       y: 0,
       w: 1440,
       h: 900,
-      fills: solid(DEEP),
+      fills: solid(CHALK),
       layout: "column",
       padding: [40, 96, 96, 96],
       gap: 28,
@@ -89,97 +93,111 @@ try {
     }),
   ]);
   await page.waitForFunction(ready);
-  await step("Add nav", [
-    frame("$nav", "$hero", "Nav", { w: "fill", h: "hug", layout: "row", gap: 40, crossAlign: "center" }),
-    text("$brand", "$nav", "Brand", "Tide", 24, 700, FOAM, { w: "fill" }),
-    text("$n1", "$nav", "Sampler", "Sampler", 16, 500, MIST),
-    text("$n2", "$nav", "Sounds", "Sounds", 16, 500, MIST),
-    text("$n3", "$nav", "Support", "Support", 16, 500, MIST),
+  await step("Add header", [
+    frame("$nav", "$poster", "Header", { w: "fill", h: "hug", layout: "row", gap: 40, crossAlign: "center" }),
+    text("$route", "$nav", "Route", "Route 3  ·  North Quay to Island Pier", 18, 600, INK, { w: "fill" }),
+    text("$n1", "$nav", "Timetable", "Timetable", 16, 500, SLATE),
+    text("$n2", "$nav", "Fares", "Fares", 16, 500, SLATE),
+    text("$n3", "$nav", "Closures", "Closures", 16, 500, SLATE),
   ]);
   await step("Add headline", [
-    frame("$gap", "$hero", "Spacer", { w: "fill", h: 96 }),
-    text("$headline", "$hero", "Headline", "Sample\nthe room.", 136, 600, FOAM, { lineHeight: 1 }),
+    frame("$gap", "$poster", "Spacer", { w: "fill", h: "fill" }), // a poster: the words sit at the foot
+    text("$headline", "$poster", "Headline", "Fourteen minutes\nacross the bay.", 136, 600, INK, {
+      lineHeight: 1,
+    }),
     text(
       "$sub",
-      "$hero",
+      "$poster",
       "Subhead",
-      "A pocket sampler with eight pads, one knob and a microphone that is always listening.",
-      24,
+      "The winter timetable runs from 1 November to 31 March. Boats leave North Quay every forty minutes from 06:40; bikes ride free.",
+      22,
       400,
-      MIST,
-      { w: 620, lineHeight: 1.4 },
+      SLATE,
+      { w: 640, lineHeight: 1.45 },
     ),
   ]);
-  await step("Add pre-order button", [
-    frame("$cta", "$hero", "Pre-order button", {
+  await step("Add departures button", [
+    frame("$cta", "$poster", "Departures button", {
       w: "hug",
       h: 56,
       radius: 28,
-      fills: solid(FOAM),
+      fills: solid(INK),
       layout: "row",
       padding: [0, 28, 0, 28],
       crossAlign: "center",
     }),
-    text("$ctaLabel", "$cta", "Label", "Pre-order for $249", 18, 600, DEEP),
+    text("$ctaLabel", "$cta", "Label", "Today's departures", 18, 600, CHALK),
   ]);
-  await step("Add frame Pricing", [
-    frame("$pricing", p1, "Pricing", {
+  await step("Add frame Board", [
+    frame("$board", p1, "Board", {
       x: 1560,
       y: 0,
       w: 960,
       h: 900,
-      fills: solid("#F6F4EEFF"),
+      fills: solid(BOARD),
       layout: "column",
       padding: [72, 64, 72, 64],
       gap: 40,
     }),
-    text("$pick", "$pricing", "Pick your Tide", "Pick your Tide", 56, 600, INK),
-    frame("$plans", "$pricing", "Plans", { w: "fill", h: "hug", layout: "row", gap: 20 }),
+    text("$from", "$board", "Title", "First boats from\nNorth Quay", 52, 600, CHALK, { lineHeight: 1.05 }),
+    frame("$days", "$board", "Days", { w: "fill", h: "hug", layout: "row", gap: 20 }),
   ]);
-  const plan = (i: number, name: string, price: string, note: string): Op[] => [
-    frame(`$plan${i}`, "$plans", name, {
+  const day = (i: number, name: string, first: string, every: string, last: string): Op[] => [
+    frame(`$day${i}`, "$days", name, {
       w: "fill",
-      h: 320,
+      h: 360,
       radius: 16,
-      fills: solid("#FFFFFFFF"),
-      strokes: solid("#14161A1F"),
+      fills: solid(CARD),
+      strokes: solid("#FFFFFF1F"),
       strokeWidth: 1,
       layout: "column",
       padding: [24, 24, 24, 24],
       gap: 8,
     }),
-    text(`$plan${i}n`, `$plan${i}`, "Name", name, 18, 500, "#4A4F5AFF"),
-    text(`$plan${i}p`, `$plan${i}`, "Price", price, 44, 600, INK),
-    text(`$plan${i}d`, `$plan${i}`, "Note", note, 15, 400, "#6B7280FF", { w: "fill", lineHeight: 1.4 }),
+    text(`$day${i}n`, `$day${i}`, "Day", name, 18, 500, MUTED),
+    text(`$day${i}t`, `$day${i}`, "First boat", first, 56, 400, CHALK, { font: MONO }),
+    text(`$day${i}d`, `$day${i}`, "Then", every, 15, 400, MUTED, { w: "fill", lineHeight: 1.45 }),
+    frame(`$day${i}s`, `$day${i}`, "Spacer", { w: "fill", h: "fill" }),
+    text(`$day${i}l`, `$day${i}`, "Last label", "Last boat back", 13, 500, MUTED),
+    text(`$day${i}b`, `$day${i}`, "Last boat", last, 28, 400, CHALK, { font: MONO }),
   ];
   await step(
-    "Add plans",
+    "Add days",
     [
-      ...plan(1, "Tide", "$249", "The sampler, a cable and a strap."),
-      ...plan(2, "Tide + case", "$289", "With the felt case that doubles as a stand."),
-      ...plan(3, "Studio pair", "$449", "Two samplers that sync over one cable."),
+      ...day(1, "Weekdays", "06:40", "Then every 40 minutes.", "22:20"),
+      ...day(2, "Saturday", "07:20", "Every 40 minutes, and two late boats for the night market.", "23:40"),
+      ...day(3, "Sunday", "08:00", "Once an hour. No boats on 25 December.", "20:00"),
     ],
     250,
   );
   await shot("m3-2-live"); // mid-edit: the rose edge and label on what was just added, the chips, "working"
   await sleep(900);
   await step("Tighten headline", [{ op: "set", id: "$headline", props: { size: 148, lineHeight: 0.94 } }]);
-  await step("Warm the button", [
-    { op: "set", id: "$cta", props: { fills: solid(SUN) } },
-    { op: "set", id: "$ctaLabel", props: { fills: solid(INK) } },
+  await step("Buoy red button", [{ op: "set", id: "$cta", props: { fills: solid(BUOY) } }]);
+  await step("Mark Saturday", [
+    { op: "set", id: "$day2", props: { fills: solid(BUOY), strokes: [] } },
+    ...["$day2n", "$day2d", "$day2l"].map((id) => ({ op: "set", id, props: { fills: solid(CHALK) } })),
   ]);
-  await step("Feature the middle plan", [
-    { op: "set", id: "$plan2", props: { fills: solid(DEEP), strokes: [] } },
-    { op: "set", id: "$plan2n", props: { fills: solid(MIST) } },
-    { op: "set", id: "$plan2p", props: { fills: solid(FOAM) } },
-    { op: "set", id: "$plan2d", props: { fills: solid(MIST) } },
+  await step("Add fares", [
+    frame("$push", "$board", "Spacer", { w: "fill", h: "fill" }),
+    frame("$fares", "$board", "Fares", { w: "fill", h: "hug", layout: "row", gap: 32 }),
+    ...[
+      ["Adult", "3.20"],
+      ["Child", "1.60"],
+      ["Bike", "free"],
+    ].flatMap(([who, fare], i) => [
+      frame(`$fare${i}`, "$fares", who as string, { w: "fill", h: "hug", layout: "column", gap: 4 }),
+      text(`$fare${i}w`, `$fare${i}`, "Who", who as string, 15, 500, MUTED),
+      text(`$fare${i}f`, `$fare${i}`, "Fare", fare as string, 28, 400, CHALK, { font: MONO }),
+    ]),
   ]);
+
   await sleep(1800); // the last edits fade
 
   // the lane is a record: pointing at a chip shows what that transaction touched
   await page
     .getByLabel("Agent lane")
-    .getByRole("button", { name: /Add plans/ })
+    .getByRole("button", { name: /Add days/ })
     .hover();
   await sleep(400);
   await shot("m3-3-chip-hover");
@@ -191,9 +209,6 @@ try {
   if (at && box) await page.mouse.click(box.x + at.x + 8, box.y + at.y + at.h / 2);
   await sleep(500);
   await shot("m3-4-after");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await sleep(400);
-  await shot("m3-5-dark");
 
   const numbers = await page.evaluate(() => ({ gl: window.__klein.gl, latencies: window.__klein.latencies }));
   console.log(`renderer: ${numbers.gl}`);
@@ -201,7 +216,7 @@ try {
   await context.close(); // finishes the video
   const video = readdirSync(videos).find((f) => f.endsWith(".webm"));
   if (video) cpSync(join(videos, video), `${out}/m3-live.webm`);
-  cpSync(join(klein.root, doc), "fixtures/tide-launch.klein");
+  cpSync(join(klein.root, doc), "fixtures/ferry-timetable.klein");
 } finally {
   await browser.close();
   await klein.stop();

@@ -239,7 +239,7 @@ The list shows the topmost layer first (reverse of paint order). A drop in the m
 
 ### Task 11: Demo and docs
 
-- [x] `scripts/demo-m4.ts`: a person (scripted pointer and keys) designs a small card while a scripted MCP agent builds a frame beside it. Screenshots `docs/demo/m4-1-draw-frame.png`, `m4-2-multi-select.png`, `m4-3-rotate.png`, `m4-4-picker.png`, `m4-5-layers-drag.png`, `m4-6-dark.png`, and the video `m4-editing.webm`. Look at each and fix the editor until it matches the preview.
+- [x] `scripts/demo-m4.ts`: a person (scripted pointer and keys) designs a small card while a scripted MCP agent builds a frame beside it. Screenshots `docs/demo/m4-1-draw-frame.png`, `m4-2-multi-select.png`, `m4-3-rotate.png`, `m4-4-picker.png`, `m4-5-layers-drag.png`, `m4-6-done.png` (was `m4-6-dark.png` before the one dark theme), and the video `m4-editing.webm`. Look at each and fix the editor until it matches the preview.
 - [x] README, `GLOSSARY.md` (Gesture), architecture §2 where it now differs, this plan's Deviations with the measured numbers. Commit `docs: M4 demo and deviations`.
 
 ## Left out on purpose (M5 and later)

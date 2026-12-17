@@ -183,18 +183,18 @@ test("the settings screen's body is rebuilt by hand, step by step", async ({ pag
   await key("f");
   await draw("frame", 300, 20, 690, 420);
   await field("Height", 844);
-  await field("Fill hex", "F6F7F9");
+  await field("Fill hex", "1E2024");
 
   // 2. one row: an icon tile, a label, a value; then the row around them
   await key("r");
   await draw("rect", 320, 150, 348, 178);
   await field("Corner radius", 8);
-  await field("Fill hex", "002FA71A");
-  await text(372, 155, "Appearance", 15, "500", "14161A");
-  await text(560, 155, "Light", 15, "400", "4A505C");
+  await field("Fill hex", "5B7CFF33");
+  await text(372, 155, "Appearance", 15, "500", "ECEEF1");
+  await text(560, 155, "Dark", 15, "400", "B3B7BF");
   await click(334, 164);
   await click((await where("Appearance")).x, (await where("Appearance")).y, true);
-  await click((await where("Light")).x, (await where("Light")).y, true);
+  await click((await where("Dark")).x, (await where("Dark")).y, true);
   await wrap();
   await field("Gap", 12);
   steps++; // the two sides differ here, so the four fields are asked for
@@ -210,7 +210,7 @@ test("the settings screen's body is rebuilt by hand, step by step", async ({ pag
   await field("Corner radius", 12);
   steps++;
   await panel.getByRole("button", { name: "Add fill" }).click();
-  await field("Fill hex", "FFFFFF");
+  await field("Fill hex", "282A30");
   await around("Appearance", 0, 1);
   await choose("Horizontal sizing", "fill");
   await around("Appearance", 0, 0);
@@ -223,18 +223,18 @@ test("the settings screen's body is rebuilt by hand, step by step", async ({ pag
   await until((all) => all.filter((n) => n.props.content === "Appearance").length === 3);
   await retype("Appearance", 1, "Notifications");
   await retype("Appearance", 1, "Language");
-  await retype("Light", 2, "English");
+  await retype("Dark", 2, "English");
   // Notifications has a switch, not a value
-  await around("Light", 1, 0);
+  await around("Dark", 1, 0);
   await key("Delete");
 
   // 5. the heading over the card, the two as a section; the title; all of it as the content column
-  await text(324, 110, "Preferences", 13, "600", "636A77");
+  await text(324, 110, "Preferences", 13, "600", "9DA2AC");
   await around("Appearance", 0, 2);
   await click((await where("Preferences")).x, (await where("Preferences")).y, true);
   await wrap();
   await field("Gap", 8);
-  await text(324, 60, "Settings", 32, "700", "14161A");
+  await text(324, 60, "Settings", 32, "700", "ECEEF1");
   await around("Preferences", 0, 1);
   await click((await where("Settings")).x, (await where("Settings")).y, true);
   await wrap();
@@ -256,9 +256,9 @@ test("the settings screen's body is rebuilt by hand, step by step", async ({ pag
   await retype("Notifications", 1, "Ask before deleting");
   await retype("Appearance", 1, "Storage");
   await retype("Notifications", 1, "Sign out");
-  await field("Fill hex", "A82015"); // the text just typed is still selected
-  await retype("Light", 2, "2.4 of 5 GB");
-  await around("Light", 1, 0); // Let agents edit has a switch
+  await field("Fill hex", "FF8A75"); // the text just typed is still selected
+  await retype("Dark", 2, "2.4 of 5 GB");
+  await around("Dark", 1, 0); // Let agents edit has a switch
   await key("Delete");
   for (let i = 0; i < 2; i++) {
     // neither has a third row
@@ -295,7 +295,7 @@ test("the settings screen's body is rebuilt by hand, step by step", async ({ pag
     padding: theirs.props.padding,
   });
   const screen = built.find((n) => n.id === mine.parent);
-  expect(screen?.props).toMatchObject({ w: 390, h: 844, fills: [{ kind: "solid", color: "#F6F7F9" }] });
+  expect(screen?.props).toMatchObject({ w: 390, h: 844, fills: [{ kind: "solid", color: "#1E2024" }] });
 
   const report = {
     steps,

@@ -23,18 +23,19 @@ const browser = await chromium.launch({
 });
 try {
   const agent = await klein.agent("claude-code");
-  const doc = "launch-film.klein";
-  await agent.call("klein_create_document", { doc, name: "Launch film" });
-  const FEATURES = ["Offline maps", "Shared lists", "Trail weather", "Photo journal", "Quiet mode"];
+  const doc = "winter-crossings.klein";
+  await agent.call("klein_create_document", { doc, name: "Winter crossings" });
+  // the stops of one loop, in the order the boat calls at them
+  const FEATURES = ["North Quay", "Island Pier", "Gull Rock", "Saltmarsh", "Old Lighthouse"];
   const made = (
     await agent.apply(doc, "Title fades and slides in", [
       {
         op: "create",
         ref: "$scene",
         kind: "scene",
-        name: "Launch",
+        name: "Title card",
         at: { parent: "doc" },
-        props: { w: 1280, h: 720, duration: 3, fps: 60, background: "#14161A" },
+        props: { w: 1280, h: 720, duration: 3, fps: 60, background: "#0F2230" },
       },
       {
         op: "create",
@@ -42,7 +43,7 @@ try {
         kind: "text",
         name: "Title",
         at: { parent: "$scene" },
-        props: { content: "Field Notes 2", x: 96, y: 96, size: 88, weight: 700, fills: solid("#FFFFFF") },
+        props: { content: "Winter crossings", x: 96, y: 96, size: 88, weight: 700, fills: solid("#EEF2F4") },
       },
       {
         op: "create",
@@ -51,20 +52,20 @@ try {
         name: "Subtitle",
         at: { parent: "$scene" },
         props: {
-          content: "Every trail, even without a signal",
-          x: 100,
+          content: "Five stops, one loop, a boat every forty minutes",
+          x: 520, // off to the right: the person's pose brings it in under the title
           y: 212,
           size: 28,
-          fills: solid("#C9A227"),
+          fills: solid("#8FB3C9"),
         },
       },
       {
         op: "create",
         ref: "$list",
         kind: "frame",
-        name: "Features",
+        name: "Stops",
         at: { parent: "$scene" },
-        props: { x: 100, y: 320, layout: "column", gap: 18, fills: [] },
+        props: { x: 100, y: 320, w: "hug", h: "hug", layout: "column", gap: 18, fills: [] },
       },
       ...FEATURES.map((content, i) => ({
         op: "create",
@@ -72,7 +73,7 @@ try {
         kind: "text",
         name: content,
         at: { parent: "$list" },
-        props: { content, size: 34, weight: 500, fills: solid("#E7E8EA") },
+        props: { content, size: 34, weight: 500, font: "Commit Mono", fills: solid("#DCE5E8") },
       })),
       {
         op: "create",
@@ -161,11 +162,12 @@ try {
   const play = async () => {
     await press(timeline.getByRole("button", { name: "Play" }));
     await page.waitForFunction(() => window.__klein.playing);
+    await page.mouse.move(1100, 640, { steps: 12 }); // off the button: its tooltip would sit on the ruler
   };
   const played = () => page.waitForFunction(() => !window.__klein.playing, undefined, { timeout: 20_000 });
 
   // --- the scene, beside the pages -------------------------------------------------------------------------
-  await press(page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Launch/ }));
+  await press(page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Title card/ }));
   await page.waitForFunction(() => window.__klein.scene !== null && window.__klein.pictures.total > 0);
   await sleep(700);
 
@@ -223,7 +225,7 @@ try {
   const zoom = await page.evaluate(() => window.__klein.view.zoom);
   await page.mouse.move(canvas.x + sub.x + sub.w / 2, canvas.y + sub.y + sub.h / 2, { steps: 20 });
   await page.mouse.down();
-  await page.mouse.move(canvas.x + sub.x + sub.w / 2 + 420 * zoom, canvas.y + sub.y + sub.h / 2, {
+  await page.mouse.move(canvas.x + sub.x + sub.w / 2 - 420 * zoom, canvas.y + sub.y + sub.h / 2, {
     steps: 30,
   });
   await sleep(300);
@@ -238,7 +240,7 @@ try {
   // --- the agent staggers the list in, in one batch, and checks its work with a filmstrip ------------------
   await agent.apply(
     doc,
-    "Stagger the features in",
+    "Stagger the stops in",
     FEATURES.flatMap((_, i) => {
       const where = { parent: made.$scene };
       const time = { t0: 0.8 + i * 0.12, t1: 0.8 + i * 0.12 + 0.6, ease: spring(0.2) };
@@ -281,18 +283,6 @@ try {
   await sleep(4200); // once round and into the second pass
   await press(timeline.getByRole("button", { name: "Pause" }));
   await sleep(400);
-
-  // --- dark, from the palette ------------------------------------------------------------------------------
-  await page.keyboard.press("Control+k");
-  await sleep(300);
-  await page.keyboard.type("dark", { delay: 80 });
-  await sleep(400);
-  await page.keyboard.press("Enter");
-  await sleep(600);
-  await scrub(1.5, 1.2, 20);
-  await sleep(500);
-  await shot("m6-9-dark");
-  await sleep(600);
 
   await context.close(); // finishes the video
   const video = readdirSync(videos).find((f) => f.endsWith(".webm"));
