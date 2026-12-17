@@ -58,6 +58,8 @@ export function createStagePainter(opts: {
     antialias: true,
     alpha: false,
     powerPreference: "high-performance",
+    // the canvas is read after drawing (by CanvasKit, by readPixels): without this a browser may have cleared it
+    preserveDrawingBuffer: true,
   });
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
