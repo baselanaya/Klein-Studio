@@ -175,6 +175,25 @@ export function actions(ctx: ActionContext): Action[] {
       run: () => ctx.travel("redo"),
     },
     {
+      id: "new-scene",
+      title: "New scene",
+      group: "Edit",
+      enabled: live,
+      run: () => {
+        if (!doc) return;
+        const n = childrenOf(doc, doc.root).filter((s) => s.kind === "scene").length + 1;
+        client
+          .apply("New scene", [
+            { op: "create", ref: "$scene", kind: "scene", name: `Scene ${n}`, at: { parent: doc.root } },
+          ])
+          .then((r) => {
+            const made = r.refs?.$scene;
+            if (made) store.set({ page: made, selection: [], t: 0, playing: false });
+            else ctx.onError(r.message ?? "The scene could not be made");
+          });
+      },
+    },
+    {
       id: "duplicate",
       title: "Duplicate",
       group: "Edit",

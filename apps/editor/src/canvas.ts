@@ -1,5 +1,6 @@
 import {
   childrenOf,
+  DEFAULTS,
   type Doc,
   type Env,
   evaluate,
@@ -8,6 +9,8 @@ import {
   type Op,
   type Rect,
   type ResolvedLayer,
+  sampleScene,
+  tracksOf,
 } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import {
@@ -102,6 +105,14 @@ export type Probe = {
   guides: { axis: "x" | "y"; at: number }[];
   /** The gaps read out in the last frame (Alt held), in page units. */
   distances: number[];
+  /** The scene shown, if what is shown is one. */
+  scene: { w: number; h: number; duration: number; fps: number } | null;
+  /** The time shown, in seconds, and whether it is running. */
+  t: number;
+  playing: boolean;
+  /** Each time shown since playback last started, and the milliseconds between those frames. */
+  times: number[];
+  frames: number[];
   view: View;
   /** Where a layer is on screen, in CSS pixels from the canvas's top left. */
   screenRect(id: string): Rect | undefined;
@@ -125,6 +136,8 @@ export interface CanvasView {
   editText(id: Id, opts?: { all?: boolean; fresh?: boolean }): boolean;
   /** A sentence for the person when something they asked for could not be done. */
   onError: (message: string) => void;
+  /** Called with the time shown whenever it changes: every frame of playback, every seek. */
+  onTime: (t: number) => void;
   viewport(): Rect;
   fit(animate?: boolean): void;
   zoomBy(factor: number): void;
@@ -188,6 +201,17 @@ export function createCanvas(
     caret: null,
     guides: [],
     distances: [],
+    get scene() {
+      return sceneNow();
+    },
+    get t() {
+      return time;
+    },
+    get playing() {
+      return playing;
+    },
+    times: [],
+    frames: [],
     get view() {
       return view;
     },
@@ -231,10 +255,10 @@ export function createCanvas(
   /** Evaluates and records one top-level layer. Null if it is hidden or has nothing to draw. */
   const build = (id: Id): Top | null => {
     const node = doc?.nodes.get(id);
-    if (!doc || !node) return null;
+    if (!doc || !node || node.kind === "block") return null;
     let layers: readonly ResolvedLayer[];
     try {
-      layers = evaluate(doc, id, 0, env, { inPlace: true }).layers;
+      layers = evaluate(doc, id, time, env, { inPlace: true }).layers;
     } catch {
       return null; // hidden
     }
@@ -315,6 +339,100 @@ export function createCanvas(
     return p;
   };
 
+  // --- time: a scene is shown at one instant, and playing is showing the next ones ---------------------
+  let time = 0;
+  let playing = false;
+  let playFrom = 0; // the clock reading at which t was 0
+  let lastTick = 0;
+  /** The top-level layers that hold something a block animates: the only ones a new time redraws. */
+  let moving = new Set<Id>();
+  /** The scene shown, with its defaults filled in; null when a page is shown. */
+  const sceneNow = () => {
+    const node = doc && page ? doc.nodes.get(page) : undefined;
+    if (node?.kind !== "scene") return null;
+    return { ...DEFAULTS.scene, ...node.props } as {
+      w: number;
+      h: number;
+      duration: number;
+      fps: number;
+      background: string;
+    };
+  };
+  /** Evaluates these top-level layers again and records their pictures. */
+  const rebuild = (ids: Iterable<Id>) => {
+    for (const id of ids) {
+      const old = tops.get(id);
+      if (old) dropImage(old);
+      old?.picture.delete();
+      tops.delete(id);
+      const built = order.includes(id) ? build(id) : null;
+      if (built) tops.set(id, built);
+    }
+    reindex();
+  };
+  /** Shows the scene at `t`, kept inside it and on its frame grid: the instants an export would draw. */
+  const seek = (t: number) => {
+    const s = sceneNow();
+    const frames = s ? Math.round(Math.min(s.duration, Math.max(0, t)) * s.fps) : 0;
+    const next = s ? Math.min(s.duration, frames / s.fps) : 0;
+    if (next === time) return;
+    time = next;
+    rebuild(moving);
+    api.onTime(time);
+    invalidate();
+  };
+  /** One frame of playback: the time is read from the clock, never added up, so a late frame does not slow the scene. */
+  const tick = (now: number) => {
+    const s = sceneNow();
+    if (!s) {
+      playing = false;
+      return;
+    }
+    let elapsed = (now - playFrom) / 1000;
+    if (elapsed >= s.duration) {
+      if (store.get().loop) {
+        playFrom = now;
+        elapsed = 0;
+        probe.times = [];
+      } else {
+        playing = false;
+        seek(s.duration);
+        probe.times.push(time);
+        store.set({ playing: false, t: time });
+        return;
+      }
+    }
+    seek(Math.floor(elapsed * s.fps + 1e-6) / s.fps);
+    if (probe.times.at(-1) !== time) probe.times.push(time);
+    if (lastTick) probe.frames.push(now - lastTick);
+    if (probe.frames.length > 600) probe.frames.shift();
+    lastTick = now;
+  };
+  /** The store says what the person wants (play, pause, a playhead); this makes the canvas agree. */
+  const syncClock = () => {
+    const s = store.get();
+    const scene = sceneNow();
+    if (!scene) {
+      playing = false;
+      return;
+    }
+    if (s.playing && !playing) {
+      if (time >= scene.duration) seek(0); // from the end, play starts over
+      playing = true;
+      playFrom = performance.now() - time * 1000;
+      lastTick = 0;
+      probe.times = [time];
+      probe.frames = [];
+      invalidate();
+    } else if (!s.playing && playing) {
+      playing = false;
+      store.set({ t: time });
+    } else if (!playing && s.t !== time) {
+      seek(s.t);
+      if (time !== s.t) store.set({ t: time }); // it was outside the scene or between frames
+    }
+  };
+
   function paint() {
     if (!surface) return;
     const began = performance.now();
@@ -333,6 +451,14 @@ export function createCanvas(
     const inMotion = performance.now() < movingUntil;
     let drawn = 0;
     const shown: Top[] = [];
+    const scene = sceneNow();
+    if (scene) {
+      // the scene's own backdrop; while it plays, only what is inside it shows, as in the video
+      const frame = ck.XYWHRect(0, 0, scene.w, scene.h);
+      fill.setColor(color(scene.background));
+      canvas.drawRect(frame, fill);
+      if (playing) canvas.clipRect(frame, ck.ClipOp.Intersect, true);
+    }
     for (const id of order) {
       const top = tops.get(id);
       if (!top || !intersects(top.bounds, seen)) continue;
@@ -653,10 +779,11 @@ export function createCanvas(
     if (frame) return;
     frame = requestAnimationFrame((now) => {
       if (animation && !animation(now)) animation = null;
+      if (playing) tick(now);
       applyDrag(); // one preview per frame, however often the pointer moved; it is painted in this frame
       frame = 0;
       paint();
-      if (animation) invalidate();
+      if (animation || playing) invalidate();
     });
   }
   const setView = (next: View) => {
@@ -719,7 +846,10 @@ export function createCanvas(
   };
 
   // --- view changes -----------------------------------------------------------------------------------
-  const contentBounds = () => union([...tops.values()].map((t) => t.rect));
+  const contentBounds = () => {
+    const s = sceneNow();
+    return union([...(s ? [{ x: 0, y: 0, w: s.w, h: s.h }] : []), ...[...tops.values()].map((t) => t.rect)]);
+  };
   function fitNow(animate: boolean) {
     const bounds = contentBounds();
     const target = fit(bounds, size.w, size.h, 64);
@@ -814,6 +944,7 @@ export function createCanvas(
   /** Alt is held: gaps are read out. */
   let alt = false;
   let space = false;
+  let spaceUsed = false; // a drag happened while Space was down: it was a pan, not a tap
 
   const KIND_NAMES: Record<CreateKind, string> = {
     frame: "Frame",
@@ -848,7 +979,8 @@ export function createCanvas(
 
   /** The selected layers as a drag needs them. `outer`: leave out what is inside another selected layer. */
   function itemsOf(ids: readonly Id[], outer: boolean): Item[] {
-    const d = doc;
+    // in a scene a layer is taken hold of as it is shown: with its animated properties at their values now
+    const d = doc && page && sceneNow() ? sampleScene(doc, page, time).doc : doc;
     if (!d) return [];
     return (outer ? outermost(d, ids) : ids).flatMap((id) => {
       const own = layerById.get(id);
@@ -936,6 +1068,7 @@ export function createCanvas(
     };
     // looking back at an earlier revision: the view moves, the document does not
     if (e.button === 1 || space || state.tool === "hand" || state.peek) {
+      spaceUsed = space;
       following = false;
       el.style.cursor = "grabbing";
       drag = { ...base, mode: "pan" };
@@ -1419,7 +1552,13 @@ export function createCanvas(
   };
   /** The keyboard's way to everything the pointer does here (the table in docs/plans/m4, Task 9). */
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === " ") space = e.type === "keydown";
+    if (e.key === " ") {
+      // held, Space pans with the pointer; pressed and let go on a scene, it plays and pauses
+      if (e.type === "keydown" && !e.repeat) spaceUsed = false;
+      else if (e.type === "keyup" && space && !spaceUsed && sceneNow())
+        store.set({ playing: !store.get().playing });
+      space = e.type === "keydown";
+    }
     if (e.key === "Alt") {
       alt = e.type === "keydown";
       e.preventDefault(); // or the browser's menu takes the focus on some platforms
@@ -1514,7 +1653,12 @@ export function createCanvas(
   observer.observe(el);
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   scheme.addEventListener("change", invalidate);
-  const unsubscribe = store.subscribe(invalidate);
+  const offStore = store.subscribe(invalidate);
+  const offClock = store.subscribe(() => syncClock());
+  const unsubscribe = () => {
+    offStore();
+    offClock();
+  };
   resize();
 
   deps.assets.onLoad = () => {
@@ -1528,6 +1672,20 @@ export function createCanvas(
       page = nextPage;
       order = childrenOf(next, nextPage).map((n) => n.id);
       const stale = new Set<Id>();
+      const animated = new Set<Id>();
+      if (next.nodes.get(nextPage)?.kind === "scene")
+        for (const track of tracksOf(next, nextPage)) {
+          const top = topAncestor(next, track.target, nextPage);
+          if (top) animated.add(top);
+        }
+      if (!samePage || (!animated.size && next.nodes.get(nextPage)?.kind !== "scene")) {
+        time = 0; // another page or scene starts from its beginning
+        playing = false;
+      }
+      // a block is not in any layer, but changing one changes what its target looks like now
+      const blocks = changed?.some((id) => (next.nodes.get(id) ?? before?.nodes.get(id))?.kind === "block");
+      if (blocks) for (const id of [...moving, ...animated]) stale.add(id);
+      moving = animated;
       if (samePage && changed && before) {
         // only the top-level layers a transaction reached: where its nodes were, and where they are now
         for (const id of changed) {
@@ -1545,15 +1703,10 @@ export function createCanvas(
         for (const id of order) stale.add(id);
         if (!samePage) fitted = false;
       }
-      for (const id of stale) {
-        const old = tops.get(id);
-        if (old) dropImage(old);
-        old?.picture.delete();
-        tops.delete(id);
-        const built = order.includes(id) ? build(id) : null;
-        if (built) tops.set(id, built);
-      }
-      reindex();
+      const s = sceneNow();
+      if (s && time > s.duration) time = s.duration; // the scene got shorter under the playhead
+      rebuild(stale);
+      syncClock();
       // the first content is fitted to the view, unless the person is the one putting it there
       if (!fitted && tops.size && size.w > 1 && !following) fitted = true;
       if (!fitted && tops.size && size.w > 1) fitNow(false);
@@ -1580,6 +1733,7 @@ export function createCanvas(
     },
     placeImage,
     onError: () => {},
+    onTime: () => {},
     viewport: () => visible(view, size.w, size.h),
     fit: (animate = true) => fitNow(animate),
     zoomBy,

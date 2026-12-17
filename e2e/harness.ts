@@ -104,6 +104,11 @@ export type Probe = {
   caret: { x: number; y: number; h: number } | null;
   guides: { axis: "x" | "y"; at: number }[];
   distances: number[];
+  scene: { w: number; h: number; duration: number; fps: number } | null;
+  t: number;
+  playing: boolean;
+  times: number[];
+  frames: number[];
   view: { x: number; y: number; zoom: number };
   screenRect(id: string): { x: number; y: number; w: number; h: number } | undefined;
 };

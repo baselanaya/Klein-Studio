@@ -20,6 +20,12 @@ export type UiState = {
   accepted: ReadonlySet<number>;
   /** Looking back: the document as it was before a transaction, shown in place of the live one. Read-only. */
   peek: { rev: number; label: string; doc: Doc } | null;
+  /** The playhead, in seconds, while a scene is shown and not playing. While it plays the canvas has the time. */
+  t: number;
+  playing: boolean;
+  loop: boolean;
+  /** Record: a change made at the playhead becomes a pose there, not the layer's rest value. */
+  recording: boolean;
 };
 export type Store = {
   get(): UiState;
@@ -38,6 +44,10 @@ export function createStore(): Store {
     hoverChip: null,
     accepted: new Set(),
     peek: null,
+    t: 0,
+    playing: false,
+    loop: false,
+    recording: false,
   };
   const listeners = new Set<() => void>();
   return {
