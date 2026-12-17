@@ -259,3 +259,51 @@ test("only a dry run carries a preview of the document", () => {
   const real = s.apply(tx(me, [setX(9)]));
   expect(real.ok && "preview" in real).toBe(false);
 });
+
+describe("a gesture: many previews, one undo step", () => {
+  test("previews make no revision, no history and no event; commit makes exactly one", () => {
+    const s = openSession(base());
+    const events: number[] = [];
+    s.subscribe((e) => events.push(e.rev));
+    const g = s.gesture(me, "Move Card");
+    for (let x = 1; x <= 30; x++) {
+      const r = g.preview([setX(x)]);
+      expect(r.ok && r.preview?.nodes.get(id("n_card"))?.props.x).toBe(x);
+    }
+    expect([s.rev, s.history().length, events.length]).toEqual([0, 0, 0]);
+    expect(props(s, "n_card")).toEqual({});
+    expect(g.commit()).toMatchObject({ ok: true, rev: 1, applied: true });
+    expect(s.history()).toMatchObject([{ rev: 1, actor: me, label: "Move Card" }]);
+    expect(props(s, "n_card")).toEqual({ x: 30 });
+    s.undo(me); // the whole drag, as one step
+    expect(props(s, "n_card")).toEqual({});
+    expect(s.undo(me)).toBeNull();
+  });
+
+  test("a transaction by someone else during the gesture is kept when it commits", () => {
+    const s = openSession(base());
+    const g = s.gesture(me, "Move Card");
+    g.preview([setX(5)]);
+    s.apply(tx(bot, [{ op: "set", id: id("n_card"), props: { radius: 8 } }]));
+    s.apply(tx(bot, [{ op: "create", kind: "rect", name: "Badge", at: { parent: id("n_home") } }]));
+    g.preview([setX(9)]); // shown on the document as it is now
+    g.commit();
+    expect(props(s, "n_card")).toEqual({ radius: 8, x: 9 });
+    expect([...s.doc.nodes.values()].some((n) => n.name === "Badge")).toBe(true);
+    s.undo(me);
+    expect(props(s, "n_card")).toEqual({ radius: 8 }); // only the cell the drag wrote goes back
+  });
+
+  test("cancel forgets the gesture; a gesture with nothing previewed commits nothing", () => {
+    const s = openSession(base());
+    const g = s.gesture(me, "Move Card");
+    expect(g.commit()).toBeNull();
+    g.preview([setX(5)]);
+    g.cancel();
+    expect(g.commit()).toBeNull();
+    expect(s.rev).toBe(0);
+    const bad = s.gesture(me, "Move nothing");
+    expect(bad.preview([{ op: "set", id: id("nope"), props: { x: 1 } }]).ok).toBe(false);
+    expect(bad.commit()).toBeNull(); // a preview that failed is not what the person saw
+  });
+});

@@ -26,6 +26,7 @@ export type {
 export type { Paint, Shadow } from "./schema.ts";
 export { CHILD_KINDS, DEFAULTS, isId, isTempRef, PROPS, validateProps } from "./schema.ts";
 export type {
+  Gesture,
   HistoryEntry,
   Session,
   SessionEvent,

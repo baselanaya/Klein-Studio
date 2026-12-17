@@ -146,3 +146,157 @@ test("a local document is a session in the tab behind the same interface", () =>
   expect(client.doc).toBe(client.session.doc);
   expect([client.rev, client.history.map((h) => h.label), seen]).toEqual([1, ["x 9"], ["x 9"]]);
 });
+
+// --- writing: the same behaviour whether the Session is in the daemon or in the tab -------------------
+const person = { kind: "user" as const, id: "editor", name: "You" };
+const x = (id: string) => (client: { doc: Doc | null }) => client.doc?.nodes.get(id as Id)?.props.x;
+const moveCard = (to: number) => [{ op: "set" as const, id: "n_card" as Id, props: { x: to } }];
+
+/** A remote client with the test playing the daemon: `answer` handles what the tab has asked for so far. */
+function remote() {
+  const session = openSession(base());
+  const client = connect();
+  const socket = FakeSocket.all.at(-1)!;
+  socket.onopen?.();
+  socket.receive(snapshotOf(session));
+  session.subscribe((e) => socket.receive(txOf(e)));
+  let handled = 0;
+  const answer = () => {
+    for (const m of socket.sent.slice(handled) as { type: string; n: number; label: string; ops: never }[]) {
+      handled++;
+      const result =
+        m.type === "apply"
+          ? session.apply({ actor: person, label: m.label, ops: m.ops })
+          : m.type === "undo"
+            ? session.undo(person)
+            : m.type === "redo"
+              ? session.redo(person)
+              : undefined;
+      if (result !== undefined) socket.receive({ type: "result", n: m.n, result });
+    }
+  };
+  return { client, session, answer, socket };
+}
+function local() {
+  const client = localDoc(base());
+  return { client, session: client.session, answer: () => {}, socket: undefined };
+}
+
+describe.each([
+  ["remote", remote],
+  ["local", local],
+] as const)("editing through a %s document", (_, make) => {
+  test("a preview shows at once, tells what it touched, and reaches nobody until it is committed", async () => {
+    const { client, session, answer } = make();
+    const told: (readonly string[] | undefined)[] = [];
+    client.subscribe((c) => told.push(c.ids));
+    const g = client.gesture("Move Card");
+    expect(g.preview(moveCard(5))).toBe(true);
+    expect(g.preview(moveCard(8))).toBe(true);
+    expect(x("n_card")(client)).toBe(8);
+    expect(client.busy).toBe(true);
+    expect(told).toEqual([["n_card"], ["n_card"]]);
+    expect(session.rev).toBe(0);
+    const done = g.commit();
+    answer();
+    expect(await done).toMatchObject({ ok: true });
+    expect([session.rev, session.history().length, client.busy]).toEqual([1, 1, false]);
+    expect(session.history()[0]).toMatchObject({ actor: person, label: "Move Card" });
+    expect(x("n_card")(client)).toBe(8);
+  });
+
+  test("an agent's change during a drag shows under it and survives the commit", async () => {
+    const { client, session, answer } = make();
+    const g = client.gesture("Move Card");
+    g.preview(moveCard(5));
+    session.apply({
+      actor: bot,
+      label: "Round",
+      ops: [{ op: "set", id: "n_card" as Id, props: { radius: 8 } }],
+    });
+    session.apply(setX(3)); // the agent even writes the cell being dragged: the drag is on top while it lasts
+    expect(client.doc?.nodes.get("n_card" as Id)?.props).toEqual({ radius: 8, x: 5 });
+    g.preview(moveCard(9));
+    const done = g.commit();
+    answer();
+    await done;
+    expect(session.doc.nodes.get("n_card" as Id)?.props).toEqual({ radius: 8, x: 9 });
+    expect(serialize(client.doc!)).toBe(serialize(session.doc));
+  });
+
+  test("cancel restores the document; a layer deleted under a drag ends the drag", async () => {
+    const { client, session, answer } = make();
+    const g = client.gesture("Move Card");
+    g.preview(moveCard(5));
+    g.cancel();
+    expect([x("n_card")(client), client.busy]).toEqual([undefined, false]);
+    const h = client.gesture("Move Card");
+    h.preview(moveCard(5));
+    session.apply({ actor: bot, label: "Delete", ops: [{ op: "delete", id: "n_card" as Id }] });
+    expect(client.busy).toBe(false);
+    expect(h.preview(moveCard(6))).toBe(false);
+    const done = h.commit();
+    answer();
+    expect((await done).ok).toBe(false);
+    expect(session.history().map((e) => e.label)).toEqual(["Delete"]);
+  });
+
+  test("a created layer keeps one id through its previews, and the commit says its real one", async () => {
+    const { client, session, answer } = make();
+    const g = client.gesture("Draw rectangle");
+    const draw = (w: number) => [
+      {
+        op: "create" as const,
+        ref: "$new" as const,
+        kind: "rect" as const,
+        at: { parent: "n_home" as Id },
+        props: { w },
+      },
+    ];
+    g.preview(draw(10));
+    const before = [...client.doc!.nodes.keys()];
+    g.preview(draw(20));
+    expect([...client.doc!.nodes.keys()]).toEqual(before);
+    const done = g.commit();
+    answer();
+    const edit = await done;
+    expect(session.doc.nodes.get(edit.refs?.$new as Id)?.props).toEqual({ w: 20 });
+    expect(client.doc!.nodes.size).toBe(session.doc.nodes.size); // the draft is not left beside the real one
+  });
+
+  test("apply, undo and redo are the person's own", async () => {
+    const { client, session, answer } = make();
+    const a = client.apply("Move Card", moveCard(4));
+    answer();
+    expect(await a).toMatchObject({ ok: true });
+    session.apply({
+      actor: bot,
+      label: "Round",
+      ops: [{ op: "set", id: "n_card" as Id, props: { radius: 8 } }],
+    });
+    const u = client.undo();
+    answer();
+    expect(await u).toMatchObject({ ok: true, skipped: 0 });
+    expect(client.doc?.nodes.get("n_card" as Id)?.props).toEqual({ radius: 8 });
+    const r = client.redo();
+    answer();
+    expect(await r).toMatchObject({ ok: true });
+    const bad = client.apply("Nothing", [{ op: "delete", id: "nope" as Id }]);
+    answer();
+    expect(await bad).toMatchObject({ ok: false, message: expect.stringContaining("nope") });
+    const twice = [client.undo(), client.undo()];
+    answer();
+    expect(await twice[1]).toBeNull(); // nothing left to undo
+  });
+});
+
+test("a connection lost while a change is on its way fails the change and drops its preview", async () => {
+  const { client, socket } = remote();
+  const g = client.gesture("Move Card");
+  g.preview(moveCard(5));
+  const done = g.commit();
+  socket.close();
+  expect(await done).toMatchObject({ ok: false });
+  expect([x("n_card")(client), client.busy]).toEqual([undefined, false]);
+  expect(await client.apply("Move Card", moveCard(1))).toMatchObject({ ok: false }); // offline: said at once
+});

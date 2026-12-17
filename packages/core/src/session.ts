@@ -47,11 +47,24 @@ export type SessionEvent = {
   ops: readonly ResolvedOp[];
 };
 
+/**
+ * A drag: the person sees many previews and the document gets one transaction, so it is one undo step.
+ * Previews are dry runs on the document as it is at that moment; they make no revision.
+ */
+export interface Gesture {
+  /** Replaces what the gesture would do. */
+  preview(ops: readonly Op[]): TxResult;
+  /** Applies the last ops that previewed cleanly, to the document as it is now. Null if there are none. */
+  commit(): TxResult | null;
+  cancel(): void;
+}
+
 /** The single owner of a live document: applies transactions and keeps per-actor history. */
 export interface Session {
   readonly doc: Doc;
   readonly rev: number;
   apply(tx: Transaction, opts?: { dryRun?: boolean }): TxResult;
+  gesture(actor: Actor, label: string): Gesture;
   /** Undoes the actor's latest transaction; null if there is none. What it could not safely undo is in `skipped`. */
   undo(actor: Actor): UndoResult | null;
   redo(actor: Actor): UndoResult | null;
@@ -200,12 +213,30 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
     return { ok: true, rev: at, applied: true, refs: {}, changes: r.changes, skipped: r.skipped };
   };
 
-  return {
+  const session: Session = {
     get doc() {
       return doc;
     },
     get rev() {
       return rev;
+    },
+    gesture(actor, label) {
+      let ops: readonly Op[] | null = null;
+      return {
+        preview(next) {
+          const r = session.apply({ actor, label, ops: next }, { dryRun: true });
+          ops = r.ok ? next : null;
+          return r;
+        },
+        commit() {
+          const last = ops;
+          ops = null;
+          return last ? session.apply({ actor, label, ops: last }) : null;
+        },
+        cancel() {
+          ops = null;
+        },
+      };
     },
     apply(tx, { dryRun = false } = {}) {
       const key = tx.key === undefined ? undefined : JSON.stringify([tx.actor.id, tx.key]);
@@ -270,4 +301,5 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
       return () => listeners.delete(fn);
     },
   };
+  return session;
 }
