@@ -37,6 +37,86 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/core/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@klein/*", "klein-studio"],
+                    "message": "core imports no other Klein package (architecture \u00a73)"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/tokens/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@klein/*", "klein-studio"],
+                    "message": "tokens is plain data and imports no Klein package"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/render/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@klein/host", "@klein/tokens", "klein-studio"],
+                    "message": "render imports only core (architecture \u00a73)"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/host/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["klein-studio"],
+                    "message": "host does not import the CLI (architecture \u00a73)"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
