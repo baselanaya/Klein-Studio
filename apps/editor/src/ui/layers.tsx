@@ -84,20 +84,25 @@ export function Layers(props: {
     return r.ok;
   };
   const transformOf = (id: Id) => props.canvas?.layerOf(id)?.transform;
-  const move = async (ids: Id[], place: Place, words: string) => {
+  const move = (ids: Id[], place: Place, words: string) => {
     if (!doc) return;
     const reparented = ids.some((id) => doc.nodes.get(id)?.parent !== place.parent);
-    if (
-      await change(
-        reparented ? `Move ${nameOf(ids[0])}` : `Reorder ${nameOf(ids[0])}`,
-        moveTo(doc, ids, place, transformOf),
-        words,
-      )
-    ) {
-      if (place.parent !== page) toggle(place.parent as Id, true); // what was moved stays in sight
-      setLanded(ids);
-    }
+    if (place.parent !== page) toggle(place.parent as Id, true); // what is moved stays in sight
+    setLanded(ids);
+    change(
+      reparented ? `Move ${nameOf(ids[0])}` : `Reorder ${nameOf(ids[0])}`,
+      moveTo(doc, ids, place, transformOf),
+      words,
+    );
   };
+  /**
+   * A change is on screen at once, so the row it took the focus from is gone by the next frame: give the focus
+   * to this one then. Not when the answer comes back: by then the person may be somewhere else.
+   */
+  const keepFocus = (id: Id | undefined) =>
+    requestAnimationFrame(() => {
+      if (!tree.current?.contains(document.activeElement)) focusRow(id);
+    });
   const endPull = (commit: boolean) => {
     const p = pull.current;
     const to = dropRef.current;
@@ -233,7 +238,8 @@ export function Layers(props: {
                   : way === "out"
                     ? `Moved ${row.name} out of ${nameOf(doc.nodes.get(row.id)?.parent)}`
                     : `Moved ${row.name} ${way}`;
-              move([row.id], place, words).then(() => focusRow(row.id));
+              move([row.id], place, words);
+              keepFocus(row.id);
               return;
             }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -255,7 +261,8 @@ export function Layers(props: {
                 words.replace("Deleted", "Delete"),
                 ids.map((id) => ({ op: "delete", id })),
                 words,
-              ).then(() => focusRow(next?.id));
+              );
+              keepFocus(next?.id);
               return;
             }
             const act = treeKey(list, at, e.key);
