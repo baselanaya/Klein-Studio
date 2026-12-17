@@ -1,12 +1,4 @@
-import Yoga, {
-  Align,
-  Edge,
-  FlexDirection,
-  Gutter,
-  Justify,
-  MeasureMode,
-  type Node as YogaNode,
-} from "yoga-layout";
+import Yoga, { Align, Edge, FlexDirection, Gutter, Justify, MeasureMode } from "yoga-layout";
 import { childrenOf } from "./index-derived.ts";
 import type { Env, Rect, TextRun } from "./scene.ts";
 import { type AnyProps, propsOf, type Size } from "./schema.ts";
@@ -38,17 +30,27 @@ export const textRun = (p: AnyProps): TextRun => ({
  */
 export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
   const boxes = new Map<Id, Rect>();
+  const sizes = new Map<string, WH>();
   const kids = (n: Node) => childrenOf(doc, n.id).filter((c) => propsOf(c).visible);
   const isFlex = (n: Node) => n.kind === "frame" && propsOf(n).layout !== "none";
   // a number is itself, fill is the parent's size, hug (and a group, which has no size) is undecided
   const want = (v: Size | undefined, parent: Dim): Dim =>
     typeof v === "number" ? v : v === "fill" ? parent : undefined;
 
-  /** The size of a node that is not an auto-layout frame, given what is decided. Places the children it holds. */
-  function content(n: Node, w: Dim, h: Dim, maxW: number | null = null): WH {
+  /** The size of a node, given what is decided from outside; its content decides the rest. */
+  function sized(n: Node, w: Dim, h: Dim): WH {
+    const key = `${n.id} ${w} ${h}`;
+    const known = sizes.get(key);
+    if (known) return known;
+    const size = isFlex(n) ? flex(n, w, h, false) : content(n, w, h);
+    sizes.set(key, size);
+    return size;
+  }
+
+  function content(n: Node, w: Dim, h: Dim): WH {
     const p = propsOf(n);
     if (n.kind === "text") {
-      const m = env.text.measure(textRun(p), w ?? maxW);
+      const m = env.text.measure(textRun(p), w ?? null);
       return { w: w ?? Math.ceil(m.w), h: h ?? Math.ceil(m.h) };
     }
     if (n.kind === "image") {
@@ -62,83 +64,91 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
     let farX = 0;
     let farY = 0;
     for (const c of kids(n)) {
-      const { x, y } = propsOf(c);
-      const size = sizeOf(c, w, h);
-      boxes.set(c.id, { x, y, ...size });
-      farX = Math.max(farX, x + size.w);
-      farY = Math.max(farY, y + size.h);
+      const cp = propsOf(c);
+      const size = sized(c, want(cp.w, w), want(cp.h, h));
+      farX = Math.max(farX, cp.x + size.w);
+      farY = Math.max(farY, cp.y + size.h);
     }
     return { w: w ?? farX, h: h ?? farY };
   }
 
-  /** Lays out an auto-layout frame and everything in it with one Yoga tree; returns the frame's size. */
-  function flex(root: Node, w: Dim, h: Dim): WH {
-    const made: [YogaNode, Node][] = [];
-    const build = (n: Node, y: YogaNode) => {
-      const p = propsOf(n);
-      const row = p.layout === "row";
-      y.setFlexDirection(row ? FlexDirection.Row : FlexDirection.Column);
-      y.setGap(Gutter.All, p.gap);
-      [Edge.Top, Edge.Right, Edge.Bottom, Edge.Left].forEach((edge, i) => {
-        y.setPadding(edge, p.padding[i]);
-      });
-      y.setJustifyContent(JUSTIFY[p.mainAlign]);
-      y.setAlignItems(ALIGN[p.crossAlign]);
-      kids(n).forEach((c, i) => {
-        const cy = Yoga.Node.create();
-        y.insertChild(cy, i);
-        made.push([cy, c]);
+  /** Records the boxes of everything inside `n`, which was sized with the same `w` and `h`. */
+  function place(n: Node, w: Dim, h: Dim): void {
+    if (isFlex(n)) flex(n, w, h, true);
+    else
+      for (const c of kids(n)) {
         const cp = propsOf(c);
-        if (typeof cp.w === "number") cy.setWidth(cp.w);
-        if (typeof cp.h === "number") cy.setHeight(cp.h);
-        const [main, cross] = row ? [cp.w, cp.h] : [cp.h, cp.w];
-        if (main === "fill") {
-          cy.setFlexGrow(1);
-          cy.setFlexShrink(1);
-          cy.setFlexBasis(0);
-        }
-        if (cross === "fill") cy.setAlignSelf(Align.Stretch);
-        if (isFlex(c)) build(c, cy);
-        else
-          cy.setMeasureFunc((mw, wMode, mh, hMode) => {
-            const size = content(
-              c,
-              wMode === MeasureMode.Exactly ? mw : undefined,
-              hMode === MeasureMode.Exactly ? mh : undefined,
-              wMode === MeasureMode.AtMost ? mw : null,
-            );
-            return { width: size.w, height: size.h };
-          });
-      });
-    };
+        const cw = want(cp.w, w);
+        const ch = want(cp.h, h);
+        boxes.set(c.id, { x: cp.x, y: cp.y, ...sized(c, cw, ch) });
+        place(c, cw, ch);
+      }
+  }
+
+  /**
+   * One auto-layout frame and its children in Yoga. Each child is a leaf that reports its own size, so a child
+   * that hugs is never squeezed by the space available.
+   */
+  function flex(n: Node, w: Dim, h: Dim, record: boolean): WH {
+    const p = propsOf(n);
+    const row = p.layout === "row";
+    const children = kids(n);
     const top = Yoga.Node.create();
     try {
       if (w !== undefined) top.setWidth(w);
       if (h !== undefined) top.setHeight(h);
-      build(root, top);
+      top.setFlexDirection(row ? FlexDirection.Row : FlexDirection.Column);
+      top.setGap(Gutter.All, p.gap);
+      [Edge.Top, Edge.Right, Edge.Bottom, Edge.Left].forEach((edge, i) => {
+        top.setPadding(edge, p.padding[i]);
+      });
+      top.setJustifyContent(JUSTIFY[p.mainAlign]);
+      top.setAlignItems(ALIGN[p.crossAlign]);
+      children.forEach((c, i) => {
+        const y = Yoga.Node.create();
+        top.insertChild(y, i);
+        const cp = propsOf(c);
+        if (typeof cp.w === "number") y.setWidth(cp.w);
+        if (typeof cp.h === "number") y.setHeight(cp.h);
+        const [main, cross] = row ? [cp.w, cp.h] : [cp.h, cp.w];
+        if (main === "fill") {
+          y.setFlexGrow(1);
+          y.setFlexShrink(1);
+          y.setFlexBasis(0);
+        }
+        if (cross === "fill") y.setAlignSelf(Align.Stretch);
+        y.setMeasureFunc((mw, wMode, mh, hMode) => {
+          const size = sized(
+            c,
+            wMode === MeasureMode.Exactly ? mw : undefined,
+            hMode === MeasureMode.Exactly ? mh : undefined,
+          );
+          return { width: size.w, height: size.h };
+        });
+      });
       top.calculateLayout(undefined, undefined);
-      for (const [y, n] of made) {
-        const box = {
-          x: y.getComputedLeft(),
-          y: y.getComputedTop(),
-          w: y.getComputedWidth(),
-          h: y.getComputedHeight(),
-        };
-        boxes.set(n.id, box);
-        if (!isFlex(n)) content(n, box.w, box.h); // now that its size is final, place what it holds
-      }
+      if (record)
+        children.forEach((c, i) => {
+          const y = top.getChild(i);
+          const box = {
+            x: y.getComputedLeft(),
+            y: y.getComputedTop(),
+            w: y.getComputedWidth(),
+            h: y.getComputedHeight(),
+          };
+          boxes.set(c.id, box);
+          const cp = propsOf(c);
+          // where the child hugs, its content decided its size, as when it was measured
+          place(
+            c,
+            cp.w === "hug" || c.kind === "group" ? undefined : box.w,
+            cp.h === "hug" || c.kind === "group" ? undefined : box.h,
+          );
+        });
       return { w: top.getComputedWidth(), h: top.getComputedHeight() };
     } finally {
       top.freeRecursive();
     }
-  }
-
-  /** The size of any node inside a parent of the given size (undefined where the parent hugs). Lays out its subtree. */
-  function sizeOf(n: Node, parentW: Dim, parentH: Dim): WH {
-    const p = propsOf(n);
-    const w = want(p.w, parentW);
-    const h = want(p.h, parentH);
-    return isFlex(n) ? flex(n, w, h) : content(n, w, h);
   }
 
   let top = doc.nodes.get(target);
@@ -149,7 +159,9 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
     top = parent;
   }
   const p = propsOf(top);
-  const size = top.kind === "page" ? content(top, undefined, undefined) : sizeOf(top, undefined, undefined);
-  boxes.set(top.id, { x: p.x ?? 0, y: p.y ?? 0, ...size });
+  const w = want(p.w, undefined);
+  const h = want(p.h, undefined);
+  boxes.set(top.id, { x: p.x ?? 0, y: p.y ?? 0, ...sized(top, w, h) });
+  place(top, w, h);
   return boxes;
 }

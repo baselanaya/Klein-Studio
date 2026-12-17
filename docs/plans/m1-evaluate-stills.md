@@ -32,6 +32,7 @@
 
 - A frame with `layout: "row" | "column"` is a flex container: `gap`, `padding`, `mainAlign` (`start | center | end | space-between` → justify-content), `crossAlign` (`start | center | end` → align-items; there is no `stretch`, a child stretches by being `fill`).
 - A child's size on an axis: a number is fixed and never shrinks; `fill` on the main axis is `flex: 1 1 0`, on the cross axis `align-self: stretch`; `hug` is its content size.
+- `hug` is the full content size whatever space there is (as in Figma): hug text is one line per paragraph, and to wrap it needs a fixed or `fill` width.
 - Content size: text is measured through `env.text` (rounded up to whole pixels); an image is its asset's natural size; an auto-layout frame is what its children need; a frame with `layout: "none"` and a group reach from their origin to their children's far edges (`max(x + w)`, `max(y + h)`, rotation ignored); other shapes are 0.
 - In a frame with `layout: "none"`, in a group and on a page, children sit at their `x`, `y`; `fill` is the parent's size. Where the parent's own size on that axis is `hug`, `fill` acts as `hug`.
 - A group has no size of its own: always hug. Invisible nodes take no space and are not drawn.
@@ -123,7 +124,7 @@ export interface Env { text: TextMeasurer; assets: AssetInfo }
 - `test/env.ts`: `fakeEnv` — every character advances `size / 2`, a line is `size * lineHeight` high, greedy wrap at spaces, families `["Hanken Grotesk"]`, `assets.size` answers from a small table.
 
 - [ ] **Step 1: Write the failing tests.** The acceptance case, with the numbers worked by hand in comments: frame 390×844, `layout: column`, `padding: [16,16,16,16]`, `gap: 12`; children A rect `w: fill, h: 100`; T text `"Hello"` (hug; 5 × 8 = 40 wide, ⌈16 × 1.3⌉ = 21 high); C rect `w: 50, h: fill` → A `{16,16,358,100}`, T `{16,128,40,21}`, C `{16,161,50,667}`. Also: a row with `mainAlign: space-between` and `crossAlign: center`; a hug column frame equals padding + children + gaps; nested auto-layout; text with fixed `w` wraps and its hug height grows; `fill` text in a column wraps at the inner width; `layout: none` children at `x`,`y` with `fill` = parent size; hug `none` frame and group reach their children's far edges; invisible child takes no space; image hug uses the asset size.
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement** following the layout rules above. One Yoga tree per outermost auto-layout frame, descending through nested auto-layout frames; any other node is a Yoga leaf with a measure function; `layout: none` frames, groups and pages place their children by arithmetic. Free every Yoga node.
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement** following the layout rules above. One Yoga tree per auto-layout frame, holding just that frame and its children; each child is a leaf with a measure function that reports its own size (a nested auto-layout frame runs its own tree, memoised per decided size), so `hug` is never squeezed by the space available. `layout: none` frames, groups and pages place their children by arithmetic. Free every Yoga node.
 - [ ] **Step 4:** `npm run check` — PASS. **Step 5: Commit** `feat(core): auto-layout through Yoga`.
 
 ### Task 4: `evaluate`

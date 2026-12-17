@@ -1,4 +1,6 @@
 /** What `evaluate` needs from outside and what it produces. Types only. */
+import type { Paint, Shadow } from "./schema.ts";
+import type { Id } from "./types.ts";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -31,4 +33,54 @@ export interface AssetInfo {
 export interface Env {
   text: TextMeasurer;
   assets: AssetInfo;
+}
+
+/** An affine transform [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f. */
+export type Mat2D = readonly [number, number, number, number, number, number];
+/** A rounded box that everything inside a clipping frame is cut to. */
+export interface Clip {
+  transform: Mat2D;
+  w: number;
+  h: number;
+  radius: number;
+}
+/** Colours are #RRGGBBAA, upper case. */
+export interface ResolvedStyle {
+  fills: readonly Paint[];
+  strokes: readonly Paint[];
+  strokeWidth: number;
+  radius: number;
+  shadows: readonly Shadow[];
+  blur: number;
+}
+export interface ResolvedText extends TextRun {
+  lines: readonly LineBox[];
+}
+export interface ResolvedLayer {
+  /** The same as `source` until instances exist. */
+  addr: Id;
+  source: Id;
+  kind: "rect" | "ellipse" | "line" | "path" | "text";
+  /** From the layer's own box (0, 0, size.w, size.h) to scene space. */
+  transform: Mat2D;
+  size: { w: number; h: number };
+  /** Bounds in scene space. */
+  rect: Rect;
+  /** Outermost first; empty means unclipped. */
+  clips: readonly Clip[];
+  opacity: number;
+  style: ResolvedStyle;
+  text?: ResolvedText;
+  path?: string;
+}
+/** Plain drawable data with nothing left to look up. */
+export interface ResolvedScene {
+  size: { w: number; h: number };
+  t: number;
+  duration: number;
+  fps: number;
+  background: string;
+  stage: null;
+  /** In paint order. */
+  layers: readonly ResolvedLayer[];
 }
