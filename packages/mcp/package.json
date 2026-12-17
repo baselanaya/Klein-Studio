@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@klein/core": "0.0.0",
-    "@klein/host": "0.0.0"
+    "@klein/host": "0.0.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
   }
 }
