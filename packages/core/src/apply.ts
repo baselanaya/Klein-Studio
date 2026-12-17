@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { childrenOf } from "./index-derived.ts";
-import { limitProblem } from "./limits.ts";
+import { limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
 import { orderBetween } from "./order.ts";
 import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
 import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
@@ -87,6 +87,23 @@ export const contains = (nodes: ReadonlyMap<Id, Node>, a: Id, b: Id): boolean =>
     if (n.id === a) return true;
   return false;
 };
+
+/** The nodes below `id` in tree order, and how many levels its subtree spans (1: no children). One index build. */
+function below(nodes: ReadonlyMap<Id, Node>, id: Id): { list: Node[]; height: number } {
+  const snap: Doc = { version: 0, root: id, nodes }; // indexed once, on first use
+  const list: Node[] = [];
+  let height = 1;
+  const stack = childrenOf(snap, id)
+    .map((n): [Node, number] => [n, 2])
+    .reverse();
+  for (let top = stack.pop(); top; top = stack.pop()) {
+    const [n, level] = top;
+    list.push(n);
+    height = Math.max(height, level);
+    for (const child of childrenOf(snap, n.id).toReversed()) stack.push([child, level + 1]);
+  }
+  return { list, height };
+}
 
 /** Why a node may not be deleted, if it may not. */
 export function protectedReason(nodes: ReadonlyMap<Id, Node>, node: Node): string | undefined {
@@ -242,6 +259,24 @@ export function applyBatch(
         if (!r.ok) for (const issue of r.issues) bad(issue.code, `props.${issue.path}`, issue.message);
       }
     };
+    /** Checked before an op runs, so a batch cannot grow past a limit on its way to failing (copies double). */
+    const room = (parent: Node, added: number, height: number) => {
+      let level = 0;
+      for (let n: Node | undefined = parent; n; n = n.parent === null ? undefined : nodes.get(n.parent))
+        level++;
+      if (nodes.size + added > MAX_NODES)
+        bad(
+          "limit",
+          "op",
+          `a document holds at most ${MAX_NODES} nodes; this would make ${nodes.size + added}`,
+        );
+      else if (level + height > MAX_DEPTH)
+        bad(
+          "limit",
+          "at.parent",
+          `a document is at most ${MAX_DEPTH} levels deep; this would reach level ${level + height}`,
+        );
+    };
     const failed = () => problems.length > start || dependsOnFailure;
     const run = (resolved: ResolvedOp) => {
       const done = step(nodes, resolved);
@@ -270,6 +305,9 @@ export function applyBatch(
       if (parent && kind && !CHILD_KINDS[parent.kind].includes(kind))
         bad("bad-parent", "at.parent", `a ${kind} cannot be inside a ${parent.kind}`);
       if (op.op === "create") checkProps(op.kind, op.props ?? {});
+      // list the whole subtree before creating anything, so a copy placed inside its source is not copied again
+      const inside = source ? below(nodes, source.id) : { list: [], height: 1 };
+      if (parent && !failed()) room(parent, inside.list.length + 1, inside.height);
       const order = parent && !failed() ? place(parent, op.at) : undefined;
       if (!parent || !kind || order === undefined || failed()) {
         if (op.ref !== undefined) failedRefs.add(op.ref);
@@ -290,14 +328,8 @@ export function applyBatch(
         });
         continue;
       }
-      // list the whole subtree before creating anything, so a copy placed inside its source is not copied again
       const twins = new Map<Id, Id>([[(source as Node).id, id]]);
-      const todo: Node[] = [];
-      const stack = [...kids(nodes, (source as Node).id)].reverse();
-      for (let n = stack.pop(); n; n = stack.pop()) {
-        todo.push(n);
-        stack.push(...kids(nodes, n.id).toReversed());
-      }
+      const todo = inside.list;
       const { name, props } = source as Node;
       run({ op: "create", id, kind, name, parent: parent.id, order, props: { ...props } });
       for (const n of todo) {
@@ -330,6 +362,7 @@ export function applyBatch(
         bad("bad-parent", "at.parent", `a ${node.kind} cannot be inside a ${parent.kind}`);
       else if (contains(nodes, node.id, parent.id))
         bad("cycle", "at.parent", `"${op.at.parent}" is "${op.id}" or inside it`);
+      else room(parent, 0, below(nodes, node.id).height);
       const order = failed() ? undefined : place(parent, op.at);
       if (order !== undefined && !failed()) run({ op: "move", id: node.id, parent: parent.id, order });
     } else {
@@ -341,6 +374,7 @@ export function applyBatch(
     }
   }
 
+  // a backstop: each op was checked before it ran
   const over = problems.length ? undefined : limitProblem(nodes);
   if (over) problems.push({ opIndex: -1, code: "limit", path: "ops", message: over });
   if (problems.length) return { ok: false, problems };

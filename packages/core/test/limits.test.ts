@@ -43,8 +43,8 @@ test("parse refuses too many nodes before looking at any", () => {
 test("a batch that would pass the depth limit fails whole", () => {
   const doc = chain(MAX_DEPTH);
   const deepest = id(`f${MAX_DEPTH}`);
-  expect(codes(doc, [{ op: "create", kind: "rect", at: { parent: deepest } }])).toEqual([[-1, "limit"]]);
-  expect(codes(doc, [{ op: "copy", id: id("f10"), at: { parent: id("f20") } }])).toEqual([[-1, "limit"]]);
+  expect(codes(doc, [{ op: "create", kind: "rect", at: { parent: deepest } }])).toEqual([[0, "limit"]]);
+  expect(codes(doc, [{ op: "copy", id: id("f10"), at: { parent: id("f20") } }])).toEqual([[0, "limit"]]);
   expect(codes(doc, [{ op: "move", id: id("f60"), at: { parent: id("f10") } }])).toEqual([]);
   const two = applyBatch(
     doc,
@@ -55,7 +55,7 @@ test("a batch that would pass the depth limit fails whole", () => {
     ],
     mint(),
   );
-  expect(two.ok ? [] : two.problems.map((p) => p.code)).toEqual(["limit"]);
+  expect(two.ok ? [] : two.problems.map((p) => [p.opIndex, p.code])).toEqual([[2, "limit"]]);
 });
 
 test("a batch that would pass the node limit fails whole", () => {
@@ -67,8 +67,25 @@ test("a batch that would pass the node limit fails whole", () => {
   }
   const full = { ...doc, nodes };
   expect(codes(full, [{ op: "create", kind: "rect", at: { parent: id("p1"), after: null } }])).toEqual([
-    [-1, "limit"],
+    [0, "limit"],
   ]);
+});
+
+test("a batch of copies that doubles a subtree each time fails at the op that would pass the limit", () => {
+  const doc = chain(3); // document, page, one frame: 3 nodes
+  const ops: Op[] = Array.from({ length: 40 }, () => ({
+    op: "copy",
+    id: id("f3"),
+    at: { parent: id("f3") },
+  }));
+  const started = performance.now();
+  // f3's subtree is 2^k nodes after k copies into itself, so copy 16 (index 15) would make 2 + 2^16 nodes;
+  // unchecked, forty of them would be 2^40
+  // every op from there on is refused too, since nothing of a failed batch is kept
+  expect(codes(doc, ops)).toEqual(Array.from({ length: 25 }, (_, i) => [15 + i, "limit"]));
+  expect(performance.now() - started).toBeLessThan(5000);
+  expect(doc.nodes.size).toBe(3);
+  expect(codes(doc, ops.slice(0, 15))).toEqual([]);
 });
 
 test("set with a name renames, and undo is compare-and-restore", () => {
