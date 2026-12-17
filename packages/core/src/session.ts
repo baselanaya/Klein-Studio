@@ -2,7 +2,6 @@ import {
   applyBatch,
   type Change,
   contains,
-  deepEqual,
   kids,
   type Op,
   protectedReason,
@@ -10,7 +9,7 @@ import {
   type Step,
   step,
 } from "./apply.ts";
-import type { Actor, Doc, Id, Node, Problem, TempRef } from "./types.ts";
+import type { Actor, Doc, Id, Problem, TempRef } from "./types.ts";
 
 export interface Transaction {
   actor: Actor;
@@ -35,13 +34,28 @@ export type TxResult =
 export type Skipped = { id: Id; prop?: string; reason: string };
 export type UndoResult = TxResult & { skipped: readonly Skipped[] };
 /** One committed transaction as the lane shows it: who, what they called it, when, and the nodes it touched. */
-export type HistoryEntry = { rev: number; actor: Actor; label: string; at: number; ids: readonly Id[] };
+export type HistoryEntry = {
+  rev: number;
+  actor: Actor;
+  label: string;
+  at: number;
+  ids: readonly Id[];
+  /** This transaction took that revision's transaction back (an undo, or a revert from the lane). */
+  reverts?: number;
+  /** This one put it back. */
+  unreverts?: number;
+  /** What taking it back left alone, because something else wrote there since. At most 50. */
+  skipped?: readonly Skipped[];
+};
 export type SessionEvent = {
   rev: number;
   actor: Actor;
   label: string;
   /** When it was committed, in milliseconds since the epoch. */
   at: number;
+  reverts?: number;
+  unreverts?: number;
+  skipped?: readonly Skipped[];
   changes: readonly Change[];
   /** What was applied, in order: replaying these on the document before gives the document after. */
   ops: readonly ResolvedOp[];
@@ -73,6 +87,14 @@ export interface Session {
    * actor's undo stack. Fails with `stale-rev` if the session no longer remembers that revision.
    */
   restore(actor: Actor, rev: number): TxResult;
+  /**
+   * Takes back one past transaction, whoever made it and whatever came after, as `actor`: what a later
+   * transaction wrote is left alone and listed in `skipped`. It is on the actor's undo stack and off its
+   * author's. Null: the session does not remember that revision, or it has been taken back already.
+   */
+  revert(actor: Actor, rev: number): UndoResult | null;
+  /** The document as that revision left it; null if the session does not remember that far. Changes nothing. */
+  at(rev: number): Doc | null;
   history(): readonly HistoryEntry[];
   subscribe(fn: (e: SessionEvent) => void): () => void;
 }
@@ -81,32 +103,81 @@ const HISTORY = 500;
 const KEYS = 1000;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
-/** How to take one committed change back: its inverse ops, and each node it touched as it left it (null: deleted). */
-type Entry = { label: string; inverse: readonly ResolvedOp[]; wrote: ReadonlyMap<Id, Node | null> };
+/** Who wrote a cell last, and when: `seq` counts the session's commits. */
+type Stamp = { actor: string; seq: number };
+/** A node's cells by name: "node" (that it exists), "place", "name", "p/<prop>". */
+type Stamps = Map<Id, Map<string, Stamp>>;
+/**
+ * One cell an entry wrote: the stamp it left there and the one it replaced. `snap`, on the "node" cell of a
+ * node the entry made (or remade): every stamp on that node as the entry left it.
+ */
+type Wrote = { id: Id; cell: string; wrote?: Stamp; prior?: Stamp; snap?: ReadonlyMap<string, Stamp> };
+/**
+ * How to take one committed change back: its inverse ops and the cells it wrote. `of` is the revision whose
+ * transaction this entry takes back (`stands`) or puts back again.
+ */
+type Entry = {
+  label: string;
+  inverse: readonly ResolvedOp[];
+  cells: ReadonlyMap<string, Wrote>;
+  of?: number;
+  stands: boolean;
+};
 
-const wroteOf = (doc: Doc, changes: readonly Change[]): Map<Id, Node | null> =>
-  new Map(changes.map((c) => [c.id, doc.nodes.get(c.id) ?? null]));
-
-const propOf = (node: Node, prop: string): unknown =>
-  Object.hasOwn(node.props, prop) ? node.props[prop] : null;
+const same = (a: Stamp | undefined, b: Stamp | undefined) => a?.seq === b?.seq;
+const sameAll = (a: ReadonlyMap<string, Stamp> | undefined, b: ReadonlyMap<string, Stamp> | undefined) =>
+  (a?.size ?? 0) === (b?.size ?? 0) && [...(a ?? [])].every(([cell, stamp]) => same(stamp, b?.get(cell)));
+const cellOf = (c: Change | ResolvedOp): string => {
+  const kind = "change" in c ? c.change : c.op;
+  return kind === "set"
+    ? `p/${(c as { prop: string }).prop}`
+    : kind === "renamed" || kind === "rename"
+      ? "name"
+      : kind === "moved" || kind === "move"
+        ? "place"
+        : "node";
+};
+const put = (stamps: Stamps, id: Id, cell: string, stamp: Stamp | undefined) => {
+  const own = stamps.get(id) ?? new Map<string, Stamp>();
+  if (stamp) own.set(cell, stamp);
+  else own.delete(cell);
+  stamps.set(id, own);
+};
+/** Stamps the cells of a commit's changes, and answers with what an entry must remember to take them back. */
+function stampAll(stamps: Stamps, doc: Doc, changes: readonly Change[], stamp: Stamp): Map<string, Wrote> {
+  const cells = new Map<string, Wrote>();
+  for (const c of changes) {
+    const cell = cellOf(c);
+    const key = `${c.id} ${cell}`;
+    const prior = stamps.get(c.id)?.get(cell);
+    if (!cells.has(key)) cells.set(key, { id: c.id, cell, wrote: stamp, ...(prior ? { prior } : {}) });
+    put(stamps, c.id, cell, stamp);
+  }
+  for (const w of cells.values())
+    if (w.cell === "node" && doc.nodes.has(w.id)) w.snap = new Map(stamps.get(w.id));
+  return cells;
+}
 
 /**
- * Compare-and-restore (architecture §4.2): replays an entry's inverse ops, but only where the document still
- * holds what the entry wrote. "Still holds" is judged against `doc` as it is before the replay starts, so
- * several inverse ops on one cell are judged alike.
+ * Compare-and-restore (architecture §4.2): replays an entry's inverse ops, but only on cells that still carry
+ * the stamp the entry left there, so what anyone wrote since is left alone, even if they wrote the same value.
+ * Stamps are judged as they are before the replay starts, so several inverse ops on one cell are judged alike.
+ * Each cell taken back gets the stamp it had before the entry: its earlier writer can still take theirs back.
  */
-function revert(doc: Doc, entry: Entry) {
+function revert(doc: Doc, stamps: Stamps, entry: Entry) {
   const nodes = new Map(doc.nodes);
   const steps: Step[] = [];
   const ops: ResolvedOp[] = [];
   const skipped = new Map<string, Skipped>();
   const notRecreated = new Set<Id>();
+  const taken = new Set<Wrote>();
   const skip = (id: Id, reason: string, prop?: string) =>
     skipped.set(`${id}/${prop ?? ""}`, prop === undefined ? { id, reason } : { id, prop, reason });
+  const ours = (w: Wrote | undefined) => !!w && same(stamps.get(w.id)?.get(w.cell), w.wrote);
 
   for (const op of entry.inverse) {
     const { id } = op;
-    const wrote = entry.wrote.get(id); // null: the entry deleted this node, and an earlier op here recreates it
+    const wrote = entry.cells.get(`${id} ${cellOf(op)}`);
     const now = doc.nodes.get(id);
     if (op.op === "create") {
       if (!nodes.has(op.parent)) {
@@ -115,22 +186,28 @@ function revert(doc: Doc, entry: Entry) {
         notRecreated.add(id);
         continue;
       }
-    } else if (wrote) {
+    } else if (now || !nodes.has(id)) {
+      // (a node an earlier op here has just recreated is as the entry left it: nothing to compare)
       if (!now) {
         if (op.op !== "delete") skip(id, "the node no longer exists", op.op === "set" ? op.prop : undefined);
         continue;
       }
-      if (op.op === "set" && !deepEqual(propOf(now, op.prop), propOf(wrote, op.prop))) {
+      if (op.op === "set" && !ours(wrote)) {
         skip(id, "it has been changed since", op.prop);
         continue;
       }
+      /** A node the entry made is the entry's to delete while every stamp on it is as the entry left it. */
+      const untouched = (node: Id) => {
+        const w = entry.cells.get(`${node} node`);
+        return ours(w) && sameAll(stamps.get(node), w?.snap);
+      };
       const why =
         op.op === "rename"
-          ? now.name !== wrote.name
+          ? !ours(wrote)
             ? "it has been renamed since"
             : undefined
           : op.op === "move"
-            ? now.parent !== wrote.parent || now.order !== wrote.order
+            ? !ours(wrote)
               ? "it has been moved since"
               : !nodes.has(op.parent)
                 ? "its former parent no longer exists"
@@ -138,9 +215,9 @@ function revert(doc: Doc, entry: Entry) {
                   ? "moving it back would put it inside itself"
                   : undefined
             : op.op === "delete"
-              ? !deepEqual(now, wrote)
+              ? !untouched(id)
                 ? "it has been changed since it was created"
-                : kids(nodes, id).length
+                : kids(nodes, id).some((k) => !untouched(k.id))
                   ? "it has children that were added since"
                   : protectedReason(nodes, now)
               : undefined;
@@ -153,16 +230,31 @@ function revert(doc: Doc, entry: Entry) {
     if (!done) continue;
     steps.push(done);
     ops.push(op);
+    for (const c of done.changes) {
+      const w = entry.cells.get(`${c.id} ${cellOf(c)}`);
+      if (w) taken.add(w);
+    }
   }
 
   const next = steps.length ? { ...doc, nodes } : doc;
-  const changes = steps.flatMap((s) => s.changes);
+  for (const w of taken) put(stamps, w.id, w.cell, w.prior);
+  const cells = new Map<string, Wrote>();
+  for (const w of taken)
+    cells.set(`${w.id} ${w.cell}`, {
+      id: w.id,
+      cell: w.cell,
+      ...(w.prior ? { wrote: w.prior } : {}),
+      ...(w.wrote ? { prior: w.wrote } : {}),
+      ...(w.cell === "node" && next.nodes.has(w.id) ? { snap: new Map(stamps.get(w.id)) } : {}),
+    });
   const back: Entry = {
     label: entry.label,
     inverse: steps.toReversed().flatMap((s) => s.inverse),
-    wrote: wroteOf(next, changes),
+    cells,
+    ...(entry.of === undefined ? {} : { of: entry.of }),
+    stands: !entry.stands,
   };
-  return { doc: next, changes, ops, back, skipped: [...skipped.values()] };
+  return { doc: next, changes: steps.flatMap((s) => s.changes), ops, back, skipped: [...skipped.values()] };
 }
 
 export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number } = {}): Session {
@@ -174,7 +266,10 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
   const mint = opts.mint ?? randomId; // applyBatch asks again if an id is taken
   const stacks = new Map<string, { undo: Entry[]; redo: Entry[] }>();
   // `inverse` takes the document from this revision back to the one before
-  const log: (HistoryEntry & { inverse: readonly ResolvedOp[] })[] = [];
+  // `entry`: how to take this revision's transaction back from the lane, while it stands
+  const log: (HistoryEntry & { inverse: readonly ResolvedOp[]; entry?: Entry | undefined })[] = [];
+  const stamps: Stamps = new Map();
+  let seq = 0;
   const results = new Map<string, TxResult>();
   const listeners = new Set<(e: SessionEvent) => void>();
 
@@ -193,24 +288,73 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
     changes: readonly Change[],
     ops: readonly ResolvedOp[],
     inverse: readonly ResolvedOp[],
+    more: Pick<HistoryEntry, "reverts" | "unreverts" | "skipped"> = {},
   ): number => {
     doc = next;
     rev++;
     const at = Date.now();
-    log.push({ rev, actor, label, at, ids: [...new Set(changes.map((c) => c.id))], inverse });
+    log.push({ rev, actor, label, at, ids: [...new Set(changes.map((c) => c.id))], inverse, ...more });
     if (log.length > HISTORY) log.shift();
-    for (const fn of listeners) fn({ rev, actor, label, at, changes, ops });
+    for (const fn of listeners) fn({ rev, actor, label, at, changes, ops, ...more });
     return rev;
+  };
+  /** A change nobody has made before: stamps its cells and gives the actor the entry that takes it back. */
+  const record = (
+    next: Doc,
+    actor: Actor,
+    label: string,
+    changes: readonly Change[],
+    ops: readonly ResolvedOp[],
+    inverse: readonly ResolvedOp[],
+  ): number => {
+    const entry: Entry = {
+      label,
+      inverse,
+      cells: stampAll(stamps, next, changes, { actor: actor.id, seq: ++seq }),
+      stands: true,
+    };
+    const s = stacksOf(actor);
+    s.undo.push(entry);
+    if (s.undo.length > HISTORY) s.undo.shift();
+    s.redo.length = 0;
+    const at = commit(next, actor, label, changes, ops, inverse);
+    entry.of = at;
+    (log.at(-1) as (typeof log)[number]).entry = entry;
+    return at;
+  };
+  /** Takes an entry back (or puts it back) as one commit, and files the entry that reverses that. */
+  const take = (actor: Actor, entry: Entry, label: string, onto: Entry[]): UndoResult => {
+    const r = revert(doc, stamps, entry);
+    onto.push(r.back);
+    const of = log.find((e) => e.rev === entry.of);
+    if (of) of.entry = r.back.stands ? r.back : undefined; // the lane reverts only what stands
+    const at = commit(r.doc, actor, label, r.changes, r.ops, r.back.inverse, {
+      ...(entry.of === undefined ? {} : entry.stands ? { reverts: entry.of } : { unreverts: entry.of }),
+      ...(r.skipped.length ? { skipped: r.skipped.slice(0, 50) } : {}),
+    });
+    return { ok: true, rev: at, applied: true, refs: {}, changes: r.changes, skipped: r.skipped };
   };
   const travel = (actor: Actor, from: "undo" | "redo"): UndoResult | null => {
     const s = stacksOf(actor);
     const entry = s[from].pop();
     if (!entry) return null;
-    const r = revert(doc, entry);
-    s[from === "undo" ? "redo" : "undo"].push(r.back);
     const label = `${from === "undo" ? "Undo" : "Redo"}: ${entry.label}`;
-    const at = commit(r.doc, actor, label, r.changes, r.ops, r.back.inverse);
-    return { ok: true, rev: at, applied: true, refs: {}, changes: r.changes, skipped: r.skipped };
+    return take(actor, entry, label, s[from === "undo" ? "redo" : "undo"]);
+  };
+  /** The node table as revision `to` left it: every later revision's inverse, newest first. Null if not remembered. */
+  const rewind = (to: number) => {
+    const later = log.filter((e) => e.rev > to);
+    if (!Number.isInteger(to) || to < first || to > rev || later.length !== rev - to) return null;
+    const nodes = new Map(doc.nodes);
+    const steps: Step[] = [];
+    const ops: ResolvedOp[] = [];
+    for (const op of later.toReversed().flatMap((e) => e.inverse)) {
+      const done = step(nodes, op);
+      if (!done) continue;
+      steps.push(done);
+      ops.push(op);
+    }
+    return { nodes, steps, ops };
   };
 
   const session: Session = {
@@ -249,11 +393,8 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
       const r = applyBatch(doc, tx.ops, mint);
       if (!r.ok) return r;
       if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes, preview: r.doc };
-      const s = stacksOf(tx.actor);
-      s.undo.push({ label: tx.label, inverse: r.inverse, wrote: wroteOf(r.doc, r.changes) });
-      if (s.undo.length > HISTORY) s.undo.shift();
-      s.redo.length = 0;
-      const at = commit(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse);
+      // a transaction that changes nothing is a revision all the same, as it has been since M0
+      const at = record(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse);
       const result: TxResult = { ok: true, rev: at, applied: true, refs: r.refs, changes: r.changes };
       if (key !== undefined) {
         results.set(key, result);
@@ -264,38 +405,37 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
     undo: (actor) => travel(actor, "undo"),
     redo: (actor) => travel(actor, "redo"),
     restore(actor, to) {
-      const later = log.filter((e) => e.rev > to);
-      if (!Number.isInteger(to) || to < first || to > rev || later.length !== rev - to) {
+      const back = rewind(to);
+      if (!back) {
         const message = `revision ${to} is not one of the last ${log.length} this session remembers (${rev - log.length} to ${rev})`;
         return { ok: false, problems: [{ opIndex: -1, code: "stale-rev", path: "rev", message }] };
       }
-      // every later revision's inverse, newest first: each starts from exactly the document it was made on
-      const nodes = new Map(doc.nodes);
-      const steps: Step[] = [];
-      const ops: ResolvedOp[] = [];
-      for (const op of later.toReversed().flatMap((e) => e.inverse)) {
-        const done = step(nodes, op);
-        if (!done) continue;
-        steps.push(done);
-        ops.push(op);
-      }
+      const { nodes, steps, ops } = back;
       if (!steps.length) return { ok: true, rev, applied: false, refs: {}, changes: [] };
-      const next = { ...doc, nodes };
       const changes = steps.flatMap((s) => s.changes);
       const inverse = steps.toReversed().flatMap((s) => s.inverse);
-      const label = `Restore revision ${to}`;
-      const s = stacksOf(actor);
-      s.undo.push({ label, inverse, wrote: wroteOf(next, changes) });
-      s.redo.length = 0;
-      return {
-        ok: true,
-        rev: commit(next, actor, label, changes, ops, inverse),
-        applied: true,
-        refs: {},
-        changes,
-      };
+      const at = record({ ...doc, nodes }, actor, `Restore revision ${to}`, changes, ops, inverse);
+      return { ok: true, rev: at, applied: true, refs: {}, changes };
     },
-    history: () => log.map(({ inverse: _, ...entry }) => entry),
+    revert(actor, target) {
+      const found = log.find((e) => e.rev === target);
+      const entry = found?.entry;
+      if (!found || !entry) return null;
+      for (const s of stacks.values()) {
+        s.undo = s.undo.filter((e) => e !== entry);
+        s.redo = s.redo.filter((e) => e !== entry);
+      }
+      const mine = stacksOf(actor);
+      mine.redo.length = 0;
+      const label = `Revert: ${found.label}`;
+      const r = take(actor, { ...entry, label }, label, mine.undo);
+      return r;
+    },
+    at(to) {
+      const back = rewind(to);
+      return back && (back.steps.length ? { ...doc, nodes: back.nodes } : doc);
+    },
+    history: () => log.map(({ inverse: _, entry: __, ...entry }) => entry),
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

@@ -1,5 +1,5 @@
 import * as fc from "fast-check";
-import { applyResolved, deepEqual } from "../src/apply.ts";
+import { applyResolved } from "../src/apply.ts";
 import { parse, serialize } from "../src/codec.ts";
 import { openSession } from "../src/session.ts";
 import type { Doc, Id } from "../src/types.ts";
@@ -52,15 +52,10 @@ test("undo by one actor never changes a cell the other wrote later", () =>
     fc.property(fc.array(arbIntent, { maxLength: 30 }), (intents) => {
       const s = openSession(base());
       const lastWriter = new Map<string, 0 | 1>(); // "id/prop" -> actor
-      let botLeft = s.doc; // the document as bot's last transaction left it, and the nodes it touched
-      let botTouched = new Set<Id>();
       for (const it of intents) {
         const r = s.apply(tx(actors[it.actor]!, toOps(s.doc, it)));
         if (!r.ok) continue;
         for (const c of r.changes) if (c.change === "set") lastWriter.set(`${c.id}/${c.prop}`, it.actor);
-        if (it.actor !== 1) continue;
-        botLeft = s.doc;
-        botTouched = new Set(r.changes.map((c) => c.id));
       }
       const before = s.doc;
       s.undo(bot);
@@ -69,9 +64,6 @@ test("undo by one actor never changes a cell the other wrote later", () =>
         const [id, prop] = cell.split("/") as [Id, string];
         const value = before.nodes.get(id)?.props[prop];
         if (who !== 0 || !before.nodes.has(id)) continue;
-        // Undo compares values, so a cell that was written back to exactly what bot's transaction left
-        // (A, then B, then A again) cannot be told from an untouched one. See Deviations in the M0 plan.
-        if (botTouched.has(id) && deepEqual(value, botLeft.nodes.get(id)?.props[prop])) continue;
         expect(s.doc.nodes.get(id)?.props[prop]).toEqual(value);
       }
     }),
@@ -143,5 +135,54 @@ test("restore returns the document to any earlier revision, and undo takes the r
         }
       },
     ),
+    { numRuns: 200 },
+  ));
+
+test("at(rev) is the document that revision left, for every revision the session has", () =>
+  fc.assert(
+    fc.property(
+      fc.array(fc.tuple(arbIntent, fc.constantFrom("apply", "apply", "undo", "redo", "revert")), {
+        maxLength: 30,
+      }),
+      (steps) => {
+        const s = openSession(base());
+        const at = [serialize(s.doc)];
+        s.subscribe((e) => {
+          at[e.rev] = serialize(s.doc);
+        });
+        for (const [it, what] of steps) {
+          const actor = actors[it.actor]!;
+          if (what === "apply") s.apply(tx(actor, toOps(s.doc, it)));
+          else if (what === "revert") s.revert(actor, s.rev ? (it.a % s.rev) + 1 : 1);
+          else s[what as "undo" | "redo"](actor);
+          expectValid(s.doc);
+        }
+        for (let rev = 0; rev <= s.rev; rev++) expect(serialize(s.at(rev)!)).toBe(at[rev]);
+      },
+    ),
+    { numRuns: 200 },
+  ));
+
+test("reverting any transaction never changes a cell someone wrote after it", () =>
+  fc.assert(
+    fc.property(fc.array(arbIntent, { minLength: 1, maxLength: 30 }), fc.nat(), (intents, pick) => {
+      const s = openSession(base());
+      const wroteAt = new Map<string, number>(); // "id/prop" -> the revision that set it last
+      for (const it of intents) {
+        const r = s.apply(tx(actors[it.actor]!, toOps(s.doc, it)));
+        if (r.ok && r.applied)
+          for (const c of r.changes) if (c.change === "set") wroteAt.set(`${c.id}/${c.prop}`, r.rev);
+      }
+      if (!s.rev) return;
+      const target = (pick % s.rev) + 1;
+      const before = s.doc;
+      s.revert(me, target);
+      expectValid(s.doc);
+      for (const [cell, rev] of wroteAt) {
+        const [id, prop] = cell.split("/") as [Id, string];
+        if (rev <= target || !before.nodes.has(id) || !s.doc.nodes.has(id)) continue;
+        expect(s.doc.nodes.get(id)?.props[prop]).toEqual(before.nodes.get(id)?.props[prop]);
+      }
+    }),
     { numRuns: 200 },
   ));

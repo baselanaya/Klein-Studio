@@ -24,6 +24,9 @@ export const txOf = (e: SessionEvent): ReplicaMessage => ({
   label: e.label,
   at: e.at,
   ids: [...new Set(e.changes.map((c) => c.id))],
+  ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
+  ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
+  ...(e.skipped ? { skipped: e.skipped } : {}),
   ops: e.ops,
 });
 

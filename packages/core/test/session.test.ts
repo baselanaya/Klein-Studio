@@ -223,13 +223,90 @@ test("subscribers get one event per commit and none for dry runs or failures", (
   expect(s.history()[0]!.at).toBeTypeOf("number");
 });
 
-test("undo compares values: a cell written back to what the transaction wrote counts as untouched", () => {
+test("another actor's A→B→A is not undone over: stamps, not values, decide", () => {
   const s = openSession(base());
   s.apply(tx(bot, [setX(5)]));
   s.apply(tx(me, [setX(7)]));
   s.apply(tx(me, [setX(5)]));
+  expect(s.undo(bot)!.skipped).toEqual([{ id: "n_card", prop: "x", reason: expect.any(String) }]);
+  expect(props(s, "n_card")).toEqual({ x: 5 });
+});
+
+test("a write that was itself undone no longer stands in the way", () => {
+  const s = openSession(base());
+  s.apply(tx(bot, [setX(5)]));
+  s.apply(tx(me, [setX(7)]));
+  s.undo(me);
   expect(s.undo(bot)!.skipped).toEqual([]);
   expect(props(s, "n_card")).toEqual({});
+});
+
+test("create, set, undo, undo deletes the layer", () => {
+  const s = openSession(base());
+  const c = s.apply(tx(me, [{ op: "create", ref: "$r", kind: "rect", at: { parent: id("p1") } }]));
+  if (!c.ok) throw new Error("create failed");
+  s.apply(tx(me, [{ op: "set", id: c.refs.$r!, props: { x: 3 } }]));
+  expect(s.undo(me)!.skipped).toEqual([]);
+  expect(s.undo(me)!.skipped).toEqual([]);
+  expect(s.doc.nodes.has(c.refs.$r!)).toBe(false);
+  s.redo(me);
+  s.redo(me);
+  expect(props(s, c.refs.$r!)).toEqual({ x: 3 });
+});
+
+describe("revert: one past transaction, out of order", () => {
+  test("takes back that transaction's effects and nothing a later edit wrote, and says what was kept", () => {
+    const s = openSession(base());
+    const a = s.apply(tx(bot, [{ op: "set", id: id("n_card"), props: { x: 1, y: 2 } }]));
+    s.apply(tx(bot, [{ op: "set", id: id("n_card"), props: { radius: 9 } }]));
+    s.apply(tx(me, [{ op: "set", id: id("n_card"), props: { y: 3 } }]));
+    if (!a.ok) throw new Error("apply failed");
+    const r = s.revert(me, a.rev)!;
+    expect(r.skipped).toEqual([{ id: "n_card", prop: "y", reason: expect.any(String) }]);
+    expect(props(s, "n_card")).toEqual({ radius: 9, y: 3 });
+    expect(s.history().at(-1)).toMatchObject({
+      actor: me,
+      label: "Revert: t",
+      reverts: a.rev,
+      skipped: [{ id: "n_card", prop: "y" }],
+    });
+  });
+
+  test("is the reverter's to undo, and no longer the author's", () => {
+    const s = openSession(base());
+    const a = s.apply(tx(bot, [setX(5)]));
+    if (!a.ok) throw new Error("apply failed");
+    s.revert(me, a.rev);
+    expect(s.undo(bot)).toBeNull();
+    expect(props(s, "n_card")).toEqual({});
+    s.undo(me);
+    expect(props(s, "n_card")).toEqual({ x: 5 });
+    expect(s.history().at(-1)).toMatchObject({ unreverts: a.rev });
+    s.redo(me);
+    expect(s.history().at(-1)).toMatchObject({ reverts: a.rev });
+  });
+
+  test("a revision the session does not remember, or one already reverted, is null", () => {
+    const s = openSession(base());
+    const a = s.apply(tx(bot, [setX(5)]));
+    if (!a.ok) throw new Error("apply failed");
+    expect(s.revert(me, 99)).toBeNull();
+    expect(s.revert(me, a.rev)).not.toBeNull();
+    expect(s.revert(me, a.rev)).toBeNull();
+  });
+});
+
+test("at(rev) is the document as it was, and changes nothing", () => {
+  const s = openSession(base());
+  const start = serialize(s.doc);
+  s.apply(tx(bot, [setX(5)]));
+  const one = serialize(s.doc);
+  s.apply(tx(me, [{ op: "delete", id: id("n_card") }]));
+  expect(serialize(s.at(0)!)).toBe(start);
+  expect(serialize(s.at(1)!)).toBe(one);
+  expect(s.at(2)).toBe(s.doc);
+  expect(s.at(3)).toBeNull();
+  expect(s.rev).toBe(2);
 });
 
 test("restore: the current revision is a no-op, an unknown one is stale-rev", () => {
