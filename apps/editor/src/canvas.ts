@@ -41,6 +41,7 @@ import {
   selectionQuad,
   snapAngle,
 } from "./manip.ts";
+import { type Distance, distances, type Guide, snapMove, snapPoint } from "./snap.ts";
 import type { Store } from "./store.ts";
 import { createTextEdit } from "./text-edit.ts";
 import { themeNow } from "./theme.ts";
@@ -97,6 +98,8 @@ export type Probe = {
   caret: { x: number; y: number; h: number } | null;
   /** The snap guides drawn in the last frame, in page units. */
   guides: { axis: "x" | "y"; at: number }[];
+  /** The gaps read out in the last frame (Alt held), in page units. */
+  distances: number[];
   view: View;
   /** Where a layer is on screen, in CSS pixels from the canvas's top left. */
   screenRect(id: string): Rect | undefined;
@@ -179,6 +182,7 @@ export function createCanvas(
     previews: [],
     caret: null,
     guides: [],
+    distances: [],
     get view() {
       return view;
     },
@@ -519,6 +523,43 @@ export function createCanvas(
       );
       canvas.drawParagraph(p, x + 4, y);
     }
+    // what the drag snapped to: a line through everything that lines up, with a tick where it ends
+    probe.guides = drag ? guides.map((g) => ({ axis: g.axis, at: g.at })) : [];
+    const crisp = (v: number) => Math.round(v) + 0.5; // a 1px line between two pixels is a 2px smear
+    if (drag && stroke) {
+      stroke.setColor(color(c.guideSnap));
+      stroke.setStrokeWidth(M.guideWidth);
+      const t = M.guideTick / 2;
+      for (const g of guides) {
+        const a = toScreen(g.axis === "x" ? { x: g.at, y: g.from } : { x: g.from, y: g.at });
+        const b = toScreen(g.axis === "x" ? { x: g.at, y: g.to } : { x: g.to, y: g.at });
+        canvas.drawLine(crisp(a.x), crisp(a.y), crisp(b.x), crisp(b.y), stroke);
+        for (const q of [a, b])
+          if (g.axis === "x") canvas.drawLine(crisp(q.x) - t, crisp(q.y), crisp(q.x) + t, crisp(q.y), stroke);
+          else canvas.drawLine(crisp(q.x), crisp(q.y) - t, crisp(q.x), crisp(q.y) + t, stroke);
+      }
+    }
+    // Alt: the gaps around the selection, to what faces it or to the frame it is in
+    const gaps: Distance[] = alt && picked.length && drag?.mode !== "resize" ? gapsOf(picked) : [];
+    probe.distances = gaps.map((g) => g.value);
+    if (stroke)
+      for (const g of gaps) {
+        const a = toScreen(g.axis === "x" ? { x: g.from, y: g.at } : { x: g.at, y: g.from });
+        const b = toScreen(g.axis === "x" ? { x: g.to, y: g.at } : { x: g.at, y: g.to });
+        stroke.setColor(color(c.guideSnap));
+        stroke.setStrokeWidth(M.guideWidth);
+        canvas.drawLine(crisp(a.x), crisp(a.y), crisp(b.x), crisp(b.y), stroke);
+        const p = label(String(Math.round(g.value * 100) / 100), c.measureText, 400, "Commit Mono");
+        const w = p.getLongestLine() + 8;
+        const x = (a.x + b.x) / 2 - w / 2;
+        const y = (a.y + b.y) / 2 - M.measureLabelHeight / 2;
+        fill.setColor(color(c.measureFill));
+        canvas.drawRRect(
+          ck.RRectXY(ck.XYWHRect(x, y, w, M.measureLabelHeight), M.measureLabelRadius, M.measureLabelRadius),
+          fill,
+        );
+        canvas.drawParagraph(p, x + 4, y);
+      }
     if (drag?.mode === "draw" && drag.moved && stroke) {
       // the outline of what is being drawn; the layer itself is already there, as a preview
       const [a, b] = [toScreen(drag.start), toScreen(drag.now)];
@@ -747,7 +788,15 @@ export function createCanvas(
     narrow: Id | null;
     /** Selecting text: the end of the selection that stays put. */
     anchor: number;
+    /** Ctrl is held: nothing snaps. */
+    free: boolean;
+    /** What this drag may snap to, found when it first moves. */
+    targets: Rect[] | null;
   } | null = null;
+  /** The snap lines of the drag as it stands. */
+  let guides: Guide[] = [];
+  /** Alt is held: gaps are read out. */
+  let alt = false;
   let space = false;
 
   const KIND_NAMES: Record<CreateKind, string> = {
@@ -858,6 +907,8 @@ export function createCanvas(
       keep: [],
       narrow: null,
       anchor: 0,
+      free: e.ctrlKey || e.metaKey,
+      targets: null,
     };
     // looking back at an earlier revision: the view moves, the document does not
     if (e.button === 1 || space || state.tool === "hand" || state.peek) {
@@ -979,6 +1030,7 @@ export function createCanvas(
       return textEdit.setRange(drag.anchor, textAt(q, true) ?? drag.anchor);
     }
     drag.shift = e.shiftKey;
+    drag.free = e.ctrlKey || e.metaKey;
     if (drag.mode === "marquee") {
       marquee = { x0: drag.x, y0: drag.y, x1: s.x, y1: s.y };
       const found = inMarquee();
@@ -1001,13 +1053,36 @@ export function createCanvas(
     const name = nameOf(d.items);
     let ops: Op[];
     let label: string;
+    guides = [];
+    const near = SNAP / view.zoom;
+    if (!d.free) d.targets ??= snapTargets(d.items);
+    const targets = d.free ? [] : (d.targets ?? []);
+    const straight = d.items.every((i) => i.rotation === 0);
     if (d.mode === "move") {
-      if (d.shift && Math.abs(dx) > Math.abs(dy))
-        dy = 0; // along one axis
-      else if (d.shift) dx = 0;
+      const lock = !d.shift ? null : Math.abs(dx) > Math.abs(dy) ? "y" : "x"; // Shift: along one axis
+      if (lock === "y") dy = 0;
+      else if (lock === "x") dx = 0;
+      if (d.items.length) {
+        const box = union(d.items.map((i) => i.rect));
+        const s = snapMove({ ...box, x: box.x + dx, y: box.y + dy }, targets, near);
+        if (lock !== "x") dx += s.dx;
+        if (lock !== "y") dy += s.dy;
+        guides = s.guides.filter((g) => g.axis !== lock);
+      }
       ops = moveOps(d.items, dx, dy);
       label = `Move ${name}`;
     } else if (d.mode === "resize") {
+      if (straight && !d.shift && d.items.length) {
+        // the side or corner being dragged, where the pointer has taken it
+        const box = union(d.items.map((i) => i.rect));
+        const hx = d.handle.includes("w") ? -1 : d.handle.includes("e") ? 1 : 0;
+        const hy = d.handle.startsWith("n") ? -1 : d.handle.startsWith("s") ? 1 : 0;
+        const at = { x: (hx < 0 ? box.x : box.x + box.w) + dx, y: (hy < 0 ? box.y : box.y + box.h) + dy };
+        const s = snapPoint(at, targets, near, { x: hx !== 0, y: hy !== 0 });
+        dx += s.x - at.x;
+        dy += s.y - at.y;
+        guides = s.guides;
+      }
       ops = resizeOps(d.items, d.handle, dx, dy, d.shift);
       label = `Resize ${name}`;
     } else if (d.mode === "rotate") {
@@ -1026,6 +1101,11 @@ export function createCanvas(
       label = `Rotate ${name}`;
     } else if (d.mode === "draw") {
       let to = whole(d.now);
+      if (!d.shift) {
+        const s = snapPoint(to, targets, near);
+        to = { x: s.x, y: s.y };
+        guides = s.guides;
+      }
       if (d.shift && d.kind !== "line") {
         // a square or a circle
         const side = Math.max(Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y));
@@ -1142,8 +1222,61 @@ export function createCanvas(
     if (at !== null) textEdit.setRange(at, at);
   };
 
+  /**
+   * What a drag of these layers may snap to: the layers beside them, the frames around them and the page's own
+   * layers, where they are on screen. Not the whole page: on a big one that is thousands of lines for nothing.
+   */
+  const snapTargets = (items: readonly Item[]): Rect[] => {
+    const d = doc;
+    if (!d || !page) return [];
+    const moving = new Set(items.map((i) => i.id));
+    const parents = new Set<Id>([page]);
+    const around = new Set<Id>();
+    for (const it of items) {
+      const parent = d.nodes.get(it.id)?.parent;
+      if (parent) parents.add(parent); // its children are beside the moved layer
+      for (let id = parent; id && id !== page; id = d.nodes.get(id)?.parent) around.add(id);
+    }
+    const within = (id: Id) => {
+      for (let p = d.nodes.get(id)?.parent; p; p = d.nodes.get(p)?.parent) if (moving.has(p)) return true;
+      return false;
+    };
+    return layersInView()
+      .filter((l) => {
+        const parent = d.nodes.get(l.source)?.parent;
+        return (
+          !moving.has(l.source) &&
+          !within(l.source) &&
+          (around.has(l.source) || (!!parent && parents.has(parent)))
+        );
+      })
+      .map((l) => l.rect);
+  };
+  /** The gaps around the selected layers: to what faces them among their neighbours, or to their frame. */
+  const gapsOf = (items: readonly Item[]): Distance[] => {
+    const d = doc;
+    const first = items[0];
+    if (!d || !first) return [];
+    const parent = d.nodes.get(first.id)?.parent;
+    const chosen = new Set(items.map((i) => i.id));
+    const beside = parent
+      ? childrenOf(d, parent).flatMap((n) => (chosen.has(n.id) ? [] : (rectOf(n.id) ?? [])))
+      : [];
+    return distances(
+      union(items.map((i) => i.rect)),
+      beside,
+      (parent && layerById.get(parent)?.rect) || undefined,
+    );
+  };
+  /** A key let go somewhere else is never heard here: Alt does not stay held. */
+  const onBlur = () => {
+    if (alt) invalidate();
+    alt = false;
+  };
+
   const cancelDrag = () => {
     drag?.gesture?.cancel();
+    guides = [];
     drag = null;
     marquee = null;
     el.style.cursor = "";
@@ -1177,6 +1310,7 @@ export function createCanvas(
     const d = drag;
     if (!d) return;
     drag = null;
+    guides = [];
     el.style.cursor = "";
     if (d.mode === "pan") {
       // carry the release velocity, decaying like a scroll; not under reduced motion
@@ -1251,6 +1385,8 @@ export function createCanvas(
     for (const file of e.dataTransfer?.files ?? []) if (file.type.startsWith("image/")) placeImage(file, e);
   };
 
+  /** How near, in screen pixels, a dragged edge must come to another to land on it. */
+  const SNAP = 6;
   const ARROWS: Record<string, readonly [number, number]> = {
     ArrowLeft: [-1, 0],
     ArrowRight: [1, 0],
@@ -1260,6 +1396,11 @@ export function createCanvas(
   /** The keyboard's way to everything the pointer does here (the table in docs/plans/m4, Task 9). */
   const onKey = (e: KeyboardEvent) => {
     if (e.key === " ") space = e.type === "keydown";
+    if (e.key === "Alt") {
+      alt = e.type === "keydown";
+      e.preventDefault(); // or the browser's menu takes the focus on some platforms
+      return invalidate();
+    }
     if (e.type !== "keydown") return;
     const state = store.get();
     const d = doc;
@@ -1343,6 +1484,7 @@ export function createCanvas(
   el.addEventListener("dragover", onDragOver);
   el.addEventListener("drop", onDrop);
   el.addEventListener("keydown", onKey);
+  el.addEventListener("blur", onBlur);
   el.addEventListener("keyup", onKey);
   const observer = new ResizeObserver(resize);
   observer.observe(el);
@@ -1435,6 +1577,7 @@ export function createCanvas(
       el.removeEventListener("lostpointercapture", onCancel);
       el.removeEventListener("pointerleave", onLeave);
       el.removeEventListener("mousedown", onMouseDown);
+      el.removeEventListener("blur", onBlur);
       el.removeEventListener("dblclick", onDouble);
       textEdit.destroy();
       words?.paragraph.delete();

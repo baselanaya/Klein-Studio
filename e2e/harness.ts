@@ -102,6 +102,7 @@ export type Probe = {
   previews: number[];
   caret: { x: number; y: number; h: number } | null;
   guides: { axis: "x" | "y"; at: number }[];
+  distances: number[];
   view: { x: number; y: number; zoom: number };
   screenRect(id: string): { x: number; y: number; w: number; h: number } | undefined;
 };
