@@ -1,5 +1,16 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -96,10 +107,29 @@ test("apply writes the file and the diff touches only new lines", () => {
   expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
 });
 
-test("apply goes through a running daemon, so revisions keep counting", async () => {
+const startDaemon = async () => {
   daemon = spawn(process.execPath, [cliPath, "daemon"], { cwd: dir, env: env(), stdio: "ignore" });
   for (let i = 0; i < 200 && !existsSync(join(runtime, "daemon.json")); i++)
     await new Promise((r) => setTimeout(r, 25));
+};
+
+test("apply on a link to a document edits the document it points at and makes no other file", async () => {
+  mkdirSync(join(dir, "elsewhere"));
+  renameSync(join(dir, "hello.klein"), join(dir, "elsewhere", "b.klein"));
+  symlinkSync(join(dir, "elsewhere", "b.klein"), join(dir, "a.klein"));
+  const before = read("elsewhere/b.klein").split("\n").length;
+  for (const withDaemon of [false, true]) {
+    if (withDaemon) await startDaemon();
+    const r = run(["apply", "a.klein", "tx-add-card.json"]);
+    expect([withDaemon, r.status, r.stderr]).toEqual([withDaemon, 0, ""]);
+    expect(readdirSync(join(dir, "elsewhere"))).toEqual(["b.klein"]);
+  }
+  expect(read("elsewhere/b.klein").split("\n").length).toBe(before + 4);
+  expect(read("a.klein")).toBe(read("elsewhere/b.klein")); // still the link
+});
+
+test("apply goes through a running daemon, so revisions keep counting", async () => {
+  await startDaemon();
   const lines = read("hello.klein").split("\n").length;
   const first = run(["apply", "hello.klein", "tx-add-card.json"]);
   expect([first.status, first.stderr]).toEqual([0, ""]);

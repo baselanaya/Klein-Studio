@@ -80,18 +80,18 @@ function nodeIn(doc: Doc, id: string): Id {
 const CLI_NAME = "klein-cli";
 
 /**
- * A connection to the daemon that is already running, for a command on one file: null if there is none, or if
+ * A connection to the daemon that is already running, for a command on the file at a real path: null if there is none, or if
  * it will not serve the file's folder (the home directory, say). The caller then works on the file itself,
  * which a daemon notices as an external change.
  */
-async function runningDaemon(file: string): Promise<DaemonClient | null> {
+async function runningDaemon(real: string): Promise<DaemonClient | null> {
   try {
     if (!readDiscovery(runtimeDir())) return null;
     return await connectDaemon({
       runtimeDir: runtimeDir(),
       version: pkg.version,
       name: CLI_NAME,
-      roots: [dirname(realpathSync(file))],
+      roots: [dirname(real)],
       spawn() {
         throw new Error("gone");
       },
@@ -249,9 +249,11 @@ async function main(argv: string[]): Promise<void> {
     const label = tx.label ?? "klein apply";
     const dryRun = values["dry-run"] ?? false;
     // the daemon is the only writer of a file it has open (architecture §7), so go through it if it is there
-    const live = await runningDaemon(file);
+    // resolved once: the folder and the name must be those of the same file, also when `file` is a link
+    const real = realpathSync(file);
+    const live = await runningDaemon(real);
     if (live) {
-      const args = { doc: basename(file), label, ops: tx.ops, dry_run: dryRun };
+      const args = { doc: basename(real), label, ops: tx.ops, dry_run: dryRun };
       const r = (await live.call("klein_apply", args).finally(() => live.close())) as
         | ToolResult
         | { problems: ToolProblem[] };
@@ -264,11 +266,11 @@ async function main(argv: string[]): Promise<void> {
       console.log(JSON.stringify({ ok: true, rev, applied, refs }));
       return;
     }
-    const session = openSession(load(file));
+    const session = openSession(load(real));
     const result = session.apply({ actor: { kind: "user", id: "cli" }, label, ops: tx.ops }, { dryRun });
     console.log(JSON.stringify(result));
     if (!result.ok) throw new Failure(1, problemsText(result.problems));
-    if (result.applied) saveFile(file, serialize(session.doc));
+    if (result.applied) saveFile(real, serialize(session.doc)); // through a link, not over it
   }
 }
 
