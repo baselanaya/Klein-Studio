@@ -55,6 +55,9 @@ const KINDS: Record<Kind, string> = {
   group: "Group",
   scene: "Scene",
   block: "Block",
+  stage: "Stage",
+  camera: "Camera",
+  device: "Device",
 };
 /** The buttons that line layers up, in the order they are read: across, then down, then spacing. */
 const ARRANGE: readonly (readonly [string, LucideIcon])[] = [

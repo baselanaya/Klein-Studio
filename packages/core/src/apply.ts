@@ -4,6 +4,7 @@ import { limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
 import { blockIssues } from "./motion.ts";
 import { orderBetween } from "./order.ts";
 import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
+import { screenIssues } from "./stage.ts";
 import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
 
 /** Where a node goes. `after: null` is first, `before: null` or neither is last; `after` wins if both are given. */
@@ -186,6 +187,9 @@ export function applyResolved(doc: Doc, ops: readonly ResolvedOp[]): Doc {
  * Validates and applies a batch. All ops are checked, so every problem is reported; if there is any, nothing is
  * applied. `mint` must return a new id on each call.
  */
+/** Kinds whose references are checked once the whole batch has run. */
+const checked = (kind: Kind) => kind === "block" || kind === "device";
+
 export function applyBatch(
   doc: Doc,
   ops: readonly Op[],
@@ -206,7 +210,7 @@ export function applyBatch(
   const problems: Problem[] = [];
   const forward: ResolvedOp[] = [];
   const steps: Step[] = [];
-  /** The blocks this batch wrote or moved, and the op that did it last: checked whole once every op has run. */
+  /** The blocks and devices this batch wrote or moved, and the op that did it last: checked whole once every op has run. */
   const blocks = new Map<Id, number>();
 
   for (const [opIndex, op] of ops.entries()) {
@@ -281,11 +285,12 @@ export function applyBatch(
         );
     };
     const failed = () => problems.length > start || dependsOnFailure;
-    /** A block's `target` may name a node made earlier in the batch. */
+    /** A block's `target` and a device's `screen` may name a node made earlier in the batch. */
     const pointed = (kind: Kind, values: Record<string, unknown> = {}) => {
-      const { target } = values;
-      if (kind !== "block" || typeof target !== "string" || !target.startsWith("$")) return values;
-      return { ...values, target: resolve(target, "props.target")?.id ?? target };
+      const key = kind === "block" ? "target" : kind === "device" ? "screen" : undefined;
+      const name = key && values[key];
+      if (!key || typeof name !== "string" || !name.startsWith("$")) return values;
+      return { ...values, [key]: resolve(name, `props.${key}`)?.id ?? name };
     };
     const run = (resolved: ResolvedOp) => {
       const done = step(nodes, resolved);
@@ -327,7 +332,7 @@ export function applyBatch(
       if (op.ref !== undefined) refs.set(op.ref, id);
       if (op.op === "create") {
         const set = Object.entries(given).filter(([, value]) => value !== null);
-        if (kind === "block") blocks.set(id, opIndex);
+        if (checked(kind)) blocks.set(id, opIndex);
         run({
           op: "create",
           id,
@@ -342,7 +347,7 @@ export function applyBatch(
       const twins = new Map<Id, Id>([[(source as Node).id, id]]);
       const todo = inside.list;
       const { name, props } = source as Node;
-      if (kind === "block") blocks.set(id, opIndex);
+      if (checked(kind)) blocks.set(id, opIndex);
       run({ op: "create", id, kind, name, parent: parent.id, order, props: { ...props } });
       // every twin has its id before any is made: a copied block points at the copy of its target
       const taken = new Set<Id>([id]);
@@ -354,7 +359,7 @@ export function applyBatch(
       }
       for (const n of todo) {
         const twin = twins.get(n.id) as Id;
-        if (n.kind === "block") blocks.set(twin, opIndex);
+        if (checked(n.kind)) blocks.set(twin, opIndex);
         const target = n.kind === "block" ? twins.get(n.props.target as Id) : undefined;
         run({
           op: "create",
@@ -372,7 +377,7 @@ export function applyBatch(
       const given = node ? pointed(node.kind, op.props) : {};
       if (node) checkProps(node.kind, given);
       if (!node || failed()) continue;
-      if (node.kind === "block") blocks.set(node.id, opIndex);
+      if (checked(node.kind)) blocks.set(node.id, opIndex);
       if (op.name !== undefined) run({ op: "rename", id: node.id, name: op.name });
       for (const [prop, value] of Object.entries(given)) run({ op: "set", id: node.id, prop, value });
     } else if (op.op === "move") {
@@ -387,7 +392,7 @@ export function applyBatch(
       else room(parent, 0, below(nodes, node.id).height);
       const order = failed() ? undefined : place(parent, op.at);
       if (order !== undefined && !failed()) {
-        if (node.kind === "block") blocks.set(node.id, opIndex);
+        if (checked(node.kind)) blocks.set(node.id, opIndex);
         run({ op: "move", id: node.id, parent: parent.id, order });
       }
     } else {
@@ -409,7 +414,9 @@ export function applyBatch(
 
   for (const [id, opIndex] of blocks) {
     const block = nodes.get(id);
-    for (const issue of block ? blockIssues(nodes, block) : [])
+    const issues =
+      block?.kind === "block" ? blockIssues(nodes, block) : block ? screenIssues(nodes, block) : [];
+    for (const issue of issues)
       problems.push({
         opIndex,
         code: "bad-value",

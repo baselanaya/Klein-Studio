@@ -1,7 +1,16 @@
 import { childrenOf } from "./index-derived.ts";
 import { layout, textRun } from "./layout.ts";
 import { sampleScene } from "./motion.ts";
-import type { Clip, Env, Mat2D, Rect, ResolvedLayer, ResolvedScene } from "./scene.ts";
+import type {
+  Clip,
+  Env,
+  Mat2D,
+  Rect,
+  ResolvedDevice,
+  ResolvedLayer,
+  ResolvedScene,
+  ResolvedStage,
+} from "./scene.ts";
 import { DEFAULTS, type Paint, propsOf } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
@@ -144,9 +153,72 @@ export function evaluate(
       duration: p.duration,
       fps: p.fps,
       background: rgba(p.background),
-      stage: null,
+      stage: stageOf(source, doc, root.id, t, env),
       layers,
     };
   }
   return { size, t, duration: 0, fps: 0, background: "#00000000", stage: null, layers };
+}
+
+/** A frame on a page shows the same at every time: one evaluation per document, env and frame. */
+const screens = new WeakMap<Env, WeakMap<Doc, Map<Id, ResolvedScene | null>>>();
+function screenOf(source: Doc, frame: unknown, t: number, env: Env): ResolvedScene | null {
+  const node = typeof frame === "string" ? source.nodes.get(frame as Id) : undefined;
+  if (node?.kind !== "frame") return null;
+  let inScene = false;
+  for (let n: Node | undefined = node; n; n = n.parent ? source.nodes.get(n.parent) : undefined)
+    if (n.kind === "scene") inScene = true;
+  const draw = () => {
+    try {
+      return evaluate(source, node.id, t, env);
+    } catch {
+      return null; // hidden
+    }
+  };
+  if (inScene) return draw(); // it moves with the scene's time
+  const byDoc = screens.get(env) ?? new WeakMap<Doc, Map<Id, ResolvedScene | null>>();
+  screens.set(env, byDoc);
+  const byId = byDoc.get(source) ?? new Map<Id, ResolvedScene | null>();
+  byDoc.set(source, byId);
+  if (!byId.has(node.id)) byId.set(node.id, draw());
+  return byId.get(node.id) ?? null;
+}
+
+/** The scene's stage at `t`, from the sampled document; screens come from the document as it is. */
+function stageOf(source: Doc, sampled: Doc, scene: Id, t: number, env: Env): ResolvedStage | null {
+  const stage = childrenOf(sampled, scene).find((n) => n.kind === "stage");
+  if (!stage) return null;
+  const kids = childrenOf(sampled, stage.id);
+  // biome-ignore lint/suspicious/noExplicitAny: the values were checked against PROPS when they were written
+  const read = (n: Node | undefined, kind: "stage" | "camera" | "device"): any => ({
+    ...DEFAULTS[kind],
+    ...n?.props,
+  });
+  const s = read(stage, "stage");
+  const c = read(
+    kids.find((n) => n.kind === "camera"),
+    "camera",
+  );
+  const devices: ResolvedDevice[] = kids
+    .filter((n) => n.kind === "device")
+    .map((n) => {
+      const d = read(n, "device");
+      return {
+        addr: n.id,
+        model: d.model,
+        ...(d.asset ? { asset: d.asset } : {}),
+        finish: d.finish,
+        position: d.position,
+        rotation: d.rotation,
+        screen: screenOf(source, d.screen, t, env),
+      };
+    });
+  return {
+    environment: s.environment,
+    floor: s.floor,
+    shadow: s.shadow,
+    bloom: s.bloom,
+    camera: { position: c.position, lookAt: c.lookAt, fov: c.fov, focus: c.focus, aperture: c.aperture },
+    devices,
+  };
 }

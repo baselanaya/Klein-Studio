@@ -80,7 +80,42 @@ export interface ResolvedScene {
   duration: number;
   fps: number;
   background: string;
-  stage: null;
+  /** 3D, drawn first, under the layers. Null for a page, a design node and a scene without a stage. */
+  stage: ResolvedStage | null;
   /** In paint order. */
   layers: readonly ResolvedLayer[];
+}
+
+export type Vec3 = readonly [number, number, number];
+export type DeviceModel = "phone" | "tablet" | "laptop";
+export interface ResolvedCamera {
+  position: Vec3;
+  lookAt: Vec3;
+  /** Vertical field of view in degrees. */
+  fov: number;
+  /** The sharp distance in cm; 0 is the distance to lookAt. */
+  focus: number;
+  /** 0 is everything sharp. */
+  aperture: number;
+}
+export interface ResolvedDevice {
+  addr: Id;
+  model: DeviceModel;
+  /** A bought model to use if it is installed; `model` stands in otherwise. */
+  asset?: string;
+  finish: "graphite" | "silver" | "sand";
+  position: Vec3;
+  /** Degrees about x, then y, then z. */
+  rotation: Vec3;
+  /** The frame on the screen, as `evaluate` gives it; null when it is gone, hidden or not a frame. */
+  screen: ResolvedScene | null;
+}
+/** A scene's 3D part, in centimetres and degrees. */
+export interface ResolvedStage {
+  environment: "studio" | "soft" | "night";
+  floor: number;
+  shadow: number;
+  bloom: number;
+  camera: ResolvedCamera;
+  devices: readonly ResolvedDevice[];
 }

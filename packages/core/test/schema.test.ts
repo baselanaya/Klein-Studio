@@ -49,8 +49,12 @@ test("validation never adds or changes anything", () => {
 
 test("defaults cover exactly the schema and are valid", () => {
   for (const kind of Object.keys(PROPS) as Kind[]) {
-    // no default: an image's asset (absent means "no image yet") and what a block must say for itself
-    const none = ["asset", ...(kind === "block" ? ["target", "prop", "from", "to"] : [])];
+    // no default: an asset (absent means none), what a block must say for itself, a device's screen
+    const none = [
+      "asset",
+      ...(kind === "block" ? ["target", "prop", "from", "to"] : []),
+      ...(kind === "device" ? ["screen"] : []),
+    ];
     const named = Object.keys(PROPS[kind].shape).filter((k) => !none.includes(k));
     expect(Object.keys(DEFAULTS[kind]).sort()).toEqual(named.sort());
     expect(validateProps(kind, DEFAULTS[kind]).ok).toBe(true);
@@ -59,7 +63,8 @@ test("defaults cover exactly the schema and are valid", () => {
 
 test("child kinds", () => {
   expect(CHILD_KINDS.document).toEqual(["page", "scene"]);
-  expect(CHILD_KINDS.scene).toEqual([...CHILD_KINDS.page, "block"]);
+  expect(CHILD_KINDS.scene).toEqual([...CHILD_KINDS.page, "block", "stage"]);
+  expect(CHILD_KINDS.stage).toEqual(["camera", "device"]);
   expect(CHILD_KINDS.block).toEqual([]);
   expect(CHILD_KINDS.page).toContain("frame");
   expect(CHILD_KINDS.text).toEqual([]);

@@ -14,7 +14,10 @@ export type Kind =
   | "text"
   | "group"
   | "scene"
-  | "block";
+  | "block"
+  | "stage"
+  | "camera"
+  | "device";
 
 export interface Node {
   readonly id: Id;

@@ -14,16 +14,21 @@ export { openReplica, snapshotOf, txOf } from "./replica.ts";
 export type {
   AssetInfo,
   Clip,
+  DeviceModel,
   Env,
   LineBox,
   Mat2D,
   Rect,
+  ResolvedCamera,
+  ResolvedDevice,
   ResolvedLayer,
   ResolvedScene,
+  ResolvedStage,
   ResolvedStyle,
   ResolvedText,
   TextMeasurer,
   TextRun,
+  Vec3,
 } from "./scene.ts";
 export type { Paint, Shadow } from "./schema.ts";
 export { CHILD_KINDS, DEFAULTS, isId, isTempRef, PROPS, validateProps } from "./schema.ts";
@@ -38,4 +43,6 @@ export type {
   UndoResult,
 } from "./session.ts";
 export { openSession } from "./session.ts";
+export type { View } from "./stage.ts";
+export { deviceSize, LID_TILT, screenIssues, suggestCamera, turn } from "./stage.ts";
 export type { Actor, Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";

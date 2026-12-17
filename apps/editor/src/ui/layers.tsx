@@ -1,5 +1,6 @@
 import { childrenOf, type Id, type Kind, type Op, type Place } from "@klein/core";
 import {
+  Box,
   ChevronDown,
   ChevronRight,
   Circle,
@@ -8,9 +9,11 @@ import {
   Image,
   type LucideIcon,
   Minus,
+  Smartphone,
   Spline,
   Square,
   Type,
+  Video,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CanvasView } from "../canvas.ts";
@@ -29,6 +32,9 @@ const ICONS: Partial<Record<Kind, LucideIcon>> = {
   image: Image,
   text: Type,
   group: Group,
+  stage: Box,
+  camera: Video,
+  device: Smartphone,
 };
 
 /** The pages, and the layers of the page shown, as an ARIA tree with one tab stop. */

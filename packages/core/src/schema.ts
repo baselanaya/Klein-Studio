@@ -19,6 +19,8 @@ const paint = z.discriminatedUnion("kind", [
 const paints = z.array(paint);
 const shadow = z.strictObject({ x: z.number(), y: z.number(), blur: gap, color });
 const unit = z.number().min(0).max(1);
+/** A point or a turn in 3D: centimetres, or degrees about x, y and z. */
+const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 /** How a block moves from its start to its end (architecture §4.5). */
 const ease = z.union([
   z.literal("linear"),
@@ -117,15 +119,45 @@ const table = {
       ease,
     })
     .partial(),
+  // 3D (architecture §4.1): world units are centimetres, angles degrees. Shown with three.js in a browser.
+  stage: z
+    .strictObject({
+      environment: z.enum(["studio", "soft", "night"]),
+      floor: z.number(), // the height of the floor that catches the shadow
+      shadow: unit,
+      bloom: z.number().min(0).max(3),
+    })
+    .partial(),
+  camera: z
+    .strictObject({
+      position: vec3,
+      lookAt: vec3,
+      fov: z.number().min(10).max(100), // vertical, degrees
+      focus: z.number().min(0), // the sharp distance; 0 is the distance to lookAt
+      aperture: unit, // 0 is everything sharp
+    })
+    .partial(),
+  device: z
+    .strictObject({
+      model: z.enum(["phone", "tablet", "laptop"]),
+      // a bought model from assets/devices (docs/devices.md); the procedural model stands in where it is missing
+      asset: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "expected a model id: a-z, 0-9 and -"),
+      screen: z.string(), // the frame shown on the screen; checked when written (stage.ts)
+      position: vec3,
+      rotation: vec3,
+      finish: z.enum(["graphite", "silver", "sand"]),
+    })
+    .partial(),
 } satisfies { readonly [K in Kind]: z.ZodObject };
 export const PROPS: { readonly [K in Kind]: z.ZodObject } = table;
 
 export type Size = z.infer<typeof size>;
+type NotDesign = "scene" | "block" | "stage" | "camera" | "device";
 /** Every property of every kind with its type, for reading a node's props over its defaults. A kind that lacks a property reads undefined. */
 type Set<T> = { [P in keyof T]-?: Exclude<T[P], undefined> };
 export type AnyProps = {
-  [K in Exclude<Kind, "scene" | "block">]: (p: Set<z.infer<(typeof table)[K]>>) => void;
-}[Exclude<Kind, "scene" | "block">] extends (p: infer P) => void
+  [K in Exclude<Kind, NotDesign>]: (p: Set<z.infer<(typeof table)[K]>>) => void;
+}[Exclude<Kind, NotDesign>] extends (p: infer P) => void
   ? P
   : never;
 
@@ -162,6 +194,9 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
   group: placeDefaults,
   scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
   block: { t0: 0, t1: 0.5, ease: "linear" },
+  stage: { environment: "studio", floor: -10, shadow: 0.45, bloom: 0.2 },
+  camera: { position: [0, 4, 60], lookAt: [0, 0, 0], fov: 30, focus: 0, aperture: 0 },
+  device: { model: "phone", position: [0, 0, 0], rotation: [0, 0, 0], finish: "graphite" },
 };
 
 const DESIGN: readonly Kind[] = ["frame", "rect", "ellipse", "line", "path", "image", "text", "group"];
@@ -176,8 +211,11 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   path: [],
   image: [],
   text: [],
-  scene: [...DESIGN, "block"],
+  scene: [...DESIGN, "block", "stage"],
   block: [],
+  stage: ["camera", "device"],
+  camera: [],
+  device: [],
 };
 
 export const KINDS = Object.keys(PROPS) as [Kind, ...Kind[]];
