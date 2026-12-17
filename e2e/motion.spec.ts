@@ -276,7 +276,7 @@ test("transport: play and pause from the sheet, loop goes round, a new scene sta
 
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "Command" }).fill("new scene");
-  await page.keyboard.press("Enter");
+  await page.getByRole("option", { name: /New scene/ }).click(); // not Enter: the list may not have narrowed yet
   await expect(
     page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Scene 2/ }),
   ).toHaveAttribute("aria-current", "page");
@@ -400,7 +400,7 @@ test("Stagger in: a frame's children, or a text's lines, come in one after anoth
   const stagger = async () => {
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox", { name: "Command" }).fill("stagger");
-    await page.keyboard.press("Enter");
+    await page.getByRole("option", { name: /Stagger in/ }).click(); // not Enter: the list may not have narrowed yet
   };
   await timeline.getByRole("slider", { name: "Playhead" }).fill("30"); // from 0.5 s
   await page.getByRole("treeitem", { name: "List" }).click();
