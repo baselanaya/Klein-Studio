@@ -507,6 +507,8 @@ function Content(props: {
   onCancel(): void;
 }) {
   const [text, setText] = useState<string | null>(null);
+  /** What it said before the typing began: the preview changes `value` itself, so that cannot be compared with. */
+  const was = useRef<string | null>(null);
   return (
     <textarea
       id="ed-content"
@@ -516,11 +518,12 @@ function Content(props: {
       placeholder={props.value === null ? "Mixed" : undefined}
       value={text ?? props.value ?? ""}
       onChange={(e) => {
+        if (text === null) was.current = props.value;
         setText(e.target.value);
         props.onPreview(e.target.value);
       }}
       onBlur={() => {
-        if (text !== null && text !== props.value) props.onCommit(text);
+        if (text !== null && text !== was.current) props.onCommit(text);
         else if (text !== null) props.onCancel();
         setText(null);
       }}

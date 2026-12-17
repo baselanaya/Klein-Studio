@@ -690,11 +690,16 @@ export function createCanvas(
     text: "Text",
     image: "Image",
   };
-  /** "Rectangle 3": the kind and the next number not yet used for it in this document. */
+  /** "Rectangle 3": the kind and one more than the highest number a layer of that name already has. */
   const newName = (kind: CreateKind) => {
-    let n = 1;
-    for (const node of doc?.nodes.values() ?? []) if (node.kind === kind && !node.id.startsWith("draft")) n++;
-    return `${KIND_NAMES[kind]} ${n}`;
+    let most = 0;
+    for (const node of doc?.nodes.values() ?? []) {
+      const m = node.id.startsWith("draft")
+        ? null
+        : new RegExp(`^${KIND_NAMES[kind]} (\\d+)$`).exec(node.name);
+      if (m) most = Math.max(most, Number(m[1]));
+    }
+    return `${KIND_NAMES[kind]} ${most + 1}`;
   };
   const nameOf = (items: readonly Item[]) =>
     items.length === 1 ? (doc?.nodes.get((items[0] as Item).id)?.name ?? "layer") : `${items.length} layers`;

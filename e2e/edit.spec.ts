@@ -151,7 +151,6 @@ test("draw a frame and three layers in it, move one, resize it: each drag is one
     "Rotate Rectangle 1",
   ]);
   expect(new Set(entries.map((e) => `${e.actor.kind} ${e.actor.name}`))).toEqual(new Set(["user You"]));
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   // what the person did is theirs: the agent lane lists agents' changes only
   await expect(page.getByLabel("Agent lane")).toContainText("No agent has changed this document");
 });
@@ -361,6 +360,26 @@ test("properties: type a size, step it, drag a grip, pick a colour; each is one 
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
   await expect.poll(props).toMatchObject({ x: 330, w: 220, fills: [{ kind: "solid", color: "#D9D9D9" }] });
+});
+
+test("text is typed in the panel: the canvas follows each key, and leaving the field is one change", async ({
+  page,
+}) => {
+  await open(page, "blank.klein");
+  await tool(page, "t");
+  await drag(page, [300, 200], [301, 201]);
+  const content = page.getByLabel("Content");
+  await expect(content).toHaveValue("Text");
+  const wide = (await where(page, "Text 1")).w;
+  await content.fill("Daily tide");
+  await expect.poll(async () => (await where(page, "Text 1")).w).toBeGreaterThan(wide); // drawn as it is typed
+  expect(named("blank.klein", "Text 1").props.content).toBe("Text"); // and not yet written
+  await page.getByLabel("Font size").focus();
+  await expect.poll(() => named("blank.klein", "Text 1").props.content).toBe("Daily tide");
+  expect((await history("blank.klein")).map((e) => e.label)).toEqual(["Draw text", "Edit text"]);
+  await content.fill("Nothing");
+  await content.press("Escape");
+  await expect(content).toHaveValue("Daily tide");
 });
 
 test("layers: rename, reorder, reparent and delete, by keyboard and by dragging", async ({ page }) => {
