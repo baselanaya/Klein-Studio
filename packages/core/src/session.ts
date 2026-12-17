@@ -34,10 +34,14 @@ export type TxResult =
   | { ok: false; problems: readonly Problem[] };
 export type Skipped = { id: Id; prop?: string; reason: string };
 export type UndoResult = TxResult & { skipped: readonly Skipped[] };
+/** One committed transaction as the lane shows it: who, what they called it, when, and the nodes it touched. */
+export type HistoryEntry = { rev: number; actor: Actor; label: string; at: number; ids: readonly Id[] };
 export type SessionEvent = {
   rev: number;
   actor: Actor;
   label: string;
+  /** When it was committed, in milliseconds since the epoch. */
+  at: number;
   changes: readonly Change[];
   /** What was applied, in order: replaying these on the document before gives the document after. */
   ops: readonly ResolvedOp[];
@@ -56,7 +60,7 @@ export interface Session {
    * actor's undo stack. Fails with `stale-rev` if the session no longer remembers that revision.
    */
   restore(actor: Actor, rev: number): TxResult;
-  history(): readonly { rev: number; actor: Actor; label: string; at: number }[];
+  history(): readonly HistoryEntry[];
   subscribe(fn: (e: SessionEvent) => void): () => void;
 }
 
@@ -157,7 +161,7 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
   const mint = opts.mint ?? randomId; // applyBatch asks again if an id is taken
   const stacks = new Map<string, { undo: Entry[]; redo: Entry[] }>();
   // `inverse` takes the document from this revision back to the one before
-  const log: { rev: number; actor: Actor; label: string; at: number; inverse: readonly ResolvedOp[] }[] = [];
+  const log: (HistoryEntry & { inverse: readonly ResolvedOp[] })[] = [];
   const results = new Map<string, TxResult>();
   const listeners = new Set<(e: SessionEvent) => void>();
 
@@ -179,9 +183,10 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
   ): number => {
     doc = next;
     rev++;
-    log.push({ rev, actor, label, at: Date.now(), inverse });
+    const at = Date.now();
+    log.push({ rev, actor, label, at, ids: [...new Set(changes.map((c) => c.id))], inverse });
     if (log.length > HISTORY) log.shift();
-    for (const fn of listeners) fn({ rev, actor, label, changes, ops });
+    for (const fn of listeners) fn({ rev, actor, label, at, changes, ops });
     return rev;
   };
   const travel = (actor: Actor, from: "undo" | "redo"): UndoResult | null => {

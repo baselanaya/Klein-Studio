@@ -7,6 +7,8 @@ export { layout } from "./layout.ts";
 export { MAX_DEPTH, MAX_NODES } from "./limits.ts";
 export type { LintCode, LintIssue } from "./lint.ts";
 export { lint } from "./lint.ts";
+export type { Replica, ReplicaMessage } from "./replica.ts";
+export { openReplica, snapshotOf, txOf } from "./replica.ts";
 export type {
   AssetInfo,
   Clip,
@@ -23,6 +25,14 @@ export type {
 } from "./scene.ts";
 export type { Paint, Shadow } from "./schema.ts";
 export { CHILD_KINDS, DEFAULTS, isId, isTempRef, PROPS, validateProps } from "./schema.ts";
-export type { Session, SessionEvent, Skipped, Transaction, TxResult, UndoResult } from "./session.ts";
+export type {
+  HistoryEntry,
+  Session,
+  SessionEvent,
+  Skipped,
+  Transaction,
+  TxResult,
+  UndoResult,
+} from "./session.ts";
 export { openSession } from "./session.ts";
 export type { Actor, Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";

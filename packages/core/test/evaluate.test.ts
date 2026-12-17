@@ -158,3 +158,18 @@ test("what cannot be evaluated throws", () => {
   expect(() => scene([], "doc")).toThrow(/"doc"/);
   expect(() => scene([["rect", "r", { visible: false }]], "r")).toThrow(/hidden/);
 });
+
+test("in place, a node on a page keeps its position and rotation there", () => {
+  const tree: T[] = [
+    ["frame", "f", { x: 300, y: 200, w: 200, h: 100 }, [["rect", "a", { x: 10, y: 10, w: 20, h: 20 }]]],
+    ["rect", "r", { x: 100, y: 100, w: 100, h: 40, rotation: 90 }],
+    ["rect", "o", { w: 10, h: 10 }],
+  ];
+  const at = (id: string, child = id) =>
+    evaluate(docOf(...tree), id as Id, 0, fakeEnv, { inPlace: true }).layers.find((l) => l.source === child)!;
+  expect(rectOf(at("f"))).toEqual([300, 200, 200, 100]);
+  expect(rectOf(at("f", "a"))).toEqual([310, 210, 20, 20]);
+  expect(rectOf(at("r"))).toEqual([130, 70, 40, 100]); // turned about its centre (150, 120)
+  expect(at("o")).toEqual(layer(tree, "o", "o")); // at the origin and unrotated: the same as the plain result
+  expect(evaluate(docOf(...tree), "f" as Id, 0, fakeEnv, { inPlace: true }).size).toEqual({ w: 200, h: 100 });
+});

@@ -47,7 +47,14 @@ const PAINT_KIND = { frame: "rect", rect: "rect", image: "rect", ellipse: "ellip
  * What a page or a design node looks like, as flat layers in paint order. Pure: the same arguments give the same
  * scene. `t` is carried through; nothing depends on it until scenes and blocks exist (M6).
  */
-export function evaluate(doc: Doc, target: Id, t: number, env: Env): ResolvedScene {
+export function evaluate(
+  doc: Doc,
+  target: Id,
+  t: number,
+  env: Env,
+  /** `inPlace`: a node directly on a page is drawn where it is on the page, turned as it is, not at the origin. */
+  opts: { inPlace?: boolean } = {},
+): ResolvedScene {
   const root = doc.nodes.get(target);
   if (!root || root.kind === "document")
     throw new Error(`cannot evaluate "${target}": it is not a page or a node on one`);
@@ -64,7 +71,7 @@ export function evaluate(doc: Doc, target: Id, t: number, env: Env): ResolvedSce
       const box = boxes.get(n.id);
       if (!box) return; // hidden
       const p = propsOf(n);
-      const transform = n === root ? parent : mul(parent, place(box, p.rotation));
+      const transform = n === root && !opts.inPlace ? parent : mul(parent, place(box, p.rotation));
       const opacity = fade * (p.opacity ?? 1);
       const { w, h } = box;
       if (n.kind !== "group" && n.kind !== "page") {
