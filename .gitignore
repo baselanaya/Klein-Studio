@@ -7,3 +7,6 @@ packages/mcp/LICENSE
 klein-out/
 *.tgz
 packages/mcp/editor/
+apps/editor/dist/
+test-results/
+playwright-report/

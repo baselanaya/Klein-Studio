@@ -199,7 +199,7 @@ describe("who may talk to the editor server", () => {
       for (const part of [
         "default-src 'none'",
         "script-src 'self' 'wasm-unsafe-eval'",
-        "connect-src 'self'",
+        "connect-src 'self' data:",
         "frame-ancestors 'none'",
         "base-uri 'none'",
         "object-src 'none'",
@@ -245,7 +245,7 @@ describe("what a tab is sent", () => {
     const { cookie, key } = await signIn();
     const a = await tab(cookie, key);
     const b = await tab(cookie, key);
-    expect(a.messages[0]).toMatchObject({ type: "snapshot", rev: 1 });
+    expect(a.messages[0]).toMatchObject({ type: "snapshot", rev: 1, name: "hello.klein" });
     expect(a.replica.history).toMatchObject([{ rev: 1, actor: bot, ids: ["n_card"] }]);
     session.apply(setX(2));
     session.apply(tx(me, [{ op: "create", kind: "rect", at: { parent: "n_home" as Id } }]));
@@ -296,7 +296,7 @@ describe("what a tab is sent", () => {
     const text = serialize(workspace.use(file).session.doc).replace('"name":"Card"', '"name":"Renamed"');
     writeFileSync(file, text);
     await t.until(() => t.messages.length === 2);
-    expect(t.messages[1]?.type).toBe("snapshot");
+    expect(t.messages[1]).toMatchObject({ type: "snapshot", name: "hello.klein" });
     expect(t.replica.doc?.nodes.get("n_card" as Id)?.name).toBe("Renamed");
     expect(t.replica.rev).toBeGreaterThan(0);
   });

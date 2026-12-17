@@ -1,0 +1,264 @@
+import type { Env, Id } from "@klein/core";
+import { childrenOf } from "@klein/core";
+import type { Renderer } from "@klein/render";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import type { CanvasKit } from "canvaskit-wasm";
+import { Check, ChevronDown } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type CanvasView, createCanvas } from "../canvas.ts";
+import type { DocClient } from "../doc-client.ts";
+import { agents, touchedBy } from "../model.ts";
+import { type Store, useUi } from "../store.ts";
+import { Inspector } from "./inspector.tsx";
+import { Lane, tintStyle } from "./lane.tsx";
+import { Layers } from "./layers.tsx";
+import { Tools } from "./tools.tsx";
+
+/** A page that has nothing to show yet, or cannot go on: one title, one sentence on what to do. */
+export function Stopped({ title, body }: { title: string; body: string }) {
+  return (
+    <main className="k-empty" style={{ height: "100%", alignContent: "center" }}>
+      <h4>{title}</h4>
+      <p className="c-2">{body}</p>
+    </main>
+  );
+}
+
+/** Re-renders when the document, its history or the connection changes. */
+function useClient(client: DocClient) {
+  const version = useRef(0);
+  useSyncExternalStore(
+    (fn) =>
+      client.subscribe(() => {
+        version.current++;
+        fn();
+      }),
+    () => version.current,
+  );
+  return client;
+}
+
+const WORKING_MS = 4000; // an agent that changed something this recently is "working"
+
+export function App(props: { client: DocClient; store: Store; ck: CanvasKit; renderer: Renderer; env: Env }) {
+  const { store } = props;
+  const client = useClient(props.client);
+  const doc = client.doc;
+  const page = useUi(store, (s) => s.page);
+  const zoom = useUi(store, (s) => s.zoom);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [canvas, setCanvas] = useState<CanvasView | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  // The canvas is driven straight from the client, not through React: an agent's edit is on screen in the
+  // next frame whatever the panels are doing.
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const report = () => {
+      const s = store.get();
+      const v = view.viewport();
+      props.client.send({
+        visible: document.visibilityState === "visible",
+        ...(s.page ? { page: s.page } : {}),
+        selection: s.selection,
+        viewport: [Math.round(v.x), Math.round(v.y), Math.round(v.w), Math.round(v.h)],
+      });
+    };
+    let timer = 0;
+    const later = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(report, 150); // what the person looks at, not every frame of a pan
+    };
+    const view = createCanvas(el, {
+      ck: props.ck,
+      renderer: props.renderer,
+      env: props.env,
+      store,
+      onView: later,
+    });
+    let shown: Id | null = null;
+    const sync = (change: {
+      tx?: {
+        rev: number;
+        ids: readonly Id[];
+        label: string;
+        at: number;
+        actor: { kind: string; id: string };
+      };
+    }) => {
+      const d = props.client.doc;
+      if (!d) return;
+      const pages = childrenOf(d, d.root);
+      let current = store.get().page;
+      if (!current || !d.nodes.has(current)) {
+        current = pages[0]?.id ?? null;
+        store.set({ page: current, selection: [] });
+      }
+      if (!current) return;
+      // an agent working on another page takes the view there only if nothing is shown yet
+      view.setDoc(d, current, change.tx && shown === current ? change.tx.ids : undefined);
+      shown = current;
+      const live = store.get().selection.filter((id) => d.nodes.has(id));
+      if (live.length !== store.get().selection.length) store.set({ selection: live });
+      if (change.tx?.actor.kind === "agent") {
+        const who = agents(props.client.history).find((a) => a.id === change.tx?.actor.id);
+        if (who) view.flash(change.tx, who.index, who.mono);
+      }
+    };
+    const offClient = props.client.subscribe(sync);
+    const offStore = store.subscribe(() => {
+      if (store.get().page !== shown) sync({});
+      later();
+    });
+    document.addEventListener("visibilitychange", report);
+    sync({});
+    setCanvas(view);
+    (window as unknown as { __klein: unknown }).__klein = view.probe;
+    return () => {
+      clearTimeout(timer);
+      offClient();
+      offStore();
+      document.removeEventListener("visibilitychange", report);
+      view.destroy();
+    };
+  }, [props.client, props.ck, props.renderer, props.env, store]);
+
+  // "working" goes quiet by itself
+  const who = agents(client.history);
+  const latest = Math.max(0, ...who.map((a) => a.last));
+  useEffect(() => {
+    const left = latest + WORKING_MS - Date.now();
+    if (left <= 0) return;
+    const t = setTimeout(() => setNow(Date.now()), left + 20);
+    return () => clearTimeout(t);
+  }, [latest]);
+  const working = who.filter((a) => Math.max(now, Date.now()) - a.last < WORKING_MS);
+
+  useEffect(() => {
+    document.title = client.name ? `${client.name} · Klein` : "Klein";
+  }, [client.name]);
+
+  const pages = doc ? childrenOf(doc, doc.root) : [];
+  const pageNode = pages.find((p) => p.id === page);
+  const empty = doc && page ? childrenOf(doc, page).length === 0 : false;
+  const status =
+    client.status === "gone"
+      ? `Not saved: ${client.message}`
+      : client.status === "offline"
+        ? "Connection lost. Reconnecting"
+        : client.status === "connecting"
+          ? "Opening"
+          : `Saved to ${client.name}`;
+  const zooms = [0.25, 0.5, 1, 2, 4];
+
+  return (
+    <div className="ed">
+      <header className="ed-top">
+        <span className="brand" aria-hidden="true" />
+        <h1 className="t-strong trunc" style={{ marginLeft: 6, fontSize: "inherit" }}>
+          {(doc && doc.nodes.get(doc.root)?.name) || client.name.replace(/\.klein$/, "") || "Klein"}
+        </h1>
+        {pageNode && (
+          <>
+            <span className="sep" aria-hidden="true">
+              /
+            </span>
+            <span className="trunc">{pageNode.name}</span>
+          </>
+        )}
+        <span className="c-3 t-caption trunc" role="status">
+          {status}
+        </span>
+        <div className="right">
+          <Menu.Root>
+            <Menu.Trigger
+              className="k-btn k-btn--ghost k-btn--sm"
+              aria-label={`Zoom, ${Math.round(zoom * 100)}%`}
+            >
+              <span className="mono">{Math.round(zoom * 100)}%</span>
+              <ChevronDown className="i c-3" aria-hidden="true" />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content className="k-menu" align="end" sideOffset={4}>
+                <Menu.Item className="k-menu-item" onSelect={() => canvas?.fit()}>
+                  Zoom to fit<span className="mono">Shift 1</span>
+                </Menu.Item>
+                <Menu.Item className="k-menu-item" onSelect={() => canvas?.zoomBy(2)}>
+                  Zoom in<span className="mono">+</span>
+                </Menu.Item>
+                <Menu.Item className="k-menu-item" onSelect={() => canvas?.zoomBy(0.5)}>
+                  Zoom out<span className="mono">-</span>
+                </Menu.Item>
+                <Menu.Separator className="k-menu-sep" />
+                {zooms.map((z) => (
+                  <Menu.Item key={z} className="k-menu-item" onSelect={() => canvas?.zoomTo(z)}>
+                    {z * 100}%
+                    {Math.abs(zoom - z) < 0.001 && (
+                      <Check className="i" style={{ marginLeft: "auto" }} aria-hidden="true" />
+                    )}
+                  </Menu.Item>
+                ))}
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
+          {who.length > 0 && <span className="vr" />}
+          {who.map((a) => (
+            <span key={a.id} className="k-agent" style={{ marginRight: 6, ...tintStyle(a.index) }}>
+              <span className="k-agent-mono">{a.mono}</span>
+              {a.name}
+              <span className="c-3" style={{ fontWeight: 400 }}>
+                {working.includes(a) ? "working" : "idle"}
+              </span>
+            </span>
+          ))}
+        </div>
+      </header>
+
+      <Layers
+        client={client}
+        store={store}
+        canvas={canvas}
+        touched={touchedBy(client.history)}
+        agents={who}
+      />
+
+      <main className="ed-canvas">
+        <Tools store={store} />
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          aria-label={`Canvas${pageNode ? `, page ${pageNode.name}` : ""}. Arrow keys pan; plus and minus zoom; Shift 1 fits the page.`}
+          onKeyDown={(e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.key === "+" || e.key === "=") canvas?.zoomBy(1.25);
+            else if (e.key === "-") canvas?.zoomBy(0.8);
+            else if (e.key === "!" || (e.shiftKey && e.code === "Digit1")) canvas?.fit();
+            else if (e.key === "0") canvas?.zoomTo(1);
+            else if (e.key === "v") store.set({ tool: "move" });
+            else if (e.key === "h") store.set({ tool: "hand" });
+          }}
+        />
+        {empty && (
+          <div className="k-empty">
+            <h4>Nothing on this page yet</h4>
+            <p>
+              Ask your agent to design something here. Each change it makes appears on this canvas as it
+              happens.
+            </p>
+          </div>
+        )}
+        {(client.status === "offline" || client.status === "gone") && (
+          <div className="ed-notice" role="alert">
+            {client.status === "gone"
+              ? `This is the last version Klein could read: ${client.message}.`
+              : "Klein stopped answering. This page reconnects by itself; run klein open again if it does not."}
+          </div>
+        )}
+      </main>
+
+      <Inspector client={client} store={store} canvas={canvas} />
+      <Lane client={client} store={store} />
+    </div>
+  );
+}

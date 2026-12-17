@@ -1,0 +1,30 @@
+{
+  "name": "@klein/editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.4"
+  },
+  "dependencies": {
+    "@klein/core": "0.0.0",
+    "@klein/render": "0.0.0",
+    "@klein/tokens": "0.0.0",
+    "@radix-ui/react-dropdown-menu": "2.3.0",
+    "canvaskit-wasm": "0.42.0",
+    "lucide-react": "1.94.0",
+    "motion": "15.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

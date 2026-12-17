@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, sep } from "node:path";
+import { basename, extname, join, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { snapshotOf, txOf } from "@klein/core";
+import { type Session, snapshotOf, txOf } from "@klein/core";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Workspace } from "./workspace.ts";
 
@@ -52,7 +52,9 @@ const HEADERS = {
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    "connect-src 'self'",
+    // data: is for the layout engine (Yoga), which carries its WebAssembly as a data: URL and fetches it;
+    // a data: URL reaches no network, so this lets the page talk to nobody but this server
+    "connect-src 'self' data:",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
@@ -181,13 +183,18 @@ export async function startEditorServer(opts: {
 
   const send = (ws: WebSocket, message: unknown) => ws.send(JSON.stringify(message));
   let told = 0; // snapshots the watcher has broadcast
+  /** The whole document, and the file's name for the tab to show (never its path). */
+  const whole = (key: string, session: Session) => ({
+    ...snapshotOf(session),
+    name: basename(docs.get(key) as string),
+  });
   /** The whole document for one tab; or the news that it cannot be opened. */
   const snapshot = (key: string, ws: WebSocket) => {
     const before = told;
     try {
       const { session } = workspace.use(docs.get(key) as string);
       // if opening it replaced the document, the watcher has just sent everyone the snapshot
-      if (told === before || !(tabs.get(key) ?? []).some((t) => t.ws === ws)) send(ws, snapshotOf(session));
+      if (told === before || !(tabs.get(key) ?? []).some((t) => t.ws === ws)) send(ws, whole(key, session));
     } catch {
       gone.add(key);
       send(ws, { type: "gone", message: "the file cannot be opened" });
@@ -203,7 +210,7 @@ export async function startEditorServer(opts: {
     } else if ("doc" in e) {
       gone.delete(key);
       told++;
-      const message = JSON.stringify(snapshotOf(e.doc.session));
+      const message = JSON.stringify(whole(key, e.doc.session));
       for (const t of listeners) t.ws.send(message);
     } else if (!gone.has(key)) {
       gone.add(key);

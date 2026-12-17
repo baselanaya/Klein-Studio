@@ -31,6 +31,8 @@ export interface Renderer {
   draw(canvas: Canvas, layers: readonly ResolvedLayer[]): void;
   /** The layers as one picture to replay with `canvas.drawPicture`. `bounds` is what it may cover. The caller deletes it. */
   record(layers: readonly ResolvedLayer[], bounds: Rect): SkPicture;
+  /** One line of text in a colour (#RRGGBB or #RRGGBBAA), for an editor's own labels. The caller deletes it. */
+  label(run: TextRun, hex: string): Paragraph;
 }
 
 type Deletable = { delete(): void };
@@ -285,5 +287,13 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return picture;
   }
 
-  return { text, toPng, draw, record };
+  function label(run: TextRun, hex: string): Paragraph {
+    const fill = new ck.Paint();
+    fill.setColor(color(hex.length > 7 ? hex : `${hex}FF`));
+    const p = paragraph(run, 1e7, fill);
+    fill.delete();
+    return p;
+  }
+
+  return { text, toPng, draw, record, label };
 }

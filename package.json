@@ -11,12 +11,14 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "check": "biome check . && tsc --noEmit -p . && vitest run",
+    "check": "biome check . && tsc --noEmit -p . && tsc --noEmit -p apps/editor && vitest run",
     "test": "vitest run",
-    "build": "npm run build -w klein-studio"
+    "build": "npm run build -w @klein/editor && npm run build -w klein-studio",
+    "e2e": "npm run build && playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@playwright/test": "1.66.0",
     "@types/node": "26.6.12",
     "fast-check": "5.0.0",
     "tsdown": "0.23.10",

@@ -49,7 +49,7 @@
                 "patterns": [
                   {
                     "group": ["@klein/*", "klein-studio"],
-                    "message": "core imports no other Klein package (architecture \u00a73)"
+                    "message": "core imports no other Klein package (architecture §3)"
                   }
                 ]
               }
@@ -89,7 +89,7 @@
                 "patterns": [
                   {
                     "group": ["@klein/host", "@klein/tokens", "klein-studio"],
-                    "message": "render imports only core (architecture \u00a73)"
+                    "message": "render imports only core (architecture §3)"
                   }
                 ]
               }
@@ -109,7 +109,30 @@
                 "patterns": [
                   {
                     "group": ["klein-studio"],
-                    "message": "host does not import the CLI (architecture \u00a73)"
+                    "message": "host does not import the CLI (architecture §3)"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/editor/src/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@klein/host", "klein-studio"],
+                    "message": "the editor runs in a browser tab and talks to the host only through DocClient (architecture §3)"
                   }
                 ]
               }
