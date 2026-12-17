@@ -19,76 +19,44 @@ export const alpha = (hex: Hex, a: number): Hex =>
 export const primitives = {
   white: "#FFFFFF",
   black: "#000000",
-  // One neutral ramp, tinted slightly toward ultramarine. 50 = Chalk, 850 = Graphite, 950 = Ink.
+  // One neutral ramp, nearly achromatic with a trace of ultramarine: chrome must not colour the judgement of
+  // the artwork. 950 = pasteboard, 850 = panel, 100 = primary text.
   neutral: {
-    25: "#FAFBFC",
-    50: "#F6F7F9",
-    100: "#EEF0F3",
-    150: "#E4E7EC",
-    200: "#D8DCE3",
-    300: "#C2C7D0",
-    350: "#B0B6C1",
-    400: "#A3A9B5",
-    450: "#7F8693",
-    500: "#747B88",
-    550: "#636A77",
-    600: "#565C68",
-    650: "#4A505C",
-    700: "#424753",
-    750: "#343842",
-    800: "#2B2E36",
-    850: "#23262D",
-    900: "#1B1D23",
-    950: "#14161A",
+    100: "#ECEEF1",
+    350: "#B3B7BF",
+    400: "#9DA2AC",
+    500: "#787D88",
+    600: "#5C616B",
+    700: "#383B43",
+    750: "#2E3037",
+    800: "#282A30",
+    850: "#1E2024",
+    900: "#18191D",
+    950: "#121316",
   },
-  // 700 = International Klein Blue as given in the brief; 400 = its dark-theme partner.
+  // 700 = International Klein Blue: a fill behind white only (1.42:1 on a panel). 500 = the primary button,
+  // 400 = lines and marks, 300 = text.
   ultramarine: {
-    50: "#EEF2FF",
-    100: "#DDE5FF",
-    200: "#BCCBFF",
     300: "#8AA2FF",
     400: "#5B7CFF",
     500: "#3358F0",
+    550: "#2848D8",
     600: "#1A3FD0",
     700: "#002FA7",
-    800: "#002480",
-    900: "#001A5C",
   },
   // 500 = Rose from the brief.
-  rose: {
-    50: "#FFF0F5",
-    100: "#FFDCE8",
-    200: "#FBB8CF",
-    300: "#F58FB2",
-    400: "#EC6694",
-    500: "#E0447C",
-    600: "#C42D65",
-    700: "#A21F50",
-    800: "#7A173D",
-    900: "#4F1029",
-  },
-  // 500 = Gold from the brief. 600/700 exist because 500 cannot draw a line or set text on Chalk.
-  gold: {
-    50: "#FBF6E3",
-    100: "#F5EABD",
-    200: "#EBD88A",
-    300: "#DFC458",
-    400: "#D4B23A",
-    500: "#C9A227",
-    600: "#A07E12",
-    700: "#7A5F0A",
-    800: "#5A4608",
-    900: "#3D2F06",
-  },
+  rose: { 300: "#F58FB2", 400: "#EC6694", 500: "#E0447C", 600: "#C42D65" },
+  // 500 = Gold from the brief.
+  gold: { 300: "#DFC458", 400: "#D4B23A", 500: "#C9A227", 600: "#A07E12" },
   // Status hues sit away from the three role hues: vermilion (not rose), orange (not gold), green.
-  red: { 300: "#FF8A75", 400: "#F0604C", 600: "#C4291C", 700: "#A82015" },
-  orange: { 300: "#F5A35C", 400: "#E58A3A", 600: "#B4530A", 700: "#94440A" },
-  green: { 300: "#5ACB95", 400: "#3FB67C", 600: "#1B7F4B", 700: "#17713F" },
+  red: { 300: "#FF8A75", 400: "#F0604C" },
+  orange: { 300: "#F5A35C", 400: "#E58A3A" },
+  green: { 300: "#5ACB95", 400: "#3FB67C" },
   // Extra agent tints. All stay in the rose/magenta arc so "pink means agent" holds for any agent.
   agent: {
-    fuchsia: { 300: "#E58AD3", 400: "#D45CBB", 600: "#B93A9E", 700: "#8F2478" },
-    mulberry: { 300: "#F2A0BC", 400: "#E77FA3", 600: "#96285A", 700: "#7A1F49" },
-    orchid: { 300: "#CFA0F0", 400: "#BE7BE6", 600: "#A64FCF", 700: "#7D34A3" },
+    fuchsia: { 300: "#E58AD3", 400: "#D45CBB" },
+    mulberry: { 300: "#F2A0BC", 400: "#E77FA3" },
+    orchid: { 300: "#CFA0F0", 400: "#BE7BE6" },
   },
 } as const;
 
@@ -145,6 +113,8 @@ export interface ColorScheme {
     raised: Hex;
     /** Popovers, menus, dialogs, command palette, toasts. */
     overlay: Hex;
+    /** The thumb of a segmented control, on `sunken`. */
+    thumb: Hex;
     /** Tooltips. */
     inverse: Hex;
     /** Behind a modal dialog. */
@@ -155,7 +125,14 @@ export interface ColorScheme {
     subtle: Hex;
     /** Hairline around overlays and resting buttons. */
     default: Hex;
-    /** The boundary that identifies a control (field, toggle, checkbox, slider track): 3:1. */
+    /**
+     * The resting edge of a field, and its hover. Deliberately under 3:1: the fill, the leading label and the
+     * value identify a field (docs/design-system.md, "Quiet fields"). `control` replaces both under
+     * `prefers-contrast: more`.
+     */
+    field: Hex;
+    fieldHover: Hex;
+    /** The boundary that identifies a checkbox, toggle or slider track: 3:1. */
     control: Hex;
   };
   text: {
@@ -173,6 +150,8 @@ export interface ColorScheme {
     /** Selection in a panel that does not have focus. */
     selectedInactive: Hex;
   };
+  /** International Klein Blue itself, only ever as a fill behind white: the brand tile. */
+  brand: { tile: Hex; onTile: Hex };
   /** Ultramarine: you. Selection, handles, focus, the primary action. */
   user: Role;
   /** Rose: agents. Presence and transactions. */
@@ -205,14 +184,16 @@ export interface ColorScheme {
     agentEditLabelFill: Hex;
     agentEditLabelText: Hex;
     frameLabel: Hex;
+    /** Hairline around a scene and each top-level frame, so dark artwork has an edge on the pasteboard. */
+    frameEdge: Hex;
     playhead: Hex;
     keyframeFill: Hex;
     keyframeSelected: Hex;
+    /** A block at rest is a gold tint over the track; selected, it is `time.solid` with `time.onSolid`. */
     blockFill: Hex;
+    blockFillHover: Hex;
     blockBorder: Hex;
     blockText: Hex;
-    /** Inset ring on a selected block. Ultramarine 700: it is measured against gold, not the track. */
-    blockSelectedStroke: Hex;
     animatedMark: Hex;
     checkerA: Hex;
     checkerB: Hex;
@@ -228,22 +209,30 @@ export const colors: ColorScheme = {
     panel: n[850],
     sunken: n[900],
     raised: n[800],
-    overlay: n[800],
+    overlay: n[750],
+    thumb: n[700],
     inverse: n[100],
-    scrim: alpha(p.black, 0.55),
+    scrim: alpha(p.black, 0.6),
   },
-  border: { subtle: n[750], default: n[700], control: n[500] },
+  border: {
+    subtle: alpha(p.white, 0.08),
+    default: alpha(p.white, 0.14),
+    field: alpha(p.white, 0.1),
+    fieldHover: alpha(p.white, 0.2),
+    control: n[500],
+  },
   text: { primary: n[100], secondary: n[350], tertiary: n[400], disabled: n[600], inverse: n[950] },
   state: {
     hover: alpha(p.white, 0.07),
     pressed: alpha(p.white, 0.12),
     selectedInactive: alpha(p.white, 0.1),
   },
+  brand: { tile: p.ultramarine[700], onTile: p.white },
   user: {
-    solid: p.ultramarine[400],
-    solidHover: p.ultramarine[300],
-    solidPressed: p.ultramarine[200],
-    onSolid: n[950],
+    solid: p.ultramarine[500],
+    solidHover: p.ultramarine[550],
+    solidPressed: p.ultramarine[600],
+    onSolid: p.white,
     text: p.ultramarine[300],
     mark: p.ultramarine[400],
     tint: alpha(p.ultramarine[400], 0.2),
@@ -312,19 +301,20 @@ export const colors: ColorScheme = {
     agentEditLabelFill: p.rose[500],
     agentEditLabelText: n[950],
     frameLabel: n[350],
+    frameEdge: alpha(p.white, 0.14),
     playhead: p.gold[500],
     keyframeFill: p.gold[500],
     keyframeSelected: p.ultramarine[400],
-    blockFill: p.gold[500],
-    blockBorder: p.gold[300],
-    blockText: n[950],
-    blockSelectedStroke: p.ultramarine[700],
+    blockFill: alpha(p.gold[500], 0.24),
+    blockFillHover: alpha(p.gold[500], 0.4),
+    blockBorder: p.gold[500],
+    blockText: p.gold[300],
     animatedMark: p.gold[500],
     checkerA: n[800],
     checkerB: n[850],
     pixelGrid: alpha(p.white, 0.1),
     rulerText: n[400],
-    rulerTick: n[650],
+    rulerTick: alpha(p.white, 0.2),
   },
 };
 
@@ -635,7 +625,11 @@ export const contrastPairs: ContrastPair[] = [
     text("text.primary", `surface.${s}`, `Primary text on ${s}`),
     text("text.secondary", `surface.${s}`, `Secondary text and icons on ${s}`),
     text("text.tertiary", `surface.${s}`, `Tertiary text (units, hints, shortcuts) on ${s}`),
-    ui("border.control", `surface.${s}`, `Control boundary on ${s}`),
+    ui(
+      "border.control",
+      `surface.${s}`,
+      `Control boundary (checkbox, toggle, slider; fields under more contrast) on ${s}`,
+    ),
     ui("focus.ring", `surface.${s}`, `Focus ring on ${s}`),
   ]),
   text("text.primary", "surface.canvas", "Text on the pasteboard"),
@@ -648,7 +642,11 @@ export const contrastPairs: ContrastPair[] = [
   text("text.primary", "state.pressed", "Primary text on a pressed row"),
   text("text.primary", "state.selectedInactive", "Selected row, panel not focused"),
   text("text.primary", "state.hover", "Primary text on a hovered menu item", "surface.overlay"),
-  text("text.tertiary", "state.hover", "Shortcut on a hovered menu item", "surface.overlay"),
+  // on hovered and selected rows tertiary text steps up to secondary (styles.css): tertiary would be about 4.1
+  text("text.secondary", "state.hover", "Shortcut on a hovered menu item", "surface.overlay"),
+  text("text.primary", "surface.thumb", "Selected segment"),
+  text("text.tertiary", "surface.sunken", "Unselected segment"),
+  text("brand.onTile", "brand.tile", "Mark on the brand tile"),
 
   // You
   text("user.onSolid", "user.solid", "Primary button label"),
@@ -659,6 +657,7 @@ export const contrastPairs: ContrastPair[] = [
   text("text.primary", "user.tint", "Selected row text"),
   text("text.secondary", "user.tint", "Selected row icon"),
   text("text.primary", "user.tintStrong", "Selected row text, hover"),
+  text("text.secondary", "user.tintStrong", "Selected row meta, hover"),
   text("user.text", "user.tint", "User-coloured text on its tint"),
   ui("user.mark", "surface.panel", "Toggle on, slider fill, checkbox on panel"),
   ui("user.mark", "surface.raised", "Toggle on, slider fill on raised"),
@@ -682,8 +681,8 @@ export const contrastPairs: ContrastPair[] = [
   ]),
 
   // Time
-  text("time.onSolid", "time.solid", "Block label"),
-  text("time.onSolid", "time.solidHover", "Block label, hover"),
+  text("time.onSolid", "time.solid", "Selected block label"),
+  text("time.onSolid", "time.solidHover", "Selected block label, hover"),
   text("time.text", "surface.panel", "Timecode and animated-value text on panel"),
   text("time.text", "surface.raised", "Animated value in a field"),
   text("time.text", "time.tint", "Animated value on its tint"),
@@ -712,9 +711,21 @@ export const contrastPairs: ContrastPair[] = [
   ui("canvas.playhead", "surface.panel", "Playhead on the ruler"),
   ui("canvas.keyframeFill", "surface.sunken", "Keyframe on a track"),
   ui("canvas.keyframeSelected", "surface.sunken", "Selected keyframe on a track"),
-  text("canvas.blockText", "canvas.blockFill", "Block label"),
+  text("canvas.blockText", "canvas.blockFill", "Block label", "surface.sunken"),
+  text("canvas.blockText", "canvas.blockFillHover", "Block label, hover", "surface.sunken"),
   ui("canvas.blockBorder", "surface.sunken", "Block edge on a track"),
-  ui("canvas.blockSelectedStroke", "canvas.blockFill", "Selected block outline against the block"),
+  ui("time.solid", "surface.sunken", "Selected block against the track"),
   ui("canvas.animatedMark", "surface.panel", "Animated-property mark in the inspector"),
   text("canvas.rulerText", "surface.panel", "Ruler numbers"),
+];
+
+/**
+ * Measured and printed in the contrast report, but not enforced: places where the system knowingly departs
+ * from the 3:1 of WCAG 1.4.11. Each has a reason in docs/design-system.md and a path back to 3:1.
+ */
+export const contrastExemptions: ContrastPair[] = [
+  ui("border.field", "surface.raised", "Resting field edge against the field"),
+  ui("border.field", "surface.panel", "Resting field edge against the panel"),
+  ui("border.fieldHover", "surface.panel", "Hovered field edge against the panel"),
+  ui("surface.raised", "surface.panel", "Field fill against the panel"),
 ];

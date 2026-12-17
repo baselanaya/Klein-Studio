@@ -155,9 +155,12 @@ p {
 .k-btn--link:hover {
   background: var(--k-user-tint);
 }
-.k-btn:disabled,
-.k-iconbtn:disabled {
+.k-btn:disabled {
   opacity: 0.4;
+}
+.k-iconbtn:disabled {
+  background: none;
+  color: var(--k-text-disabled);
 }
 .k-iconbtn {
   display: inline-grid;
@@ -198,9 +201,16 @@ p {
   height: 24px;
   min-width: 0;
   padding: 0 6px;
-  border: 1px solid var(--k-border-control);
+  /* quiet: the fill carries the field; the edge is 3:1 only under prefers-contrast: more (design-system.md) */
+  border: 1px solid var(--k-border-field);
   border-radius: var(--k-radius-sm);
   background: var(--k-surface-raised);
+  transition: border-color var(--k-duration-fast) var(--k-ease-out);
+}
+/* an overlay is one step above a field's own fill, so inside one a field is a well */
+.k-picker .k-field,
+dialog .k-field {
+  background: var(--k-surface-sunken);
 }
 .k-field--md {
   height: 28px;
@@ -223,7 +233,7 @@ p {
 }
 .k-field:hover,
 .k-field.is-hover {
-  border-color: var(--k-text-secondary);
+  border-color: var(--k-border-field-hover);
 }
 .k-field:focus-within,
 .k-field.is-focus {
@@ -285,6 +295,18 @@ p {
 .k-menu-item.is-disabled .i,
 .k-menu-item.is-disabled .short {
   color: inherit;
+}
+/* On a hovered or selected row tertiary text would fall under 4.5:1, so there it is secondary (contrast.md). */
+:is(
+    .k-menu-item:hover,
+    .k-menu-item[data-highlighted],
+    .k-tree-row:hover,
+    .k-tree-row[aria-selected="true"],
+    .k-cmd-item.is-active,
+    .k-chip:hover
+  )
+  :is(.c-3, .short, .mono, .tail, .chev) {
+  color: var(--k-text-secondary);
 }
 .k-menu-sep {
   height: 1px;
@@ -579,7 +601,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 8px 0 14px;
+  padding: 0 8px 0 10px;
   border-bottom: 1px solid var(--k-border-subtle);
   background: var(--k-surface-panel);
 }
@@ -597,11 +619,23 @@ body {
   height: 16px;
   background: var(--k-border-default);
 }
+/* International Klein Blue, as a monochrome: the one place the pigment itself appears, with its mark in white */
 .brand {
+  display: grid;
+  place-items: center;
   flex: none;
-  width: 10px;
-  height: 14px;
-  background: var(--k-user-solid);
+  width: 20px;
+  height: 20px;
+  border-radius: var(--k-radius-sm);
+  background: var(--k-brand-tile);
+  box-shadow: inset 0 0 0 1px var(--k-border-default);
+}
+.brand::before {
+  content: "";
+  width: 6px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--k-brand-on-tile);
 }
 .ed-left {
   border-right: 1px solid var(--k-border-subtle);
@@ -820,7 +854,7 @@ body {
   width: 100%;
   min-height: 56px;
   padding: 4px 6px;
-  border: 1px solid var(--k-border-control);
+  border: 1px solid var(--k-border-field);
   border-radius: var(--k-radius-sm);
   background: var(--k-surface-raised);
   color: inherit;
@@ -830,7 +864,7 @@ body {
   max-height: 160px;
 }
 .k-textarea:hover {
-  border-color: var(--k-text-secondary);
+  border-color: var(--k-border-field-hover);
 }
 .k-textarea:focus-visible {
   border-color: var(--k-focus-ring);
@@ -877,17 +911,20 @@ button.k-swatch:focus-visible {
   border: 0;
   border-radius: var(--k-radius-sm);
   background: none;
-  color: var(--k-text-secondary);
+  color: var(--k-text-tertiary);
   font: var(--k-text-body);
   font-weight: 500;
+  transition:
+    background-color var(--k-duration-fast) var(--k-ease-out),
+    color var(--k-duration-fast) var(--k-ease-out);
 }
 .k-seg button:hover {
   color: var(--k-text-primary);
 }
+/* the thumb is a fill, not a ring: a ring is how a field looks */
 .k-seg button[aria-checked="true"] {
-  background: var(--k-surface-raised);
+  background: var(--k-surface-thumb);
   color: var(--k-text-primary);
-  box-shadow: 0 0 0 1px var(--k-border-control);
 }
 .k-row--fill {
   grid-template-columns: 1fr 56px 24px;
@@ -1045,12 +1082,12 @@ input.k-range:focus-visible {
   height: 2px;
   margin-top: -1px;
   border-radius: 1px;
-  background: var(--k-user-solid);
+  background: var(--k-user-mark);
   pointer-events: none;
 }
 .k-tree-row.is-target {
   background: var(--k-user-tint);
-  box-shadow: inset 0 0 0 1px var(--k-user-solid);
+  box-shadow: inset 0 0 0 1px var(--k-user-mark);
 }
 @keyframes k-landed {
   from {

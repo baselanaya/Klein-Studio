@@ -117,6 +117,7 @@ const measure = (pair: t.ContrastPair): Row => {
 };
 rows.push(...t.contrastPairs.map(measure));
 const failures = rows.filter((r) => !r.pass);
+const departures = t.contrastExemptions.map(measure);
 
 const table = (rs: Row[]) =>
   ["| Use | Foreground | Background | Ratio | Needs | Result |", "|---|---|---|---:|---:|---|"]
@@ -143,6 +144,14 @@ in the Background column before measuring. Disabled controls and decorative hair
 ${summary.join("\n")}
 
 ${table(rows)}
+
+## Deliberate departures
+
+Measured, not enforced. A resting field is identified by its fill, its leading label and its value, not by a
+3:1 edge (docs/design-system.md, "Quiet fields"). Under \`prefers-contrast: more\` the field edge is
+\`border.control\`, which passes above.
+
+${table(departures).replaceAll("**FAIL**", "below")}
 `;
 
 // --- CSS ------------------------------------------------------------------------------------
@@ -234,11 +243,13 @@ ${indent(reducedDecls).join("\n")}
   }
 }
 
-/* More contrast: hairlines become control borders, tertiary text becomes secondary. */
+/* More contrast: hairlines and field edges become control borders (3:1), tertiary text becomes secondary. */
 @media (prefers-contrast: more) {
   :root {
     --k-border-subtle: var(--k-border-control);
     --k-border-default: var(--k-border-control);
+    --k-border-field: var(--k-border-control);
+    --k-border-field-hover: var(--k-text-secondary);
     --k-text-tertiary: var(--k-text-secondary);
   }
 }

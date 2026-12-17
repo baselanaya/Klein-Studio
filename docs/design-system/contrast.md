@@ -7,112 +7,130 @@ WCAG 2.2 contrast ratio for every text/background and UI/background pair in the 
 identify a control or its state need 3:1 (1.4.11). Translucent colours are composited over the surface named
 in the Background column before measuring. Disabled controls and decorative hairlines are exempt and not listed.
 
-105 of 105 pass. Tightest: Agent-edit label, 4.56 against 4.5.
+110 of 110 pass. Tightest: Block label, hover, 4.60 against 4.5.
 
 | Use | Foreground | Background | Ratio | Needs | Result |
 |---|---|---|---:|---:|---|
-| Primary text on panel | `text.primary` #EEF0F3 | `surface.panel` #23262D | 13.27 | 4.5 | pass |
-| Secondary text and icons on panel | `text.secondary` #B0B6C1 | `surface.panel` #23262D | 7.43 | 4.5 | pass |
-| Tertiary text (units, hints, shortcuts) on panel | `text.tertiary` #A3A9B5 | `surface.panel` #23262D | 6.42 | 4.5 | pass |
-| Control boundary on panel | `border.control` #747B88 | `surface.panel` #23262D | 3.56 | 3 | pass |
-| Focus ring on panel | `focus.ring` #5B7CFF | `surface.panel` #23262D | 4.16 | 3 | pass |
-| Primary text on sunken | `text.primary` #EEF0F3 | `surface.sunken` #1B1D23 | 14.75 | 4.5 | pass |
-| Secondary text and icons on sunken | `text.secondary` #B0B6C1 | `surface.sunken` #1B1D23 | 8.27 | 4.5 | pass |
-| Tertiary text (units, hints, shortcuts) on sunken | `text.tertiary` #A3A9B5 | `surface.sunken` #1B1D23 | 7.14 | 4.5 | pass |
-| Control boundary on sunken | `border.control` #747B88 | `surface.sunken` #1B1D23 | 3.96 | 3 | pass |
-| Focus ring on sunken | `focus.ring` #5B7CFF | `surface.sunken` #1B1D23 | 4.63 | 3 | pass |
-| Primary text on raised | `text.primary` #EEF0F3 | `surface.raised` #2B2E36 | 11.89 | 4.5 | pass |
-| Secondary text and icons on raised | `text.secondary` #B0B6C1 | `surface.raised` #2B2E36 | 6.66 | 4.5 | pass |
-| Tertiary text (units, hints, shortcuts) on raised | `text.tertiary` #A3A9B5 | `surface.raised` #2B2E36 | 5.75 | 4.5 | pass |
-| Control boundary on raised | `border.control` #747B88 | `surface.raised` #2B2E36 | 3.19 | 3 | pass |
-| Focus ring on raised | `focus.ring` #5B7CFF | `surface.raised` #2B2E36 | 3.73 | 3 | pass |
-| Primary text on overlay | `text.primary` #EEF0F3 | `surface.overlay` #2B2E36 | 11.89 | 4.5 | pass |
-| Secondary text and icons on overlay | `text.secondary` #B0B6C1 | `surface.overlay` #2B2E36 | 6.66 | 4.5 | pass |
-| Tertiary text (units, hints, shortcuts) on overlay | `text.tertiary` #A3A9B5 | `surface.overlay` #2B2E36 | 5.75 | 4.5 | pass |
-| Control boundary on overlay | `border.control` #747B88 | `surface.overlay` #2B2E36 | 3.19 | 3 | pass |
-| Focus ring on overlay | `focus.ring` #5B7CFF | `surface.overlay` #2B2E36 | 3.73 | 3 | pass |
-| Text on the pasteboard | `text.primary` #EEF0F3 | `surface.canvas` #14161A | 15.86 | 4.5 | pass |
-| Secondary text on the pasteboard | `text.secondary` #B0B6C1 | `surface.canvas` #14161A | 8.89 | 4.5 | pass |
-| Focus ring on the pasteboard | `focus.ring` #5B7CFF | `surface.canvas` #14161A | 4.98 | 3 | pass |
-| Tooltip text | `text.inverse` #14161A | `surface.inverse` #EEF0F3 | 15.86 | 4.5 | pass |
-| Primary text on a hovered row | `text.primary` #EEF0F3 | `state.hover over surface.panel` #33353C | 10.70 | 4.5 | pass |
-| Secondary text on a hovered row | `text.secondary` #B0B6C1 | `state.hover over surface.panel` #33353C | 6.00 | 4.5 | pass |
-| Tertiary text on a hovered row | `text.tertiary` #A3A9B5 | `state.hover over surface.panel` #33353C | 5.18 | 4.5 | pass |
-| Primary text on a pressed row | `text.primary` #EEF0F3 | `state.pressed over surface.panel` #3E4047 | 9.04 | 4.5 | pass |
-| Selected row, panel not focused | `text.primary` #EEF0F3 | `state.selectedInactive over surface.panel` #393C42 | 9.65 | 4.5 | pass |
-| Primary text on a hovered menu item | `text.primary` #EEF0F3 | `state.hover over surface.overlay` #3A3D44 | 9.55 | 4.5 | pass |
-| Shortcut on a hovered menu item | `text.tertiary` #A3A9B5 | `state.hover over surface.overlay` #3A3D44 | 4.62 | 4.5 | pass |
-| Primary button label | `user.onSolid` #14161A | `user.solid` #5B7CFF | 4.98 | 4.5 | pass |
-| Primary button label, hover | `user.onSolid` #14161A | `user.solidHover` #8AA2FF | 7.50 | 4.5 | pass |
-| Primary button label, pressed | `user.onSolid` #14161A | `user.solidPressed` #BCCBFF | 11.32 | 4.5 | pass |
-| Link and selected-tab text on panel | `user.text` #8AA2FF | `surface.panel` #23262D | 6.27 | 4.5 | pass |
-| Link text on overlay | `user.text` #8AA2FF | `surface.overlay` #2B2E36 | 5.62 | 4.5 | pass |
-| Selected row text | `text.primary` #EEF0F3 | `user.tint over surface.panel` #2E3757 | 10.19 | 4.5 | pass |
-| Selected row icon | `text.secondary` #B0B6C1 | `user.tint over surface.panel` #2E3757 | 5.71 | 4.5 | pass |
-| Selected row text, hover | `text.primary` #EEF0F3 | `user.tintStrong over surface.panel` #354271 | 8.52 | 4.5 | pass |
-| User-coloured text on its tint | `user.text` #8AA2FF | `user.tint over surface.panel` #2E3757 | 4.82 | 4.5 | pass |
-| Toggle on, slider fill, checkbox on panel | `user.mark` #5B7CFF | `surface.panel` #23262D | 4.16 | 3 | pass |
-| Toggle on, slider fill on raised | `user.mark` #5B7CFF | `surface.raised` #2B2E36 | 3.73 | 3 | pass |
-| Selected segment mark on sunken | `user.mark` #5B7CFF | `surface.sunken` #1B1D23 | 4.63 | 3 | pass |
-| Label on a solid rose element | `agent.onSolid` #14161A | `agent.solid` #E0447C | 4.56 | 4.5 | pass |
-| Agent name and chip text on panel | `agent.text` #F58FB2 | `surface.panel` #23262D | 6.82 | 4.5 | pass |
-| Agent text on overlay | `agent.text` #F58FB2 | `surface.overlay` #2B2E36 | 6.11 | 4.5 | pass |
-| Chip label on its tint | `agent.text` #F58FB2 | `agent.tint over surface.panel` #452B3B | 5.66 | 4.5 | pass |
-| Chip label on its tint, hover | `agent.text` #F58FB2 | `agent.tintStrong over surface.panel` #5C2F45 | 4.85 | 4.5 | pass |
-| Primary text on an agent chip | `text.primary` #EEF0F3 | `agent.tint over surface.panel` #452B3B | 11.02 | 4.5 | pass |
-| Agent dot and chip edge on panel | `agent.mark` #E0447C | `surface.panel` #23262D | 3.81 | 3 | pass |
-| Agent outline on the pasteboard | `agent.mark` #E0447C | `surface.canvas` #14161A | 4.56 | 3 | pass |
-| Agent tint 2: monogram | `agentTints.0.onMark` #14161A | `agentTints.0.mark` #D45CBB | 5.22 | 4.5 | pass |
-| Agent tint 2: text on panel | `agentTints.0.text` #E58AD3 | `surface.panel` #23262D | 6.42 | 4.5 | pass |
-| Agent tint 2: text on its tint | `agentTints.0.text` #E58AD3 | `agentTints.0.tint over surface.panel` #433047 | 5.10 | 4.5 | pass |
-| Agent tint 2: mark on panel | `agentTints.0.mark` #D45CBB | `surface.panel` #23262D | 4.36 | 3 | pass |
-| Agent tint 2: outline on the pasteboard | `agentTints.0.mark` #D45CBB | `surface.canvas` #14161A | 5.22 | 3 | pass |
-| Agent tint 3: monogram | `agentTints.1.onMark` #14161A | `agentTints.1.mark` #E77FA3 | 6.87 | 4.5 | pass |
-| Agent tint 3: text on panel | `agentTints.1.text` #F2A0BC | `surface.panel` #23262D | 7.59 | 4.5 | pass |
-| Agent tint 3: text on its tint | `agentTints.1.text` #F2A0BC | `agentTints.1.tint over surface.panel` #463642 | 5.63 | 4.5 | pass |
-| Agent tint 3: mark on panel | `agentTints.1.mark` #E77FA3 | `surface.panel` #23262D | 5.74 | 3 | pass |
-| Agent tint 3: outline on the pasteboard | `agentTints.1.mark` #E77FA3 | `surface.canvas` #14161A | 6.87 | 3 | pass |
-| Agent tint 4: monogram | `agentTints.2.onMark` #14161A | `agentTints.2.mark` #BE7BE6 | 6.18 | 4.5 | pass |
-| Agent tint 4: text on panel | `agentTints.2.text` #CFA0F0 | `surface.panel` #23262D | 7.17 | 4.5 | pass |
-| Agent tint 4: text on its tint | `agentTints.2.text` #CFA0F0 | `agentTints.2.tint over surface.panel` #3F354E | 5.41 | 4.5 | pass |
-| Agent tint 4: mark on panel | `agentTints.2.mark` #BE7BE6 | `surface.panel` #23262D | 5.17 | 3 | pass |
-| Agent tint 4: outline on the pasteboard | `agentTints.2.mark` #BE7BE6 | `surface.canvas` #14161A | 6.18 | 3 | pass |
-| Block label | `time.onSolid` #14161A | `time.solid` #C9A227 | 7.49 | 4.5 | pass |
-| Block label, hover | `time.onSolid` #14161A | `time.solidHover` #D4B23A | 8.82 | 4.5 | pass |
-| Timecode and animated-value text on panel | `time.text` #DFC458 | `surface.panel` #23262D | 8.78 | 4.5 | pass |
-| Animated value in a field | `time.text` #DFC458 | `surface.raised` #2B2E36 | 7.87 | 4.5 | pass |
-| Animated value on its tint | `time.text` #DFC458 | `time.tint over surface.panel` #3E3A2C | 6.61 | 4.5 | pass |
-| Keyframe and animated mark on panel | `time.mark` #C9A227 | `surface.panel` #23262D | 6.26 | 3 | pass |
-| Playhead and keyframes on a track | `time.mark` #C9A227 | `surface.sunken` #1B1D23 | 6.96 | 3 | pass |
-| Animated mark in a field | `time.mark` #C9A227 | `surface.raised` #2B2E36 | 5.61 | 3 | pass |
-| danger: label on solid | `danger.onSolid` #14161A | `danger.solid` #F0604C | 5.59 | 4.5 | pass |
-| danger: text on panel | `danger.text` #FF8A75 | `surface.panel` #23262D | 6.59 | 4.5 | pass |
-| danger: text on overlay | `danger.text` #FF8A75 | `surface.overlay` #2B2E36 | 5.91 | 4.5 | pass |
-| danger: text on its tint | `danger.text` #FF8A75 | `danger.tint over surface.panel` #442F32 | 5.37 | 4.5 | pass |
-| danger: text on its tint, in a toast | `danger.text` #FF8A75 | `danger.tint over surface.overlay` #4B363A | 4.85 | 4.5 | pass |
-| warning: label on solid | `warning.onSolid` #14161A | `warning.solid` #E58A3A | 6.92 | 4.5 | pass |
-| warning: text on panel | `warning.text` #F5A35C | `surface.panel` #23262D | 7.41 | 4.5 | pass |
-| warning: text on overlay | `warning.text` #F5A35C | `surface.overlay` #2B2E36 | 6.64 | 4.5 | pass |
-| warning: text on its tint | `warning.text` #F5A35C | `warning.tint over surface.panel` #42362F | 5.70 | 4.5 | pass |
-| warning: text on its tint, in a toast | `warning.text` #F5A35C | `warning.tint over surface.overlay` #493D37 | 5.14 | 4.5 | pass |
-| success: label on solid | `success.onSolid` #14161A | `success.solid` #3FB67C | 7.07 | 4.5 | pass |
-| success: text on panel | `success.text` #5ACB95 | `surface.panel` #23262D | 7.51 | 4.5 | pass |
-| success: text on overlay | `success.text` #5ACB95 | `surface.overlay` #2B2E36 | 6.73 | 4.5 | pass |
-| success: text on its tint | `success.text` #5ACB95 | `success.tint over surface.panel` #283D3A | 5.72 | 4.5 | pass |
-| success: text on its tint, in a toast | `success.text` #5ACB95 | `success.tint over surface.overlay` #2E4441 | 5.16 | 4.5 | pass |
-| Selection stroke on the pasteboard | `canvas.selectionStroke` #5B7CFF | `surface.canvas` #14161A | 4.98 | 3 | pass |
+| Primary text on panel | `text.primary` #ECEEF1 | `surface.panel` #1E2024 | 14.03 | 4.5 | pass |
+| Secondary text and icons on panel | `text.secondary` #B3B7BF | `surface.panel` #1E2024 | 8.11 | 4.5 | pass |
+| Tertiary text (units, hints, shortcuts) on panel | `text.tertiary` #9DA2AC | `surface.panel` #1E2024 | 6.37 | 4.5 | pass |
+| Control boundary (checkbox, toggle, slider; fields under more contrast) on panel | `border.control` #787D88 | `surface.panel` #1E2024 | 3.95 | 3 | pass |
+| Focus ring on panel | `focus.ring` #5B7CFF | `surface.panel` #1E2024 | 4.48 | 3 | pass |
+| Primary text on sunken | `text.primary` #ECEEF1 | `surface.sunken` #18191D | 15.11 | 4.5 | pass |
+| Secondary text and icons on sunken | `text.secondary` #B3B7BF | `surface.sunken` #18191D | 8.73 | 4.5 | pass |
+| Tertiary text (units, hints, shortcuts) on sunken | `text.tertiary` #9DA2AC | `surface.sunken` #18191D | 6.86 | 4.5 | pass |
+| Control boundary (checkbox, toggle, slider; fields under more contrast) on sunken | `border.control` #787D88 | `surface.sunken` #18191D | 4.26 | 3 | pass |
+| Focus ring on sunken | `focus.ring` #5B7CFF | `surface.sunken` #18191D | 4.83 | 3 | pass |
+| Primary text on raised | `text.primary` #ECEEF1 | `surface.raised` #282A30 | 12.34 | 4.5 | pass |
+| Secondary text and icons on raised | `text.secondary` #B3B7BF | `surface.raised` #282A30 | 7.13 | 4.5 | pass |
+| Tertiary text (units, hints, shortcuts) on raised | `text.tertiary` #9DA2AC | `surface.raised` #282A30 | 5.60 | 4.5 | pass |
+| Control boundary (checkbox, toggle, slider; fields under more contrast) on raised | `border.control` #787D88 | `surface.raised` #282A30 | 3.47 | 3 | pass |
+| Focus ring on raised | `focus.ring` #5B7CFF | `surface.raised` #282A30 | 3.94 | 3 | pass |
+| Primary text on overlay | `text.primary` #ECEEF1 | `surface.overlay` #2E3037 | 11.33 | 4.5 | pass |
+| Secondary text and icons on overlay | `text.secondary` #B3B7BF | `surface.overlay` #2E3037 | 6.55 | 4.5 | pass |
+| Tertiary text (units, hints, shortcuts) on overlay | `text.tertiary` #9DA2AC | `surface.overlay` #2E3037 | 5.14 | 4.5 | pass |
+| Control boundary (checkbox, toggle, slider; fields under more contrast) on overlay | `border.control` #787D88 | `surface.overlay` #2E3037 | 3.19 | 3 | pass |
+| Focus ring on overlay | `focus.ring` #5B7CFF | `surface.overlay` #2E3037 | 3.62 | 3 | pass |
+| Text on the pasteboard | `text.primary` #ECEEF1 | `surface.canvas` #121316 | 15.98 | 4.5 | pass |
+| Secondary text on the pasteboard | `text.secondary` #B3B7BF | `surface.canvas` #121316 | 9.24 | 4.5 | pass |
+| Focus ring on the pasteboard | `focus.ring` #5B7CFF | `surface.canvas` #121316 | 5.11 | 3 | pass |
+| Tooltip text | `text.inverse` #121316 | `surface.inverse` #ECEEF1 | 15.98 | 4.5 | pass |
+| Primary text on a hovered row | `text.primary` #ECEEF1 | `state.hover over surface.panel` #2E3033 | 11.41 | 4.5 | pass |
+| Secondary text on a hovered row | `text.secondary` #B3B7BF | `state.hover over surface.panel` #2E3033 | 6.60 | 4.5 | pass |
+| Tertiary text on a hovered row | `text.tertiary` #9DA2AC | `state.hover over surface.panel` #2E3033 | 5.18 | 4.5 | pass |
+| Primary text on a pressed row | `text.primary` #ECEEF1 | `state.pressed over surface.panel` #393B3F | 9.64 | 4.5 | pass |
+| Selected row, panel not focused | `text.primary` #ECEEF1 | `state.selectedInactive over surface.panel` #35373A | 10.30 | 4.5 | pass |
+| Primary text on a hovered menu item | `text.primary` #ECEEF1 | `state.hover over surface.overlay` #3D3F45 | 9.10 | 4.5 | pass |
+| Shortcut on a hovered menu item | `text.secondary` #B3B7BF | `state.hover over surface.overlay` #3D3F45 | 5.26 | 4.5 | pass |
+| Selected segment | `text.primary` #ECEEF1 | `surface.thumb` #383B43 | 9.64 | 4.5 | pass |
+| Unselected segment | `text.tertiary` #9DA2AC | `surface.sunken` #18191D | 6.86 | 4.5 | pass |
+| Mark on the brand tile | `brand.onTile` #FFFFFF | `brand.tile` #002FA7 | 10.69 | 4.5 | pass |
+| Primary button label | `user.onSolid` #FFFFFF | `user.solid` #3358F0 | 5.53 | 4.5 | pass |
+| Primary button label, hover | `user.onSolid` #FFFFFF | `user.solidHover` #2848D8 | 6.98 | 4.5 | pass |
+| Primary button label, pressed | `user.onSolid` #FFFFFF | `user.solidPressed` #1A3FD0 | 7.88 | 4.5 | pass |
+| Link and selected-tab text on panel | `user.text` #8AA2FF | `surface.panel` #1E2024 | 6.75 | 4.5 | pass |
+| Link text on overlay | `user.text` #8AA2FF | `surface.overlay` #2E3037 | 5.45 | 4.5 | pass |
+| Selected row text | `text.primary` #ECEEF1 | `user.tint over surface.panel` #2A3250 | 10.77 | 4.5 | pass |
+| Selected row icon | `text.secondary` #B3B7BF | `user.tint over surface.panel` #2A3250 | 6.22 | 4.5 | pass |
+| Selected row text, hover | `text.primary` #ECEEF1 | `user.tintStrong over surface.panel` #323E6A | 8.93 | 4.5 | pass |
+| Selected row meta, hover | `text.secondary` #B3B7BF | `user.tintStrong over surface.panel` #323E6A | 5.16 | 4.5 | pass |
+| User-coloured text on its tint | `user.text` #8AA2FF | `user.tint over surface.panel` #2A3250 | 5.18 | 4.5 | pass |
+| Toggle on, slider fill, checkbox on panel | `user.mark` #5B7CFF | `surface.panel` #1E2024 | 4.48 | 3 | pass |
+| Toggle on, slider fill on raised | `user.mark` #5B7CFF | `surface.raised` #282A30 | 3.94 | 3 | pass |
+| Selected segment mark on sunken | `user.mark` #5B7CFF | `surface.sunken` #18191D | 4.83 | 3 | pass |
+| Label on a solid rose element | `agent.onSolid` #121316 | `agent.solid` #E0447C | 4.68 | 4.5 | pass |
+| Agent name and chip text on panel | `agent.text` #F58FB2 | `surface.panel` #1E2024 | 7.34 | 4.5 | pass |
+| Agent text on overlay | `agent.text` #F58FB2 | `surface.overlay` #2E3037 | 5.93 | 4.5 | pass |
+| Chip label on its tint | `agent.text` #F58FB2 | `agent.tint over surface.panel` #412634 | 6.07 | 4.5 | pass |
+| Chip label on its tint, hover | `agent.text` #F58FB2 | `agent.tintStrong over surface.panel` #592B3F | 5.15 | 4.5 | pass |
+| Primary text on an agent chip | `text.primary` #ECEEF1 | `agent.tint over surface.panel` #412634 | 11.60 | 4.5 | pass |
+| Agent dot and chip edge on panel | `agent.mark` #E0447C | `surface.panel` #1E2024 | 4.11 | 3 | pass |
+| Agent outline on the pasteboard | `agent.mark` #E0447C | `surface.canvas` #121316 | 4.68 | 3 | pass |
+| Agent tint 2: monogram | `agentTints.0.onMark` #121316 | `agentTints.0.mark` #D45CBB | 5.35 | 4.5 | pass |
+| Agent tint 2: text on panel | `agentTints.0.text` #E58AD3 | `surface.panel` #1E2024 | 6.92 | 4.5 | pass |
+| Agent tint 2: text on its tint | `agentTints.0.text` #E58AD3 | `agentTints.0.tint over surface.panel` #3F2B3F | 5.48 | 4.5 | pass |
+| Agent tint 2: mark on panel | `agentTints.0.mark` #D45CBB | `surface.panel` #1E2024 | 4.70 | 3 | pass |
+| Agent tint 2: outline on the pasteboard | `agentTints.0.mark` #D45CBB | `surface.canvas` #121316 | 5.35 | 3 | pass |
+| Agent tint 3: monogram | `agentTints.1.onMark` #121316 | `agentTints.1.mark` #E77FA3 | 7.04 | 4.5 | pass |
+| Agent tint 3: text on panel | `agentTints.1.text` #F2A0BC | `surface.panel` #1E2024 | 8.18 | 4.5 | pass |
+| Agent tint 3: text on its tint | `agentTints.1.text` #F2A0BC | `agentTints.1.tint over surface.panel` #42313B | 6.06 | 4.5 | pass |
+| Agent tint 3: mark on panel | `agentTints.1.mark` #E77FA3 | `surface.panel` #1E2024 | 6.19 | 3 | pass |
+| Agent tint 3: outline on the pasteboard | `agentTints.1.mark` #E77FA3 | `surface.canvas` #121316 | 7.04 | 3 | pass |
+| Agent tint 4: monogram | `agentTints.2.onMark` #121316 | `agentTints.2.mark` #BE7BE6 | 6.34 | 4.5 | pass |
+| Agent tint 4: text on panel | `agentTints.2.text` #CFA0F0 | `surface.panel` #1E2024 | 7.72 | 4.5 | pass |
+| Agent tint 4: text on its tint | `agentTints.2.text` #CFA0F0 | `agentTints.2.tint over surface.panel` #3B3047 | 5.83 | 4.5 | pass |
+| Agent tint 4: mark on panel | `agentTints.2.mark` #BE7BE6 | `surface.panel` #1E2024 | 5.57 | 3 | pass |
+| Agent tint 4: outline on the pasteboard | `agentTints.2.mark` #BE7BE6 | `surface.canvas` #121316 | 6.34 | 3 | pass |
+| Selected block label | `time.onSolid` #121316 | `time.solid` #C9A227 | 7.68 | 4.5 | pass |
+| Selected block label, hover | `time.onSolid` #121316 | `time.solidHover` #D4B23A | 9.05 | 4.5 | pass |
+| Timecode and animated-value text on panel | `time.text` #DFC458 | `surface.panel` #1E2024 | 9.46 | 4.5 | pass |
+| Animated value in a field | `time.text` #DFC458 | `surface.raised` #282A30 | 8.32 | 4.5 | pass |
+| Animated value on its tint | `time.text` #DFC458 | `time.tint over surface.panel` #393524 | 7.12 | 4.5 | pass |
+| Keyframe and animated mark on panel | `time.mark` #C9A227 | `surface.panel` #1E2024 | 6.74 | 3 | pass |
+| Playhead and keyframes on a track | `time.mark` #C9A227 | `surface.sunken` #18191D | 7.26 | 3 | pass |
+| Animated mark in a field | `time.mark` #C9A227 | `surface.raised` #282A30 | 5.93 | 3 | pass |
+| danger: label on solid | `danger.onSolid` #121316 | `danger.solid` #F0604C | 5.73 | 4.5 | pass |
+| danger: text on panel | `danger.text` #FF8A75 | `surface.panel` #1E2024 | 7.10 | 4.5 | pass |
+| danger: text on overlay | `danger.text` #FF8A75 | `surface.overlay` #2E3037 | 5.74 | 4.5 | pass |
+| danger: text on its tint | `danger.text` #FF8A75 | `danger.tint over surface.panel` #402A2A | 5.77 | 4.5 | pass |
+| danger: text on its tint, in a toast | `danger.text` #FF8A75 | `danger.tint over surface.overlay` #4D383A | 4.72 | 4.5 | pass |
+| warning: label on solid | `warning.onSolid` #121316 | `warning.solid` #E58A3A | 7.10 | 4.5 | pass |
+| warning: text on panel | `warning.text` #F5A35C | `surface.panel` #1E2024 | 7.98 | 4.5 | pass |
+| warning: text on overlay | `warning.text` #F5A35C | `surface.overlay` #2E3037 | 6.45 | 4.5 | pass |
+| warning: text on its tint | `warning.text` #F5A35C | `warning.tint over surface.panel` #3E3128 | 6.14 | 4.5 | pass |
+| warning: text on its tint, in a toast | `warning.text` #F5A35C | `warning.tint over surface.overlay` #4B3E37 | 4.99 | 4.5 | pass |
+| success: label on solid | `success.onSolid` #121316 | `success.solid` #3FB67C | 7.25 | 4.5 | pass |
+| success: text on panel | `success.text` #5ACB95 | `surface.panel` #1E2024 | 8.09 | 4.5 | pass |
+| success: text on overlay | `success.text` #5ACB95 | `surface.overlay` #2E3037 | 6.53 | 4.5 | pass |
+| success: text on its tint | `success.text` #5ACB95 | `success.tint over surface.panel` #233832 | 6.17 | 4.5 | pass |
+| success: text on its tint, in a toast | `success.text` #5ACB95 | `success.tint over surface.overlay` #314642 | 5.02 | 4.5 | pass |
+| Selection stroke on the pasteboard | `canvas.selectionStroke` #5B7CFF | `surface.canvas` #121316 | 5.11 | 3 | pass |
 | Handle outline on its fill | `canvas.handleStroke` #5B7CFF | `canvas.handleFill` #FFFFFF | 3.64 | 3 | pass |
-| Snap guide on the pasteboard | `canvas.guideSnap` #5B7CFF | `surface.canvas` #14161A | 4.98 | 3 | pass |
-| Distance and size readout | `canvas.measureText` #14161A | `canvas.measureFill` #5B7CFF | 4.98 | 4.5 | pass |
-| Agent-edit outline on the pasteboard | `canvas.agentEditStroke` #E0447C | `surface.canvas` #14161A | 4.56 | 3 | pass |
-| Agent-edit label | `canvas.agentEditLabelText` #14161A | `canvas.agentEditLabelFill` #E0447C | 4.56 | 4.5 | pass |
-| Frame label | `canvas.frameLabel` #B0B6C1 | `surface.canvas` #14161A | 8.89 | 4.5 | pass |
-| Playhead on a track | `canvas.playhead` #C9A227 | `surface.sunken` #1B1D23 | 6.96 | 3 | pass |
-| Playhead on the ruler | `canvas.playhead` #C9A227 | `surface.panel` #23262D | 6.26 | 3 | pass |
-| Keyframe on a track | `canvas.keyframeFill` #C9A227 | `surface.sunken` #1B1D23 | 6.96 | 3 | pass |
-| Selected keyframe on a track | `canvas.keyframeSelected` #5B7CFF | `surface.sunken` #1B1D23 | 4.63 | 3 | pass |
-| Block label | `canvas.blockText` #14161A | `canvas.blockFill` #C9A227 | 7.49 | 4.5 | pass |
-| Block edge on a track | `canvas.blockBorder` #DFC458 | `surface.sunken` #1B1D23 | 9.77 | 3 | pass |
-| Selected block outline against the block | `canvas.blockSelectedStroke` #002FA7 | `canvas.blockFill` #C9A227 | 4.42 | 3 | pass |
-| Animated-property mark in the inspector | `canvas.animatedMark` #C9A227 | `surface.panel` #23262D | 6.26 | 3 | pass |
-| Ruler numbers | `canvas.rulerText` #A3A9B5 | `surface.panel` #23262D | 6.42 | 4.5 | pass |
+| Snap guide on the pasteboard | `canvas.guideSnap` #5B7CFF | `surface.canvas` #121316 | 5.11 | 3 | pass |
+| Distance and size readout | `canvas.measureText` #121316 | `canvas.measureFill` #5B7CFF | 5.11 | 4.5 | pass |
+| Agent-edit outline on the pasteboard | `canvas.agentEditStroke` #E0447C | `surface.canvas` #121316 | 4.68 | 3 | pass |
+| Agent-edit label | `canvas.agentEditLabelText` #121316 | `canvas.agentEditLabelFill` #E0447C | 4.68 | 4.5 | pass |
+| Frame label | `canvas.frameLabel` #B3B7BF | `surface.canvas` #121316 | 9.24 | 4.5 | pass |
+| Playhead on a track | `canvas.playhead` #C9A227 | `surface.sunken` #18191D | 7.26 | 3 | pass |
+| Playhead on the ruler | `canvas.playhead` #C9A227 | `surface.panel` #1E2024 | 6.74 | 3 | pass |
+| Keyframe on a track | `canvas.keyframeFill` #C9A227 | `surface.sunken` #18191D | 7.26 | 3 | pass |
+| Selected keyframe on a track | `canvas.keyframeSelected` #5B7CFF | `surface.sunken` #18191D | 4.83 | 3 | pass |
+| Block label | `canvas.blockText` #DFC458 | `canvas.blockFill over surface.sunken` #423A1F | 6.56 | 4.5 | pass |
+| Block label, hover | `canvas.blockText` #DFC458 | `canvas.blockFillHover over surface.sunken` #5F5021 | 4.60 | 4.5 | pass |
+| Block edge on a track | `canvas.blockBorder` #C9A227 | `surface.sunken` #18191D | 7.26 | 3 | pass |
+| Selected block against the track | `time.solid` #C9A227 | `surface.sunken` #18191D | 7.26 | 3 | pass |
+| Animated-property mark in the inspector | `canvas.animatedMark` #C9A227 | `surface.panel` #1E2024 | 6.74 | 3 | pass |
+| Ruler numbers | `canvas.rulerText` #9DA2AC | `surface.panel` #1E2024 | 6.37 | 4.5 | pass |
+
+## Deliberate departures
+
+Measured, not enforced. A resting field is identified by its fill, its leading label and its value, not by a
+3:1 edge (docs/design-system.md, "Quiet fields"). Under `prefers-contrast: more` the field edge is
+`border.control`, which passes above.
+
+| Use | Foreground | Background | Ratio | Needs | Result |
+|---|---|---|---:|---:|---|
+| Resting field edge against the field | `border.field` #3E4045 | `surface.raised` #282A30 | 1.38 | 3 | below |
+| Resting field edge against the panel | `border.field` #35373A | `surface.panel` #1E2024 | 1.36 | 3 | below |
+| Hovered field edge against the panel | `border.fieldHover` #4B4D50 | `surface.panel` #1E2024 | 1.91 | 3 | below |
+| Field fill against the panel | `surface.raised` #282A30 | `surface.panel` #1E2024 | 1.14 | 3 | below |
