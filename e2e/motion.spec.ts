@@ -201,6 +201,8 @@ test("a block is moved by dragging its body and trimmed by dragging an end, one 
   expect((await block(agent, ids.$fade)).t1).toBe(0.6);
 
   // the end: only t1
+  const home = box.x;
+  await expect.poll(async () => (await fade.boundingBox())?.x).toBeCloseTo(home, 0); // the undo is on screen
   box = await fade.boundingBox();
   if (!box) throw new Error("no block");
   await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
@@ -441,3 +443,127 @@ for (const scheme of ["light", "dark"] as const)
       { maxDiffPixelRatio: 0.02 },
     );
   });
+
+// --- an agent animates (roadmap M6, acceptance c) ----------------------------------------------------------
+test("an agent staggers five list items in one batch and checks it with a filmstrip", async ({ page }) => {
+  const agent = await klein.agent("claude-code");
+  const PITCH = 88; // an item and the space under it: more than its height and its rise together
+  const names = ["Plan", "Draw", "Move", "Review", "Ship"];
+  const made = (
+    await agent.apply(doc, "A launch list", [
+      {
+        op: "create",
+        ref: "$scene",
+        kind: "scene",
+        name: "List",
+        at: { parent: "doc" },
+        props: { w: 1280, h: 720, duration: 1.2, fps: 60, background: "#14161A" },
+      },
+      {
+        op: "create",
+        ref: "$list",
+        kind: "frame",
+        name: "Steps",
+        at: { parent: "$scene" },
+        props: { x: 120, y: 120, layout: "column", gap: PITCH - 48, fills: [] },
+      },
+      ...names.map((content, i) => ({
+        op: "create",
+        ref: `$item${i}`,
+        kind: "text",
+        name: content,
+        at: { parent: "$list" },
+        props: { content, size: 40, lineHeight: 1.2, weight: 700, fills: white },
+      })),
+    ])
+  ).refs as Record<string, string>;
+  const before = (await agent.call("klein_get_history", { doc })).entries.length;
+
+  // the entrance: ten blocks, one call
+  const stagger = await agent.apply(
+    doc,
+    "Stagger the list in",
+    names.flatMap((_, i) => {
+      const at = { parent: made.$scene };
+      const time = { t0: i * 0.1, t1: i * 0.1 + 0.4, ease: spring };
+      return [
+        {
+          op: "create",
+          kind: "block",
+          name: "Fade in",
+          at,
+          props: { target: made[`$item${i}`], prop: "opacity", from: 0, to: 1, ...time },
+        },
+        {
+          op: "create",
+          kind: "block",
+          name: "Rise",
+          at,
+          props: { target: made[`$item${i}`], prop: "y", from: 24, to: 0, ...time },
+        },
+      ];
+    }),
+  );
+  expect(stagger.summary).toMatchObject({ created: 10, updated: 0, deleted: 0 });
+  expect((await agent.call("klein_get_history", { doc })).entries).toHaveLength(before + 1); // one change
+
+  // the check: six frames across the scene, as one picture
+  const strip = await agent.raw("klein_render_filmstrip", { doc, scene: made.$scene, frames: 6, columns: 6 });
+  expect(strip.isError).toBeFalsy();
+  expect(strip.structuredContent).toMatchObject({
+    times: [0, 0.24, 0.48, 0.72, 0.96, 1.2],
+    duration: 1.2,
+    fps: 60,
+  });
+  const image = strip.content.find((c: { type: string }) => c.type === "image");
+  expect(image.mimeType).toBe("image/png");
+
+  // what the picture shows: how much of each item is drawn in each frame
+  await page.goto(await agent.open(doc));
+  await page.waitForFunction(ready);
+  const ink = await page.evaluate(
+    async ({ data, width, pitch }) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+      ctx.drawImage(bitmap, 0, 0);
+      const w = (width - 24 - 5 * 12) / 6; // six frames on a sheet with a 12 edge and 12 gutters
+      const k = w / 1280;
+      return [0, 1, 2, 3, 4, 5].map((f) =>
+        [0, 1, 2, 3, 4].map((i) => {
+          // the band an item can be in: from its place to its place plus the rise
+          const px = ctx.getImageData(
+            Math.round(12 + f * (w + 12) + 120 * k),
+            Math.round(12 + (120 + i * pitch) * k),
+            Math.round(400 * k),
+            Math.round((pitch - 8) * k),
+          ).data;
+          let sum = 0;
+          for (let j = 0; j < px.length; j += 4) sum += Math.max(0, (px[j] as number) - 48); // lighter than the background
+          return sum;
+        }),
+      );
+    },
+    { data: image.data as string, width: strip.structuredContent.width as number, pitch: PITCH },
+  );
+  const at = (frame: number, item: number) => (ink[frame] as number[])[item] as number;
+  for (let i = 0; i < 5; i++) {
+    expect(at(0, i), `item ${i} at the start`).toBe(0);
+    expect(at(5, i), `item ${i} at the end`).toBeGreaterThan(1000);
+    // it only ever comes in
+    for (let f = 1; f < 6; f++) expect(at(f, i)).toBeGreaterThanOrEqual(at(f - 1, i) * 0.9);
+  }
+  // staggered: at 0.24 s the first is well in, the third has barely begun and the last two have not started
+  expect(at(1, 0)).toBeGreaterThan(at(5, 0) * 0.5);
+  expect(at(1, 2)).toBeLessThan(at(5, 2) * 0.2);
+  expect([at(1, 3), at(1, 4)]).toEqual([0, 0]);
+  expect(at(2, 4)).toBeLessThan(at(5, 4) * 0.5); // 0.48 s: the last began at 0.4
+  console.log(`filmstrip ink by frame and item: ${JSON.stringify(ink)}`);
+
+  // and the person sees the same thing: ten rows in the timeline, one chip in the lane
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /List/ }).click();
+  await expect(page.getByRole("region", { name: "Timeline" }).getByRole("listitem")).toHaveCount(10);
+  await expect(
+    page.getByLabel("Agent lane").getByRole("button", { name: /Stagger the list in/ }),
+  ).toBeVisible();
+});

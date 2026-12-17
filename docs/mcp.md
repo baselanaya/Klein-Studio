@@ -276,7 +276,7 @@ out: content: [image]; structuredContent: { width; height; rev; t?; path? }
 **`klein_render_filmstrip`**: one contact sheet of a scene over time, with the time printed under each frame.
 ```ts
 in:  { doc; scene: Id; frames?: number /* default 8, max 24 */; times?: number[]; columns?: number; max_px? }
-out: content: [image/png]; structuredContent: { times: number[]; duration; fps; rev }
+out: content: [image/png]; structuredContent: { times: number[]; duration; fps; rev; width; height }
 ```
 
 **`klein_suggest_camera`**: camera maths the agent should not do by hand. Read-only; returns values to put in ops.
@@ -434,6 +434,10 @@ and `run`), registered by `packages/mcp/src/server.ts`. Where they differ from t
 | `klein_apply` | `set` takes `name`; `scale` and `max_px` go with `render`; no before/after values; `conflict` and `render_error` fields | |
 | `klein_check` | no `t`; codes are the five that lint has | scenes are M6 |
 | `klein_render_image` | `scale` added; no `background` or `annotate`; `svg` needs `save_as` | an SVG is an export, not something to look at |
+| `klein_render_filmstrip` | `frames` 2 to 24, `times` at most 24, `columns` 1 to 12, `max_px` 64 to 2048 (default 1600, the long edge of the whole sheet); times are held inside the scene and rounded to a millisecond; `width` and `height` in the result | the still limits of M1, and a cap on frames, bound what one call can cost |
+| `klein_render_image` with `t` | refused with `bad-value` unless the target is a scene or inside one | a page has no time |
+| `klein_get_schema` for `scene`, `block` | `notes` carries the motion rules of architecture §4.5 | an agent reads them before its first block |
+| `klein_apply` deleting a scene | asks the person, as deleting a page does | |
 | `klein_get_history` | no `summary` per entry | |
 | `klein_import_asset` | images only | custom fonts need the renderer to load them |
 

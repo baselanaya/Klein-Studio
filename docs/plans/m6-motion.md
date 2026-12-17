@@ -1,6 +1,6 @@
 # M6 Motion: Scenes, Blocks, Timeline Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** animate any property of a layer in a scene and scrub it: the same frame every time at the same `t`, in the editor, in a still and in a filmstrip an agent can look at.
 
@@ -76,10 +76,10 @@ export function tracksOf(doc: Doc, scene: Id): readonly Track[];                
 export function sampleScene(doc: Doc, scene: Id, t: number): { doc: Doc; shift: ReadonlyMap<Id, { x: number; y: number }> };
 ```
 
-- [ ] Unit tests (red first), one per rule of §4.5: before the first block with and without `from`; inside a block; after `t1` holds `to`; a later block takes over at its `t0` with no blending; a block without `from` starts from the value the earlier ones give at its `t0`; equal `t0` is decided by order. Interpolation: numbers, vectors, colours in linear light (`#000000` to `#FFFFFF` at 0.5 is `#BCBCBCFF`), paint lists stop by stop, unequal lists and strings switch. Easing: linear; cubic `[0.42,0,0.58,1]` at 0.5 is 0.5; spring `b = 0` at `u = 0.25` is `0.672 ± 0.001` and at 1 is exactly 1; `b = 0.5` overshoots past 1 and ends on exactly 1; out-of-range results are clamped to the schema.
-- [ ] Property tests (fast-check): **continuity** (for random spans, the value at a block's `t0` equals its start, and with no later-starting block before `t1`, the value at `t1` is `to`; a block without `from` is continuous at `t0` from the left); **determinism** (`sampleScene` twice gives deeply equal documents; sampling at other times in between changes nothing).
-- [ ] Apply tests: a valid block is created; each invalid field is `bad-value`; `"$title"` in `target` resolves; deleting a target deletes its blocks and undo restores both; copying a scene points the copies' blocks at the copies; a block cannot be put on a page (`bad-parent`).
-- [ ] Implement; `npm run check`; commit `feat(core): scenes, blocks and the block sampler`.
+- [x] Unit tests (red first), one per rule of §4.5: before the first block with and without `from`; inside a block; after `t1` holds `to`; a later block takes over at its `t0` with no blending; a block without `from` starts from the value the earlier ones give at its `t0`; equal `t0` is decided by order. Interpolation: numbers, vectors, colours in linear light (`#000000` to `#FFFFFF` at 0.5 is `#BCBCBCFF`), paint lists stop by stop, unequal lists and strings switch. Easing: linear; cubic `[0.42,0,0.58,1]` at 0.5 is 0.5; spring `b = 0` at `u = 0.25` is `0.672 ± 0.001` and at 1 is exactly 1; `b = 0.5` overshoots past 1 and ends on exactly 1; out-of-range results are clamped to the schema.
+- [x] Property tests (fast-check): **continuity** (for random spans, the value at a block's `t0` equals its start, and with no later-starting block before `t1`, the value at `t1` is `to`; a block without `from` is continuous at `t0` from the left); **determinism** (`sampleScene` twice gives deeply equal documents; sampling at other times in between changes nothing).
+- [x] Apply tests: a valid block is created; each invalid field is `bad-value`; `"$title"` in `target` resolves; deleting a target deletes its blocks and undo restores both; copying a scene points the copies' blocks at the copies; a block cannot be put on a page (`bad-parent`).
+- [x] Implement; `npm run check`; commit `feat(core): scenes, blocks and the block sampler`.
 
 ### Task 2: Core — evaluate a scene
 
@@ -87,8 +87,8 @@ export function sampleScene(doc: Doc, scene: Id, t: number): { doc: Doc; shift: 
 
 - `evaluate` of a scene: size `w × h`, `duration`, `fps`, `background` from its properties; layers are its design children, sampled at `t`. `evaluate` of a node inside a scene samples that scene at `t` too. Blocks and scenes draw no layer of their own.
 - A child of an auto-layout frame with a block on `x` or `y` is moved by `value - rest`.
-- [ ] Tests (red first): a title with opacity 0→1 and y 40→0 over 0..0.5 has opacity 0 at `t = 0`, 1 and y 0 at `t = 1`, and between them at 0.25; two overlapping blocks on one property give the values §4.5 says at five times; an auto-layout child slides; a smuggled invalid block is ignored; property: `evaluate` at the same `t` is deeply equal, and a scene with no blocks does not depend on `t`.
-- [ ] Implement; commit `feat(core): evaluate samples a scene at t`.
+- [x] Tests (red first): a title with opacity 0→1 and y 40→0 over 0..0.5 has opacity 0 at `t = 0`, 1 and y 0 at `t = 1`, and between them at 0.25; two overlapping blocks on one property give the values §4.5 says at five times; an auto-layout child slides; a smuggled invalid block is ignored; property: `evaluate` at the same `t` is deeply equal, and a scene with no blocks does not depend on `t`.
+- [x] Implement; commit `feat(core): evaluate samples a scene at t`.
 
 ### Task 3: Filmstrip and stills at a time
 
@@ -109,8 +109,8 @@ klein_render_image gains t (seconds; only for a scene or a node inside one)
 
 Default times are `i * duration / (frames - 1)`, so the first frame is the start and the last the end; given `times` are clamped to `[0, duration]`. The sheet is a grid of frames with the time (`0.50 s`) under each.
 
-- [ ] Tests (red first): the sheet's size for 8 frames in 4 columns; two frames at different `t` differ in pixels and the same `t` twice is byte-identical; 25 times is refused, a page as `scene` is refused, `max_px` above 2048 is refused; `klein_render_image` with `t` on a scene matches the filmstrip's frame for that time; deleting a scene with a tab attached asks first; tool definitions stay under 5,000 tokens.
-- [ ] Implement; commit `feat(host): klein_render_filmstrip; stills of a scene at t`.
+- [x] Tests (red first): the sheet's size for 8 frames in 4 columns; two frames at different `t` differ in pixels and the same `t` twice is byte-identical; 25 times is refused, a page as `scene` is refused, `max_px` above 2048 is refused; `klein_render_image` with `t` on a scene matches the filmstrip's frame for that time; deleting a scene with a tab attached asks first; tool definitions stay under 5,000 tokens.
+- [x] Implement; commit `feat(host): klein_render_filmstrip; stills of a scene at t`.
 
 ### Task 4: Fold-ins from M5 review
 
@@ -118,8 +118,8 @@ Default times are `i * duration / (frames - 1)`, so the first frame is the start
 
 - `PROP_LABELS: Record<string, string>` with the properties panel's names in lower case (`x` and `y` are "position", `fills` "fill", `w` "width", …); `propLabel(prop)` falls back to the key. The lane's kept list and the timeline's track labels use it.
 - While a chip's menu is open the toast moves to the top of the canvas, under the toolbar: `.ed:has(.k-chip[data-state="open"]) .ed-notice`.
-- [ ] e2e (red first): after a revert that kept something, the kept row reads "Packing · position", and with the menu open the toast's box and the menu's box do not intersect and both are in the viewport; a baseline of the two together.
-- [ ] Commit `fix(editor): kept list names properties as the panel does; the toast clears the chip menu`.
+- [x] e2e (red first): after a revert that kept something, the kept row reads "Packing · position", and with the menu open the toast's box and the menu's box do not intersect and both are in the viewport; a baseline of the two together.
+- [x] Commit `fix(editor): kept list names properties as the panel does; the toast clears the chip menu`.
 
 ### Task 5: Editor — a scene on the canvas, one clock
 
@@ -136,8 +136,8 @@ probe.t: number; probe.playing: boolean; probe.frames: number[];  // ms between 
 - When the page shown is a scene: its backdrop (`background`, `w × h`) is drawn under its layers; each top is evaluated at the clock's `t`; a change of `t` rebuilds only tops holding a block's target; while playing the drawing is clipped to the scene.
 - The clock: `store.t` is the playhead when paused; setting `playing` starts from it; each animation frame `t = floor(elapsed * fps) / fps`; at the end it loops or stops on `duration`. `t` is clamped to `[0, duration]`.
 - "New scene" action (Edit group), listed with the pages; Space plays and pauses when a scene is shown.
-- [ ] e2e (red first, in `motion.spec.ts`): an agent-made scene is listed and shown; seeking to 0.25 s, away, and back gives byte-identical canvas pixels; Space plays and the probe's `t` advances and stops at `duration`; with reduced motion emulated it still plays.
-- [ ] Commit `feat(editor): scenes on the canvas; play, pause, loop, seek`.
+- [x] e2e (red first, in `motion.spec.ts`): an agent-made scene is listed and shown; seeking to 0.25 s, away, and back gives byte-identical canvas pixels; Space plays and the probe's `t` advances and stops at `duration`; with reduced motion emulated it still plays.
+- [x] Commit `feat(editor): scenes on the canvas; play, pause, loop, seek`.
 
 ### Task 6: Editor — the timeline sheet
 
@@ -153,9 +153,9 @@ export function retime(block: Node, how: "move" | "start" | "end", dt: number, s
 
 - Sheet under the lane, only while a scene is shown: header 36 (scene name, to start, play/pause, loop, timecode in `time.text` mono, fps, record, Stagger); a 248 label column; ruler 24 (a `role="slider"`: Left/Right one frame, Shift one second, Home/End; press or drag scrubs 1:1); tracks 28 on `surface.sunken`; blocks 20 high in `blockFill`, selected with a 2px inset ultramarine 700 ring and trim handles.
 - A block: drag moves, its ends trim, one gesture each; keys: arrows move between blocks, Alt+Left/Right nudge a frame, `[` and `]` trim to the playhead, Delete removes, Enter selects it into the properties panel (start, end, ease: Linear / Ease out / Ease in-out / Spring with bounce; from and to when numbers).
-- [ ] Unit tests (red first) for `timelineRows`, `snapTime`, `retime` (clamps at 0 and at duration; never shorter than a frame).
-- [ ] e2e (red first): tracks list one row per target and property; dragging a block's body changes `t0` and `t1` by the same amount in one undo step; dragging its end changes only `t1`; the ruler scrubs by pointer and by keys; axe is clean; baselines light and dark.
-- [ ] Commit `feat(editor): timeline sheet`.
+- [x] Unit tests (red first) for `timelineRows`, `snapTime`, `retime` (clamps at 0 and at duration; never shorter than a frame).
+- [x] e2e (red first): tracks list one row per target and property; dragging a block's body changes `t0` and `t1` by the same amount in one undo step; dragging its end changes only `t1`; the ruler scrubs by pointer and by keys; axe is clean; baselines light and dark.
+- [x] Commit `feat(editor): timeline sheet`.
 
 ### Task 7: Pose-to-pose recording and the stagger preset
 
@@ -173,15 +173,15 @@ export function recording(client: DocClient, at: () => { scene: Id | null; t: nu
 
 A pose at `t` for `(node, prop)`: a block ending within half a frame of `t` gets its `to` set; before the first block, its `from` or the rest value is set; inside a block, the block is split at `t`; otherwise a new block runs from the end of the latest earlier block (or 0) to `t` with `{spring:{bounce:0}}`. At `t = 0` with no blocks the rest value is set.
 
-- [ ] Unit tests (red first) for each case above; stagger of five targets gives ten blocks with starts 0, 0.06 … 0.24; a three-line text splits into three texts.
-- [ ] e2e: with Record on at 1 s, moving a layer on the canvas makes one block; scrubbing to 0 shows it where it was and to 1 s where it was put. Stagger on a frame's five children makes ten blocks in one undo step.
-- [ ] Commit `feat(editor): pose-to-pose recording; stagger preset`.
+- [x] Unit tests (red first) for each case above; stagger of five targets gives ten blocks with starts 0, 0.06 … 0.24; a three-line text splits into three texts.
+- [x] e2e: with Record on at 1 s, moving a layer on the canvas makes one block; scrubbing to 0 shows it where it was and to 1 s where it was put. Stagger on a frame's five children makes ten blocks in one undo step.
+- [x] Commit `feat(editor): pose-to-pose recording; stagger preset`.
 
 ### Task 8: Acceptance, performance, demo, docs
 
-- [ ] `e2e/motion.spec.ts`: a real MCP client adds a staggered entrance to five list items in one `klein_apply` and reads `klein_render_filmstrip`: frames at the start differ from the end, and item 5 is still hidden when item 1 is visible. Playback of `fixtures/motion-launch.klein` (a title, five list items, about 300 layers) at 1080p: median and p95 frame interval printed; 60 fps held locally, numbers only on CI.
-- [ ] `scripts/demo-m6.ts` → `docs/demo/m6-*.png`, `m6-motion.webm`; look at each.
-- [ ] README, GLOSSARY, architecture §4.5/§6, mcp.md as built; Deviations below.
+- [x] `e2e/motion.spec.ts`: a real MCP client adds a staggered entrance to five list items in one `klein_apply` and reads `klein_render_filmstrip`: frames at the start differ from the end, and item 5 is still hidden when item 1 is visible. Playback of `fixtures/motion-launch.klein` (a title, five list items, about 300 layers) at 1080p: median and p95 frame interval printed; 60 fps held locally, numbers only on CI.
+- [x] `scripts/demo-m6.ts` → `docs/demo/m6-*.png`, `m6-motion.webm`; look at each.
+- [x] README, GLOSSARY, architecture §4.5/§6, mcp.md as built; Deviations below.
 
 ## Left out on purpose
 
@@ -189,4 +189,34 @@ Stage, device and camera (M7); video export (M8); instances and variables in sce
 
 ## Deviations (as built)
 
-(filled in at the end)
+**Core**
+- A block on `x` or `y` of an auto-layout child is an offset from where the layout puts it (`value - rest value`).
+- A spring that overshoots outside what the property's schema allows falls back to plain clamped progress for that block.
+- Only values under a `color` key are mixed as colours.
+- A scene's children are laid out like a page's: each by itself; `fill` has nothing to fill.
+- No format version bump: `scene` and `block` are new kinds, nothing old changed meaning.
+- Blocks are checked when written, not when a file is parsed; reading ignores a block that is not valid. No `orphan-block` lint.
+
+**Host and MCP**
+- `klein_render_filmstrip` defaults to `max_px` 1600 and returns `width` and `height`.
+- `klein_render_image` refuses `t` for anything not in a scene.
+- `klein_get_editor_state` does not report the playhead or the scene's time.
+
+**Editor**
+- Space is play and pause on a tap, and still pans on a hold and drag.
+- The timeline's rows are a list of buttons with arrow-key movement between them, not an ARIA grid. The ruler is a native range input counting frames; its thumb is the playhead's head.
+- The timecode is `mm:ss.cc`. There is no snap toggle (everything is on the frame grid), no zoom, and the sheet is a fixed 208 px: no dragging its edge, no collapse, no flick.
+- A block's trim handles are 8 px wide (16 px for a coarse pointer), not 24: wider handles would leave a short block nothing to move it by.
+- A block's `from` and `to` are edited in the panel only when they are numbers; anything else says where it comes from and is changed by posing.
+- The properties panel shows a layer as it is at the playhead; with Record off, a change to an animated property changes where it rests and may not show at that time.
+- Record leaves alone anything that is not a number or a list of paints (words, modes, names), and the scene's own settings.
+- A pose exactly on a block's start or end changes that block (the plan said "within half a frame"; the playhead is always on a frame, so exact is the same thing).
+- `splitLinesOps(doc, id)` splits at typed line breaks only, and needs no measured lines; a wrapped line stays one layer.
+- `recording(client, at)` takes `() => { scene, t } | null`.
+- Stagger is a command in the palette ("Stagger in"), not a button; it starts at the playhead and may run past the scene's end.
+- No block can be made by hand on an empty track except by Record or Stagger.
+
+**Tests and demo**
+- The playback fixture is built by the test through MCP (12 cards, 300 layers, all moving), not kept as `fixtures/motion-launch.klein`.
+- No headless Claude Code run: it would spend the owner's usage, which had just run out once. The agent acceptance test uses a real MCP client over stdio.
+- Test-first lapses: the Task 5 e2e and the scene determinism property were first seen failing after the code existed (by stashing it); the Task 6 and 7 e2e were written before the UI but not run red.

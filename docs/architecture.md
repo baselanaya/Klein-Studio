@@ -366,6 +366,14 @@ For one `(target, prop)` at time `t`, with its blocks sorted by `(t0, order)`:
 Interpolation: numbers and vectors linearly; colours in linear-light RGB; paint lists of equal length and kinds stop
 by stop; anything else (strings, enums, booleans, unequal lists) switches at `t0`.
 
+As built (M6): a value is mixed as a colour only where it sits under a `color` key, so a string that happens to
+look like a hex colour is left alone. A spring that overshoots past what the property allows (opacity above 1) is
+held to plain progress for that block. For a child of an auto-layout frame the layout decides `x` and `y`; a block
+on either moves the child by `value - rest value` from where the layout put it. A block whose target or property
+is not valid is refused when written and ignored when read. `sampleScene(doc, scene, t)` gives the scene's
+subtree with every animated property at its value; `evaluate` calls it for a scene or anything inside one, and
+the editor's canvas, a still at `t` and the filmstrip all go through that one function.
+
 `t1 > t0` is validated; a zero-length block is a `bad-value`.
 
 Easing, as stored: `"linear"`, `{"cubic":[x1,y1,x2,y2]}`, `{"spring":{"bounce":b}}` with `0 <= b <= 0.8`.

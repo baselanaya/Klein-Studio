@@ -47,8 +47,25 @@ From [`scripts/demo-m5.ts`](scripts/demo-m5.ts) ([recording](docs/demo/m5-review
 [reverted, with what was kept](docs/demo/m5-5-reverted.png), [before](docs/demo/m5-6-before.png),
 [dark](docs/demo/m5-8-dark.png)).
 
-Status: milestones M0 to M5 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
-daemon and MCP server, the live viewer, direct manipulation, review and comfort). Motion comes next (M6).
+Since M6 a document can move. A scene sits beside the pages with a length and a frame rate, and blocks on its
+timeline take a layer's property to a value over a span of time, with a curve or a spring. The timeline scrubs
+and plays the scene on the canvas; blocks drag, trim and take keys; with Record on, a change at the playhead
+becomes a pose there. An agent animates with the same four ops and checks its work with
+`klein_render_filmstrip`.
+
+![A scene playing: the title has settled, the list is coming in line by line](docs/demo/m6-8-playing-stagger.png)
+
+![The filmstrip an agent asked for: eight frames of the scene with the time under each](docs/demo/m6-7-filmstrip.png)
+
+From [`scripts/demo-m6.ts`](scripts/demo-m6.ts) ([recording](docs/demo/m6-motion.webm),
+[scrubbing](docs/demo/m6-1-scrub.png), [playing](docs/demo/m6-2-playing.png),
+[dragging a block](docs/demo/m6-3-block-drag.png), [a block's properties](docs/demo/m6-4-block-properties.png),
+[recording a pose](docs/demo/m6-5-record.png), [an agent's stagger](docs/demo/m6-6-agent-stagger.png),
+[dark](docs/demo/m6-9-dark.png)).
+
+Status: milestones M0 to M6 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
+daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion). The 3D stage comes
+next (M7).
 Nothing is published to npm yet.
 
 ## Try it

@@ -211,3 +211,156 @@ test("dragging on 5,000 nodes", async ({ page }) => {
     }
   }
 });
+
+// Playback (roadmap M6: a scene plays at 60 fps). A 6 s scene of 12 cards, 300 layers in all; every card fades
+// and rises, so every frame samples the scene, evaluates the twelve cards again and records their pictures.
+test("playing a scene of 300 layers", async ({ page }) => {
+  await klein.stop();
+  klein = await startKlein("fixtures/hello.klein");
+  const agent = await klein.agent();
+  const doc = "hello.klein";
+  const solid = (color: string) => [{ kind: "solid", color }];
+  const scene = (
+    await agent.apply(doc, "A scene", [
+      {
+        op: "create",
+        ref: "$scene",
+        kind: "scene",
+        name: "Launch",
+        at: { parent: "doc" },
+        props: { w: 1920, h: 1080, duration: 6, fps: 60, background: "#14161A" },
+      },
+    ])
+  ).refs.$scene as string;
+  for (let c = 0; c < 12; c++) {
+    const at = { parent: "$card" };
+    await agent.apply(doc, `Card ${c + 1}`, [
+      {
+        op: "create",
+        ref: "$card",
+        kind: "frame",
+        name: `Card ${c + 1}`,
+        at: { parent: scene },
+        props: {
+          x: 60 + (c % 4) * 460,
+          y: 60 + Math.floor(c / 4) * 330,
+          w: 420,
+          h: 290,
+          radius: 16,
+          fills: solid("#22252B"),
+          clip: true,
+        },
+      },
+      // 24 layers inside: a heading, a line of text and 22 bars
+      {
+        op: "create",
+        kind: "text",
+        name: "Heading",
+        at,
+        props: { content: `Card ${c + 1}`, x: 24, y: 20, size: 28, weight: 700, fills: solid("#FFFFFF") },
+      },
+      {
+        op: "create",
+        kind: "text",
+        name: "Line",
+        at,
+        props: { content: "Sixty frames a second", x: 24, y: 60, size: 16, fills: solid("#9AA1AD") },
+      },
+      ...Array.from({ length: 22 }, (_, i) => ({
+        op: "create",
+        kind: i % 3 ? "rect" : "ellipse",
+        name: `Bar ${i + 1}`,
+        at,
+        props: {
+          x: 24 + (i % 11) * 34,
+          y: 110 + Math.floor(i / 11) * 80,
+          w: 26,
+          h: 60,
+          radius: i % 3 ? 6 : undefined,
+          fills: solid(["#C9A227", "#5B7CFF", "#E0447C"][i % 3] as string),
+        },
+      })),
+      // the whole card comes in and, later, leaves; all twelve are moving for most of the scene
+      {
+        op: "create",
+        kind: "block",
+        name: "Fade in",
+        at: { parent: scene },
+        props: {
+          target: "$card",
+          prop: "opacity",
+          from: 0,
+          to: 1,
+          t0: c * 0.1,
+          t1: c * 0.1 + 2.5,
+          ease: { spring: { bounce: 0 } },
+        },
+      },
+      {
+        op: "create",
+        kind: "block",
+        name: "Rise",
+        at: { parent: scene },
+        props: {
+          target: "$card",
+          prop: "y",
+          from: 60 + Math.floor(c / 4) * 330 + 120,
+          to: 60 + Math.floor(c / 4) * 330,
+          t0: c * 0.1,
+          t1: c * 0.1 + 2.5,
+          ease: { spring: { bounce: 0.3 } },
+        },
+      },
+      {
+        op: "create",
+        kind: "block",
+        name: "Turn",
+        at: { parent: scene },
+        props: { target: "$card", prop: "rotation", from: 0, to: 4, t0: 2.5, t1: 6, ease: "linear" },
+      },
+    ]);
+  }
+  await page.goto(await agent.open(doc));
+  await page.waitForFunction(ready);
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { name: /Launch/ })
+    .click();
+  await page.waitForFunction(() => window.__klein.scene !== null && window.__klein.settled);
+  const layers = await page.evaluate(() => window.__klein.layers);
+
+  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Play" }).click();
+  await page.waitForFunction(() => !window.__klein.playing && window.__klein.t === 6, undefined, {
+    timeout: 20_000,
+  });
+  const r = await page.evaluate(() => ({
+    frames: [...window.__klein.frames],
+    times: window.__klein.times.length,
+    paints: window.__klein.paints.slice(-360),
+    gl: window.__klein.gl,
+  }));
+  const frame = stats(r.frames);
+  const report = {
+    renderer: r.gl,
+    gpu: !process.env.CI,
+    viewport: page.viewportSize(),
+    layers,
+    moving_layers: 12 * 25,
+    frames_measured: frame.n,
+    scene_frames_shown: r.times, // of 361: the instants on the scene's grid that were drawn
+    frame_ms: frame,
+    fps_median: Math.round(1000 / frame.median),
+    over_20ms: r.frames.filter((f) => f > 20).length,
+    paint_ms: stats(r.paints),
+  };
+  console.log(`perf (playback): ${JSON.stringify(report, null, 2)}`);
+  mkdirSync("test-results", { recursive: true });
+  writeFileSync("test-results/perf-playback.json", `${JSON.stringify(report, null, 2)}\n`);
+  test.info().annotations.push({ type: "perf", description: JSON.stringify(report) });
+
+  expect(layers).toBeGreaterThanOrEqual(300);
+  if (!process.env.CI) {
+    expect(frame.median).toBeLessThan(17.5);
+    expect(frame.p95).toBeLessThan(20);
+  }
+});

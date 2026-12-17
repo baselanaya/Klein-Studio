@@ -18,6 +18,10 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Scene** | A timed composition with a duration and frame rate; what a video is exported from. | A page |
 | **Block** | One animated change: a property of a node goes to a value over a time span with an easing. | Keyframe, track |
 | **Rest value** | A property's value in the document with no blocks applied. | |
+| **Track** | The blocks on one property of one node, in the order they start. Derived, never stored. | |
+| **Playhead** | The time a scene is shown at in the editor. | |
+| **Pose** | A value a property has at one time, set by changing the layer with Record on; stored as blocks. | Keyframe |
+| **Stagger** | The same entrance on several layers, each starting a little after the one before. | |
 | **Stage** | The 3D space of a scene, holding devices and one camera. | Scene |
 | **Device** | A 3D object on a stage that shows a frame on its screen. | Mockup |
 | **Op** | One primitive edit: create, set, move or delete. | |

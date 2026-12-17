@@ -123,10 +123,11 @@ export function recordOps(doc: Doc, scene: Id, t: number, ops: readonly Op[]): O
       /** The block in charge at t (architecture §4.5): the last that has started. */
       const g = blocks.findLast((b) => blockOf(b).t0 <= t);
       const first = blocks[0];
-      const create = (props: Record<string, unknown>): Op => ({
+      const create = (props: Record<string, unknown>, name = "Pose"): Op => ({
         op: "create",
         ref: `$pose${made++}`,
         kind: "block",
+        name,
         at: { parent: scene },
         props: { target: node.id, prop, ...props },
       });
@@ -145,7 +146,7 @@ export function recordOps(doc: Doc, scene: Id, t: number, ops: readonly Op[]): O
         else
           poses.push(
             { op: "set", id: g.id, props: { to: value, t1: t } },
-            create({ to: b.to, t0: t, t1: b.t1, ease: b.ease }),
+            create({ to: b.to, t0: t, t1: b.t1, ease: b.ease }, g.name),
           );
       }
     }

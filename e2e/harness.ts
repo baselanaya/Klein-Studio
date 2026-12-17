@@ -43,6 +43,9 @@ export async function startKlein(...fixtures: string[]) {
     };
     return {
       call,
+      /** The whole answer, for a tool whose result is more than its structured part (an image). */
+      raw: (tool: string, args: Record<string, unknown>): Promise<Answer> =>
+        client.callTool({ name: tool, arguments: args }),
       apply: (doc: string, label: string, ops: unknown[]) => call("klein_apply", { doc, label, ops }),
       /** Asks Klein to show the document; returns the one-time URL the browser would have been given. */
       async open(doc: string): Promise<string> {
