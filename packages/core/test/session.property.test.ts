@@ -1,5 +1,5 @@
 import * as fc from "fast-check";
-import { deepEqual } from "../src/apply.ts";
+import { applyResolved, deepEqual } from "../src/apply.ts";
 import { parse, serialize } from "../src/codec.ts";
 import { openSession } from "../src/session.ts";
 import type { Doc, Id } from "../src/types.ts";
@@ -89,6 +89,57 @@ test("any interleaving of two actors' undo and redo keeps the document valid", (
           if (what === "apply") s.apply(tx(actor, toOps(s.doc, it)));
           else s[what as "undo" | "redo"](actor);
           expectValid(s.doc);
+        }
+      },
+    ),
+    { numRuns: 200 },
+  ));
+
+test("replaying each event's resolved ops keeps a replica equal to the document", () =>
+  fc.assert(
+    fc.property(
+      fc.array(fc.tuple(arbIntent, fc.constantFrom("apply", "apply", "undo", "redo")), { maxLength: 40 }),
+      (steps) => {
+        const s = openSession(base());
+        let replica = s.doc;
+        s.subscribe((e) => {
+          replica = applyResolved(replica, e.ops);
+        });
+        for (const [it, what] of steps) {
+          const actor = actors[it.actor]!;
+          if (what === "apply") s.apply(tx(actor, toOps(s.doc, it)));
+          else s[what as "undo" | "redo"](actor);
+          expect(serialize(replica)).toBe(serialize(s.doc));
+        }
+      },
+    ),
+    { numRuns: 200 },
+  ));
+
+test("restore returns the document to any earlier revision, and undo takes the restore back", () =>
+  fc.assert(
+    fc.property(
+      fc.array(fc.tuple(arbIntent, fc.constantFrom("apply", "apply", "undo", "redo")), { maxLength: 30 }),
+      fc.nat(),
+      (steps, pick) => {
+        const s = openSession(base());
+        const at = [serialize(s.doc)]; // at[rev]
+        s.subscribe((e) => {
+          at[e.rev] = serialize(s.doc);
+        });
+        for (const [it, what] of steps) {
+          const actor = actors[it.actor]!;
+          if (what === "apply") s.apply(tx(actor, toOps(s.doc, it)));
+          else s[what as "undo" | "redo"](actor);
+        }
+        const to = pick % (s.rev + 1);
+        const before = serialize(s.doc);
+        const r = s.restore(bot, to);
+        expect(r.ok).toBe(true);
+        expect(serialize(s.doc)).toBe(at[to]);
+        if (r.ok && r.applied) {
+          expect(s.undo(bot)).toMatchObject({ skipped: [] });
+          expect(serialize(s.doc)).toBe(before);
         }
       },
     ),

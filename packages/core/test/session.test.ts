@@ -231,3 +231,31 @@ test("undo compares values: a cell written back to what the transaction wrote co
   expect(s.undo(bot)!.skipped).toEqual([]);
   expect(props(s, "n_card")).toEqual({});
 });
+
+test("restore: the current revision is a no-op, an unknown one is stale-rev", () => {
+  const s = openSession(base());
+  s.apply(tx(me, [setX(1)]));
+  s.apply(tx(bot, [setX(2)]));
+  expect(s.restore(me, 2)).toMatchObject({ ok: true, applied: false, rev: 2 });
+  for (const rev of [3, -1, 1.5])
+    expect(s.restore(me, rev)).toMatchObject({ ok: false, problems: [{ code: "stale-rev" }] });
+  expect(s.restore(me, 0)).toMatchObject({ ok: true, applied: true, rev: 3 });
+  expect(props(s, "n_card")).toEqual({});
+  expect(s.history().at(-1)).toMatchObject({ rev: 3, label: "Restore revision 0", actor: me });
+});
+
+test("a session can start at a given revision, and knows nothing earlier", () => {
+  const s = openSession(base(), { rev: 7 });
+  expect(s.rev).toBe(7);
+  expect(s.apply(tx(me, [setX(1)]))).toMatchObject({ rev: 8 });
+  expect(s.restore(me, 7)).toMatchObject({ ok: true, applied: true });
+  expect(s.restore(me, 3)).toMatchObject({ ok: false, problems: [{ code: "stale-rev" }] });
+});
+
+test("only a dry run carries a preview of the document", () => {
+  const s = openSession(base());
+  const dry = s.apply(tx(me, [setX(9)]), { dryRun: true });
+  expect(dry.ok && dry.preview?.nodes.get(id("n_card"))?.props).toEqual({ x: 9 });
+  const real = s.apply(tx(me, [setX(9)]));
+  expect(real.ok && "preview" in real).toBe(false);
+});

@@ -22,11 +22,26 @@ export interface Transaction {
   baseRev?: number;
 }
 export type TxResult =
-  | { ok: true; rev: number; applied: boolean; refs: Record<TempRef, Id>; changes: readonly Change[] }
+  | {
+      ok: true;
+      rev: number;
+      applied: boolean;
+      refs: Record<TempRef, Id>;
+      changes: readonly Change[];
+      /** The document as it would be. On a dry run only. */
+      preview?: Doc;
+    }
   | { ok: false; problems: readonly Problem[] };
 export type Skipped = { id: Id; prop?: string; reason: string };
 export type UndoResult = TxResult & { skipped: readonly Skipped[] };
-export type SessionEvent = { rev: number; actor: Actor; label: string; changes: readonly Change[] };
+export type SessionEvent = {
+  rev: number;
+  actor: Actor;
+  label: string;
+  changes: readonly Change[];
+  /** What was applied, in order: replaying these on the document before gives the document after. */
+  ops: readonly ResolvedOp[];
+};
 
 /** The single owner of a live document: applies transactions and keeps per-actor history. */
 export interface Session {
@@ -36,6 +51,11 @@ export interface Session {
   /** Undoes the actor's latest transaction; null if there is none. What it could not safely undo is in `skipped`. */
   undo(actor: Actor): UndoResult | null;
   redo(actor: Actor): UndoResult | null;
+  /**
+   * One new transaction that makes the document what it was at `rev`, whoever changed it since. It is on the
+   * actor's undo stack. Fails with `stale-rev` if the session no longer remembers that revision.
+   */
+  restore(actor: Actor, rev: number): TxResult;
   history(): readonly { rev: number; actor: Actor; label: string; at: number }[];
   subscribe(fn: (e: SessionEvent) => void): () => void;
 }
@@ -61,6 +81,7 @@ const propOf = (node: Node, prop: string): unknown =>
 function revert(doc: Doc, entry: Entry) {
   const nodes = new Map(doc.nodes);
   const steps: Step[] = [];
+  const ops: ResolvedOp[] = [];
   const skipped = new Map<string, Skipped>();
   const notRecreated = new Set<Id>();
   const skip = (id: Id, reason: string, prop?: string) =>
@@ -112,7 +133,9 @@ function revert(doc: Doc, entry: Entry) {
       }
     }
     const done = step(nodes, op);
-    if (done) steps.push(done);
+    if (!done) continue;
+    steps.push(done);
+    ops.push(op);
   }
 
   const next = steps.length ? { ...doc, nodes } : doc;
@@ -122,17 +145,19 @@ function revert(doc: Doc, entry: Entry) {
     inverse: steps.toReversed().flatMap((s) => s.inverse),
     wrote: wroteOf(next, changes),
   };
-  return { doc: next, changes, back, skipped: [...skipped.values()] };
+  return { doc: next, changes, ops, back, skipped: [...skipped.values()] };
 }
 
-export function openSession(initial: Doc, opts: { mint?: () => Id } = {}): Session {
+export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number } = {}): Session {
   let doc = initial;
-  let rev = 0;
+  let rev = opts.rev ?? 0;
+  const first = rev;
   const randomId = () =>
     `n_${Array.from({ length: 6 }, () => BASE32[Math.floor(Math.random() * 32)]).join("")}` as Id;
   const mint = opts.mint ?? randomId; // applyBatch asks again if an id is taken
   const stacks = new Map<string, { undo: Entry[]; redo: Entry[] }>();
-  const log: { rev: number; actor: Actor; label: string; at: number }[] = [];
+  // `inverse` takes the document from this revision back to the one before
+  const log: { rev: number; actor: Actor; label: string; at: number; inverse: readonly ResolvedOp[] }[] = [];
   const results = new Map<string, TxResult>();
   const listeners = new Set<(e: SessionEvent) => void>();
 
@@ -144,12 +169,19 @@ export function openSession(initial: Doc, opts: { mint?: () => Id } = {}): Sessi
     }
     return s;
   };
-  const commit = (next: Doc, actor: Actor, label: string, changes: readonly Change[]): number => {
+  const commit = (
+    next: Doc,
+    actor: Actor,
+    label: string,
+    changes: readonly Change[],
+    ops: readonly ResolvedOp[],
+    inverse: readonly ResolvedOp[],
+  ): number => {
     doc = next;
     rev++;
-    log.push({ rev, actor, label, at: Date.now() });
+    log.push({ rev, actor, label, at: Date.now(), inverse });
     if (log.length > HISTORY) log.shift();
-    for (const fn of listeners) fn({ rev, actor, label, changes });
+    for (const fn of listeners) fn({ rev, actor, label, changes, ops });
     return rev;
   };
   const travel = (actor: Actor, from: "undo" | "redo"): UndoResult | null => {
@@ -159,7 +191,7 @@ export function openSession(initial: Doc, opts: { mint?: () => Id } = {}): Sessi
     const r = revert(doc, entry);
     s[from === "undo" ? "redo" : "undo"].push(r.back);
     const label = `${from === "undo" ? "Undo" : "Redo"}: ${entry.label}`;
-    const at = commit(r.doc, actor, label, r.changes);
+    const at = commit(r.doc, actor, label, r.changes, r.ops, r.back.inverse);
     return { ok: true, rev: at, applied: true, refs: {}, changes: r.changes, skipped: r.skipped };
   };
 
@@ -180,12 +212,12 @@ export function openSession(initial: Doc, opts: { mint?: () => Id } = {}): Sessi
       }
       const r = applyBatch(doc, tx.ops, mint);
       if (!r.ok) return r;
-      if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes };
+      if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes, preview: r.doc };
       const s = stacksOf(tx.actor);
       s.undo.push({ label: tx.label, inverse: r.inverse, wrote: wroteOf(r.doc, r.changes) });
       if (s.undo.length > HISTORY) s.undo.shift();
       s.redo.length = 0;
-      const at = commit(r.doc, tx.actor, tx.label, r.changes);
+      const at = commit(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse);
       const result: TxResult = { ok: true, rev: at, applied: true, refs: r.refs, changes: r.changes };
       if (key !== undefined) {
         results.set(key, result);
@@ -195,7 +227,39 @@ export function openSession(initial: Doc, opts: { mint?: () => Id } = {}): Sessi
     },
     undo: (actor) => travel(actor, "undo"),
     redo: (actor) => travel(actor, "redo"),
-    history: () => [...log],
+    restore(actor, to) {
+      const later = log.filter((e) => e.rev > to);
+      if (!Number.isInteger(to) || to < first || to > rev || later.length !== rev - to) {
+        const message = `revision ${to} is not one of the last ${log.length} this session remembers (${rev - log.length} to ${rev})`;
+        return { ok: false, problems: [{ opIndex: -1, code: "stale-rev", path: "rev", message }] };
+      }
+      // every later revision's inverse, newest first: each starts from exactly the document it was made on
+      const nodes = new Map(doc.nodes);
+      const steps: Step[] = [];
+      const ops: ResolvedOp[] = [];
+      for (const op of later.toReversed().flatMap((e) => e.inverse)) {
+        const done = step(nodes, op);
+        if (!done) continue;
+        steps.push(done);
+        ops.push(op);
+      }
+      if (!steps.length) return { ok: true, rev, applied: false, refs: {}, changes: [] };
+      const next = { ...doc, nodes };
+      const changes = steps.flatMap((s) => s.changes);
+      const inverse = steps.toReversed().flatMap((s) => s.inverse);
+      const label = `Restore revision ${to}`;
+      const s = stacksOf(actor);
+      s.undo.push({ label, inverse, wrote: wroteOf(next, changes) });
+      s.redo.length = 0;
+      return {
+        ok: true,
+        rev: commit(next, actor, label, changes, ops, inverse),
+        applied: true,
+        refs: {},
+        changes,
+      };
+    },
+    history: () => log.map(({ inverse: _, ...entry }) => entry),
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

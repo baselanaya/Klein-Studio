@@ -1,4 +1,5 @@
-export type { Change, Op, Place } from "./apply.ts";
+export type { Change, Op, Place, ResolvedOp } from "./apply.ts";
+export { applyResolved } from "./apply.ts";
 export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { evaluate } from "./evaluate.ts";
 export { MAX_DEPTH, MAX_NODES } from "./limits.ts";
