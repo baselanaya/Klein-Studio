@@ -49,7 +49,9 @@ test("validation never adds or changes anything", () => {
 
 test("defaults cover exactly the schema and are valid", () => {
   for (const kind of Object.keys(PROPS) as Kind[]) {
-    expect(Object.keys(DEFAULTS[kind]).sort()).toEqual(Object.keys(PROPS[kind].shape).sort());
+    // an image's asset is the one property with no default: absent means "no image yet"
+    const named = Object.keys(PROPS[kind].shape).filter((k) => k !== "asset");
+    expect(Object.keys(DEFAULTS[kind]).sort()).toEqual(named.sort());
     expect(validateProps(kind, DEFAULTS[kind]).ok).toBe(true);
   }
 });
@@ -67,4 +69,66 @@ test("id and ref syntax", () => {
   expect(isTempRef("$card")).toBe(true);
   expect(isTempRef("card")).toBe(false);
   expect(isTempRef("$__proto__")).toBe(false);
+});
+
+const codes = (kind: Kind, props: unknown) => {
+  const r = validateProps(kind, props);
+  return r.ok ? [] : r.issues.map((i) => [i.path, i.code]);
+};
+const stops = [
+  { at: 0, color: "#ff0000" },
+  { at: 1, color: "#0000ff" },
+];
+const hash = "a".repeat(64);
+
+test("the remaining static kinds have their own props and no one else's", () => {
+  expect(codes("ellipse", { w: 10, fills: [], strokes: [{ kind: "solid", color: "#000000" }] })).toEqual([]);
+  expect(codes("ellipse", { radius: 4 })).toEqual([["radius", "unknown-prop"]]);
+  expect(codes("line", { w: 40, strokeWidth: 2 })).toEqual([]);
+  expect(codes("path", { d: "M0 0 L10 10 C1,2 3,4 5e-1,6 Z" })).toEqual([]);
+  expect(codes("image", { asset: hash, fit: "contain", radius: 8 })).toEqual([]);
+  expect(codes("group", { x: 4, rotation: 45, opacity: 0.5 })).toEqual([]);
+  expect(codes("group", { w: 10 })).toEqual([["w", "unknown-prop"]]);
+  expect(codes("text", { font: "Commit Mono", align: "center", lineHeight: 1.5 })).toEqual([]);
+  expect(codes("text", { strokes: [] })).toEqual([["strokes", "unknown-prop"]]);
+  expect(codes("frame", { mainAlign: "space-between", crossAlign: "stretch" })).toEqual([]);
+  expect(codes("frame", { mainAlign: "stretch" })).toEqual([["mainAlign", "bad-value"]]);
+});
+
+test("paints: gradients, image fills, shadows and blur", () => {
+  const fills = [
+    { kind: "linear", from: [0, 0], to: [1, 1], stops },
+    { kind: "radial", center: [0.5, 0.5], radius: 0.5, stops },
+    { kind: "image", asset: hash, fit: "cover" },
+  ];
+  expect(codes("rect", { fills, blur: 4, shadows: [{ x: 0, y: 4, blur: 12, color: "#00000040" }] })).toEqual(
+    [],
+  );
+  expect(codes("rect", { fills: [{ kind: "linear", from: [0, 0], to: [1, 0], stops: [stops[0]] }] })).toEqual(
+    [["fills[0].stops", "bad-value"]],
+  );
+  expect(codes("rect", { shadows: [{ x: 0, y: 0, blur: -1, color: "#000000" }] })).toEqual([
+    ["shadows[0].blur", "bad-value"],
+  ]);
+});
+
+test("an asset is named only by its hash, and path data is only path data", () => {
+  expect(codes("image", { asset: "../../etc/passwd" })).toEqual([["asset", "bad-value"]]);
+  expect(codes("image", { asset: hash.toUpperCase() })).toEqual([["asset", "bad-value"]]);
+  expect(codes("rect", { fills: [{ kind: "image", asset: "../x.png", fit: "cover" }] })).toEqual([
+    ["fills[0].asset", "bad-value"],
+  ]);
+  expect(codes("path", { d: "M0 0<script>" })).toEqual([["d", "bad-value"]]);
+  expect(codes("path", { d: "0 ".repeat(50_001) })).toEqual([["d", "bad-value"]]);
+});
+
+test("text hugs by default and is visible; groups and frames hold every design kind", () => {
+  expect(DEFAULTS.text).toMatchObject({ w: "hug", h: "hug", fills: [{ kind: "solid", color: "#000000" }] });
+  expect(DEFAULTS.rect).toMatchObject({ w: 100, h: 100 });
+  expect(DEFAULTS.line).toMatchObject({ h: 0 });
+  expect(CHILD_KINDS.group).toContain("text");
+  expect(CHILD_KINDS.frame).toEqual(CHILD_KINDS.page);
+  expect(CHILD_KINDS.frame).toContain("group");
+  expect(CHILD_KINDS.rect).toEqual([]);
+  for (const kind of Object.keys(PROPS) as Kind[]) expect(codes(kind, DEFAULTS[kind]), kind).toEqual([]); // every default is a valid value
 });

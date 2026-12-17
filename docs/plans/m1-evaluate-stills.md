@@ -74,7 +74,7 @@ Property table (all optional, defaults in `DEFAULTS`):
 | box | `x` 0, `y` 0, `w` 100, `h` 100, `rotation` 0, `opacity` 1, `visible` true | all design kinds; group has no `w`, `h` |
 | look | `fills` [], `strokes` [] (same `Paint` list), `strokeWidth` 1, `shadows` [], `blur` 0 | frame, rect, ellipse, line, path, image |
 | frame | `radius` 0, `clip` false, `layout` none, `gap` 0, `padding` [0,0,0,0], `mainAlign` start, `crossAlign` start | frame |
-| rect, image | `radius` 0; image adds `asset` (hash, default `""` meaning none) and `fit` cover | |
+| rect, image | `radius` 0; image adds `asset` (hash; no default, absent means none) and `fit` cover | |
 | line | drawn along the top edge of its box; `h` defaults to 0, `strokes` to solid `#000000` | |
 | path | `d` `""`: SVG path data in the node's own coordinates, at most 100 000 characters, only the characters `MmLlHhVvCcSsQqTtAaZz0-9eE+-.,` and whitespace | |
 | text | box + `fills`; `content` `""`, `size` 16, `weight` 400, `font` `"Hanken Grotesk"`, `align` left (`left | center | right`), `lineHeight` 1.3 (a multiple of `size`, > 0); `w`, `h` default `hug` | |

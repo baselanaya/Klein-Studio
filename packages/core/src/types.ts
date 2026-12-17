@@ -2,7 +2,8 @@ export type Id = string & { readonly __brand: "Id" };
 /** A batch-local name for a node created earlier in the same transaction. */
 export type TempRef = `$${string}`;
 export type Actor = { kind: "user" | "agent"; id: string; name?: string };
-export type Kind = "document" | "page" | "frame" | "rect" | "text";
+export type Kind =
+  "document" | "page" | "frame" | "rect" | "ellipse" | "line" | "path" | "image" | "text" | "group";
 
 export interface Node {
   readonly id: Id;

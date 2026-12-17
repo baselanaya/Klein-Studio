@@ -4,17 +4,44 @@ import type { Id, Kind, TempRef } from "./types.ts";
 const size = z.union([z.number().min(0), z.literal("hug"), z.literal("fill")]);
 const color = z.string().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, "expected #RRGGBB or #RRGGBBAA");
 const gap = z.number().min(0);
-const shared = {
+const point = z.tuple([z.number(), z.number()]);
+const stops = z.array(z.strictObject({ at: z.number().min(0).max(1), color })).min(2);
+/** The only way a document names an asset: the SHA-256 of its bytes. Never a path. */
+const asset = z.string().regex(/^[0-9a-f]{64}$/, "expected an asset hash: 64 lower-case hex characters");
+const fit = z.enum(["cover", "contain", "stretch"]);
+/** Gradient coordinates are in the unit box: 0..1 across the node. */
+const paint = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("solid"), color }),
+  z.strictObject({ kind: z.literal("linear"), from: point, to: point, stops }),
+  z.strictObject({ kind: z.literal("radial"), center: point, radius: z.number().positive(), stops }),
+  z.strictObject({ kind: z.literal("image"), asset, fit }),
+]);
+const paints = z.array(paint);
+const shadow = z.strictObject({ x: z.number(), y: z.number(), blur: gap, color });
+export type Paint = z.infer<typeof paint>;
+export type Shadow = z.infer<typeof shadow>;
+
+const place = {
   x: z.number(),
   y: z.number(),
-  w: size,
-  h: size,
   rotation: z.number(),
   opacity: z.number().min(0).max(1),
   visible: z.boolean(),
-  fills: z.array(z.strictObject({ kind: z.literal("solid"), color })),
 };
-const sharedDefaults = { x: 0, y: 0, w: 100, h: 100, rotation: 0, opacity: 1, visible: true, fills: [] };
+const box = { ...place, w: size, h: size };
+const look = { fills: paints, strokes: paints, strokeWidth: gap, shadows: z.array(shadow), blur: gap };
+const placeDefaults = { x: 0, y: 0, rotation: 0, opacity: 1, visible: true };
+const shapeDefaults = {
+  ...placeDefaults,
+  w: 100,
+  h: 100,
+  fills: [],
+  strokes: [],
+  strokeWidth: 1,
+  shadows: [],
+  blur: 0,
+};
+const black: Paint[] = [{ kind: "solid", color: "#000000" }];
 
 /** The one table of property names and types per kind. Every property is optional; defaults live in DEFAULTS. */
 export const PROPS: { readonly [K in Kind]: z.ZodObject } = {
@@ -22,38 +49,91 @@ export const PROPS: { readonly [K in Kind]: z.ZodObject } = {
   page: z.strictObject({}),
   frame: z
     .strictObject({
-      ...shared,
+      ...box,
+      ...look,
       radius: gap,
       clip: z.boolean(),
       layout: z.enum(["none", "row", "column"]),
       gap,
-      padding: z.tuple([gap, gap, gap, gap]),
+      padding: z.tuple([gap, gap, gap, gap]), // top, right, bottom, left
+      mainAlign: z.enum(["start", "center", "end", "space-between"]),
+      crossAlign: z.enum(["start", "center", "end", "stretch"]),
     })
     .partial(),
-  rect: z.strictObject({ ...shared, radius: gap }).partial(),
+  rect: z.strictObject({ ...box, ...look, radius: gap }).partial(),
+  ellipse: z.strictObject({ ...box, ...look }).partial(),
+  line: z.strictObject({ ...box, ...look }).partial(), // drawn along the top edge of its box
+  path: z
+    .strictObject({
+      ...box,
+      ...look,
+      // SVG path data in the node's own coordinates; only ever parsed as path data
+      d: z
+        .string()
+        .max(100_000)
+        .regex(/^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]*$/, "expected SVG path data"),
+    })
+    .partial(),
+  image: z.strictObject({ ...box, ...look, radius: gap, asset, fit }).partial(),
   text: z
     .strictObject({
-      ...shared,
+      ...box,
+      fills: paints,
       content: z.string(),
       size: z.number().positive(),
       weight: z.number().min(100).max(900),
+      font: z.string(),
+      align: z.enum(["left", "center", "right"]),
+      lineHeight: z.number().positive(), // a multiple of size
     })
     .partial(),
+  group: z.strictObject(place).partial(), // no size of its own: it reaches around its children
 };
 
 export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>> } = {
   document: {},
   page: {},
-  frame: { ...sharedDefaults, radius: 0, clip: false, layout: "none", gap: 0, padding: [0, 0, 0, 0] },
-  rect: { ...sharedDefaults, radius: 0 },
-  text: { ...sharedDefaults, content: "", size: 16, weight: 400 },
+  frame: {
+    ...shapeDefaults,
+    radius: 0,
+    clip: false,
+    layout: "none",
+    gap: 0,
+    padding: [0, 0, 0, 0],
+    mainAlign: "start",
+    crossAlign: "start",
+  },
+  rect: { ...shapeDefaults, radius: 0 },
+  ellipse: shapeDefaults,
+  line: { ...shapeDefaults, h: 0, strokes: black },
+  path: { ...shapeDefaults, d: "" },
+  image: { ...shapeDefaults, radius: 0, fit: "cover" }, // no asset until one is set
+  text: {
+    ...placeDefaults,
+    w: "hug",
+    h: "hug",
+    fills: black,
+    content: "",
+    size: 16,
+    weight: 400,
+    font: "Hanken Grotesk",
+    align: "left",
+    lineHeight: 1.3,
+  },
+  group: placeDefaults,
 };
 
+const DESIGN: readonly Kind[] = ["frame", "rect", "ellipse", "line", "path", "image", "text", "group"];
 export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   document: ["page"],
-  page: ["frame", "rect", "text"],
-  frame: ["frame", "rect", "text"],
+  page: DESIGN,
+  frame: DESIGN,
+  group: DESIGN,
   rect: [],
+  ellipse: [],
+  line: [],
+  path: [],
+  image: [],
   text: [],
 };
 
