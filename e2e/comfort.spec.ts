@@ -284,6 +284,22 @@ test("the command palette runs what the keyboard and the panels do", async ({ pa
   await page.keyboard.press("Escape");
   await expect(palette).toBeHidden();
   expect(await labels()).toEqual(["Three boxes", "Align left"]);
+
+  // Enter that arrives before the list has narrowed (here: while the input event is still on its way to React)
+  // runs the match for what the input says, not the first command, Undo
+  await canvas.press("Control+k");
+  await expect(input).toBeFocused();
+  await input.evaluate((el: HTMLInputElement) => {
+    el.addEventListener(
+      "input",
+      () => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })),
+      { once: true },
+    );
+    el.value = "ali to";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(palette).toBeHidden();
+  await expect.poll(labels).toEqual(["Three boxes", "Align left", "Align top"]);
 });
 
 test("a frame's name can be pressed where it lies in the turn zone of the selected frame beside it", async ({

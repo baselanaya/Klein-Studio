@@ -159,21 +159,35 @@ test("the settings screen's body is rebuilt by hand, step by step", async ({ pag
     await click(at.x, at.y);
     for (let i = 0; i < levels; i++) await key("Escape");
   };
+  /** Waits until a layer of this kind that was not there before is in the file and the panel shows it: the
+   * selection moves to a new layer only once the daemon has said it exists, and the next field is for it. */
+  const shown = async (kind: string, before: Set<string>) => {
+    let made: N | undefined;
+    await until((all) => (made = all.find((n) => n.kind === kind && !before.has(n.id))));
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText(made?.name ?? "");
+  };
+  const ids = () => new Set(nodes().map((n) => n.id));
+  /** Draws a layer with the tool already chosen. */
+  const draw = async (kind: string, x0: number, y0: number, x1: number, y1: number) => {
+    const before = ids();
+    await drag(x0, y0, x1, y1);
+    await shown(kind, before);
+  };
   const wrap = async () => {
-    const before = count("frame");
+    const before = ids();
     await key("Shift+A");
-    await until(() => count("frame") === before + 1);
+    await shown("frame", before);
   };
 
   // 1. the screen
   await key("f");
-  await drag(300, 20, 690, 420);
+  await draw("frame", 300, 20, 690, 420);
   await field("Height", 844);
   await field("Fill hex", "F6F7F9");
 
   // 2. one row: an icon tile, a label, a value; then the row around them
   await key("r");
-  await drag(320, 150, 348, 178);
+  await draw("rect", 320, 150, 348, 178);
   await field("Corner radius", 8);
   await field("Fill hex", "002FA71A");
   await text(372, 155, "Appearance", 15, "500", "14161A");

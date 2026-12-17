@@ -14,6 +14,14 @@ type Answer = any;
 
 export type Klein = Awaited<ReturnType<typeof startKlein>>;
 
+/**
+ * How far a screenshot may drift from its baseline: 5 pixels, whatever its size. Measured on the GPU machine the
+ * baselines come from: five runs of every baseline differed by 0 pixels; one select's chevron turned upside down
+ * differs by 11 (22 with the two in the panel). A ratio cannot say this for both a 1440 × 900 page and a 220 × 135
+ * menu: the old 0.02 let 25,920 pixels of the page change, and 11 pixels are 0.0000085 of it.
+ */
+export const look = { maxDiffPixels: 5 };
+
 export async function startKlein(...fixtures: string[]) {
   const run = mkdtempSync(join(tmpdir(), "klein-e2e-run-"));
   const root = realpathSync(mkdtempSync(join(tmpdir(), "klein-e2e-root-")));

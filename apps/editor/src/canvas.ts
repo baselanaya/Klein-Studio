@@ -853,7 +853,8 @@ export function createCanvas(
   };
   function fitNow(animate: boolean) {
     const bounds = contentBounds();
-    const target = fit(bounds, size.w, size.h, 64);
+    // 52: the floating toolbar's band (12 above it, 40 of it), so a frame's name and agent label are never under it
+    const target = fit(bounds, size.w, size.h, 64, 52);
     fitted = true;
     following = true;
     fittedTo = JSON.stringify(bounds);

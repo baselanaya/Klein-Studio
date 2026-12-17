@@ -1,7 +1,7 @@
 // Motion (roadmap M6): a scene on the canvas, the timeline, recording, and an agent's staggered entrance.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { type Klein, ready, startKlein } from "./harness.ts";
+import { type Klein, look, ready, startKlein } from "./harness.ts";
 
 let klein: Klein;
 test.beforeEach(async () => {
@@ -435,10 +435,10 @@ test("the timeline is accessible and looks as it did", async ({ page }) => {
   expect(panel.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   test.skip(!!process.env.CI, "baselines are from a machine with a GPU");
   await page.mouse.move(700, 300);
-  await expect(timeline).toHaveScreenshot("timeline.png", { maxDiffPixelRatio: 0.02 });
+  await expect(timeline).toHaveScreenshot("timeline.png", look);
   await expect(page.getByRole("complementary", { name: "Properties" })).toHaveScreenshot(
     "block-properties.png",
-    { maxDiffPixelRatio: 0.02 },
+    look,
   );
 });
 

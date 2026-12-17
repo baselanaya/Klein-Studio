@@ -1,6 +1,6 @@
 // What the editor looks like: where labels sit, and screenshots of the chrome.
 import { expect, test } from "@playwright/test";
-import { type Klein, ready, startKlein } from "./harness.ts";
+import { type Klein, look, ready, startKlein } from "./harness.ts";
 
 let klein: Klein;
 test.beforeEach(async () => {
@@ -40,7 +40,6 @@ test("the editor looks as it did", async ({ page }) => {
   const agent = await klein.agent("claude-code");
   await page.goto(await agent.open("card.klein"));
   await page.waitForFunction(ready);
-  const look = { maxDiffPixelRatio: 0.02 };
   // the pictures are of the real typography, not of a fallback that happened to be installed
   // (document.fonts.check is no proof: it answers true for a family that has no face at all)
   await page.evaluate(() => document.fonts.ready);
@@ -75,7 +74,6 @@ test("review and comfort look as they did", async ({ page }) => {
   const doc = "hello.klein";
   await page.goto(await agent.open(doc));
   await page.waitForFunction(ready);
-  const look = { maxDiffPixelRatio: 0.02 };
   await agent.apply(doc, "Restyle card", [{ op: "set", id: "n_card", props: { x: 300, radius: 20 } }]);
   await agent.apply(doc, "Add badge", [
     { op: "create", kind: "rect", name: "Badge", at: { parent: "n_home" }, props: { w: 40, h: 20 } },

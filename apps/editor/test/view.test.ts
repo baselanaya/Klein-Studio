@@ -28,6 +28,13 @@ test("fit centres the bounds with padding and never zooms past 100%", () => {
   expect(fit({ x: 0, y: 0, w: 0, h: 0 }, 600, 400).zoom).toBe(1); // an empty page
 });
 
+test("fit leaves a band at the top out: the bounds are centred in what is below it", () => {
+  const view = fit({ x: 0, y: 0, w: 100, h: 400 }, 600, 600, 50, 100);
+  expect(view.zoom).toBe(1); // 600 - 100 - 2 * 50 = 400 tall: it fits at 100%
+  expect((0 - view.y) * view.zoom).toBe(150); // its top: 100 + (500 - 400) / 2
+  expect(fit({ x: 0, y: 0, w: 100, h: 800 }, 600, 600, 50, 100).zoom).toBe(0.5); // 400 of 800
+});
+
 test("rectangles meet or they do not", () => {
   const a = { x: 0, y: 0, w: 10, h: 10 };
   expect(intersects(a, { x: 9, y: 9, w: 5, h: 5 })).toBe(true);

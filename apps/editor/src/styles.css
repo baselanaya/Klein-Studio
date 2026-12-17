@@ -716,10 +716,14 @@ body {
   background: var(--k-surface-overlay);
   box-shadow: var(--k-shadow-md);
 }
-/* a chip's menu opens upward from the lane, into the toast's place: while one is open the toast sits under the toolbar */
+/* a chip's menu opens upward from the lane, into the toast's place: while one is open the toast sits at the top
+   right, clear of the toolbar and of the frame names and agent labels that sit on the left of each frame's top */
 .ed:has(.k-chip[data-state="open"]) .ed-notice {
   top: 60px;
+  right: 16px;
   bottom: auto;
+  left: auto;
+  translate: none;
 }
 .ed-notice::before {
   content: "";
@@ -1602,15 +1606,16 @@ dialog.k-cmd::backdrop {
     repeating-linear-gradient(to right, var(--k-canvas-ruler-tick) 0 1px, transparent 1px var(--minor, 100%))
     left bottom / 100% 4px no-repeat;
 }
+/* labels in the ruler's top band, the playhead's head in its bottom band: the two never meet */
 .tl-ruler > span {
   position: absolute;
-  top: 3px;
+  top: 1px;
   padding-left: 4px;
   border-left: 1px solid var(--k-canvas-ruler-tick);
   color: var(--k-canvas-ruler-text);
   font-family: var(--k-font-mono);
   font-size: 11px;
-  line-height: 16px;
+  line-height: 13px;
   pointer-events: none;
 }
 /* The ruler is the browser's own slider, so its keys, its touch handling and its name come with it. Its thumb is
@@ -1637,8 +1642,8 @@ dialog.k-cmd::backdrop {
 .tl-ruler input::-webkit-slider-thumb {
   appearance: none;
   width: 11px;
-  height: 14px;
-  margin-top: 5px;
+  height: 10px;
+  margin-top: 14px;
   background: var(--k-canvas-playhead);
   clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
 }
@@ -1648,7 +1653,8 @@ dialog.k-cmd::backdrop {
 }
 .tl-ruler input::-moz-range-thumb {
   width: 11px;
-  height: 14px;
+  height: 10px;
+  translate: 0 7px;
   border: 0;
   border-radius: 0;
   background: var(--k-canvas-playhead);

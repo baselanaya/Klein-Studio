@@ -23,13 +23,20 @@ export function zoomAt(view: View, factor: number, sx: number, sy: number): View
   const p = toPage(view, sx, sy);
   return { x: p.x - sx / zoom, y: p.y - sy / zoom, zoom };
 }
-/** The view that shows all of `bounds` centred in a w × h canvas, never enlarged past 100%. */
-export function fit(bounds: Rect, w: number, h: number, pad = 48): View {
+/**
+ * The view that shows all of `bounds` centred in a w × h canvas, never enlarged past 100%. `top`: a band at the top
+ * that something floats over (the toolbar), left out of the space the bounds are centred in.
+ */
+export function fit(bounds: Rect, w: number, h: number, pad = 48, top = 0): View {
   const zoom =
     bounds.w > 0 && bounds.h > 0
-      ? Math.max(MIN_ZOOM, Math.min(1, (w - 2 * pad) / bounds.w, (h - 2 * pad) / bounds.h))
+      ? Math.max(MIN_ZOOM, Math.min(1, (w - 2 * pad) / bounds.w, (h - top - 2 * pad) / bounds.h))
       : 1;
-  return { x: bounds.x - (w / zoom - bounds.w) / 2, y: bounds.y - (h / zoom - bounds.h) / 2, zoom };
+  return {
+    x: bounds.x - (w / zoom - bounds.w) / 2,
+    y: bounds.y - (h / zoom - bounds.h) / 2 - top / zoom / 2,
+    zoom,
+  };
 }
 /** The part of the page a w × h canvas shows. */
 export const visible = (view: View, w: number, h: number): Rect => ({

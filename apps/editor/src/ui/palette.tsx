@@ -31,7 +31,8 @@ export function Palette(props: { open: boolean; actions: readonly Action[]; onCl
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const id = useId();
-  const found = props.actions.filter((a) => a.enabled && matches(a.title, query.trim()));
+  const filter = (q: string) => props.actions.filter((a) => a.enabled && matches(a.title, q.trim()));
+  const found = filter(query);
   const active = found[Math.min(at, found.length - 1)];
   /** What to run once the dialog has closed and the focus is back where it was. */
   const chosen = useRef<Action | null>(null);
@@ -99,7 +100,9 @@ export function Palette(props: { open: boolean; actions: readonly Action[]; onCl
               setAt((Math.min(at, found.length - 1) + move + found.length) % found.length);
             else if (e.key === "Home") setAt(0);
             else if (e.key === "End") setAt(found.length - 1);
-            else if (e.key === "Enter") pick(active);
+            // the words typed may not have been rendered yet: run the first match for what the input says
+            else if (e.key === "Enter")
+              pick(e.currentTarget.value === query ? active : filter(e.currentTarget.value)[0]);
             else return;
             e.preventDefault();
           }}
