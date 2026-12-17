@@ -4,6 +4,7 @@ import { copyData, pasteOps } from "./clipboard.ts";
 import type { DocClient, Edit } from "./doc-client.ts";
 import { type Align, alignOps, distributeOps, duplicateOps, outermost, wrapOps } from "./manip.ts";
 import { chips } from "./model.ts";
+import { splitLinesOps, staggerOps } from "./motion.ts";
 import type { Store, Tool } from "./store.ts";
 import type { ThemeSetting } from "./theme.ts";
 
@@ -137,6 +138,15 @@ export function actions(ctx: ActionContext): Action[] {
   const state = store.get();
   const live = client.status === "live" && !state.peek && !!doc;
   const chosen = doc ? outermost(doc, state.selection) : [];
+  /** What "Stagger in" would bring in: a text's lines, one layer's children, or the selected layers. */
+  const staggered = ((): { ops: Op[]; targets: (Id | `$${string}`)[] } | null => {
+    if (!doc || !state.page || doc.nodes.get(state.page)?.kind !== "scene") return null;
+    const one = chosen.length === 1 ? (chosen[0] as Id) : null;
+    const split = one ? splitLinesOps(doc, one) : null;
+    if (split) return { ops: split.ops, targets: split.lines };
+    const targets = one ? childrenOf(doc, one).map((n) => n.id) : chosen;
+    return targets.length > 1 ? { ops: [], targets } : null;
+  })();
   const nodes = chosen.flatMap((id) => doc?.nodes.get(id) ?? []);
   const name = nodes.length === 1 ? (nodes[0]?.name ?? "layer") : `${nodes.length} layers`;
   const some = live && nodes.length > 0;
@@ -191,6 +201,17 @@ export function actions(ctx: ActionContext): Action[] {
             if (made) store.set({ page: made, selection: [], block: null, t: 0, playing: false });
             else ctx.onError(r.message ?? "The scene could not be made");
           });
+      },
+    },
+    {
+      id: "stagger",
+      title: "Stagger in",
+      group: "Edit",
+      enabled: live && staggered !== null,
+      run: () => {
+        if (!doc || !state.page || !staggered) return;
+        const ops = [...staggered.ops, ...staggerOps(doc, state.page, staggered.targets, state.t)];
+        run(ctx, `Stagger in ${staggered.targets.length} layers`, ops, []);
       },
     },
     {

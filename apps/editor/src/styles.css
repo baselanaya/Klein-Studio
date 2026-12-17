@@ -1350,6 +1350,13 @@ dialog.k-cmd::backdrop {
   font-family: var(--k-font-mono);
   font-size: 12px;
 }
+.tl-record[aria-pressed="true"] {
+  background: var(--k-time-tint-strong);
+  color: var(--k-time-text);
+}
+.tl-record[aria-pressed="true"] .i {
+  fill: currentColor;
+}
 .tl-body {
   position: relative;
   flex: 1;

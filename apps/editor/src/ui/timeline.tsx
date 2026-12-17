@@ -1,5 +1,5 @@
 import type { Id, Node } from "@klein/core";
-import { Clapperboard, Pause, Play, Repeat, SkipBack } from "lucide-react";
+import { Circle, Clapperboard, Pause, Play, Repeat, SkipBack } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient } from "../doc-client.ts";
@@ -36,6 +36,7 @@ export function Timeline({
   const page = useUi(store, (s) => s.page);
   const playing = useUi(store, (s) => s.playing);
   const loop = useUi(store, (s) => s.loop);
+  const recording = useUi(store, (s) => s.recording);
   const t = useUi(store, (s) => s.t);
   const selected = useUi(store, (s) => s.block);
   const layers = useUi(store, (s) => s.selection);
@@ -177,7 +178,18 @@ export function Timeline({
           {timecode(t)}
         </span>
         <span className="c-3 mono">/ {timecode(scene.duration)}</span>
-        <span className="grow" />
+        <button
+          type="button"
+          className="k-iconbtn tl-record"
+          aria-label="Record"
+          aria-pressed={recording}
+          title="Record: changes become poses at the playhead"
+          onClick={() => store.set({ recording: !recording })}
+        >
+          <Circle className="i" aria-hidden="true" />
+        </button>
+        {/* said in words as well: the button's colour is not the only sign that changes land elsewhere */}
+        <span className="tl-time trunc grow">{recording && "Changes become poses at the playhead"}</span>
         <span className="c-3 mono">{scene.fps} fps</span>
       </div>
       <div className="tl-body">
@@ -210,7 +222,8 @@ export function Timeline({
           </div>
           {rows.length === 0 && (
             <p className="tl-empty c-2">
-              Nothing moves yet. Ask your agent to animate a layer, and its blocks appear here.
+              Nothing moves yet. Turn on Record, move the playhead and change a layer; select layers and run
+              Stagger in from the commands; or ask your agent to animate something.
             </p>
           )}
           <ul ref={tracks} className="tl-rows">

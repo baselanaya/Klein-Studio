@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
-import { type Doc, type Id, type Node, type Op, openSession, parse } from "@klein/core";
-import { retime, snapTime, timelineRows } from "../src/motion.ts";
+import {
+  type Doc,
+  type Id,
+  type Node,
+  type Op,
+  openSession,
+  parse,
+  sampleScene,
+  tracksOf,
+} from "@klein/core";
+import { recordOps, retime, snapTime, splitLinesOps, staggerOps, timelineRows } from "../src/motion.ts";
 
 const base = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -43,8 +52,18 @@ const make = (...blocks: Record<string, unknown>[]) => {
   ];
   const r = session.apply({ actor: { kind: "user", id: "me" }, label: "make", ops });
   if (!r.ok) throw new Error(JSON.stringify(r.problems));
-  return { doc: session.doc, refs: r.refs as Record<string, Id> };
+  const refs = r.refs as Record<string, Id>;
+  /** Applies more ops as the person would, and gives the document after. */
+  const then = (more: Op[]) => {
+    const next = session.apply({ actor: { kind: "user", id: "me" }, label: "then", ops: more });
+    if (!next.ok) throw new Error(JSON.stringify(next.problems));
+    return session.doc;
+  };
+  return { doc: session.doc, refs, then };
 };
+/** What the scene shows for a layer's property at t. */
+const shown = (doc: Doc, scene: Id, id: Id, prop: string, t: number) =>
+  ((sampleScene(doc, scene, t).doc.nodes.get(id) as Node).props as Record<string, unknown>)[prop];
 const scene = { duration: 2, fps: 50 };
 
 test("rows: one per layer and property, layers in the order of the layer list, however the blocks are ordered", () => {
@@ -96,4 +115,124 @@ describe("retime", () => {
     expect(retime(block, "move", 0.004, scene)).toEqual([]);
     expect(retime(block, "end", 0, scene)).toEqual([]);
   });
+});
+
+describe("recordOps: a change at the playhead becomes a pose there", () => {
+  const moveTo = (id: Id, x: number): Op[] => [{ op: "set", id, props: { x } }];
+
+  test("the first pose away from the start is a block from the start to the playhead; the rest value stays", () => {
+    const { doc, refs, then } = make();
+    const ops = recordOps(doc, refs.$s as Id, 0.5, moveTo(refs.$title as Id, 200));
+    expect(ops).toEqual([
+      {
+        op: "create",
+        ref: "$pose0",
+        kind: "block",
+        at: { parent: refs.$s },
+        props: { target: refs.$title, prop: "x", to: 200, t0: 0, t1: 0.5, ease: { spring: { bounce: 0 } } },
+      },
+    ]);
+    const after = then(ops);
+    expect(((after.nodes.get(refs.$title as Id) as Node).props as { x?: number }).x ?? 0).toBe(0);
+    expect(shown(after, refs.$s as Id, refs.$title as Id, "x", 0)).toBe(0);
+    expect(shown(after, refs.$s as Id, refs.$title as Id, "x", 0.5)).toBe(200);
+  });
+  test("at the start with nothing animated it is the rest value, as if not recording", () => {
+    const { doc, refs } = make();
+    const ops = moveTo(refs.$title as Id, 200);
+    expect(recordOps(doc, refs.$s as Id, 0, ops)).toEqual(ops);
+  });
+  test("the next pose runs from the end of the last one", () => {
+    const { doc, refs } = make({ target: "$title", prop: "x", to: 200, t0: 0, t1: 0.5 });
+    const [op] = recordOps(doc, refs.$s as Id, 1.2, moveTo(refs.$title as Id, 50));
+    expect(op).toMatchObject({ op: "create", props: { to: 50, t0: 0.5, t1: 1.2 } });
+  });
+  test("where a block ends, the pose is that block's end", () => {
+    const { doc, refs } = make({ target: "$title", prop: "x", to: 200, t0: 0, t1: 0.5 });
+    expect(recordOps(doc, refs.$s as Id, 0.5, moveTo(refs.$title as Id, 80))).toEqual([
+      { op: "set", id: refs.$b0, props: { to: 80 } },
+    ]);
+  });
+  test("where a block starts, the pose is what it starts from", () => {
+    const { doc, refs } = make({ target: "$title", prop: "x", to: 200, t0: 0.5, t1: 1 });
+    expect(recordOps(doc, refs.$s as Id, 0.5, moveTo(refs.$title as Id, 80))).toEqual([
+      { op: "set", id: refs.$b0, props: { from: 80 } },
+    ]);
+    // and before a first block that says where it starts, that is what shows, so that is what changes
+    const explicit = make({ target: "$title", prop: "x", from: 10, to: 200, t0: 0.5, t1: 1 });
+    expect(
+      recordOps(explicit.doc, explicit.refs.$s as Id, 0.2, moveTo(explicit.refs.$title as Id, 80)),
+    ).toEqual([{ op: "set", id: explicit.refs.$b0, props: { from: 80 } }]);
+  });
+  test("inside a block the pose splits it: it arrives at the pose, then goes on to where it was going", () => {
+    const { doc, refs, then } = make({ target: "$title", prop: "x", to: 200, t0: 0, t1: 1, ease: "linear" });
+    const ops = recordOps(doc, refs.$s as Id, 0.4, moveTo(refs.$title as Id, 20));
+    expect(ops).toEqual([
+      { op: "set", id: refs.$b0, props: { to: 20, t1: 0.4 } },
+      {
+        op: "create",
+        ref: "$pose0",
+        kind: "block",
+        at: { parent: refs.$s },
+        props: { target: refs.$title, prop: "x", to: 200, t0: 0.4, t1: 1, ease: "linear" },
+      },
+    ]);
+    const after = then(ops);
+    expect(shown(after, refs.$s as Id, refs.$title as Id, "x", 0.4)).toBe(20);
+    expect(shown(after, refs.$s as Id, refs.$title as Id, "x", 1)).toBe(200);
+  });
+  test("only what can move is recorded: words, names and other pages go through as they are", () => {
+    const { doc, refs } = make();
+    const ops: Op[] = [
+      { op: "set", id: refs.$title as Id, name: "Headline", props: { content: "Hello", opacity: 0.5 } },
+      { op: "set", id: "p1" as Id, props: { name: "x" } as never },
+      { op: "delete", id: refs.$one as Id },
+    ];
+    const out = recordOps(doc, refs.$s as Id, 1, ops);
+    expect(out[0]).toEqual({ op: "set", id: refs.$title, name: "Headline", props: { content: "Hello" } });
+    expect(out[1]).toMatchObject({ op: "create", kind: "block", props: { prop: "opacity", to: 0.5 } });
+    expect(out.slice(2)).toEqual(ops.slice(1));
+  });
+});
+
+test("staggerOps: each layer fades in and rises to its place, one after another", () => {
+  const { doc, refs, then } = make();
+  const scene = refs.$s as Id;
+  const ops = staggerOps(doc, scene, [refs.$one as Id, refs.$two as Id], 0.2);
+  expect(ops).toHaveLength(4);
+  const after = then(ops);
+  expect(tracksOf(after, scene).map((t) => [t.target, t.prop, t.blocks[0]?.props.t0])).toEqual([
+    [refs.$one, "opacity", 0.2],
+    [refs.$one, "y", 0.2],
+    [refs.$two, "opacity", 0.26],
+    [refs.$two, "y", 0.26],
+  ]);
+  expect(shown(after, scene, refs.$one as Id, "opacity", 0)).toBe(0); // hidden before its turn
+  expect(shown(after, scene, refs.$two as Id, "opacity", 0.23)).toBe(0);
+  expect(shown(after, scene, refs.$two as Id, "y", 0.26)).toBe(24);
+  expect(shown(after, scene, refs.$two as Id, "opacity", 0.76)).toBe(1);
+  expect(shown(after, scene, refs.$two as Id, "y", 0.76)).toBe(0);
+});
+
+test("splitLinesOps: a text of several lines becomes a column of one-line texts that look the same", () => {
+  const { doc, refs, then } = make();
+  expect(splitLinesOps(doc, refs.$title as Id)).toBeNull(); // one line: nothing to split
+  const two = then([
+    { op: "set", id: refs.$title as Id, props: { content: "Fast\nQuiet\nYours", x: 40, y: 60, size: 48 } },
+  ]);
+  const split = splitLinesOps(two, refs.$title as Id);
+  expect(split?.lines).toEqual(["$line0", "$line1", "$line2"]);
+  const after = then([...(split?.ops ?? []), ...staggerOps(two, refs.$s as Id, split?.lines ?? [], 0)]);
+  expect(after.nodes.has(refs.$title as Id)).toBe(false);
+  const frame = [...after.nodes.values()].find((n) => n.kind === "frame" && n.name === "Title");
+  expect(frame?.props).toMatchObject({ x: 40, y: 60, layout: "column", fills: [] });
+  const lines = [...after.nodes.values()].filter((n) => n.parent === frame?.id);
+  expect(
+    lines.map((n) => [n.kind, (n.props as { content: string }).content, (n.props as { size: number }).size]),
+  ).toEqual([
+    ["text", "Fast", 48],
+    ["text", "Quiet", 48],
+    ["text", "Yours", 48],
+  ]);
+  expect(tracksOf(after, refs.$s as Id)).toHaveLength(6);
 });

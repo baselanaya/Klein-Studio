@@ -12,6 +12,7 @@ import {
   type TxResult,
   type UndoResult,
 } from "@klein/core";
+import { recordOps } from "./motion.ts";
 
 /** What this tab shows, for `klein_get_editor_state`. The same shape the daemon keeps. */
 export type EditorState = {
@@ -433,4 +434,23 @@ export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Se
     send() {},
     close() {},
   };
+}
+
+/**
+ * The same document, written pose to pose: while `at` gives a scene and a time, what the person changes there
+ * becomes a pose at that time (`recordOps`) instead of a new rest value. Everything else is the client's own.
+ */
+export function recording(client: DocClient, at: () => { scene: Id; t: number } | null): DocClient {
+  const posed = (doc: Doc | null, ops: readonly Op[]) => {
+    const now = at();
+    return now && doc ? recordOps(doc, now.scene, now.t, ops) : ops;
+  };
+  return Object.assign(Object.create(client) as DocClient, {
+    apply: (label: string, ops: readonly Op[]) => client.apply(label, posed(client.doc, ops)),
+    gesture(label: string): ClientGesture {
+      const g = client.gesture(label);
+      const before = client.doc; // every preview is a pose on the document as it was, not on the last preview
+      return { ...g, preview: (ops) => g.preview(posed(before, ops)) };
+    },
+  });
 }

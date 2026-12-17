@@ -273,7 +273,7 @@ test("transport: play and pause from the sheet, loop goes round, a new scene sta
   expect(await now(page)).toBe(0);
 
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").fill("new scene");
+  await page.getByRole("combobox", { name: "Command" }).fill("new scene");
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Scene 2/ }),
@@ -286,6 +286,138 @@ test("transport: play and pause from the sheet, loop goes round, a new scene sta
     .getByRole("button", { name: /Screens/ })
     .click();
   await expect(page.getByRole("region", { name: "Timeline" })).toBeHidden();
+});
+
+// --- recording and presets ------------------------------------------------------------------------------
+const props = async (agent: Agent, id: string) =>
+  (await agent.call("klein_get_nodes", { doc, ids: [id] })).nodes[0].props as Record<string, number>;
+/** [left, width] of each block in the timeline, as fractions of the scene, row by row. */
+const spans = (page: Page) =>
+  page
+    .locator(".tl-block")
+    .evaluateAll((els) =>
+      els.map((el) =>
+        [(el as HTMLElement).style.left, (el as HTMLElement).style.width].map((v) => parseFloat(v) / 100),
+      ),
+    );
+
+test("Record: a change at the playhead becomes a pose there, the rest value stays, and it is one undo step", async ({
+  page,
+}) => {
+  const agent = await klein.agent("claude-code");
+  const ids = await launch(agent);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  const panel = page.getByRole("complementary", { name: "Properties" });
+  const record = timeline.getByRole("button", { name: "Record" });
+  await expect(record).toHaveAttribute("aria-pressed", "false");
+  await record.click();
+  await expect(record).toHaveAttribute("aria-pressed", "true");
+  await expect(timeline).toContainText("Changes become poses at the playhead");
+
+  await timeline.getByRole("slider", { name: "Playhead" }).fill("45"); // 0.75 s
+  await page.getByRole("treeitem", { name: "Title" }).click();
+  await panel.getByLabel("X", { exact: true }).fill("300");
+  await panel.getByLabel("X", { exact: true }).press("Enter");
+  // a third row, with a block from the start to the playhead
+  await expect(timeline.getByRole("listitem")).toHaveCount(3);
+  await expect(timeline.getByRole("listitem").nth(2)).toContainText("position x");
+  expect((await spans(page)).at(-1)).toEqual([0, 0.75]);
+  expect((await props(agent, ids.$title)).x).toBe(120); // where it rests has not changed
+  await expect(panel.getByLabel("X", { exact: true })).toHaveValue("300"); // the panel shows it as it is now
+  // the scene agrees: at rest at the start, at the pose at the playhead
+  const xAt = async (frame: number) => {
+    await timeline.getByRole("slider", { name: "Playhead" }).fill(String(frame));
+    return page.evaluate((id) => {
+      const k = window.__klein;
+      const r = k.screenRect(id);
+      return r ? Math.round(r.x / k.view.zoom + k.view.x) : null;
+    }, ids.$title);
+  };
+  expect(await xAt(0)).toBe(120);
+  expect(await xAt(45)).toBe(300);
+
+  // dragging on the canvas poses too: x moves its block's end, y gets a block after the slide
+  const r = await page.evaluate((id) => window.__klein.screenRect(id), ids.$title);
+  const canvas = await page.locator("canvas").boundingBox();
+  if (!r || !canvas) throw new Error("no title");
+  const from = { x: canvas.x + r.x + r.w / 2, y: canvas.y + r.y + r.h / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 30, { steps: 5 });
+  await page.mouse.up();
+  await expect(timeline.getByRole("listitem").nth(1).locator(".tl-block")).toHaveCount(2);
+  const title = await props(agent, ids.$title);
+  expect([title.x, title.y]).toEqual([120, 300]);
+  expect((await spans(page)).at(-1)).toEqual([0, 0.75]); // the same block, a new end value
+  expect(await xAt(45)).toBeGreaterThan(300);
+  // one step back takes the whole drag away
+  await page.locator("canvas").focus();
+  await page.keyboard.press("Control+z");
+  await expect(timeline.getByRole("listitem").nth(1).locator(".tl-block")).toHaveCount(1);
+  expect(await xAt(45)).toBe(300);
+
+  // with Record off a change is to where the layer rests
+  await record.click();
+  await page.getByRole("treeitem", { name: "Title" }).click();
+  await panel.getByLabel("Rotation", { exact: true }).fill("10");
+  await panel.getByLabel("Rotation", { exact: true }).press("Enter");
+  await expect.poll(async () => (await props(agent, ids.$title)).rotation).toBe(10);
+  await expect(timeline.getByRole("listitem")).toHaveCount(3);
+});
+
+test("Stagger in: a frame's children, or a text's lines, come in one after another", async ({ page }) => {
+  const agent = await klein.agent("claude-code");
+  const ids = await launch(agent, 2);
+  await agent.apply(doc, "A list and a verse", [
+    {
+      op: "create",
+      ref: "$list",
+      kind: "frame",
+      name: "List",
+      at: { parent: ids.$scene },
+      props: { x: 120, y: 420, layout: "column", gap: 8, fills: [] },
+    },
+    ...["One", "Two", "Three", "Four", "Five"].map((content) => ({
+      op: "create",
+      kind: "text",
+      name: content,
+      at: { parent: "$list" },
+      props: { content, size: 24, fills: white },
+    })),
+    {
+      op: "create",
+      kind: "text",
+      name: "Verse",
+      at: { parent: ids.$scene },
+      props: { content: "Fast\nQuiet\nYours", x: 700, y: 420, size: 32, fills: white },
+    },
+  ]);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  const stagger = async () => {
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox", { name: "Command" }).fill("stagger");
+    await page.keyboard.press("Enter");
+  };
+  await timeline.getByRole("slider", { name: "Playhead" }).fill("30"); // from 0.5 s
+  await page.getByRole("treeitem", { name: "List" }).click();
+  await stagger();
+  await expect(timeline.getByRole("listitem")).toHaveCount(12); // the title's two, and two for each of five
+  const starts = (await spans(page)).map(([left]) => (left as number) * 2);
+  // opacity and y of each item start together, each item 0.06 s (to the frame) after the one before
+  const items = [0, 1, 2, 3, 4].map((i) => starts[2 + i * 2] as number);
+  expect(items[0]).toBeCloseTo(0.5, 6);
+  for (let i = 1; i < 5; i++) expect((items[i] as number) - (items[i - 1] as number)).toBeGreaterThan(0.04);
+  expect(items[4]).toBeCloseTo(0.5 + 4 * 0.06, 1);
+
+  // a text of three lines is split into three, and those staggered
+  await page.getByRole("treeitem", { name: "Verse" }).click();
+  await stagger();
+  await expect(timeline.getByRole("listitem")).toHaveCount(18);
+  await page.getByRole("treeitem", { name: "Verse" }).press("ArrowRight");
+  for (const line of ["Fast", "Quiet", "Yours"])
+    await expect(page.getByRole("treeitem", { name: line })).toBeVisible();
 });
 
 for (const scheme of ["light", "dark"] as const)

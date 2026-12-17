@@ -7,7 +7,7 @@ import CanvasKitInit from "canvaskit-wasm";
 import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
 import { createAssets } from "./assets.ts";
-import { remoteDoc } from "./doc-client.ts";
+import { recording, remoteDoc } from "./doc-client.ts";
 import { remember } from "./measure.ts";
 import { createStore } from "./store.ts";
 import { applyTheme, readTheme } from "./theme.ts";
@@ -30,10 +30,15 @@ async function start(doc: string) {
   const assets = createAssets(ck, doc);
   const renderer = createRenderer(ck, fonts, assets.bytes);
   const env = { text: remember(renderer.text), assets };
-  const client = remoteDoc(`${location.origin.replace(/^http/, "ws")}/ws?doc=${encodeURIComponent(doc)}`);
-  root.render(
-    <App client={client} store={createStore()} ck={ck} renderer={renderer} env={env} assets={assets} />,
+  const store = createStore();
+  const client = recording(
+    remoteDoc(`${location.origin.replace(/^http/, "ws")}/ws?doc=${encodeURIComponent(doc)}`),
+    () => {
+      const s = store.get();
+      return s.recording && !s.playing && s.page ? { scene: s.page, t: s.t } : null;
+    },
   );
+  root.render(<App client={client} store={store} ck={ck} renderer={renderer} env={env} assets={assets} />);
 }
 
 if (!key) {

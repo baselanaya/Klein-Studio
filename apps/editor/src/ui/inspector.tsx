@@ -7,6 +7,7 @@ import {
   type Paint,
   PROPS,
   type Shadow,
+  sampleScene,
 } from "@klein/core";
 import { FONTS } from "@klein/render";
 import {
@@ -135,7 +136,11 @@ export function Inspector({
 }) {
   const selection = useUi(store, (s) => s.selection);
   const doc = client.doc;
-  const nodes = selection.flatMap((id) => doc?.nodes.get(id) ?? []);
+  const page = useUi(store, (s) => s.page);
+  const t = useUi(store, (s) => s.t);
+  // in a scene the fields show a layer as it is at the playhead, which is what a pose there changes
+  const posed = doc && page && doc.nodes.get(page)?.kind === "scene" ? sampleScene(doc, page, t).doc : doc;
+  const nodes = selection.flatMap((id) => posed?.nodes.get(id) ?? []);
   const key = selection.join(" ");
 
   // A drag on a grip or in the picker previews through one gesture; letting go commits it.
@@ -169,7 +174,6 @@ export function Inspector({
   });
 
   const actions = actionsOf(ctx);
-  const page = useUi(store, (s) => s.page);
   const picked = useUi(store, (s) => s.block);
   const sceneNode = doc && page ? doc.nodes.get(page) : undefined;
   const blockNode = doc && picked ? doc.nodes.get(picked) : undefined;
