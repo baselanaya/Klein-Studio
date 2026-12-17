@@ -1,4 +1,13 @@
-import type { Clip, Mat2D, Paint, ResolvedLayer, ResolvedScene, TextMeasurer, TextRun } from "@klein/core";
+import type {
+  Clip,
+  Mat2D,
+  Paint,
+  Rect,
+  ResolvedLayer,
+  ResolvedScene,
+  TextMeasurer,
+  TextRun,
+} from "@klein/core";
 import type {
   Canvas,
   CanvasKit,
@@ -7,6 +16,7 @@ import type {
   Path,
   PathBuilder,
   Paint as SkPaint,
+  SkPicture,
 } from "canvaskit-wasm";
 import type { FontData } from "./fonts.ts";
 
@@ -17,6 +27,10 @@ export interface Renderer {
   readonly text: TextMeasurer;
   /** Paints a scene on a CPU surface. Throws if the scene has no area. */
   toPng(scene: ResolvedScene, scale: number): Uint8Array;
+  /** Paints layers on a canvas the caller owns (any surface, any transform already on it). */
+  draw(canvas: Canvas, layers: readonly ResolvedLayer[]): void;
+  /** The layers as one picture to replay with `canvas.drawPicture`. `bounds` is what it may cover. The caller deletes it. */
+  record(layers: readonly ResolvedLayer[], bounds: Rect): SkPicture;
 }
 
 type Deletable = { delete(): void };
@@ -109,13 +123,9 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     },
   };
 
-  function toPng(scene: ResolvedScene, scale: number): Uint8Array {
-    const width = Math.ceil(scene.size.w * scale);
-    const height = Math.ceil(scene.size.h * scale);
-    if (!(width > 0 && height > 0)) throw new Error("nothing to draw: the target has no area");
-    const surface = ck.MakeSurface(width, height);
-    if (!surface) throw new Error(`cannot make a ${width} x ${height} surface`);
-    const trash: Deletable[] = [surface];
+  /** Paints layers on a canvas. Everything it makes on the way is deleted before it returns. */
+  function draw(target: Canvas, layers: readonly ResolvedLayer[]): void {
+    const trash: Deletable[] = [];
     const keep = <T extends Deletable>(made: T): T => {
       trash.push(made);
       return made;
@@ -187,7 +197,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
         true,
       );
 
-    function draw(canvas: Canvas, l: ResolvedLayer) {
+    function drawLayer(canvas: Canvas, l: ResolvedLayer) {
       const { w, h } = l.size;
       const { fills, strokes, strokeWidth, shadows, blur } = l.style;
       const saved = canvas.save();
@@ -239,17 +249,41 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     }
 
     try {
-      const canvas = surface.getCanvas();
-      canvas.clear(color(scene.background));
-      canvas.scale(scale, scale);
-      for (const l of scene.layers) draw(canvas, l);
-      const png = keep(surface.makeImageSnapshot()).encodeToBytes();
-      if (!png) throw new Error("PNG encoding failed");
-      return png.slice();
+      for (const l of layers) drawLayer(target, l);
     } finally {
       for (const made of trash.reverse()) made.delete();
     }
   }
 
-  return { text, toPng };
+  function toPng(scene: ResolvedScene, scale: number): Uint8Array {
+    const width = Math.ceil(scene.size.w * scale);
+    const height = Math.ceil(scene.size.h * scale);
+    if (!(width > 0 && height > 0)) throw new Error("nothing to draw: the target has no area");
+    const surface = ck.MakeSurface(width, height);
+    if (!surface) throw new Error(`cannot make a ${width} x ${height} surface`);
+    try {
+      const canvas = surface.getCanvas();
+      canvas.clear(color(scene.background));
+      canvas.scale(scale, scale);
+      draw(canvas, scene.layers);
+      const image = surface.makeImageSnapshot();
+      const png = image.encodeToBytes();
+      image.delete();
+      if (!png) throw new Error("PNG encoding failed");
+      return png.slice();
+    } finally {
+      surface.delete();
+    }
+  }
+
+  function record(layers: readonly ResolvedLayer[], bounds: Rect): SkPicture {
+    const recorder = new ck.PictureRecorder();
+    // `true`: Skia indexes the draws by their bounds, so replaying a clipped picture skips what is outside
+    draw(recorder.beginRecording(ck.XYWHRect(bounds.x, bounds.y, bounds.w, bounds.h), true), layers);
+    const picture = recorder.finishRecordingAsPicture();
+    recorder.delete();
+    return picture;
+  }
+
+  return { text, toPng, draw, record };
 }

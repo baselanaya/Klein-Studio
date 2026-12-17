@@ -1,5 +1,5 @@
 import type { Paint, ResolvedLayer, ResolvedScene, TextRun } from "@klein/core";
-import { pixel, pngSize, renderer } from "./ck.ts";
+import { ck, pixel, pngSize, renderer } from "./ck.ts";
 
 const r = renderer();
 const run = (over: Partial<TextRun> = {}): TextRun => ({
@@ -144,4 +144,59 @@ test("text and an image fill draw; a missing image draws nothing", () => {
     );
   expect([pixel(filled("h"), 10, 5), pixel(filled("h"), 2, 5)[3]]).toEqual([[255, 0, 0, 255], 0]); // contained: bars at the sides
   expect(pixel(filled("gone"), 10, 5)[3]).toBe(0);
+});
+
+test("a recorded picture and a direct draw give the same pixels as a still", () => {
+  const blue: Paint = { kind: "solid", color: "#0000FFFF" };
+  const layers = [
+    layer({
+      size: { w: 40, h: 30 },
+      style: { radius: 6, shadows: [{ x: 0, y: 2, blur: 4, color: "#00000080" }] },
+    }),
+    layer({ kind: "ellipse", transform: [1, 0, 0, 1, 20, 10], style: { fills: [blue] }, opacity: 0.5 }),
+    layer({
+      kind: "text",
+      transform: [1, 0, 0, 1, 2, 2],
+      size: { w: 60, h: 21 },
+      text: { ...run(), lines: [] },
+      style: { fills: [blue] },
+    }),
+  ];
+  const still = r.toPng(scene(layers, 64, 40), 2);
+  const paint = (draw: (canvas: import("canvaskit-wasm").Canvas) => void) => {
+    const surface = ck.MakeSurface(128, 80)!;
+    const canvas = surface.getCanvas();
+    canvas.clear(ck.TRANSPARENT);
+    canvas.scale(2, 2);
+    draw(canvas);
+    const image = surface.makeImageSnapshot();
+    const png = image.encodeToBytes()!.slice();
+    image.delete();
+    surface.delete();
+    return png;
+  };
+  expect(Buffer.from(paint((canvas) => r.draw(canvas, layers))).equals(Buffer.from(still))).toBe(true);
+  const picture = r.record(layers, { x: 0, y: 0, w: 64, h: 40 });
+  const replayed = paint((canvas) => canvas.drawPicture(picture));
+  picture.delete();
+  // a replay is allowed to round differently, but not to look different
+  const pixels = (png: Uint8Array) => {
+    const image = ck.MakeImageFromEncoded(png)!;
+    const info = { ...image.getImageInfo(), colorSpace: ck.ColorSpace.SRGB };
+    const data = image.readPixels(0, 0, info) as Uint8Array;
+    image.delete();
+    return data;
+  };
+  const [a, b] = [pixels(replayed), pixels(still)];
+  let worst = 0;
+  let differing = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i]! - b[i]!);
+    if (d) differing++;
+    worst = Math.max(worst, d);
+  }
+  console.log(
+    `picture replay against still: ${differing} of ${a.length} channel values differ, by at most ${worst}`,
+  );
+  expect(worst).toBeLessThanOrEqual(2);
 });
