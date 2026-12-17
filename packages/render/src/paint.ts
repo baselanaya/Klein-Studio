@@ -103,6 +103,27 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return p;
   };
 
+  /**
+   * Paragraphs in a plain colour, laid out and ready to draw. Building one costs far more than drawing it, and
+   * Skia keeps the glyphs of a paragraph it has drawn before, so a picture recorded again with the same text
+   * (a layer dragged past it) costs little. The oldest go first.
+   */
+  const inkedOnes = new Map<string, Paragraph>();
+  const INKED_MOST = 4000;
+  const inked = (run: TextRun, width: number, hex: string, fill: SkPaint): Paragraph => {
+    const key = `${width}|${hex}|${run.size}|${run.weight}|${run.lineHeight}|${run.align}|${run.font}|${run.content}`;
+    let p = inkedOnes.get(key);
+    if (p) return p;
+    p = paragraph(run, width, fill);
+    if (inkedOnes.size >= INKED_MOST) {
+      const [oldest, old] = inkedOnes.entries().next().value as [string, Paragraph];
+      inkedOnes.delete(oldest);
+      old.delete();
+    }
+    inkedOnes.set(key, p);
+    return p;
+  };
+
   const text: TextMeasurer = {
     families,
     measure(run, maxWidth) {
@@ -215,7 +236,11 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       if (l.text) {
         for (const fill of fills) {
           const sk = paintOf(fill, w, h);
-          if (sk) canvas.drawParagraph(keep(paragraph(l.text, w, sk)), 0, 0);
+          if (!sk) continue;
+          // a plain colour, as nearly all text is: the laid-out paragraph is kept for the next time this text
+          // is drawn, which for an editor is the next frame of a drag
+          if (fill.kind === "solid") canvas.drawParagraph(inked(l.text, w, fill.color, sk), 0, 0);
+          else canvas.drawParagraph(keep(paragraph(l.text, w, sk)), 0, 0);
         }
       } else {
         const shape = shapeOf(l);

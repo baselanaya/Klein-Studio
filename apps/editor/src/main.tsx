@@ -8,6 +8,7 @@ import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
 import { createAssets } from "./assets.ts";
 import { remoteDoc } from "./doc-client.ts";
+import { remember } from "./measure.ts";
 import { createStore } from "./store.ts";
 import { applyTheme, readTheme } from "./theme.ts";
 import { App, Stopped } from "./ui/app.tsx";
@@ -28,7 +29,7 @@ async function start(doc: string) {
   const fonts = data.map((d, i) => ({ family: families[i] as string, data: d }));
   const assets = createAssets(ck, doc);
   const renderer = createRenderer(ck, fonts, assets.bytes);
-  const env = { text: renderer.text, assets };
+  const env = { text: remember(renderer.text), assets };
   const client = remoteDoc(`${location.origin.replace(/^http/, "ws")}/ws?doc=${encodeURIComponent(doc)}`);
   root.render(
     <App client={client} store={createStore()} ck={ck} renderer={renderer} env={env} assets={assets} />,

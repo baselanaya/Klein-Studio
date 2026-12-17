@@ -103,3 +103,103 @@ test("pan and zoom on 5,000 nodes", async ({ page }) => {
     }
   }
 });
+
+// Dragging on the same document (roadmap M4: a drag holds above 55 fps). The pointer is the real one, moved
+// more often than the screen refreshes; each frame previews the drag (a dry run of its ops, an evaluate, one picture recorded again)
+// and paints. A frame over 18.2 ms is a frame below 55 fps.
+test("dragging on 5,000 nodes", async ({ page }) => {
+  const agent = await klein.agent();
+  await page.goto(await agent.open("grid-5000.klein"));
+  await page.waitForFunction(ready, undefined, { timeout: 30_000 });
+  const box = await page.locator("canvas").boundingBox();
+  if (!box) throw new Error("no canvas");
+  const ids = await page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>('[role="treeitem"]');
+    return { frame: row?.dataset.id as string };
+  });
+  const frame = await page.evaluate((id) => window.__klein.screenRect(id), ids.frame);
+  if (!frame) throw new Error("no frame");
+
+  /**
+   * Presses at a canvas point and moves in a slow circle, more often than the screen refreshes, until 240
+   * frames have each previewed the drag. Only those frames are counted: an idle frame would flatter the numbers.
+   */
+  const drive = async (x: number, y: number, mode: string) => {
+    await page.mouse.move(box.x + x, box.y + y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x + 6, box.y + y + 6, { steps: 2 });
+    const got = await page.evaluate(() => window.__klein.drag);
+    if (got !== mode) throw new Error(`pressing at ${x}, ${y} began "${got}", not "${mode}"`);
+    await page.evaluate(() => {
+      const rec = { frames: [] as number[], on: true };
+      (window as unknown as { rec: typeof rec }).rec = rec;
+      window.__klein.paints.length = 0;
+      window.__klein.previews.length = 0;
+      let last = 0;
+      let seen = 0;
+      const tick = (now: number) => {
+        // the frame that just ended previewed the drag if the count of previews moved during it
+        if (last && window.__klein.previews.length !== seen) rec.frames.push(now - last);
+        seen = window.__klein.previews.length;
+        last = now;
+        if (rec.on) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const counted = () =>
+      page.evaluate(() => (window as unknown as { rec: { frames: number[] } }).rec.frames.length);
+    for (let i = 0; i % 50 !== 49 || (await counted()) < 240; i++) {
+      if (i > 20_000) throw new Error("the drag never reached 240 previewed frames");
+      const a = (i / 600) * Math.PI * 4;
+      await page.mouse.move(box.x + x + 6 + Math.sin(a) * 60, box.y + y + 6 + (1 - Math.cos(a)) * 40);
+    }
+    const r = await page.evaluate(() => {
+      const rec = (window as unknown as { rec: { frames: number[]; on: boolean } }).rec;
+      rec.on = false;
+      const n = rec.frames.length;
+      return {
+        frames: rec.frames,
+        previews: window.__klein.previews.slice(-n),
+        paints: window.__klein.paints.slice(-n),
+      };
+    });
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__klein.drag === null);
+    const frames = stats(r.frames);
+    return {
+      frames: r.frames.length,
+      frame_ms: frames,
+      fps_median: Math.round(1000 / frames.median),
+      over_18_2ms: r.frames.filter((f) => f > 18.2).length,
+      previews: r.previews.length,
+      preview_ms: stats(r.previews),
+      paint_ms: stats(r.paints),
+    };
+  };
+
+  // one layer inside a frame: pressing on it selects it and the drag moves it
+  const layer = await drive(frame.x + frame.w * 0.13, frame.y + frame.h * 0.1, "move");
+  // a whole top-level frame with its hundred layers, by its name
+  await page.keyboard.press("Escape"); // out to the frame, then to nothing: its handles are not in the way
+  await page.keyboard.press("Escape");
+  const whole = await drive(frame.x + 6, frame.y - 6, "move");
+  const report = {
+    renderer: await page.evaluate(() => window.__klein.gl),
+    gpu: !process.env.CI,
+    layer,
+    frame: whole,
+  };
+  console.log(`perf (drag): ${JSON.stringify(report, null, 2)}`);
+  mkdirSync("test-results", { recursive: true });
+  writeFileSync("test-results/perf-drag.json", `${JSON.stringify(report, null, 2)}\n`);
+  test.info().annotations.push({ type: "perf", description: JSON.stringify(report) });
+
+  expect((await agent.call("klein_get_history", { doc: "grid-5000.klein" })).entries).toHaveLength(2); // two drags, two changes
+  for (const r of [layer, whole]) {
+    expect(r.frames).toBeGreaterThanOrEqual(240);
+    if (!process.env.CI) {
+      expect(r.frame_ms.median).toBeLessThan(18.2);
+      expect(r.over_18_2ms).toBeLessThanOrEqual(r.frames * 0.05);
+    }
+  }
+});
