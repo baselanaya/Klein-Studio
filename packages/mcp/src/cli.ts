@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -20,12 +20,14 @@ import {
   checkRoot,
   connectDaemon,
   type DaemonClient,
+  type EditorServer,
   openWorkspace,
   readDiscovery,
   renderStill,
   runtimeDir,
   saveFile,
   startDaemon,
+  startEditorServer,
   type ToolProblem,
   type ToolResult,
 } from "@klein/host";
@@ -40,6 +42,7 @@ const USAGE = `usage:
   klein new <file> [--name <name>]
   klein render <file> --node <id> -o <out.png|out.svg> [--scale <n>]
   klein check <file> [--node <id>]
+  klein open <file>                        show the document in the browser, live
   klein mcp                                the MCP server for agents, on stdio; run it in the project folder
   klein daemon                             the background process that owns open documents (started by klein mcp)`;
 
@@ -101,36 +104,78 @@ async function runningDaemon(real: string): Promise<DaemonClient | null> {
   }
 }
 
+/** Starts the person's browser on a URL: `KLEIN_BROWSER <url>` if set, else the system's opener. */
+const launch = (url: string) =>
+  new Promise<boolean>((done) => {
+    const [command, ...args] = process.env.KLEIN_BROWSER
+      ? [process.env.KLEIN_BROWSER]
+      : process.platform === "darwin"
+        ? ["open"]
+        : process.platform === "win32"
+          ? ["cmd", "/c", "start", ""]
+          : ["xdg-open"];
+    const child = spawn(command as string, [...args, url], { detached: true, stdio: "ignore" });
+    child.once("error", () => done(false));
+    child.once("spawn", () => {
+      child.unref();
+      done(true);
+    });
+  });
+
+/** Detached and with no stdio of ours, so it outlives this process and never writes to our stdout. */
+const spawnDaemon = () =>
+  spawn(process.execPath, [process.argv[1] as string, "daemon"], { detached: true, stdio: "ignore" }).unref();
+
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {
   const dir = runtimeDir();
-  let workspace: ReturnType<typeof openWorkspace> | undefined;
+  const workspace = openWorkspace({ journalDir: join(dir, "journal") });
+  // the editor is served from the first time someone asks to see a document
+  let server: Promise<EditorServer> | undefined;
+  let serving: EditorServer | undefined;
+  const editor = {
+    async show(real: string) {
+      // beside this file in the sources and in the published bundle alike: packages/mcp/editor
+      server ??= startEditorServer({
+        workspace,
+        staticDir: fileURLToPath(new URL("../editor", import.meta.url)),
+      });
+      serving = await server;
+      if (serving.attached(real)) return { opened: false, attached: true };
+      return { opened: await launch(serving.link(real)), attached: false };
+    },
+    state: (real: string) => serving?.state(real),
+  };
+  mkdirSync(join(dir, "calls"), { recursive: true, mode: 0o700 });
   const started = await startDaemon({
     runtimeDir: dir,
     version: pkg.version,
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
+    busy: () => (serving?.tabs ?? 0) > 0,
     async handler(conn, tool, args) {
-      workspace ??= openWorkspace({ journalDir: join(dir, "journal") });
       // the CLI is a person at a terminal; every other front end is an agent client
       const kind = conn.name === CLI_NAME ? ("user" as const) : ("agent" as const);
       const actor = { kind, id: `${kind}:${conn.name}:${conn.id}`, name: conn.name };
       const began = performance.now();
       let outcome = "threw";
+      let bytes = 0;
       try {
-        const result = await callTool({ actor, roots: conn.roots, workspace }, tool, args);
+        const result = await callTool({ actor, roots: conn.roots, workspace, editor }, tool, args);
         outcome = "problems" in result ? result.problems.map((p) => p.code).join(",") : "ok";
+        bytes = JSON.stringify(result).length;
         return result;
       } finally {
-        // one line per call (architecture §14).
-        // shortcut: the log only grows; rotate it when someone runs a daemon for weeks.
+        // one line per call, one file per connection (architecture §14). Arguments and answers are not logged.
+        // shortcut: the files only grow and are never removed; rotate them when a daemon runs for weeks.
         const line = {
           at: new Date().toISOString(),
           actor: actor.id,
           tool,
           ms: Math.round(performance.now() - began),
+          bytes,
           outcome,
         };
-        appendFileSync(join(dir, "daemon.log"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+        appendFileSync(join(dir, "calls", `${conn.id}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
       }
     },
     onExit: () => process.exit(0),
@@ -138,6 +183,37 @@ async function daemon(): Promise<void> {
   if (!started) return;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, () => void started.close().then(() => process.exit(0)));
+}
+
+/** Shows a document in the person's browser, through the daemon (starting one if needed). */
+async function open(file: string): Promise<void> {
+  let real: string;
+  try {
+    real = realpathSync(file);
+  } catch {
+    throw new Failure(1, `${file}: not-found: the file does not exist`);
+  }
+  const client = await connectDaemon({
+    runtimeDir: runtimeDir(),
+    version: pkg.version,
+    name: CLI_NAME,
+    roots: [dirname(real)],
+    spawn: spawnDaemon,
+  }).catch((e) => {
+    throw new Failure(2, `klein open: ${(e as Error).message}`);
+  });
+  const r = (await client
+    .call("klein_open_in_editor", { doc: basename(real) })
+    .finally(() => client.close())) as ToolResult | { problems: ToolProblem[] };
+  if ("problems" in r) throw new Failure(1, r.problems.map((p) => `${p.code}: ${p.message}`).join("\n"));
+  const name = basename(file);
+  if (r.structured.attached) console.log(`${name} is already open in a browser tab`);
+  else if (r.structured.opened) console.log(`Opened ${name} in the browser`);
+  else
+    throw new Failure(
+      2,
+      "klein open: could not start a browser. Set KLEIN_BROWSER to the command that opens a URL.",
+    );
 }
 
 /** The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. */
@@ -171,12 +247,7 @@ async function mcp(): Promise<void> {
       version: pkg.version,
       name: server.server.getClientVersion()?.name ?? "client",
       roots,
-      // detached and with no stdio of ours, so it outlives this process and never writes to our stdout
-      spawn: () =>
-        spawn(process.execPath, [process.argv[1] as string, "daemon"], {
-          detached: true,
-          stdio: "ignore",
-        }).unref(),
+      spawn: spawnDaemon,
     });
   };
   const server = createServer(async (tool, args) => {
@@ -209,11 +280,14 @@ async function main(argv: string[]): Promise<void> {
     },
   });
   const [command, file, txFile, ...rest] = positionals;
-  const expected = { validate: 2, apply: 3, new: 2, render: 2, check: 2, mcp: 1, daemon: 1 }[command ?? ""];
+  const expected = { validate: 2, apply: 3, new: 2, render: 2, check: 2, open: 2, mcp: 1, daemon: 1 }[
+    command ?? ""
+  ];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
   if (command === "daemon") return daemon();
   if (command === "mcp") return mcp();
   if (!file) throw new Failure(2, USAGE);
+  if (command === "open") return open(file);
 
   if (command === "validate") {
     load(file);

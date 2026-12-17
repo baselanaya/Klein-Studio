@@ -487,3 +487,39 @@ describe("write tools", () => {
     expect(readdirSync(outside).sort()).toEqual(["journal", "real.png"]);
   });
 });
+
+describe("the editor tools", () => {
+  test("with no editor the document is neither opened nor attached", async () => {
+    expect(await ok("klein_open_in_editor", { doc })).toEqual({ opened: false, attached: false });
+    expect(await ok("klein_get_editor_state", { doc })).toEqual({ attached: false });
+  });
+
+  test("open shows the real path; state names what is selected and drops what no longer exists", async () => {
+    const shown: string[] = [];
+    const editor: NonNullable<Ctx["editor"]> = {
+      async show(real) {
+        shown.push(real);
+        return { opened: true, attached: false };
+      },
+      state: () => ({
+        visible: true,
+        page: "p1",
+        selection: ["n_card", "n_gone"],
+        viewport: [0, 0, 800, 600],
+      }),
+    };
+    const as = { ...ctx, editor };
+    expect(await ok("klein_open_in_editor", { doc }, as)).toEqual({ opened: true, attached: false });
+    expect(shown).toEqual([join(root, doc)]);
+    expect(await ok("klein_get_editor_state", { doc }, as)).toEqual({
+      attached: true,
+      visible: true,
+      page: "p1",
+      selection: [{ id: "n_card", name: "Card", kind: "rect" }],
+      viewport: [0, 0, 800, 600],
+    });
+    expect(await codes("klein_open_in_editor", { doc: "../x.klein" }, as)).toEqual(["outside-root"]);
+    expect(await codes("klein_open_in_editor", { doc: "missing.klein" }, as)).toEqual(["not-found"]);
+    expect(shown).toHaveLength(1);
+  });
+});

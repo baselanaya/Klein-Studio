@@ -24,12 +24,24 @@ import {
 import { FONTS } from "@klein/render";
 import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
+import type { EditorState } from "./editor.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import { renderStill, stillEnv } from "./still.ts";
 import type { OpenDoc, Workspace } from "./workspace.ts";
 
 /** Who is calling and what they may touch. One per connection. */
-export type Ctx = { actor: Actor; roots: readonly string[]; workspace: Workspace };
+export type Ctx = {
+  actor: Actor;
+  roots: readonly string[];
+  workspace: Workspace;
+  /** The person's browser, where there is one to open. Absent in a process that serves no editor. */
+  editor?: {
+    /** Opens the document at a real path in the browser unless a tab already shows it. */
+    show(real: string): Promise<{ opened: boolean; attached: boolean }>;
+    /** What the tab that spoke last is showing; undefined with no tab. */
+    state(real: string): EditorState | undefined;
+  };
+};
 export type ToolResult = { structured: Record<string, unknown>; image?: { data: string; mimeType: string } };
 export type ToolProblem = { op_index: number; code: string; path: string; message: string; hint: string };
 export interface Tool {
@@ -815,6 +827,43 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
         structured: { width: picture.width, height: picture.height, rev: o.session.rev, ...saved },
         image: image(picture.bytes),
       };
+    },
+  },
+
+  klein_open_in_editor: {
+    title: "Open in editor",
+    description:
+      "Open the document in the person's browser so they can watch your changes arrive and review them. Returns no URL: the browser is opened for them. attached: a tab was already showing it.",
+    input: { doc },
+    output: { opened: z.boolean(), attached: z.boolean() },
+    annotations: ADD,
+    async run(ctx, args) {
+      const o = openDoc(ctx, args.doc);
+      return { structured: (await ctx.editor?.show(o.path)) ?? { opened: false, attached: false } };
+    },
+  },
+
+  klein_get_editor_state: {
+    title: "Get editor state",
+    description: `What the person is looking at in the editor: the page, the selected layers and the visible part of the page ([x, y, w, h]). Use it for "this" and "make it bigger". ${DATA}`,
+    input: { doc },
+    output: {
+      attached: z.boolean().describe("A browser tab shows this document"),
+      visible: z.boolean().optional(),
+      page: z.string().optional(),
+      selection: z.array(z.object({ id: z.string(), name: z.string(), kind: z.string() })).optional(),
+      viewport: z.array(z.number()).optional(),
+    },
+    annotations: READ,
+    async run(ctx, args) {
+      const o = openDoc(ctx, args.doc);
+      const state = ctx.editor?.state(o.path);
+      if (!state) return { structured: { attached: false } };
+      const selection = state.selection.flatMap((id) => {
+        const n = o.session.doc.nodes.get(id as Id);
+        return n ? [{ ...brief(o.session.doc, n.id), kind: n.kind }] : [];
+      });
+      return { structured: { attached: true, ...state, selection } };
     },
   },
 

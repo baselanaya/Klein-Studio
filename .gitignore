@@ -6,3 +6,4 @@ packages/mcp/fonts/
 packages/mcp/LICENSE
 klein-out/
 *.tgz
+packages/mcp/editor/

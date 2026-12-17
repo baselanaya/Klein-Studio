@@ -1,0 +1,295 @@
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, realpathSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { extname, join, sep } from "node:path";
+import type { Duplex } from "node:stream";
+import { snapshotOf, txOf } from "@klein/core";
+import { type WebSocket, WebSocketServer } from "ws";
+import type { Workspace } from "./workspace.ts";
+
+/** What the person has in front of them in one tab. Sent by the tab; never trusted for anything but reading. */
+export type EditorState = {
+  visible: boolean;
+  page?: string;
+  selection: string[];
+  /** The part of the page on screen: x, y, w, h in page units. */
+  viewport?: [number, number, number, number];
+};
+export interface EditorServer {
+  readonly address: string;
+  readonly port: number;
+  /** Tabs connected right now. */
+  readonly tabs: number;
+  /** A sign-in URL for the document at a real path. It works once, for a minute. */
+  link(real: string): string;
+  attached(real: string): boolean;
+  state(real: string): EditorState | undefined;
+  close(): Promise<void>;
+}
+
+const ADDRESS = "127.0.0.1";
+const COOKIE = "klein_session";
+const MAX_MESSAGE = 64 * 1024;
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".wasm": "application/wasm",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".woff2": "font/woff2",
+};
+// The page runs our bundle and CanvasKit's WebAssembly, loads nothing from anywhere else and cannot be framed.
+// style-src-attr: React and Motion set element styles; no inline <style> or <script> is allowed.
+const HEADERS = {
+  "Content-Security-Policy": [
+    "default-src 'none'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "style-src 'self'",
+    "style-src-attr 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+  ].join("; "),
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cache-Control": "no-store",
+};
+const REASONS: Record<number, string> = {
+  401: "Not signed in. Open the document from your agent (klein_open_in_editor) or with `klein open <file>`.",
+  403: "Refused: this request comes from another site.",
+  404: "Not found.",
+  405: "Method not allowed.",
+  421: "Refused: this server answers only as 127.0.0.1 or localhost.",
+};
+
+const keyOf = (real: string) => createHash("sha256").update(real).digest("hex").slice(0, 16);
+
+/** The tab's message, reduced to the fields and sizes we keep. Undefined if it is not a state message. */
+function cleanState(m: Record<string, unknown>): EditorState | undefined {
+  if (typeof m.visible !== "boolean" || !Array.isArray(m.selection)) return;
+  const v = m.viewport;
+  const viewport = Array.isArray(v) && v.length === 4 && v.every((n) => Number.isFinite(n));
+  return {
+    visible: m.visible,
+    ...(typeof m.page === "string" ? { page: m.page.slice(0, 64) } : {}),
+    selection: m.selection
+      .filter((id) => typeof id === "string")
+      .slice(0, 200)
+      .map((id) => id.slice(0, 64)),
+    ...(viewport ? { viewport: v as [number, number, number, number] } : {}),
+  };
+}
+
+/**
+ * Serves the editor to the person's browser and keeps each tab's replica current (architecture §2, §10).
+ * Loopback only. A tab signs in by exchanging a one-time code for a session cookie; every request and every
+ * WebSocket upgrade is checked for Host (DNS rebinding), Origin (other pages) and the cookie, in that order.
+ */
+export async function startEditorServer(opts: {
+  workspace: Workspace;
+  /** The built editor: index.html and its assets. */
+  staticDir: string;
+  codeTtlMs?: number;
+  /** How often an attached document is compared with its file. */
+  pollMs?: number;
+}): Promise<EditorServer> {
+  const { workspace } = opts;
+  const codes = new Map<string, { key: string; expires: number }>();
+  const sessions = new Set<string>();
+  const docs = new Map<string, string>(); // key → real path
+  type Tab = { ws: WebSocket; state?: EditorState };
+  const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
+  const gone = new Set<string>(); // keys whose tabs have been told the document is gone
+  let port = 0;
+
+  const hosts = () => [`${ADDRESS}:${port}`, `localhost:${port}`];
+  /** The status to refuse a request with, or 0. Host first: nothing else is looked at for a forged one. */
+  const refusal = (req: IncomingMessage, upgrade: boolean): number => {
+    if (!hosts().includes(req.headers.host ?? "")) return 421;
+    const { origin } = req.headers;
+    if (origin === undefined ? upgrade : !hosts().some((h) => origin === `http://${h}`)) return 403;
+    // a link on another site may lead here, but only to the sign-in URL
+    const signIn = req.headers["sec-fetch-mode"] === "navigate" && req.url?.startsWith("/open?");
+    if (req.headers["sec-fetch-site"] === "cross-site" && !(signIn && req.method === "GET")) return 403;
+    return 0;
+  };
+  const signedIn = (req: IncomingMessage) =>
+    (req.headers.cookie ?? "").split(";").some((part) => {
+      const [name, value] = part.trim().split("=");
+      return name === COOKIE && sessions.has(value ?? "");
+    });
+
+  const answer = (res: ServerResponse, status: number, headers: Record<string, string> = {}, body = "") =>
+    res.writeHead(status, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", ...headers }).end(body);
+  const refuse = (res: ServerResponse, status: number) => answer(res, status, {}, `${REASONS[status]}\n`);
+
+  /** The file in the bundle a URL path names, or undefined. Never outside it, by `..` or by a link. */
+  const bundled = (pathname: string): string | undefined => {
+    try {
+      const path = decodeURIComponent(pathname);
+      if (path.includes("\0") || path.split(/[\\/]/).includes("..")) return;
+      const root = realpathSync(opts.staticDir);
+      const real = realpathSync(join(root, path === "/" ? "index.html" : path));
+      return real.startsWith(root + sep) && statSync(real).isFile() ? real : undefined;
+    } catch {
+      return; // not there, or not a path
+    }
+  };
+
+  const server = createServer((req, res) => {
+    const no = refusal(req, false);
+    if (no) return refuse(res, no);
+    const url = new URL(req.url ?? "/", `http://${ADDRESS}`);
+    if (url.pathname === "/open") {
+      const code = url.searchParams.get("code") ?? "";
+      const found = codes.get(code);
+      codes.delete(code); // once, whatever happens next
+      if (req.method !== "GET" || !found || found.expires < Date.now()) return refuse(res, 401);
+      const session = randomBytes(32).toString("hex");
+      sessions.add(session);
+      return answer(res, 303, {
+        Location: `/?doc=${found.key}`,
+        "Set-Cookie": `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/`,
+      });
+    }
+    if (!signedIn(req)) return refuse(res, 401);
+    if (req.method !== "GET") return refuse(res, 405);
+    const file = bundled(url.pathname);
+    if (!file)
+      return url.pathname === "/"
+        ? answer(
+            res,
+            404,
+            {},
+            "The editor is not built. Run `npm run build` in the Klein Studio repository.\n",
+          )
+        : refuse(res, 404);
+    res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+    createReadStream(file).pipe(res);
+  });
+
+  const send = (ws: WebSocket, message: unknown) => ws.send(JSON.stringify(message));
+  let told = 0; // snapshots the watcher has broadcast
+  /** The whole document for one tab; or the news that it cannot be opened. */
+  const snapshot = (key: string, ws: WebSocket) => {
+    const before = told;
+    try {
+      const { session } = workspace.use(docs.get(key) as string);
+      // if opening it replaced the document, the watcher has just sent everyone the snapshot
+      if (told === before || !(tabs.get(key) ?? []).some((t) => t.ws === ws)) send(ws, snapshotOf(session));
+    } catch {
+      gone.add(key);
+      send(ws, { type: "gone", message: "the file cannot be opened" });
+    }
+  };
+  const unwatch = workspace.watch((e) => {
+    const key = keyOf(e.path);
+    const listeners = tabs.get(key) ?? [];
+    if (!listeners.length) return;
+    if ("event" in e) {
+      const message = JSON.stringify(txOf(e.event));
+      for (const t of listeners) t.ws.send(message);
+    } else if ("doc" in e) {
+      gone.delete(key);
+      told++;
+      const message = JSON.stringify(snapshotOf(e.doc.session));
+      for (const t of listeners) t.ws.send(message);
+    } else if (!gone.has(key)) {
+      gone.add(key);
+      for (const t of listeners) send(t.ws, { type: "gone", message: e.gone });
+    }
+  });
+  // shortcut: looks at each attached file on a timer; watch the file system if a second is ever too slow.
+  const poll = setInterval(() => {
+    for (const [key, list] of tabs)
+      if (list.length)
+        try {
+          workspace.use(docs.get(key) as string);
+        } catch {
+          // the watcher has told the tabs
+        }
+  }, opts.pollMs ?? 1000);
+  poll.unref();
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
+  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on("error", () => {});
+    const url = new URL(req.url ?? "/", `http://${ADDRESS}`);
+    const key = url.searchParams.get("doc") ?? "";
+    const no =
+      refusal(req, true) || (signedIn(req) ? 0 : 401) || (url.pathname === "/ws" && docs.has(key) ? 0 : 404);
+    if (no) return socket.end(`HTTP/1.1 ${no} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const tab: Tab = { ws };
+      snapshot(key, ws);
+      tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
+      ws.on("error", () => {});
+      ws.on("close", () =>
+        tabs.set(
+          key,
+          (tabs.get(key) ?? []).filter((t) => t !== tab),
+        ),
+      );
+      ws.on("message", (data) => {
+        let m: Record<string, unknown>;
+        try {
+          m = JSON.parse(String(data));
+        } catch {
+          return;
+        }
+        // a tab reads: it may say what it shows and ask for the document again, and nothing else
+        if (m?.type === "resync") snapshot(key, ws);
+        const state = m?.type === "state" ? cleanState(m) : undefined;
+        if (!state) return;
+        tab.state = state;
+        tabs.set(key, [...(tabs.get(key) ?? []).filter((t) => t !== tab), tab]);
+      });
+    });
+  });
+
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, ADDRESS, done);
+  });
+  port = (server.address() as { port: number }).port;
+
+  const tabsOf = (real: string) => tabs.get(keyOf(real)) ?? [];
+  return {
+    address: (server.address() as { address: string }).address,
+    port,
+    get tabs() {
+      return [...tabs.values()].reduce((n, list) => n + list.length, 0);
+    },
+    link(real) {
+      const now = Date.now();
+      for (const [code, c] of codes) if (c.expires < now) codes.delete(code);
+      const code = randomBytes(32).toString("hex");
+      docs.set(keyOf(real), real);
+      codes.set(code, { key: keyOf(real), expires: now + (opts.codeTtlMs ?? 60_000) });
+      return `http://${ADDRESS}:${port}/open?code=${code}`;
+    },
+    attached: (real) => tabsOf(real).length > 0,
+    state: (real) => tabsOf(real).findLast((t) => t.state)?.state,
+    close() {
+      clearInterval(poll);
+      unwatch();
+      for (const list of tabs.values()) for (const t of list) t.ws.terminate();
+      wss.close();
+      return new Promise((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      });
+    },
+  };
+}

@@ -269,6 +269,17 @@ test("the daemon exits when idle, and not while a client is connected", async ()
   expect(existsSync(file())).toBe(false);
 });
 
+test("the daemon does not exit idle while it is busy (an editor tab is open)", async () => {
+  let exited = 0;
+  let busy = true;
+  await start({ idleMs: 100, busy: () => busy, onExit: () => exited++ });
+  await sleep(300);
+  expect(exited).toBe(0);
+  busy = false;
+  await sleep(300);
+  expect(exited).toBe(1);
+});
+
 test("a client reconnects when its daemon has gone", async () => {
   const first = await start();
   const c = await client({ spawn: () => void start() });

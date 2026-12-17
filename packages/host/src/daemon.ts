@@ -86,6 +86,8 @@ export async function startDaemon(opts: {
   /** Exit after this long with no connection. */
   idleMs: number;
   handler: Handler;
+  /** True while something other than a connection needs the daemon (an editor tab): it does not exit idle. */
+  busy?: () => boolean;
   /** Called once the daemon has stopped on its own: idle, or asked to by a front end of another version. */
   onExit?: () => void;
 }): Promise<Daemon | null> {
@@ -109,7 +111,7 @@ export async function startDaemon(opts: {
   const exit = () => void close().then(() => opts.onExit?.());
   const arm = () => {
     clearTimeout(idle);
-    idle = setTimeout(() => (connections === 0 ? exit() : arm()), opts.idleMs);
+    idle = setTimeout(() => (connections === 0 && !opts.busy?.() ? exit() : arm()), opts.idleMs);
     idle.unref();
   };
 

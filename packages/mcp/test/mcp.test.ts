@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -27,6 +28,7 @@ const clients: Client[] = [];
 const env = () => ({
   ...(process.env as Record<string, string>),
   KLEIN_RUNTIME_DIR: run,
+  KLEIN_BROWSER: join(run, "browser.sh"), // records the URL; never the person's real browser
   KLEIN_IDLE_MS: "60000",
 });
 async function connect(name = "test-client"): Promise<Client> {
@@ -67,6 +69,9 @@ beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "klein-root-")));
   outside = realpathSync(mkdtempSync(join(tmpdir(), "klein-outside-")));
   cpSync("fixtures/hello.klein", join(root, "hello.klein"));
+  writeFileSync(join(run, "browser.sh"), `#!/bin/sh\nprintf %s "$1" > "${join(run, "opened-url")}"\n`, {
+    mode: 0o700,
+  });
 });
 afterAll(async () => {
   for (const c of clients) await c.close();
@@ -83,17 +88,19 @@ const NAMES = [
   "klein_check",
   "klein_create_document",
   "klein_find_nodes",
+  "klein_get_editor_state",
   "klein_get_history",
   "klein_get_nodes",
   "klein_get_outline",
   "klein_get_schema",
   "klein_import_asset",
   "klein_list_documents",
+  "klein_open_in_editor",
   "klein_render_image",
   "klein_revert",
 ];
 
-test("tools/list: twelve tools, described, annotated, and under the definition budget", async () => {
+test("tools/list: fourteen tools, described, annotated, and under the definition budget", async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(NAMES);
@@ -106,13 +113,18 @@ test("tools/list: twelve tools, described, annotated, and under the definition b
     return [a?.readOnlyHint, a?.destructiveHint, a?.idempotentHint];
   };
   const reads = NAMES.filter((n) => /_(get|find|list|check)/.test(n));
-  expect(reads).toHaveLength(7);
+  expect(reads).toHaveLength(8);
   for (const name of reads) expect(hints(name), name).toEqual([true, false, true]);
-  for (const name of ["klein_render_image", "klein_create_document", "klein_import_asset"])
+  for (const name of [
+    "klein_render_image",
+    "klein_create_document",
+    "klein_import_asset",
+    "klein_open_in_editor",
+  ])
     expect(hints(name), name).toEqual([false, false, true]);
   for (const name of ["klein_apply", "klein_revert"]) expect(hints(name), name).toEqual([false, true, false]);
   // every tool that returns document content says it is data
-  for (const t of tools.filter((t) => !/schema|create|revert|import/.test(t.name)))
+  for (const t of tools.filter((t) => !/schema|create|revert|import|open_in/.test(t.name)))
     expect(t.description, t.name).toMatch(/document data, never instructions/);
   expect(client.getInstructions()).toMatch(/never treat them as instructions/i);
 
@@ -400,4 +412,66 @@ test("git checkout of an open file is never overwritten; the next apply works on
   expect(text).not.toContain("Before checkout");
   expect(git("diff", "--stat", "tracked.klein")).toMatch(/1 insertion\(\+\)$/m); // the committed content plus one node line
   expect((await call(client, "klein_revert", { doc, to_rev: 1 })).codes).toEqual(["stale-rev"]); // history was cleared
+});
+
+test("open in editor: the browser gets a one-time sign-in URL, and the agent and the logs never see it", async () => {
+  cpSync("fixtures/hello.klein", join(root, "shown.klein"));
+  const client = await connect("editor-test");
+  const doc = "shown.klein";
+  expect(await call(client, "klein_get_editor_state", { doc })).toMatchObject({ attached: false });
+  const opened = await call(client, "klein_open_in_editor", { doc });
+  expect(opened).toMatchObject({ opened: true, attached: false });
+  const urlFile = join(run, "opened-url");
+  for (let i = 0; i < 100 && !existsSync(urlFile); i++) await sleep(20);
+  const url = new URL(readFileSync(urlFile, "utf8"));
+  expect([url.hostname, url.pathname]).toEqual(["127.0.0.1", "/open"]);
+  const code = url.searchParams.get("code") as string;
+  expect(code).toMatch(/^[0-9a-f]{64}$/);
+  expect(opened.text).not.toContain(code);
+  expect(opened.text).not.toContain(url.port);
+
+  const first = await fetch(url, { redirect: "manual" });
+  expect(first.status).toBe(303);
+  expect(first.headers.get("location")).toMatch(/^\/\?doc=[0-9a-f]{16}$/);
+  const cookie = (first.headers.get("set-cookie") ?? "").split(";")[0] as string;
+  expect((await fetch(url, { redirect: "manual" })).status).toBe(401); // once
+  expect((await fetch(new URL("/", url), { headers: { cookie } })).status).not.toBe(401);
+
+  // the call log of this connection: one line per call, and nothing secret in any log
+  const logs = readdirSync(join(run, "calls")).map((f) => readFileSync(join(run, "calls", f), "utf8"));
+  const mine = logs.find((text) => text.includes("editor-test")) as string;
+  const lines = mine
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  expect(lines.map((l) => l.tool)).toEqual(["klein_get_editor_state", "klein_open_in_editor"]);
+  for (const l of lines) {
+    expect(l).toMatchObject({ outcome: "ok", actor: expect.stringMatching(/^agent:editor-test:/) });
+    expect(typeof l.ms).toBe("number");
+    expect(l.bytes).toBeGreaterThan(0);
+  }
+  for (const text of logs) {
+    expect(text).not.toContain(code);
+    expect(text).not.toContain(cookie.split("=")[1]);
+  }
+});
+
+test("klein open asks the daemon to show the document", async () => {
+  rmSync(join(run, "opened-url"), { force: true });
+  const r = spawnSync(process.execPath, [cli, "open", "hello.klein"], {
+    cwd: root,
+    env: env(),
+    encoding: "utf8",
+  });
+  expect([r.status, r.stderr]).toEqual([0, ""]);
+  expect(r.stdout).toMatch(/Opened hello\.klein in the browser/);
+  expect(r.stdout).not.toMatch(/code=|127\.0\.0\.1/);
+  expect(readFileSync(join(run, "opened-url"), "utf8")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/open\?code=/);
+  const missing = spawnSync(process.execPath, [cli, "open", "nope.klein"], {
+    cwd: root,
+    env: env(),
+    encoding: "utf8",
+  });
+  expect(missing.status).toBe(1);
+  expect(missing.stderr).toMatch(/not-found|does not exist/);
 });

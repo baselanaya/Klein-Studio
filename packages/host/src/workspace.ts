@@ -9,6 +9,7 @@ import {
   parse,
   type ResolvedOp,
   type Session,
+  type SessionEvent,
   serialize,
 } from "@klein/core";
 import { Refused } from "./sandbox.ts";
@@ -29,7 +30,14 @@ export interface Workspace {
   /** The conflict file the last commit on this path had to write, once. */
   takeConflict(real: string): string | undefined;
   readonly open: number;
+  /**
+   * Tells `fn` what happens to documents, in order: a committed transaction (`event`), a document opened or
+   * replaced by what is on disk (`doc`), or a path that can no longer be opened (`gone`).
+   */
+  watch(fn: (e: WatchEvent) => void): () => void;
 }
+export type WatchEvent =
+  { path: string; event: SessionEvent } | { path: string; doc: OpenDoc } | { path: string; gone: string };
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 export const journalPath = (journalDir: string, real: string) => join(journalDir, `${sha(real)}.jsonl`);
@@ -62,6 +70,11 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
   const conflicts = new Map<string, string>();
   /** The last revision each path has had, so a reload never reuses a number an agent may still hold. */
   const revs = new Map<string, number>();
+
+  const watchers = new Set<(e: WatchEvent) => void>();
+  const tell = (e: WatchEvent) => {
+    for (const fn of watchers) fn(e);
+  };
 
   const drop = (real: string) => {
     const entry = entries.get(real);
@@ -97,6 +110,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       if (now?.hash === entry.hash) {
         saveFile(real, ours);
         entry.hash = sha(ours);
+        tell({ path: real, event: e });
       } else {
         // something else changed the file since we read it: it wins, and ours is kept beside it
         conflicts.set(real, writeConflict(real, ours));
@@ -109,6 +123,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       }
       rmSync(journal, { force: true });
     });
+    tell({ path: real, doc: entry.doc });
     return entry.doc;
   };
 
@@ -137,12 +152,19 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       const entry = entries.get(real);
       if (!now) {
         drop(real);
+        tell({ path: real, gone: "the file does not exist any more" });
         throw new Refused("not-found", `${real} does not exist`);
       }
       if (entry?.hash === now.hash) return entry.doc;
       // shortcut: reads and hashes the file on every call; compare mtime and size first if files get large.
       drop(real);
-      const fresh = { doc: load(real, now.text), hash: now.hash };
+      let fresh: { doc: Doc; hash: string };
+      try {
+        fresh = { doc: load(real, now.text), hash: now.hash };
+      } catch (e) {
+        tell({ path: real, gone: "the file is not a valid Klein document any more" });
+        throw e;
+      }
       const { doc, hash } = entry ? fresh : recover(real, fresh.doc, fresh.hash);
       return attach(real, doc, hash);
     },
@@ -165,6 +187,10 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     },
     get open() {
       return entries.size;
+    },
+    watch(fn) {
+      watchers.add(fn);
+      return () => watchers.delete(fn);
     },
   };
 }
