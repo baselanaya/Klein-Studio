@@ -75,7 +75,7 @@ export const kids = (nodes: ReadonlyMap<Id, Node>, parent: Id): readonly Node[] 
   childrenOf({ version: 0, root: parent, nodes }, parent);
 
 /** True if `a` is `b` or an ancestor of `b`. */
-const contains = (nodes: Nodes, a: Id, b: Id): boolean => {
+export const contains = (nodes: ReadonlyMap<Id, Node>, a: Id, b: Id): boolean => {
   for (let n = nodes.get(b); n; n = n.parent === null ? undefined : nodes.get(n.parent))
     if (n.id === a) return true;
   return false;

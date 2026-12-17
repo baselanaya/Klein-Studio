@@ -1,4 +1,6 @@
 export type { Change, Op, Place } from "./apply.ts";
 export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { CHILD_KINDS, DEFAULTS, isId, isTempRef, PROPS, validateProps } from "./schema.ts";
+export type { Session, SessionEvent, Skipped, Transaction, TxResult, UndoResult } from "./session.ts";
+export { openSession } from "./session.ts";
 export type { Actor, Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";

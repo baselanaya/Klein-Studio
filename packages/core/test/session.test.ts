@@ -1,0 +1,233 @@
+import type { Op } from "../src/apply.ts";
+import { serialize } from "../src/codec.ts";
+import { openSession } from "../src/session.ts";
+import type { Id } from "../src/types.ts";
+import { base, bot, me, props, tx } from "./intents.ts";
+
+const id = (s: string) => s as Id;
+const setX = (x: number): Op => ({ op: "set", id: id("n_card"), props: { x } });
+
+test("apply, dry run, key, stale rev", () => {
+  const s = openSession(base());
+  const dry = s.apply(tx(me, [setX(9)], "k1"), { dryRun: true });
+  expect(dry).toMatchObject({
+    ok: true,
+    applied: false,
+    rev: 0,
+    changes: [{ id: "n_card", prop: "x", after: 9 }],
+  });
+  expect(s.rev).toBe(0);
+  expect(props(s, "n_card")).toEqual({});
+  const a = s.apply(tx(me, [setX(9)], "k1")); // the dry run did not consume the key
+  expect(a).toMatchObject({ ok: true, applied: true, rev: 1 });
+  expect(s.apply(tx(me, [setX(7)], "k1"))).toEqual(a); // seen: the first result, nothing applied
+  expect(props(s, "n_card")).toEqual({ x: 9 });
+  expect(s.rev).toBe(1);
+  s.apply(tx(bot, [setX(3)], "k1"));
+  expect(s.rev).toBe(2); // keys are per actor
+  s.apply(tx(me, [setX(4)]));
+  s.apply(tx(me, [setX(4)]));
+  expect(s.rev).toBe(4); // no key, no dedupe
+  const stale = s.apply({ ...tx(me, [setX(5)]), baseRev: 0 });
+  expect(stale).toMatchObject({ ok: false, problems: [{ opIndex: -1, code: "stale-rev" }] });
+  expect(s.apply({ ...tx(me, [setX(5)]), baseRev: 4 }).ok).toBe(true);
+});
+
+test("a failed transaction does not consume its key", () => {
+  const s = openSession(base());
+  expect(s.apply(tx(me, [{ op: "set", id: id("nope"), props: {} }], "k")).ok).toBe(false);
+  expect(s.apply(tx(me, [setX(1)], "k"))).toMatchObject({ ok: true, rev: 1 });
+});
+
+test("the key memory holds the last 1,000 keys", () => {
+  const s = openSession(base());
+  for (let i = 0; i <= 1000; i++) s.apply(tx(me, [], `k${i}`));
+  expect(s.apply(tx(me, [], "k1")).ok && s.rev).toBe(1001); // still remembered
+  expect(s.apply(tx(me, [], "k0")).ok && s.rev).toBe(1002); // forgotten, so applied again
+});
+
+test("the default mint makes short ids", () => {
+  const s = openSession(base());
+  const r = s.apply(tx(me, [{ op: "create", ref: "$a", kind: "rect", at: { parent: id("p1") } }]));
+  expect(r.ok && r.refs.$a).toMatch(/^n_[a-z2-7]{6}$/);
+});
+
+test("undo is per actor", () => {
+  const s = openSession(base());
+  s.apply(tx(me, [setX(1)]));
+  s.apply(tx(bot, [{ op: "set", id: id("n_title"), props: { size: 30 } }]));
+  expect(s.undo(bot)).toMatchObject({ ok: true, applied: true, rev: 3, skipped: [] });
+  expect(props(s, "n_card")).toEqual({ x: 1 });
+  expect(props(s, "n_title")).toEqual({ content: "Hello" });
+  expect(s.undo(bot)).toBeNull();
+  expect(s.redo(bot)).toMatchObject({ ok: true, rev: 4, skipped: [] });
+  expect(props(s, "n_title")).toMatchObject({ size: 30 });
+  expect(s.redo(bot)).toBeNull();
+});
+
+test("a new transaction clears that actor's redo stack only", () => {
+  const s = openSession(base());
+  s.apply(tx(me, [setX(1)]));
+  s.apply(tx(bot, [{ op: "set", id: id("n_title"), props: { size: 30 } }]));
+  s.undo(me);
+  s.undo(bot);
+  s.apply(tx(me, [setX(2)]));
+  expect(s.redo(me)).toBeNull();
+  expect(s.redo(bot)).not.toBeNull();
+});
+
+test("undo never erases a later edit by someone else", () => {
+  const s = openSession(base());
+  s.apply(tx(bot, [setX(100)]));
+  s.apply(tx(me, [setX(50)]));
+  const u = s.undo(bot)!;
+  expect(props(s, "n_card")).toEqual({ x: 50 });
+  expect(u.ok).toBe(true);
+  expect(u.skipped).toEqual([{ id: "n_card", prop: "x", reason: expect.any(String) }]);
+  expect(s.undo(bot)).toBeNull(); // an undo that skips everything still consumes the entry
+  s.undo(me);
+  expect(props(s, "n_card")).toEqual({ x: 100 });
+});
+
+test("undo restores the cells nobody touched and skips the rest", () => {
+  const s = openSession(base());
+  s.apply(tx(bot, [{ op: "set", id: id("n_card"), props: { x: 1, y: 2 } }]));
+  s.apply(tx(me, [{ op: "set", id: id("n_card"), props: { y: 3, radius: 4 } }]));
+  expect(s.undo(bot)!.skipped).toEqual([{ id: "n_card", prop: "y", reason: expect.any(String) }]);
+  expect(props(s, "n_card")).toEqual({ y: 3, radius: 4 });
+  s.redo(bot);
+  expect(props(s, "n_card")).toEqual({ x: 1, y: 3, radius: 4 }); // redo puts back only what the undo took out
+});
+
+test("undo of a create keeps a node someone else built on or changed", () => {
+  const s = openSession(base());
+  const c = s.apply(tx(bot, [{ op: "create", ref: "$f", kind: "frame", at: { parent: id("n_home") } }]));
+  if (!c.ok) throw new Error("create failed");
+  const f = c.refs.$f!;
+  s.apply(tx(me, [{ op: "create", kind: "text", at: { parent: f } }]));
+  expect(s.undo(bot)!.skipped).toEqual([{ id: f, reason: expect.any(String) }]);
+  expect(s.doc.nodes.has(f)).toBe(true);
+
+  const c2 = s.apply(tx(bot, [{ op: "create", ref: "$r", kind: "rect", at: { parent: id("p1") } }]));
+  if (!c2.ok) throw new Error("create failed");
+  s.apply(tx(me, [{ op: "set", id: c2.refs.$r!, props: { x: 1 } }]));
+  expect(s.undo(bot)!.skipped).toHaveLength(1);
+  expect(s.doc.nodes.has(c2.refs.$r!)).toBe(true);
+});
+
+test("undo of a create and of a delete, untouched, restores the bytes", () => {
+  const s = openSession(base());
+  const start = serialize(s.doc);
+  s.apply(
+    tx(bot, [
+      { op: "create", ref: "$f", kind: "frame", at: { parent: id("p1") }, props: { gap: 2 } },
+      { op: "create", kind: "text", at: { parent: "$f" } },
+      { op: "set", id: "$f", props: { gap: 3 } },
+      { op: "move", id: id("n_card"), at: { parent: "$f" } },
+    ]),
+  );
+  s.apply(tx(bot, [{ op: "delete", id: id("n_home") }]));
+  const end = serialize(s.doc);
+  expect(s.undo(bot)!.skipped).toEqual([]);
+  expect(s.undo(bot)!.skipped).toEqual([]);
+  expect(serialize(s.doc)).toBe(start);
+  s.redo(bot);
+  s.redo(bot);
+  expect(serialize(s.doc)).toBe(end);
+});
+
+test("undo of a delete is skipped when the former parent is gone", () => {
+  const s = openSession(base());
+  s.apply(tx(bot, [{ op: "delete", id: id("n_title") }]));
+  s.apply(
+    tx(me, [
+      { op: "create", kind: "page", at: { parent: id("doc") } },
+      { op: "delete", id: id("p1") },
+    ]),
+  );
+  const before = serialize(s.doc);
+  expect(s.undo(bot)!.skipped).toEqual([{ id: "n_title", reason: expect.any(String) }]);
+  expect(serialize(s.doc)).toBe(before);
+});
+
+test("undo of a deleted subtree reports one skip, not one per node", () => {
+  const s = openSession(base());
+  s.apply(
+    tx(bot, [
+      { op: "create", ref: "$f", kind: "frame", at: { parent: id("n_home") } },
+      { op: "move", id: id("n_card"), at: { parent: "$f" } },
+    ]),
+  );
+  s.apply(tx(bot, [{ op: "delete", id: id("n_home") }]));
+  s.apply(
+    tx(me, [
+      { op: "create", kind: "page", at: { parent: id("doc") } },
+      { op: "delete", id: id("p1") },
+    ]),
+  );
+  expect(s.undo(bot)!.skipped).toEqual([{ id: "n_home", reason: expect.any(String) }]);
+});
+
+test("undo of a move is skipped when the node was moved since, or moving back makes a cycle", () => {
+  const s = openSession(base());
+  const c = s.apply(
+    tx(me, [
+      { op: "create", ref: "$b", kind: "frame", at: { parent: id("p1") } },
+      { op: "create", ref: "$a", kind: "frame", at: { parent: "$b" } },
+    ]),
+  );
+  if (!c.ok) throw new Error("create failed");
+  const a = c.refs.$a!;
+  const b = c.refs.$b!;
+  s.apply(tx(bot, [{ op: "move", id: id("n_card"), at: { parent: a } }]));
+  s.apply(tx(me, [{ op: "move", id: id("n_card"), at: { parent: id("p1") } }]));
+  expect(s.undo(bot)!.skipped).toEqual([{ id: "n_card", reason: expect.any(String) }]);
+  expect(s.doc.nodes.get(id("n_card"))!.parent).toBe("p1");
+
+  s.apply(tx(bot, [{ op: "move", id: a, at: { parent: id("p1") } }]));
+  s.apply(tx(me, [{ op: "move", id: b, at: { parent: a } }])); // a's former parent is now inside a
+  expect(s.undo(bot)!.skipped).toEqual([{ id: a, reason: expect.any(String) }]);
+  expect(s.doc.nodes.get(a)!.parent).toBe("p1");
+});
+
+test("undo will not delete the last page", () => {
+  const s = openSession(base());
+  s.apply(tx(bot, [{ op: "create", kind: "page", at: { parent: id("doc") } }]));
+  s.apply(tx(me, [{ op: "delete", id: id("p1") }]));
+  expect(s.undo(bot)!.skipped).toHaveLength(1);
+  expect([...s.doc.nodes.values()].filter((n) => n.kind === "page")).toHaveLength(1);
+});
+
+test("subscribers get one event per commit and none for dry runs or failures", () => {
+  const s = openSession(base());
+  const seen: unknown[] = [];
+  const off = s.subscribe((e) => seen.push([e.rev, e.actor.id, e.label, e.changes.length]));
+  s.apply(tx(me, [{ op: "set", id: id("nope"), props: {} }]));
+  s.apply(tx(me, [setX(2)]), { dryRun: true });
+  s.apply(tx(me, [setX(2)]));
+  s.undo(me);
+  s.redo(me);
+  off();
+  s.apply(tx(me, [setX(3)]));
+  expect(seen).toEqual([
+    [1, "u1", "t", 1],
+    [2, "u1", "Undo: t", 1],
+    [3, "u1", "Redo: t", 1],
+  ]);
+  expect(s.history().map((h) => [h.rev, h.actor.id, h.label])).toEqual([
+    [1, "u1", "t"],
+    [2, "u1", "Undo: t"],
+    [3, "u1", "Redo: t"],
+    [4, "u1", "t"],
+  ]);
+  expect(s.history()[0]!.at).toBeTypeOf("number");
+});
+
+test("undo compares values: a cell written back to what the transaction wrote counts as untouched", () => {
+  const s = openSession(base());
+  s.apply(tx(bot, [setX(5)]));
+  s.apply(tx(me, [setX(7)]));
+  s.apply(tx(me, [setX(5)]));
+  expect(s.undo(bot)!.skipped).toEqual([]);
+  expect(props(s, "n_card")).toEqual({});
+});
