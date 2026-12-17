@@ -1,0 +1,110 @@
+// Starts a Klein of the test's own: a daemon in a temp runtime dir, documents in a temp workspace, and MCP
+// clients that play the agent. Nothing here touches the person's real daemon, browser or files, and `stop`
+// ends exactly the processes this started.
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const cli = resolve("packages/mcp/src/cli.ts");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// biome-ignore lint/suspicious/noExplicitAny: tool answers are read freely
+type Answer = any;
+
+export type Klein = Awaited<ReturnType<typeof startKlein>>;
+
+export async function startKlein(...fixtures: string[]) {
+  const run = mkdtempSync(join(tmpdir(), "klein-e2e-run-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "klein-e2e-root-")));
+  for (const f of fixtures) cpSync(f, join(root, basename(f)));
+  const opened = join(run, "opened-url");
+  // stands in for the person's browser: it records the URL, and the test opens it in its own Chrome
+  writeFileSync(join(run, "browser.sh"), `#!/bin/sh\nprintf %s "$1" > "${opened}"\n`, { mode: 0o700 });
+  const env = {
+    ...(process.env as Record<string, string>),
+    KLEIN_RUNTIME_DIR: run,
+    KLEIN_BROWSER: join(run, "browser.sh"),
+    KLEIN_IDLE_MS: "120000",
+  };
+  const clients: Client[] = [];
+
+  /** An agent: a real MCP client talking to `klein mcp` over stdio. Its name picks its monogram. */
+  async function agent(name = "claude-code") {
+    const client = new Client({ name, version: "1" });
+    await client.connect(
+      new StdioClientTransport({ command: process.execPath, args: [cli, "mcp"], cwd: root, env }),
+    );
+    clients.push(client);
+    const call = async (tool: string, args: Record<string, unknown>): Promise<Answer> => {
+      const r = (await client.callTool({ name: tool, arguments: args })) as Answer;
+      if (r.isError) throw new Error(`${tool}: ${r.content[0]?.text}`);
+      return r.structuredContent;
+    };
+    return {
+      call,
+      apply: (doc: string, label: string, ops: unknown[]) => call("klein_apply", { doc, label, ops }),
+      /** Asks Klein to show the document; returns the one-time URL the browser would have been given. */
+      async open(doc: string): Promise<string> {
+        rmSync(opened, { force: true });
+        await call("klein_open_in_editor", { doc });
+        for (let i = 0; i < 100 && !existsSync(opened); i++) await sleep(50);
+        return readFileSync(opened, "utf8");
+      },
+    };
+  }
+
+  return {
+    root,
+    run,
+    agent,
+    async stop() {
+      await Promise.all(clients.map((c) => c.close().catch(() => {})));
+      // the daemon this harness's clients started: its pid is in the temp runtime dir's discovery file
+      try {
+        const { pid } = JSON.parse(readFileSync(join(run, "daemon.json"), "utf8"));
+        process.kill(pid, "SIGTERM");
+        for (let i = 0; i < 50; i++) {
+          process.kill(pid, 0); // throws once it has gone
+          await sleep(50);
+        }
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // no daemon, or it has exited
+      }
+      rmSync(run, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+/** True once the canvas has drawn the document. A function, not a string: the page's policy forbids eval. */
+export const ready = () =>
+  window.__klein && window.__klein.pictures.total > 0 && window.__klein.paints.length > 0;
+declare global {
+  interface Window {
+    __klein: Probe;
+  }
+}
+/** What `window.__klein` is: see Probe in apps/editor/src/canvas.ts. */
+export type Probe = {
+  gl: string;
+  paints: number[];
+  latencies: number[];
+  pictures: { total: number; drawn: number };
+  layers: number;
+  highlighted: string[];
+  view: { x: number; y: number; zoom: number };
+  screenRect(id: string): { x: number; y: number; w: number; h: number } | undefined;
+};
+export const stats = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN;
+  const round = (v: number) => Math.round(v * 10) / 10;
+  return {
+    n: sorted.length,
+    median: round(at(0.5)),
+    p95: round(at(0.95)),
+    max: round(sorted.at(-1) ?? Number.NaN),
+  };
+};

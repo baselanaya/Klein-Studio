@@ -18,6 +18,17 @@ jobs:
           npm run build
           node packages/mcp/dist/cli.mjs render fixtures/stills/card.klein --node main -o card.png
           cmp card.png fixtures/stills/card.png
+      # The runner's own Chrome drives the editor. There is no GPU here, so Chrome draws WebGL in software
+      # (SwiftShader): the tests check behaviour and security, and print frame times without holding them
+      # to the 60 fps budget, which is measured on a machine with a GPU.
+      - name: The editor in Chrome, driven by a scripted agent
+        run: npx playwright test
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: test-results/
+          if-no-files-found: ignore
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
