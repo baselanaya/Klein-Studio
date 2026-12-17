@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -21,9 +21,13 @@ import {
   connectDaemon,
   type DaemonClient,
   openWorkspace,
+  readDiscovery,
   renderStill,
   runtimeDir,
+  saveFile,
   startDaemon,
+  type ToolProblem,
+  type ToolResult,
 } from "@klein/host";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -73,6 +77,30 @@ function nodeIn(doc: Doc, id: string): Id {
   return id as Id;
 }
 
+const CLI_NAME = "klein-cli";
+
+/**
+ * A connection to the daemon that is already running, for a command on one file: null if there is none, or if
+ * it will not serve the file's folder (the home directory, say). The caller then works on the file itself,
+ * which a daemon notices as an external change.
+ */
+async function runningDaemon(file: string): Promise<DaemonClient | null> {
+  try {
+    if (!readDiscovery(runtimeDir())) return null;
+    return await connectDaemon({
+      runtimeDir: runtimeDir(),
+      version: pkg.version,
+      name: CLI_NAME,
+      roots: [dirname(realpathSync(file))],
+      spawn() {
+        throw new Error("gone");
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {
   const dir = runtimeDir();
@@ -83,7 +111,9 @@ async function daemon(): Promise<void> {
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
     async handler(conn, tool, args) {
       workspace ??= openWorkspace({ journalDir: join(dir, "journal") });
-      const actor = { kind: "agent" as const, id: `agent:${conn.name}:${conn.id}`, name: conn.name };
+      // the CLI is a person at a terminal; every other front end is an agent client
+      const kind = conn.name === CLI_NAME ? ("user" as const) : ("agent" as const);
+      const actor = { kind, id: `${kind}:${conn.name}:${conn.id}`, name: conn.name };
       const began = performance.now();
       let outcome = "threw";
       try {
@@ -213,21 +243,32 @@ async function main(argv: string[]): Promise<void> {
         process.exitCode = 1;
       }
   } else {
-    const session = openSession(load(file));
     const tx = readJson(txFile as string) as Partial<Transaction> | null;
     if (!tx || !Array.isArray(tx.ops) || (tx.label !== undefined && typeof tx.label !== "string"))
       throw new Failure(1, `${txFile}: bad-value: expected {"label": string, "ops": [...]}`);
-    const result = session.apply(
-      { actor: { kind: "user", id: "cli" }, label: tx.label ?? "klein apply", ops: tx.ops },
-      { dryRun: values["dry-run"] ?? false },
-    );
+    const label = tx.label ?? "klein apply";
+    const dryRun = values["dry-run"] ?? false;
+    // the daemon is the only writer of a file it has open (architecture §7), so go through it if it is there
+    const live = await runningDaemon(file);
+    if (live) {
+      const args = { doc: basename(file), label, ops: tx.ops, dry_run: dryRun };
+      const r = (await live.call("klein_apply", args).finally(() => live.close())) as
+        | ToolResult
+        | { problems: ToolProblem[] };
+      if ("problems" in r) {
+        console.log(JSON.stringify({ ok: false, problems: r.problems }));
+        const where = (p: ToolProblem) => (p.op_index < 0 ? p.path : `ops[${p.op_index}].${p.path}`);
+        throw new Failure(1, r.problems.map((p) => `${where(p)}: ${p.code}: ${p.message}`).join("\n"));
+      }
+      const { rev, applied, refs } = r.structured;
+      console.log(JSON.stringify({ ok: true, rev, applied, refs }));
+      return;
+    }
+    const session = openSession(load(file));
+    const result = session.apply({ actor: { kind: "user", id: "cli" }, label, ops: tx.ops }, { dryRun });
     console.log(JSON.stringify(result));
     if (!result.ok) throw new Failure(1, problemsText(result.problems));
-    if (result.applied) {
-      // write beside the file, then rename, so a crash never leaves half a document
-      writeFileSync(`${file}.tmp`, serialize(session.doc));
-      renameSync(`${file}.tmp`, file);
-    }
+    if (result.applied) saveFile(file, serialize(session.doc));
   }
 }
 

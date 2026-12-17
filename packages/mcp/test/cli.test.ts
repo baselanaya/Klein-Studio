@@ -1,16 +1,29 @@
-import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cliPath = resolve("packages/mcp/src/cli.ts");
 let dir: string;
+let runtime: string;
+let daemon: ChildProcess | undefined;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "klein-cli-"));
+  runtime = mkdtempSync(join(tmpdir(), "klein-run-"));
   cpSync("fixtures", dir, { recursive: true });
 });
+afterEach(async () => {
+  if (daemon?.exitCode === null) {
+    daemon.kill(); // the one this test started
+    await new Promise((done) => daemon?.once("exit", done));
+  }
+  daemon = undefined;
+  for (const d of [dir, runtime]) rmSync(d, { recursive: true, force: true });
+});
+// never the user's own runtime directory: a daemon of theirs must not be found
+const env = () => ({ ...process.env, KLEIN_RUNTIME_DIR: runtime, KLEIN_IDLE_MS: "60000" });
 const run = (args: string[]) =>
-  spawnSync(process.execPath, [cliPath, ...args], { cwd: dir, encoding: "utf8" });
+  spawnSync(process.execPath, [cliPath, ...args], { cwd: dir, encoding: "utf8", env: env() });
 const read = (name: string) => readFileSync(join(dir, name), "utf8");
 const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
 const noStack = (r: { stderr: string }) => expect(r.stderr).not.toMatch(/\n\s+at /);
@@ -81,6 +94,35 @@ test("apply writes the file and the diff touches only new lines", () => {
   for (const line of before) expect(after).toContain(line);
   expect(run(["validate", "hello.klein"]).status).toBe(0);
   expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+});
+
+test("apply goes through a running daemon, so revisions keep counting", async () => {
+  daemon = spawn(process.execPath, [cliPath, "daemon"], { cwd: dir, env: env(), stdio: "ignore" });
+  for (let i = 0; i < 200 && !existsSync(join(runtime, "daemon.json")); i++)
+    await new Promise((r) => setTimeout(r, 25));
+  const lines = read("hello.klein").split("\n").length;
+  const first = run(["apply", "hello.klein", "tx-add-card.json"]);
+  expect([first.status, first.stderr]).toEqual([0, ""]);
+  expect(JSON.parse(first.stdout)).toMatchObject({ ok: true, applied: true, rev: 1 });
+  // a second process sees the Session the first one changed: without the daemon this would be 1 again
+  const dry = run(["apply", "hello.klein", "tx-add-card.json", "--dry-run"]);
+  expect(JSON.parse(dry.stdout)).toMatchObject({ ok: true, applied: false, rev: 1 });
+  const second = run(["apply", "hello.klein", "tx-add-card.json"]);
+  expect(JSON.parse(second.stdout)).toMatchObject({
+    ok: true,
+    applied: true,
+    rev: 2,
+    refs: { $card: expect.stringMatching(/^n_/) },
+  });
+  expect(read("hello.klein").split("\n").length).toBe(lines + 4);
+  expect(run(["validate", "hello.klein"]).status).toBe(0);
+
+  write("tx.json", JSON.stringify({ ops: [{ op: "set", id: "$nope", props: {} }] }));
+  const bad = run(["apply", "hello.klein", "tx.json"]);
+  expect(bad.status).toBe(1);
+  expect(bad.stderr).toMatch(/^ops\[0\]\.id: unknown-node: /);
+  expect(JSON.parse(bad.stdout).ok).toBe(false);
+  noStack(bad);
 });
 
 test("dry run does not write", () => {

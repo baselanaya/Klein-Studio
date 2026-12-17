@@ -1,13 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   applyResolved,
@@ -20,6 +12,7 @@ import {
   serialize,
 } from "@klein/core";
 import { Refused } from "./sandbox.ts";
+import { saveFile } from "./save.ts";
 
 export interface OpenDoc {
   /** The real path of the file. */
@@ -62,14 +55,6 @@ const read = (real: string): { text: string; hash: string } | undefined => {
   }
   return { text, hash: sha(text) };
 };
-// beside the file, then rename, so a crash never leaves half a document
-// shortcut: no fsync, so a power cut can lose the last save; add it if that is ever reported.
-const write = (real: string, text: string) => {
-  rmSync(`${real}.tmp`, { force: true });
-  writeFileSync(`${real}.tmp`, text, { flag: "wx" }); // exclusive: never through a link left under that name
-  renameSync(`${real}.tmp`, real);
-};
-
 export function openWorkspace(opts: { journalDir: string }): Workspace {
   mkdirSync(opts.journalDir, { recursive: true, mode: 0o700 });
   // shortcut: a document stays in memory until the daemon exits; close idle ones if a daemon ever holds many.
@@ -110,7 +95,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       const ours = serialize(session.doc);
       const now = read(real);
       if (now?.hash === entry.hash) {
-        write(real, ours);
+        saveFile(real, ours);
         entry.hash = sha(ours);
       } else {
         // something else changed the file since we read it: it wins, and ours is kept beside it
@@ -137,7 +122,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       if (entries[0]?.base !== hash) return { doc, hash };
       const text = serialize(entries.reduce((d, entry) => applyResolved(d, entry.ops), doc));
       const recovered = load(real, text); // a journal is not trusted more than a file
-      write(real, text);
+      saveFile(real, text);
       return { doc: recovered, hash: sha(text) };
     } catch {
       return { doc, hash }; // an unreadable journal loses at most what was never acknowledged

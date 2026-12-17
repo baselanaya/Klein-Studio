@@ -4,6 +4,7 @@ export type { Daemon, DaemonClient } from "./daemon.ts";
 export { connectDaemon, readDiscovery, runtimeDir, startDaemon } from "./daemon.ts";
 export type { Conn, Handler } from "./rpc.ts";
 export { checkRoot, exportPath, Refused, resolveInside } from "./sandbox.ts";
+export { saveFile } from "./save.ts";
 export { check, MAX_STILL_SIDE, renderStill, stillEnv } from "./still.ts";
 export type { Ctx, Tool, ToolProblem, ToolResult } from "./tools.ts";
 export { callTool, TOKEN_CAP, TOOLS, tokens } from "./tools.ts";
