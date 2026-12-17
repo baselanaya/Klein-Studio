@@ -31,9 +31,25 @@ From [`scripts/demo-m4.ts`](scripts/demo-m4.ts) ([recording](docs/demo/m4-editin
 [multi-select](docs/demo/m4-2-multi-select.png), [rotate](docs/demo/m4-3-rotate.png),
 [layers](docs/demo/m4-5-layers-drag.png), [dark](docs/demo/m4-6-dark.png)).
 
-Status: milestones M0 to M4 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
-daemon and MCP server, the live viewer, direct manipulation). Snapping, auto-layout controls and typing on the
-canvas come next (M5). Nothing is published to npm yet.
+Since M5 an agent's work can be reviewed. Each chip in the agent lane can be accepted or reverted, in any order;
+a revert takes back that change only and lists what it kept because someone changed it later. A chip can show
+the document as it was before it. A change that deletes a page waits for the person's answer and the agent is
+told plainly when it is refused (View > Ask before destructive changes turns the question off). Designing by
+hand got comfortable: type on the canvas (IME and clipboard included), snapping with guides and distances,
+align and distribute, auto layout with fixed, hug and fill sizing, copy, paste and duplicate, and a command
+palette (Ctrl or Cmd+K).
+
+![An agent asks to delete a page; the person is asked first](docs/demo/m5-7-approval.png)
+
+From [`scripts/demo-m5.ts`](scripts/demo-m5.ts) ([recording](docs/demo/m5-review.webm),
+[typing](docs/demo/m5-1-typing.png), [snapping](docs/demo/m5-2-snap.png),
+[auto layout](docs/demo/m5-3-auto-layout.png), [palette](docs/demo/m5-4-palette.png),
+[reverted, with what was kept](docs/demo/m5-5-reverted.png), [before](docs/demo/m5-6-before.png),
+[dark](docs/demo/m5-8-dark.png)).
+
+Status: milestones M0 to M5 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
+daemon and MCP server, the live viewer, direct manipulation, review and comfort). Motion comes next (M6).
+Nothing is published to npm yet.
 
 ## Try it
 

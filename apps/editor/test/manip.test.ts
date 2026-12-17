@@ -313,6 +313,8 @@ describe("align, distribute, duplicate, wrap", () => {
     const column = [item("a", 10, 20, 50, 20), item("b", 10, 48, 50, 20), item("c", 10, 76, 50, 20)];
     const ops = wrapOps(column, { parent: "p" as Id }, "Frame 1");
     expect((ops[0] as { props: unknown }).props).toMatchObject({ layout: "column", gap: 8, x: 10, y: 20 });
+    // stacked things keep their left edge: only a row centres across
+    expect((ops[0] as { props: unknown }).props).not.toHaveProperty("crossAlign");
     expect(ops.slice(1).map((o) => (o as { id: string }).id)).toEqual(["a", "b", "c"]);
   });
 });

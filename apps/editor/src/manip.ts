@@ -392,7 +392,8 @@ export function wrapOps(items: readonly Item[], at: Place, name: string): Op[] {
         h: "hug",
         layout: row ? "row" : "column",
         gap: round(Math.max(0, gaps.length ? Math.min(...gaps) : 0)),
-        crossAlign: "center",
+        // side by side, things of different heights share a middle; stacked, they share a left edge
+        ...(row ? { crossAlign: "center" } : {}),
       },
     },
     ...sorted.map((it): Op => ({ op: "move", id: it.id, at: { parent: "$new" as TempRef } })),

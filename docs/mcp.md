@@ -441,6 +441,23 @@ Token counts are `ceil(UTF-8 bytes / 3)`, a deliberate over-count, since Claude'
 offline. Measured: definitions 3,828; the default outline page of a 5,002-node document 1,815; its largest page of
 200 nodes 8,167.
 
+## 13. As built in M5
+
+Approval (§6) is built as specified, with these particulars.
+
+| | As built | Why |
+|---|---|---|
+| What asks | `klein_apply` that deletes a page, and `klein_revert` with `to_rev`. Scenes and components do not exist yet | |
+| Who answers | Only a tab: the `approve` message on the editor WebSocket, which is behind the session cookie and the Origin check. No tool, tool argument or CLI command answers, so an agent cannot approve its own change. An unknown argument such as `approve: true` is ignored | the security requirement of §6 |
+| What is approved | The exact effect the person saw: the approval is keyed by the actor, the document and a digest of the destructive effect on the document as it then was. It is used once | a retry with other ops, or after the document changed, must not ride on an old yes |
+| Waiting | The call waits 25 seconds, then answers `approval-pending`; the prompt stays up for 5 minutes. An answer given in that time is kept once: the agent's same call, sent again, goes through (or is refused) without a second prompt | client tool timeouts |
+| Problem codes | `approval-denied` (do not retry), `approval-pending` (tell the person, retry the same call), `approval-stale` (the document or the change differs from what was approved: read again and ask again). Nothing is applied with any of them | `approval-stale` is new |
+| Setting | `ask` (default) or `auto`: one setting in the daemon, kept in the browser and sent by a tab when it connects and when the person changes it (View > Ask before destructive changes) | |
+| No tab | Applied, as §6 says | |
+
+A tab may also send `revert` (one revision, as the person) and `at` (read the document at a revision). Both go
+through the same Session as everything else.
+
 ## 12. As built in M3
 
 Two tools join the twelve: `klein_open_in_editor` and `klein_get_editor_state` (definitions now 14, still under

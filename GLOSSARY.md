@@ -38,3 +38,10 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Export directory** | The one folder, inside a workspace root, where exports are written. | |
 | **Workspace root** | A folder the daemon is allowed to read and write. | |
 | **Agent lane** | The editor strip listing agent transactions for review. | |
+| **Chip** | One agent transaction in the lane. It is applied, accepted or reverted. | |
+| **Accept** | A person marks a chip as reviewed. Changes nothing in the document. | Approval |
+| **Revert** | To take back one past transaction, out of order, leaving alone whatever was changed after it. | Undo (the actor's own latest), Restore (the whole document) |
+| **Kept** | What a revert left alone because a later transaction wrote it. Listed on the chip. | |
+| **Approval** | A person's yes or no to a destructive transaction before it is applied. | Accept (after the fact) |
+| **Write stamp** | Who last wrote a cell and in which transaction. Undo and revert restore a cell only if its stamp is still theirs. | |
+| **Guide** | A line the canvas draws while a drag is snapped to another layer's edge or centre. | |

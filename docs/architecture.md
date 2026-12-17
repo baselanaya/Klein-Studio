@@ -243,6 +243,12 @@ the value it wrote. Undoing it (by its actor, or by a person reverting a chip in
 Skipped items are returned (`skipped: [{ id, prop?, reason }]`) and shown in the lane, so an undo never silently
 erases someone else's later work and never silently does less than it says.
 
+As built (M5): "no longer what this transaction wrote" is decided by a write stamp on each cell (`{actor, seq}`
+of the transaction that last wrote it), not by comparing values, so a later edit that happens to write the same
+value is still kept. A history entry that is a revert carries `reverts` (the revision it took back) and
+`skipped`; a redo of one carries `unreverts`. `at(rev)` gives the document as it was after a revision, for the
+lane's before view, without changing anything.
+
 ### 4.3 Type sketch
 
 Signatures only. This is the contract milestones build against; bodies are written in the roadmap.
@@ -294,7 +300,8 @@ export interface Session {
   gesture(actor: Actor, label: string): Gesture;                  // drag: many previews, one undo step
   undo(actor: Actor): UndoResult | null;                          // per-actor stacks; compare-and-restore
   redo(actor: Actor): UndoResult | null;
-  revert(rev: number, actor: Actor): UndoResult;                  // undo one past transaction, out of order
+  revert(actor: Actor, rev: number): UndoResult | null;           // undo one past transaction, out of order; null if that revision is not in the kept history
+  at(rev: number): Doc | null;                                    // the document as it was after that revision; null outside the kept history
   restore(rev: number, actor: Actor): TxResult;                   // whole document back to a revision; a new, undoable transaction
   history(): readonly { rev: number; actor: Actor; label: string; at: number }[];
   subscribe(fn: (e: { rev: number; actor: Actor; label: string; changes: readonly Change[] }) => void): () => void;
