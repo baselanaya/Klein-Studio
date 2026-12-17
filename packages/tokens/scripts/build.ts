@@ -27,7 +27,9 @@ function leaves(obj: unknown, path: string[] = []): [string[], unknown][] {
 }
 
 function get(scheme: t.ColorScheme, path: string): t.Hex {
-  const v = path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], scheme);
+  const v = path
+    .split(".")
+    .reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], scheme);
   assert(isHex(v), `token path "${path}" does not resolve to a colour`);
   return v;
 }
