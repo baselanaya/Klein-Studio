@@ -303,3 +303,50 @@ test("resolved ops are idempotent", () => {
   ]);
   expect(applyResolved(r.doc, r.forward)).toBe(r.doc);
 });
+
+test("copy duplicates a subtree with new ids and undoes cleanly", () => {
+  const doc = base();
+  const r = apply(
+    [
+      { op: "copy", id: id("n_home"), ref: "$twin", at: { parent: id("p1") } },
+      { op: "set", id: "$twin", props: { x: 500 } },
+    ],
+    doc,
+  );
+  const twin = r.doc.nodes.get(r.refs.$twin!)!;
+  expect(kids(r.doc, "p1")).toEqual(["n_home", twin.id]);
+  expect(twin).toMatchObject({
+    kind: "frame",
+    name: "Home",
+    props: { gap: 12, h: 844, layout: "column", w: 390, x: 500 },
+  });
+  const copies = childrenOf(r.doc, twin.id);
+  expect(copies.map((n) => [n.kind, n.name, n.props])).toEqual(
+    childrenOf(doc, id("n_home")).map((n) => [n.kind, n.name, n.props]),
+  );
+  expect(copies.every((n) => !doc.nodes.has(n.id))).toBe(true);
+  expect(r.changes.filter((c) => c.change === "created")).toHaveLength(3);
+  expect(serialize(applyResolved(r.doc, r.inverse))).toBe(serialize(doc));
+});
+
+test("copy into the source's own subtree copies a snapshot", () => {
+  const r = apply([{ op: "copy", id: id("n_home"), at: { parent: id("n_home") } }]);
+  expect(r.doc.nodes.size).toBe(base().nodes.size + 3);
+  expect(kids(r.doc, "n_home")).toHaveLength(3);
+});
+
+test("copy problems", () => {
+  expect(problems([{ op: "copy", id: "doc", at: { parent: "p1" } }])).toEqual([
+    [0, "bad-parent", "at.parent"],
+  ]);
+  expect(problems([{ op: "copy", id: "p1", at: { parent: "n_home" } }])).toEqual([
+    [0, "bad-parent", "at.parent"],
+  ]);
+  expect(problems([{ op: "copy", id: "nope", at: { parent: "p1" } }])).toEqual([[0, "unknown-node", "id"]]);
+  expect(
+    problems([
+      { op: "copy", id: "n_card", ref: "$a", at: { parent: "p1" } },
+      { op: "copy", id: "n_card", ref: "$a", at: { parent: "p1" } },
+    ]),
+  ).toEqual([[1, "duplicate-ref", "ref"]]);
+});

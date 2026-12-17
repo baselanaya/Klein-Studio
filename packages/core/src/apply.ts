@@ -9,6 +9,7 @@ export type Place = { parent: Id | TempRef; after?: Id | TempRef | null; before?
 export type Op =
   | { op: "create"; ref?: TempRef; kind: Kind; name?: string; at: Place; props?: Record<string, unknown> }
   | { op: "set"; id: Id | TempRef; props: Record<string, unknown> } // a null value resets to the default
+  | { op: "copy"; id: Id | TempRef; ref?: TempRef; at: Place } // duplicates a subtree; lowers to creates
   | { op: "move"; id: Id | TempRef; at: Place }
   | { op: "delete"; id: Id | TempRef };
 
@@ -48,6 +49,7 @@ const OpShape = z.discriminatedUnion("op", [
     props: props.optional(),
   }),
   z.strictObject({ op: z.literal("set"), id: z.string(), props }),
+  z.strictObject({ op: z.literal("copy"), id: z.string(), ref: z.string().optional(), at }),
   z.strictObject({ op: z.literal("move"), id: z.string(), at }),
   z.strictObject({ op: z.literal("delete"), id: z.string() }),
 ]);
@@ -235,34 +237,69 @@ export function applyBatch(
       steps.push(done);
     };
 
-    if (op.op === "create") {
-      if (op.ref !== undefined) {
-        if (!isTempRef(op.ref)) bad("bad-value", "ref", 'a ref is "$", a letter, then letters, digits or _');
-        else if (refs.has(op.ref) || failedRefs.has(op.ref))
-          bad("duplicate-ref", "ref", `${op.ref} is already used in this batch`);
-      }
+    const checkRef = (ref: string | undefined) => {
+      if (ref === undefined) return;
+      if (!isTempRef(ref)) bad("bad-value", "ref", 'a ref is "$", a letter, then letters, digits or _');
+      else if (refs.has(ref) || failedRefs.has(ref))
+        bad("duplicate-ref", "ref", `${ref} is already used in this batch`);
+    };
+    const fresh = (): Id => {
+      let id = mint();
+      while (nodes.has(id)) id = mint();
+      return id;
+    };
+
+    if (op.op === "create" || op.op === "copy") {
+      checkRef(op.ref);
+      const source = op.op === "copy" ? resolve(op.id, "id") : undefined;
+      const kind = op.op === "create" ? op.kind : source?.kind;
       const parent = resolve(op.at.parent, "at.parent");
-      if (parent && !CHILD_KINDS[parent.kind].includes(op.kind))
-        bad("bad-parent", "at.parent", `a ${op.kind} cannot be inside a ${parent.kind}`);
-      checkProps(op.kind, op.props ?? {});
+      if (parent && kind && !CHILD_KINDS[parent.kind].includes(kind))
+        bad("bad-parent", "at.parent", `a ${kind} cannot be inside a ${parent.kind}`);
+      if (op.op === "create") checkProps(op.kind, op.props ?? {});
       const order = parent && !failed() ? place(parent, op.at) : undefined;
-      if (!parent || order === undefined || failed()) {
+      if (!parent || !kind || order === undefined || failed()) {
         if (op.ref !== undefined) failedRefs.add(op.ref);
         continue;
       }
-      let id = mint();
-      while (nodes.has(id)) id = mint();
+      const id = fresh();
       if (op.ref !== undefined) refs.set(op.ref, id);
-      const set = Object.entries(op.props ?? {}).filter(([, value]) => value !== null);
-      run({
-        op: "create",
-        id,
-        kind: op.kind,
-        name: op.name ?? op.kind,
-        parent: parent.id,
-        order,
-        props: Object.fromEntries(set),
-      });
+      if (op.op === "create") {
+        const set = Object.entries(op.props ?? {}).filter(([, value]) => value !== null);
+        run({
+          op: "create",
+          id,
+          kind,
+          name: op.name ?? kind,
+          parent: parent.id,
+          order,
+          props: Object.fromEntries(set),
+        });
+        continue;
+      }
+      // list the whole subtree before creating anything, so a copy placed inside its source is not copied again
+      const twins = new Map<Id, Id>([[(source as Node).id, id]]);
+      const todo: Node[] = [];
+      const stack = [...kids(nodes, (source as Node).id)].reverse();
+      for (let n = stack.pop(); n; n = stack.pop()) {
+        todo.push(n);
+        stack.push(...kids(nodes, n.id).toReversed());
+      }
+      const { name, props } = source as Node;
+      run({ op: "create", id, kind, name, parent: parent.id, order, props: { ...props } });
+      for (const n of todo) {
+        const twin = fresh();
+        twins.set(n.id, twin);
+        run({
+          op: "create",
+          id: twin,
+          kind: n.kind,
+          name: n.name,
+          parent: twins.get(n.parent as Id) as Id,
+          order: n.order,
+          props: { ...n.props },
+        });
+      }
     } else if (op.op === "set") {
       const node = resolve(op.id, "id");
       if (node) checkProps(node.kind, op.props);
