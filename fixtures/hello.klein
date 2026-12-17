@@ -1,0 +1,8 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Hello","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Screens","parent":"doc","order":"a0","props":{}}
+,{"id":"n_home","kind":"frame","name":"Home","parent":"p1","order":"a0","props":{"gap":12,"h":844,"layout":"column","w":390}}
+,{"id":"n_title","kind":"text","name":"Title","parent":"n_home","order":"a0","props":{"content":"Hello"}}
+,{"id":"n_card","kind":"rect","name":"Card","parent":"n_home","order":"a1","props":{}}
+]}
