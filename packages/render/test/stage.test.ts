@@ -66,8 +66,7 @@ test("a frame covers the screen, cropped and never stretched", () => {
 const entry: ManifestEntry = { file: "phone.glb", screen: "Screen", aspect: 0.46, licence: "LICENCE.txt" };
 test("the manifest is checked before anything is loaded", () => {
   expect(checkManifest({ devices: { "studio-phone": entry } }).ok).toBe(true);
-  const bad = (e: Record<string, unknown>) =>
-    checkManifest({ devices: { x: { ...entry, ...e } } });
+  const bad = (e: Record<string, unknown>) => checkManifest({ devices: { x: { ...entry, ...e } } });
   expect(bad({ screen: "" })).toMatchObject({ ok: false, message: expect.stringContaining("screen") });
   expect(bad({ uv: [0, 0, 1.5, 1] })).toMatchObject({ ok: false, message: expect.stringContaining("uv") });
   expect(bad({ file: "../phone.glb" })).toMatchObject({
