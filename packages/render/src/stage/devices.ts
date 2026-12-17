@@ -71,7 +71,16 @@ const metal = (f: Finish) =>
     clearcoatRoughness: 0.2,
   });
 const glass = () =>
-  new THREE.MeshPhysicalMaterial({ color: "#060608", metalness: 0, roughness: 0.06, clearcoat: 1 });
+  // a full-strength mirror catches the key light as a white band across the bezel, face on
+  new THREE.MeshPhysicalMaterial({
+    color: "#060608",
+    metalness: 0,
+    roughness: 0.08,
+    specularIntensity: 0.25,
+    clearcoat: 0.15,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 0.6,
+  });
 const frosted = (f: Finish) =>
   new THREE.MeshPhysicalMaterial({ color: BACK[f], metalness: 0.2, roughness: 0.55, clearcoat: 0.6 });
 /** The screen: its own light, not lit or tone mapped, so the design's colours come through as designed. */

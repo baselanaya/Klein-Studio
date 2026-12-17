@@ -1,7 +1,8 @@
 // The stage (roadmap M7): a design frame on a 3D phone, a camera that moves, and stills of it from the daemon.
 import { execSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { type Klein, pixelAt, ready, startKlein } from "./harness.ts";
+import { type Klein, look, pixelAt, ready, startKlein, stats } from "./harness.ts";
 import { solid, stageScene } from "./stage-fixture.ts";
 
 let klein: Klein;
@@ -103,6 +104,7 @@ test("new text is readable on the dark pasteboard, and the font field keeps its 
   const home = await page.evaluate(() => window.__klein.screenRect("n_home"));
   if (!home) throw new Error("no frame");
   await page.mouse.click(canvas.x + home.x + home.w + 60, canvas.y + home.y + 40); // on the pasteboard, beside the frame
+  await expect(page.getByRole("textbox", { name: /^Text of / })).toBeFocused();
   await page.keyboard.type("Fresh words");
   await page.mouse.click(canvas.x + home.x + home.w + 400, canvas.y + home.y + 300); // a click outside ends the typing
   const fresh = async () => {
@@ -186,4 +188,80 @@ test("klein_render_image of a stage works with the editor closed, hidden and vis
 
   await klein.stop();
   await expect.poll(browsers).toBe(before); // the daemon took its browsers with it
+});
+
+// The stage's pixels come from the GPU through three.js's shaders. Measured over ten runs on the reference machine
+// they did not differ by a single pixel at threshold 0, so the stage is held to the editor's own tolerance
+// (`look`, 5 pixels); a moved device, a changed material or a lost screen changes thousands.
+
+test("the stage looks as it did: a phone from the hero angle, lit, with its shadow", async ({ page }) => {
+  test.skip(!!process.env.CI, "baselines are from a machine with a GPU");
+  const agent = await klein.agent("claude-code");
+  const ids = await stageScene(agent);
+  const hero = await agent.call("klein_suggest_camera", {
+    doc,
+    scene: ids.$scene,
+    view: "hero-left",
+    fill: 0.7,
+  });
+  await agent.apply(doc, "Hero angle", [{ op: "set", id: ids.$camera, props: hero }]);
+  // the person's visible tab paints it on the GPU: the whole scene, without the editor around it
+  await showStage(page, agent);
+  const { png } = await still(agent, ids.$scene);
+  expect(png).toMatchSnapshot("stage-hero.png", look);
+});
+
+test("a two-shot camera move plays at 60 fps at 1080p", async ({ page }) => {
+  test.setTimeout(120_000);
+  const agent = await klein.agent("claude-code");
+  const ids = await stageScene(agent);
+  // 1080p, with the effects on: a little glow and a shallow depth of field
+  const move = (t0: number, t1: number, from: number[], to: number[]) => ({
+    op: "create",
+    kind: "block",
+    at: { parent: ids.$scene },
+    props: { target: ids.$camera, prop: "position", from, to, t0, t1, ease: { spring: { bounce: 0 } } },
+  });
+  await agent.apply(doc, "Two-shot move", [
+    { op: "set", id: ids.$scene, props: { w: 1920, h: 1080, duration: 5 } },
+    { op: "set", id: ids.$stage, props: { bloom: 0.25 } },
+    { op: "set", id: ids.$camera, props: { aperture: 0.3 } },
+    move(0, 2.5, [-24, 8, 36], [0, 0, 40]),
+    move(2.5, 5, [0, 0, 40], [20, 5, 28]),
+  ]);
+  await showStage(page, agent);
+  await page.locator("canvas").first().press("0");
+  await page.waitForFunction(() => window.__klein.stage.w === 1920 && window.__klein.settled);
+  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Play" }).click();
+  await page.waitForFunction(() => !window.__klein.playing && window.__klein.t === 5, undefined, {
+    timeout: 60_000,
+  });
+  const r = await page.evaluate(() => ({
+    frames: [...window.__klein.frames],
+    times: window.__klein.times.length,
+    stage: window.__klein.stage,
+    gl: window.__klein.gl,
+  }));
+  const frame = stats(r.frames);
+  const report = {
+    renderer: r.gl,
+    gpu: !process.env.CI,
+    stage_px: [r.stage.w, r.stage.h],
+    stage_renders: r.stage.renders,
+    frames_measured: frame.n,
+    scene_frames_shown: r.times, // of 301
+    frame_ms: frame,
+    fps_median: Math.round(1000 / frame.median),
+    over_16_7ms: r.frames.filter((f) => f > 1000 / 60 + 0.5).length,
+    over_20ms: r.frames.filter((f) => f > 20).length,
+  };
+  console.log(`perf (stage): ${JSON.stringify(report, null, 2)}`);
+  mkdirSync("test-results", { recursive: true });
+  writeFileSync("test-results/perf-stage.json", `${JSON.stringify(report, null, 2)}\n`);
+  test.info().annotations.push({ type: "perf", description: JSON.stringify(report) });
+  expect([r.stage.w, r.stage.h]).toEqual([1920, 1080]);
+  if (!process.env.CI) {
+    expect(frame.median).toBeLessThan(17.5);
+    expect(frame.p95).toBeLessThan(20);
+  }
 });

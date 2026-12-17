@@ -10,6 +10,7 @@ import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { buildDevice, screenFit } from "./devices.ts";
 import type { DeviceAsset } from "./gltf.ts";
@@ -99,11 +100,27 @@ export function createStagePainter(opts: {
   const composer = new EffectComposer(renderer);
   const passes = {
     render: new RenderPass(scene, camera),
+    // Up to white nothing changes (the screen and the background are as designed); above it a soft shoulder
+    // tops out at 2, so a glint on glass glows a little instead of flooding the frame.
+    shoulder: new ShaderPass({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader:
+        "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+        void main() {
+          vec4 c = texture2D(tDiffuse, vUv);
+          vec3 over = max(c.rgb - 1.0, 0.0);
+          gl_FragColor = vec4(min(c.rgb, 1.0) + over / (1.0 + over), c.a);
+        }`,
+    }),
     bokeh: new BokehPass(scene, camera, { focus: 60, aperture: 0, maxblur: 0.012 }),
-    bloom: new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.45, 0.82),
+    // threshold 1: only highlights brighter than white glow. A screen is at most white, so a light design is not
+    // washed out by its own glow (it was, at 0.82).
+    bloom: new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.45, 1),
     output: new OutputPass(),
   };
   composer.addPass(passes.render);
+  composer.addPass(passes.shoulder);
   composer.addPass(passes.bokeh);
   composer.addPass(passes.bloom);
   composer.addPass(passes.output);
@@ -234,8 +251,15 @@ export function createStagePainter(opts: {
     (u.aspect as { value: number }).value = w / h;
     passes.bloom.enabled = stage.bloom > 0;
     passes.bloom.strength = stage.bloom;
-    if (passes.bokeh.enabled || passes.bloom.enabled) composer.render();
-    else renderer.render(scene, camera);
+    if (passes.bokeh.enabled || passes.bloom.enabled) {
+      // The composer tone maps in its last pass, over every pixel: Neutral's toe would crush the background and a
+      // screen's darks (#0D0E11 came out #000105), and the screen is drawn as designed, untoned. So no tone
+      // mapping there: below its knee Neutral is nearly the identity, and above it the shoulder and the glow take over.
+      const toned = renderer.toneMapping;
+      renderer.toneMapping = THREE.NoToneMapping;
+      composer.render();
+      renderer.toneMapping = toned;
+    } else renderer.render(scene, camera);
     return canvas;
   }
 
