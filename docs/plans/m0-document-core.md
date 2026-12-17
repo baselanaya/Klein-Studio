@@ -426,3 +426,19 @@ test("new creates a valid file", () => {
 - `git diff` after `node packages/mcp/src/cli.ts apply fixtures/hello.klein fixtures/tx-add-card.json` shows two added lines and nothing else.
 
 Not in M0, on purpose: the daemon (so the CLI writes the file directly; from M2 it goes through the daemon), `gesture`, `revert`, `restore`, `copy`, instances, variables, evaluate, a published package.
+
+## Deviations
+
+Recorded while implementing (2026-12-17). Each is the smallest change that kept the plan's intent.
+
+1. **Tool versions.** npm resolved TypeScript 7.0.2, Vitest 5.1.2, zod 4.6.7, Biome 2.6.11, fast-check 5.0.0 and fractional-indexing 4.0.0; all are pinned exactly. `tsconfig.base.json` also sets `target: "ES2023"` and `skipLibCheck`. fast-check 5 has no default export, so tests use `import * as fc`. Biome 2.6 formats Markdown and rewrote `docs/` on its first run, so `biome.json` excludes `**/*.md`. CI uses `actions/checkout@v7` and `actions/setup-node@v7`.
+2. **`Node.props` is `Readonly<Record<string, unknown>>`**, and `Node` is not generic. The plan types `PROPS` as `z.ZodObject` per kind, which leaves `PropsOf<K>` with no information, and the plan's own tests read `props.content` and `props[prop]` on a node of any kind. Per-kind prop types can come back when `evaluate` needs them (M1).
+3. **`Problem` and `ProblemCode` live in `types.ts`**, not `codec.ts`. `parse` uses `bad-file` for the header, the envelope of a node and duplicate ids, and the specific codes (`unknown-prop`, `bad-value`, `bad-parent`, `cycle`) where they apply. `validateProps` issues carry that `code` next to `path` and `message`.
+4. **`order.ts` was created in Task 3**, because `parse` checks that every `order` is a valid key (`isOrder`); otherwise a later insert beside it would throw.
+5. **`applyBatch` checks the shape of each op** (zod) and reports `bad-value`, since ops arrive as JSON from the CLI and later from MCP. `Op` has no `copy` and no `NodeAddr` yet (M1 and M4).
+6. **Placement.** `after: null` is first; `before: null`, or neither, is last; `after` wins if both are given. A sibling named in `after`/`before` that is not a child of `parent` is `bad-value`. Siblings with equal order keys cannot be split, so a node placed after one of them goes after all of them.
+7. **History entries are `{ label, inverse, wrote }`.** `wrote` maps each node the transaction touched to the node as the transaction left it (or null if it deleted it); cells are compared against that. `forward`, `rev`, `actor` and `at` were not needed on the entry (`history()` reads a separate log). Redo is the same compare-and-restore as undo, applied to the undo. Undo and redo appear in `history()` and to subscribers as `Undo: <label>` and `Redo: <label>`, and always take a revision, even when everything was skipped.
+8. **Property test "undo by one actor never changes a cell the other wrote later" allows one case.** Undo compares values, as the plan and architecture §4.2 say, so if the other actor writes a cell away from the value the transaction wrote and then back to exactly that value, undo cannot tell and restores the cell. The test skips cells in that state; `session.test.ts` pins the behaviour. Two properties were added: one actor undoing then redoing everything, and any interleaving of two actors' apply, undo and redo keeping the document valid.
+9. **Colours are written in upper case by `serialize`; `parse` keeps props as read**, so a lower-case colour stays lower-case in memory until saved.
+10. **CLI.** `packages/mcp/package.json` has `"bin": {"klein": "./src/cli.ts"}`, so `npx klein` works in the workspace. `klein new` refuses to overwrite an existing file (exit 2). A transaction file may omit `label`.
+11. **Not done, and not in this plan:** the rule in architecture §4.2 that rewrites a parent's child orders when a key passes 32 characters; renaming a node (no op carries `name` after `create`).

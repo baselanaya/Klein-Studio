@@ -1,0 +1,13 @@
+{
+  "name": "@klein/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "klein": "./src/cli.ts"
+  },
+  "dependencies": {
+    "@klein/core": "0.0.0"
+  }
+}

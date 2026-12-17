@@ -1,0 +1,149 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const cliPath = resolve("packages/mcp/src/cli.ts");
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "klein-cli-"));
+  cpSync("fixtures", dir, { recursive: true });
+});
+const run = (args: string[]) =>
+  spawnSync(process.execPath, [cliPath, ...args], { cwd: dir, encoding: "utf8" });
+const read = (name: string) => readFileSync(join(dir, name), "utf8");
+const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
+const noStack = (r: { stderr: string }) => expect(r.stderr).not.toMatch(/\n\s+at /);
+
+test("validate ok and not ok", () => {
+  const ok = run(["validate", "hello.klein"]);
+  expect([ok.status, ok.stderr]).toEqual([0, ""]);
+  const r = run(["validate", "bad-version.klein"]);
+  expect(r.status).toBe(1);
+  expect(r.stderr).toMatch(/^version: bad-file: /);
+  noStack(r);
+});
+
+test("validate prints every problem with its path", () => {
+  write(
+    "x.klein",
+    read("hello.klein")
+      .replace('"w":390', '"w":-1')
+      .replace('"parent":"n_home","order":"a1"', '"parent":"nope","order":"a1"'),
+  );
+  const r = run(["validate", "x.klein"]);
+  expect(r.status).toBe(1);
+  expect(r.stderr.trimEnd().split("\n")).toEqual([
+    expect.stringMatching(/^nodes\[2\]\.props\.w: bad-value: /),
+    expect.stringMatching(/^nodes\[4\]\.parent: bad-parent: /),
+  ]);
+});
+
+test("not JSON and missing file", () => {
+  write("x.klein", "{nope");
+  const r = run(["validate", "x.klein"]);
+  expect(r.status).toBe(1);
+  expect(r.stderr).toMatch(/bad-file: not JSON/);
+  noStack(r);
+  const missing = run(["validate", "missing.klein"]);
+  expect(missing.status).toBe(2);
+  noStack(missing);
+});
+
+test("usage errors exit 2", () => {
+  for (const args of [
+    [],
+    ["frobnicate"],
+    ["validate"],
+    ["validate", "a", "b"],
+    ["apply", "hello.klein"],
+    ["validate", "hello.klein", "--nope"],
+  ]) {
+    const r = run(args);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/usage/i);
+    noStack(r);
+  }
+});
+
+test("apply writes the file and the diff touches only new lines", () => {
+  const before = read("hello.klein").split("\n");
+  const r = run(["apply", "hello.klein", "tx-add-card.json"]);
+  expect(r.status).toBe(0);
+  expect(JSON.parse(r.stdout)).toMatchObject({
+    ok: true,
+    applied: true,
+    rev: 1,
+    refs: { $card: expect.stringMatching(/^n_/) },
+  });
+  const after = read("hello.klein").split("\n");
+  expect(after.length).toBe(before.length + 2);
+  for (const line of before) expect(after).toContain(line);
+  expect(run(["validate", "hello.klein"]).status).toBe(0);
+  expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+});
+
+test("dry run does not write", () => {
+  const before = read("hello.klein");
+  const r = run(["apply", "hello.klein", "tx-add-card.json", "--dry-run"]);
+  expect(r.status).toBe(0);
+  expect(JSON.parse(r.stdout)).toMatchObject({ ok: true, applied: false });
+  expect(read("hello.klein")).toBe(before);
+});
+
+test("a transaction with problems exits 1, lists them and writes nothing", () => {
+  const before = read("hello.klein");
+  write(
+    "tx.json",
+    JSON.stringify({
+      label: "bad",
+      ops: [
+        { op: "set", id: "n_card", props: { x: 1 } },
+        { op: "set", id: "$nope", props: {} },
+        { op: "set", id: "n_card", props: { __proto__: null, constructor: 1 } },
+      ],
+    }).replace('"constructor"', '"__proto__":{"x":1},"constructor"'),
+  );
+  const r = run(["apply", "hello.klein", "tx.json"]);
+  expect(r.status).toBe(1);
+  expect(r.stderr.trimEnd().split("\n")).toEqual([
+    expect.stringMatching(/^ops\[1\]\.id: unknown-node: /),
+    expect.stringMatching(/^ops\[2\]\.props\.__proto__: unknown-prop: /),
+    expect.stringMatching(/^ops\[2\]\.props\.constructor: unknown-prop: /),
+  ]);
+  expect(JSON.parse(r.stdout).ok).toBe(false);
+  expect(read("hello.klein")).toBe(before);
+  noStack(r);
+});
+
+test("a transaction file that is not a transaction exits 1", () => {
+  for (const text of [
+    "{nope",
+    "[]",
+    "null",
+    '{"label":"x"}',
+    '{"ops":{}}',
+    '{"label":1,"ops":[]}',
+    '{"ops":[null]}',
+  ]) {
+    write("tx.json", text);
+    const r = run(["apply", "hello.klein", "tx.json"]);
+    expect([text, r.status]).toEqual([text, 1]);
+    expect(r.stderr).not.toBe("");
+    noStack(r);
+  }
+  expect(run(["apply", "bad-version.klein", "tx-add-card.json"]).status).toBe(1);
+  expect(run(["apply", "hello.klein", "missing.json"]).status).toBe(2);
+});
+
+test("new creates a valid file and does not overwrite", () => {
+  expect(run(["new", "fresh.klein", "--name", "Fresh"]).status).toBe(0);
+  expect(read("fresh.klein")).toContain('{"id":"doc","kind":"document","name":"Fresh"');
+  expect(run(["validate", "fresh.klein"]).status).toBe(0);
+  const again = run(["new", "fresh.klein"]);
+  expect(again.status).toBe(2);
+  expect(read("fresh.klein")).toContain('"name":"Fresh"');
+  noStack(again);
+  expect(run(["new", "My App.klein"]).status).toBe(0);
+  expect(read("My App.klein")).toContain('"name":"My App"');
+});

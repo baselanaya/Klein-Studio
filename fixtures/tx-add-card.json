@@ -1,0 +1,14 @@
+{
+  "label": "Add card",
+  "ops": [
+    {
+      "op": "create",
+      "ref": "$card",
+      "kind": "frame",
+      "at": { "parent": "n_home" },
+      "props": { "layout": "column" }
+    },
+    { "op": "create", "kind": "text", "at": { "parent": "$card" }, "props": { "content": "Pro" } },
+    { "op": "set", "id": "$card", "props": { "gap": 8 } }
+  ]
+}
