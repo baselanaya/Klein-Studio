@@ -1,11 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, realpathSync, statSync } from "node:fs";
+import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, extname, join, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type Session, snapshotOf, txOf } from "@klein/core";
+import { type Actor, type Op, type Session, snapshotOf, type TxResult, txOf } from "@klein/core";
 import { type WebSocket, WebSocketServer } from "ws";
+import { assetStore, MAX_IMAGE_BYTES } from "./assets.ts";
 import type { Workspace } from "./workspace.ts";
+
+/**
+ * Whoever is at the editor. Every tab writes as this one actor, chosen here and never by the tab, so the
+ * person's undo history is theirs across tabs and stays apart from every agent's.
+ */
+export const PERSON: Actor = { kind: "user", id: "editor", name: "You" };
 
 /** What the person has in front of them in one tab. Sent by the tab; never trusted for anything but reading. */
 export type EditorState = {
@@ -70,8 +77,10 @@ const HEADERS = {
 const REASONS: Record<number, string> = {
   401: "Not signed in. Open the document from your agent (klein_open_in_editor) or with `klein open <file>`.",
   403: "Refused: this request comes from another site.",
+  400: "Refused: not a PNG, JPEG or WebP image Klein can use.",
   404: "Not found.",
   405: "Method not allowed.",
+  413: "Refused: an image may be at most 32 MiB.",
   421: "Refused: this server answers only as 127.0.0.1 or localhost.",
 };
 
@@ -149,6 +158,48 @@ export async function startEditorServer(opts: {
     }
   };
 
+  /**
+   * A document's images: read by hash, added as bytes. The URL names a document by its key and an image by
+   * its hash and never becomes a path; the asset store checks what it reads and what it writes (a regular
+   * file, not a link, an image by its signature, bytes that hash to the name).
+   */
+  const asset = (req: IncomingMessage, res: ServerResponse, [key = "", hash, ...more]: string[]) => {
+    const real = docs.get(key);
+    if (!real || more.length) return refuse(res, 404);
+    const dir = `${real}.assets`;
+    if (req.method === "GET") {
+      const image = hash === undefined ? null : assetStore(dir).read(hash);
+      if (!image) return refuse(res, 404);
+      return res.writeHead(200, { ...HEADERS, "Content-Type": image.mime }).end(image.bytes);
+    }
+    if (req.method !== "POST") return refuse(res, 405);
+    if (hash !== undefined) return refuse(res, 404);
+    // a form on another page can POST without CORS; one that does not say where it comes from is not ours
+    if (req.headers.origin === undefined) return refuse(res, 403);
+    if (Number(req.headers["content-length"]) > MAX_IMAGE_BYTES)
+      return res.writeHead(413, { ...HEADERS, Connection: "close" }).end(`${REASONS[413]}\n`);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_IMAGE_BYTES) {
+        res.writeHead(413, { ...HEADERS, Connection: "close" }).end(`${REASONS[413]}\n`);
+        req.destroy();
+      } else chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (res.headersSent) return;
+      try {
+        // the assets folder is ours to write only if it is a real folder beside the document
+        if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) return refuse(res, 400);
+        const stored = assetStore(dir).add(new Uint8Array(Buffer.concat(chunks)));
+        answer(res, 200, { "Content-Type": "application/json" }, JSON.stringify({ hash: stored }));
+      } catch {
+        refuse(res, 400);
+      }
+    });
+  };
+
   const server = createServer((req, res) => {
     const no = refusal(req, false);
     if (no) return refuse(res, no);
@@ -166,6 +217,7 @@ export async function startEditorServer(opts: {
       });
     }
     if (!signedIn(req)) return refuse(res, 401);
+    if (url.pathname.startsWith("/asset/")) return asset(req, res, url.pathname.split("/").slice(2));
     if (req.method !== "GET") return refuse(res, 405);
     const file = bundled(url.pathname);
     if (!file)
@@ -229,6 +281,34 @@ export async function startEditorServer(opts: {
   }, opts.pollMs ?? 1000);
   poll.unref();
 
+  /**
+   * What a tab asks to change, run on the Session as the person. The tab supplies ops and a label; who it is
+   * and which document it means were settled when it connected. Ops are validated like anyone's.
+   */
+  const write = (key: string, m: Record<string, unknown>): unknown => {
+    const problem = (message: string): TxResult => ({
+      ok: false,
+      problems: [{ opIndex: -1, code: "bad-value", path: "ops", message }],
+    });
+    let session: Session;
+    try {
+      session = workspace.use(docs.get(key) as string).session;
+    } catch {
+      return problem("the file cannot be opened");
+    }
+    if (m.type === "undo") return brief(session.undo(PERSON));
+    if (m.type === "redo") return brief(session.redo(PERSON));
+    if (!Array.isArray(m.ops)) return problem("ops must be a list");
+    const label = typeof m.label === "string" && m.label ? m.label.slice(0, 200) : "Edit";
+    return brief(session.apply({ actor: PERSON, label, ops: m.ops as Op[] }));
+  };
+  /** The answer without what the tab already has: the changes reach it as the transaction itself. */
+  const brief = <T extends TxResult>(r: T | null) => {
+    if (!r?.ok) return r;
+    const { changes: _, preview: __, ...rest } = r;
+    return rest;
+  };
+
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => {});
@@ -255,8 +335,9 @@ export async function startEditorServer(opts: {
         } catch {
           return;
         }
-        // a tab reads: it may say what it shows and ask for the document again, and nothing else
         if (m?.type === "resync") snapshot(key, ws);
+        if (Number.isInteger(m?.n) && (m.type === "apply" || m.type === "undo" || m.type === "redo"))
+          return send(ws, { type: "result", n: m.n, result: write(key, m) });
         const state = m?.type === "state" ? cleanState(m) : undefined;
         if (!state) return;
         tab.state = state;

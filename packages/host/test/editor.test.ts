@@ -1,4 +1,13 @@
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { type IncomingHttpHeaders, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +15,8 @@ import { type Id, openReplica, type Replica, type ReplicaMessage, serialize } fr
 import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { actors, arbIntent, toOps, tx } from "../../core/test/intents.ts";
-import { type EditorServer, startEditorServer } from "../src/editor.ts";
+import { assetStore } from "../src/assets.ts";
+import { type EditorServer, PERSON, startEditorServer } from "../src/editor.ts";
 import { openWorkspace, type Workspace } from "../src/workspace.ts";
 
 let dir: string;
@@ -35,20 +45,20 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
+type Answer = { status: number; headers: IncomingHttpHeaders; body: string; raw: Buffer };
 /** A raw request, so that Host, Origin and Cookie can be anything. */
-const get = (path: string, headers: Record<string, string> = {}, method = "GET") =>
+const get = (path: string, headers: Record<string, string> = {}, method = "GET", send?: Uint8Array) =>
   new Promise<Answer>((done, fail) => {
     const req = request({ host: "127.0.0.1", port: server.port, path, method, headers }, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk) => {
-        body += chunk;
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        const raw = Buffer.concat(chunks);
+        done({ status: res.statusCode ?? 0, headers: res.headers, body: raw.toString("utf8"), raw });
       });
-      res.on("end", () => done({ status: res.statusCode ?? 0, headers: res.headers, body }));
     });
     req.on("error", fail);
-    req.end();
+    req.end(send);
   });
 /** Signs in with a fresh code and returns the cookie and the document's key. */
 async function signIn(real = file) {
@@ -69,14 +79,17 @@ const socket = (path: string, headers: Record<string, string>) =>
 /** A tab: a socket and everything it has been sent, with a replica kept the way the editor keeps one. */
 async function tab(cookie: string, key: string) {
   const messages: (ReplicaMessage | { type: "gone"; message: string })[] = [];
+  // biome-ignore lint/suspicious/noExplicitAny: answers to what the tab asked, read freely
+  const results: any[] = [];
   const replica: Replica = openReplica();
   const waiting: (() => void)[] = [];
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws?doc=${key}`, { headers: { cookie, origin } });
   sockets.push(ws);
   ws.on("message", (data) => {
     const m = JSON.parse(String(data));
-    messages.push(m);
-    if (m.type !== "gone") expect(replica.apply(m)).toBe("ok");
+    if (m.type === "result") results.push(m);
+    else messages.push(m);
+    if (m.type !== "gone" && m.type !== "result") expect(replica.apply(m)).toBe("ok");
     for (const wake of waiting.splice(0)) wake();
   });
   await new Promise((done, fail) => ws.on("open", done).on("error", fail));
@@ -87,7 +100,14 @@ async function tab(cookie: string, key: string) {
     }
   };
   await until(() => messages.length > 0);
-  return { ws, messages, replica, until };
+  /** Sends a request the way the editor does and resolves with the daemon's answer to it. */
+  const ask = async (m: Record<string, unknown>) => {
+    const n = results.length + 1000;
+    ws.send(JSON.stringify({ ...m, n }));
+    await until(() => results.some((r) => r.n === n));
+    return results.find((r) => r.n === n).result;
+  };
+  return { ws, messages, results, replica, until, ask };
 }
 const me = actors[0];
 const bot = actors[1];
@@ -280,7 +300,7 @@ describe("what a tab is sent", () => {
     const { cookie, key } = await signIn();
     const t = await tab(cookie, key);
     t.ws.send("not json");
-    t.ws.send(JSON.stringify({ type: "apply", ops: [{ op: "delete", id: "n_card" }] })); // tabs cannot write
+    t.ws.send(JSON.stringify({ type: "apply", ops: [{ op: "delete", id: "n_card" }] })); // no number, no label: not a request
     t.ws.send(JSON.stringify({ type: "resync" }));
     await t.until(() => t.messages.length === 2);
     expect(t.messages[1]).toMatchObject({ type: "snapshot", rev: 0 });
@@ -350,5 +370,128 @@ describe("what the person is looking at", () => {
     t.ws.close();
     for (let i = 0; i < 50 && server.attached(file); i++) await new Promise((r) => setTimeout(r, 10));
     expect([server.attached(file), server.state(file), server.tabs]).toEqual([false, undefined, 0]);
+  });
+});
+
+describe("a tab may change the document, as the person", () => {
+  test("apply commits as the person; every tab gets the transaction, the sender gets the answer after it", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    const b = await tab(cookie, key);
+    const order: string[] = [];
+    a.ws.on("message", (d) => order.push(JSON.parse(String(d)).type));
+    const result = await a.ask({
+      type: "apply",
+      label: "Move Card",
+      ops: [{ op: "set", id: "n_card", props: { x: 40 } }],
+    });
+    expect(result).toMatchObject({ ok: true, rev: 1, applied: true });
+    expect(result.preview).toBeUndefined();
+    expect(order).toEqual(["tx", "result"]);
+    await b.until(() => b.replica.rev === 1);
+    expect(b.replica.history).toMatchObject([{ rev: 1, actor: PERSON, label: "Move Card" }]);
+    expect(b.results).toEqual([]);
+    expect(readFileSync(file, "utf8")).toContain('"x":40');
+  });
+
+  test("a tab cannot name another actor, and bad ops change nothing", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    await t.ask({
+      type: "apply",
+      label: "x",
+      actor: bot,
+      ops: [{ op: "set", id: "n_card", props: { x: 1 } }],
+    });
+    expect(workspace.use(file).session.history()[0]?.actor).toEqual(PERSON);
+    const bad = await t.ask({ type: "apply", label: "x", ops: [{ op: "delete", id: "n_elsewhere" }] });
+    expect(bad).toMatchObject({ ok: false, problems: [{ code: "unknown-node" }] });
+    expect(await t.ask({ type: "apply", label: "x", ops: "all of them" })).toMatchObject({ ok: false });
+    expect(workspace.use(file).session.rev).toBe(1);
+  });
+
+  test("undo takes back the person's last change and leaves an agent's later one; redo puts it back", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    await t.ask({ type: "apply", label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 40 } }] });
+    const { session } = workspace.use(file);
+    session.apply(tx(bot, [{ op: "set", id: "n_card" as Id, props: { radius: 9 } }]));
+    expect(await t.ask({ type: "undo" })).toMatchObject({ ok: true, skipped: [] });
+    expect(session.doc.nodes.get("n_card" as Id)?.props).toEqual({ radius: 9 });
+    expect(await t.ask({ type: "redo" })).toMatchObject({ ok: true });
+    expect(session.doc.nodes.get("n_card" as Id)?.props).toEqual({ radius: 9, x: 40 });
+    await t.ask({ type: "undo" });
+    expect(await t.ask({ type: "undo" })).toBeNull(); // nothing of the person's is left to undo
+    expect(session.history().at(-1)?.actor).toEqual(PERSON);
+  });
+});
+
+describe("images, by hash and nothing else", () => {
+  const bytes = () =>
+    new Uint8Array(
+      readFileSync(
+        "fixtures/stills/photo.klein.assets/74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb.png",
+      ),
+    );
+  const put = (cookie: string, key: string, body: Uint8Array, headers: Record<string, string> = { origin }) =>
+    get(`/asset/${key}`, { cookie, ...headers }, "POST", body);
+
+  test("a stored image is served with its own type and the security headers", async () => {
+    const { cookie, key } = await signIn();
+    const hash = assetStore(`${file}.assets`).add(bytes());
+    const r = await get(`/asset/${key}/${hash}`, { cookie });
+    expect(r.status).toBe(200);
+    expect(r.headers["content-type"]).toBe("image/png");
+    expect(r.headers["x-content-type-options"]).toBe("nosniff");
+    expect(r.headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(Buffer.compare(r.raw, Buffer.from(bytes()))).toBe(0);
+  });
+
+  test("anything that is not a checked image of this document is not found", async () => {
+    const { cookie, key } = await signIn();
+    const dir = `${file}.assets`;
+    const hash = assetStore(dir).add(bytes());
+    const fake = "a".repeat(64);
+    writeFileSync(join(dir, `${fake}.png`), "not an image");
+    const linked = "b".repeat(64);
+    symlinkSync(join(dir, `${hash}.png`), join(dir, `${linked}.png`));
+    for (const path of [
+      `/asset/${key}/${"c".repeat(64)}`,
+      `/asset/${key}/${fake}`,
+      `/asset/${key}/${linked}`,
+      `/asset/${key}/..%2f..%2fsecret.txt`,
+      `/asset/${key}/${hash}.png`,
+      `/asset/${"0".repeat(16)}/${hash}`,
+      `/asset/${key}`,
+    ])
+      expect((await get(path, { cookie })).status, path).toBe(404);
+  });
+
+  test("an image needs the cookie and this origin, like everything else", async () => {
+    const { cookie, key } = await signIn();
+    const hash = assetStore(`${file}.assets`).add(bytes());
+    expect((await get(`/asset/${key}/${hash}`)).status).toBe(401);
+    expect((await get(`/asset/${key}/${hash}`, { cookie, origin: "http://127.0.0.1:1" })).status).toBe(403);
+    expect((await get(`/asset/${key}/${hash}`, { cookie, host: "evil.test" })).status).toBe(421);
+    expect((await put("", key, bytes())).status).toBe(401);
+    expect((await put(cookie, key, bytes(), {})).status).toBe(403); // a POST must say where it comes from
+    expect((await put(cookie, key, bytes(), { origin: "http://localhost:1" })).status).toBe(403);
+  });
+
+  test("an uploaded image is stored under its hash; anything else is refused", async () => {
+    const { cookie, key } = await signIn();
+    const r = await put(cookie, key, bytes());
+    expect(r.status).toBe(200);
+    const { hash } = JSON.parse(r.body);
+    expect(assetStore(`${file}.assets`).read(hash)?.mime).toBe("image/png");
+    expect((await put(cookie, key, new TextEncoder().encode("<script>"))).status).toBe(400);
+    expect((await put(cookie, "0".repeat(16), bytes())).status).toBe(404);
+    // refused on what it says its size is, before any of it is read
+    const big = await get(
+      `/asset/${key}`,
+      { cookie, origin, "content-length": String(33 * 2 ** 20) },
+      "POST",
+    );
+    expect(big.status).toBe(413);
   });
 });
