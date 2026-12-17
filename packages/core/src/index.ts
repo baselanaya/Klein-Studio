@@ -1,6 +1,8 @@
 export type { Change, Op, Place } from "./apply.ts";
 export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { evaluate } from "./evaluate.ts";
+export type { LintCode, LintIssue } from "./lint.ts";
+export { lint } from "./lint.ts";
 export type {
   AssetInfo,
   Clip,
