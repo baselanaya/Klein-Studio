@@ -5,6 +5,7 @@ import { Check, Undo2 } from "lucide-react";
 import { AnimatePresence, type MotionStyle, motion, useReducedMotion } from "motion/react";
 import { type CSSProperties, useEffect, useRef } from "react";
 import type { DocClient } from "../doc-client.ts";
+import { propLabel } from "../labels.ts";
 import { agents, type Chip, chips } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 
@@ -191,7 +192,7 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
                                 >
                                   <span>
                                     {nameOf(k.id)}
-                                    {k.prop ? ` · ${k.prop}` : ""}
+                                    {k.prop ? ` · ${propLabel(k.prop)}` : ""}
                                   </span>
                                   <span className="c-3">{k.reason}</span>
                                 </Menu.Item>

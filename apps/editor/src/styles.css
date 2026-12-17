@@ -685,6 +685,11 @@ body {
   background: var(--k-surface-overlay);
   box-shadow: var(--k-shadow-md);
 }
+/* a chip's menu opens upward from the lane, into the toast's place: while one is open the toast sits under the toolbar */
+.ed:has(.k-chip[data-state="open"]) .ed-notice {
+  top: 60px;
+  bottom: auto;
+}
 .ed-notice::before {
   content: "";
   width: 8px;

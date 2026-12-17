@@ -88,6 +88,13 @@ for (const scheme of ["light", "dark"] as const)
     await page.locator("canvas").press("ArrowRight");
     await lane.getByRole("button", { name: /Restyle card/ }).press("Backspace");
     await expect(lane.getByRole("button", { name: /Restyle card/ })).toHaveAccessibleName(/reverted, kept 1/);
+    // the toast that says what was kept, and the chip's menu open under it: neither hides the other
+    await lane.getByRole("button", { name: /Restyle card/ }).click();
+    await expect(page.getByRole("menu")).toHaveCSS("opacity", "1");
+    await expect(page.locator(".ed-notice")).toBeVisible();
+    await page.mouse.move(700, 300);
+    await expect(page).toHaveScreenshot(`toast-and-menu-${scheme}.png`, look);
+    await page.keyboard.press("Escape");
     await lane.getByRole("button", { name: /Add badge/ }).press("Enter");
     await page.mouse.move(700, 300);
     await page.locator("canvas").focus();

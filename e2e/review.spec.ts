@@ -30,6 +30,9 @@ test("reverting a chip removes that transaction's effects and nothing a later ed
 }) => {
   const agent = await klein.agent("claude-code");
   await show(page, agent);
+  // earlier chips, so the one reverted below sits mid-lane: its menu then opens where the toast is
+  for (const gap of [13, 14, 15])
+    await agent.apply(doc, `Tune the spacing to ${gap}`, [{ op: "set", id: "n_home", props: { gap } }]);
   await agent.apply(doc, "Restyle card", [{ op: "set", id: "n_card", props: { x: 300, radius: 20 } }]);
   await agent.apply(doc, "Add badge", [
     { op: "create", kind: "rect", name: "Badge", at: { parent: "n_home" }, props: { w: 40, h: 20 } },
@@ -58,9 +61,18 @@ test("reverting a chip removes that transaction's effects and nothing a later ed
 
   // what was kept, and why, is one click away
   await chip.click();
-  await expect(page.getByRole("menu")).toContainText("Card");
-  await expect(page.getByRole("menu")).toContainText("x");
+  await expect(page.getByRole("menu")).toContainText("Card · position"); // the panel's word, not the key "x"
   await expect(page.getByRole("menu")).toContainText("changed since");
+  // the toast that said so is still up, and the open menu does not cover it, nor it the menu
+  const toast = page.locator(".ed-notice");
+  await expect(toast).toContainText("was kept");
+  const [a, b] = [await page.getByRole("menu").boundingBox(), await toast.boundingBox()];
+  if (!a || !b) throw new Error("no menu or no toast");
+  const apart =
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  expect(apart, `menu ${JSON.stringify(a)} and toast ${JSON.stringify(b)}`).toBe(true);
+  expect(b.y).toBeGreaterThan(40); // under the top bar
+  expect(b.y + b.height).toBeLessThan(900);
   await expect(page.getByRole("menu")).toHaveCSS("opacity", "1"); // it has faded in
   expect(await axe(page, '[role="menu"]')).toEqual([]);
   await page.keyboard.press("Escape");
