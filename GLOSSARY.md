@@ -25,6 +25,8 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Actor** | Who made a transaction: a person or an agent. | |
 | **Session** | The single owner of a live document; applies transactions and keeps history. | The editor |
 | **Replica** | An editor's read-only copy of a document, kept current by the owner's ordered changes. | A second owner |
+| **Gesture** | One continuous action by a person (a drag, a scrub of a field): many previews on screen, then one transaction, so one undo step. | A transaction (what a gesture ends in) |
+| **Preview** | What the editor shows for a gesture, or for a change sent and not yet answered, on top of the replica. Never written, never a revision. | A dry run asked for by an agent |
 | **Revision** | A number that increases with each committed transaction in a session. | The file format version |
 | **Evaluate** | To compute what a page, frame or scene looks like at a time. | Render |
 | **Resolved scene** | The result of evaluating: plain drawable data with nothing left to look up. | |

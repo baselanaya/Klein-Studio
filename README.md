@@ -17,11 +17,23 @@ browser tab that follows the daemon live: each transaction an agent commits is o
 two, edged in that agent's tint, with one chip in the lane at the bottom. Pointing at a chip shows what it
 touched. The screenshot is from [`scripts/demo-m3.ts`](scripts/demo-m3.ts), a scripted agent designing a landing
 page with the editor open ([recording](docs/demo/m3-live.gif), [after](docs/demo/m3-4-after.png),
-[dark](docs/demo/m3-5-dark.png)). In M3 the editor looks and does not edit: selecting, panning and zooming, no
-drawing yet.
+[dark](docs/demo/m3-5-dark.png)).
 
-Status: milestones M0 to M3 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
-daemon and MCP server, the live viewer). Editing in the browser comes next. Nothing is published to npm yet.
+Since M4 a person designs in the same tab: draw frames, shapes, lines, text and images; move, resize and rotate
+with handles; edit fill, stroke, effects and text in the properties panel (scrub fields, a colour picker);
+rename, reorder and reparent in the layers list; undo and redo. Every action has a key. The person and each
+agent stay separate actors: an agent's change that lands in the middle of a drag is kept, and the person's undo
+takes back only the person's changes.
+
+![A card drawn by hand beside a panel an agent built, the colour picker open](docs/demo/m4-4-picker.png)
+
+From [`scripts/demo-m4.ts`](scripts/demo-m4.ts) ([recording](docs/demo/m4-editing.webm),
+[multi-select](docs/demo/m4-2-multi-select.png), [rotate](docs/demo/m4-3-rotate.png),
+[layers](docs/demo/m4-5-layers-drag.png), [dark](docs/demo/m4-6-dark.png)).
+
+Status: milestones M0 to M4 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
+daemon and MCP server, the live viewer, direct manipulation). Snapping, auto-layout controls and typing on the
+canvas come next (M5). Nothing is published to npm yet.
 
 ## Try it
 

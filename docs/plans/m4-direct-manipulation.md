@@ -1,6 +1,6 @@
 # M4 Direct Manipulation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** a person can design in the editor: draw, move, resize, rotate, restyle, rename and reorder layers, and undo any of it, while an agent edits the same document.
 
@@ -75,10 +75,10 @@ export function themeNow(root?: HTMLElement): ThemeName;                        
 labels: { text: string; x: number; y: number; w: number; h: number; top: string }[]; // agent labels drawn last frame, CSS px; `top`: the top-level layer they sit above
 ```
 
-- [ ] Test (`theme.test.ts`, with a fake storage and a detached `<html>`): unknown or missing value reads as `system`; `applyTheme("dark")` sets `data-theme="dark"` and stores `dark`; `applyTheme("system")` removes the attribute and the stored value.
-- [ ] Test (`e2e/visual.spec.ts` "an agent's label sits above the frame it changed, not on it"): an agent adds a rectangle inside `Home`; every entry of `__klein.labels` has `y + h <= screenRect(top).y` and does not overlap the frame's own label. Fails on M3's canvas (the label is drawn on the touched layer).
-- [ ] Implement: the label is placed on the label row above the top-level layer that holds what was touched, after the frame's own name (`name width + 8`); when the touched layers span several top-level layers, above the first. `themeNow` replaces the canvas's media query; the view menu (the zoom menu, renamed "View") gets a Theme group of three radio items, "System (currently light|dark)", "Light", "Dark"; `storage` events keep tabs in step.
-- [ ] `npm run check`, `npm run e2e`; commit `fix(editor): agent labels sit above the frame; theme setting`.
+- [x] Test (`theme.test.ts`, with a fake storage and a detached `<html>`): unknown or missing value reads as `system`; `applyTheme("dark")` sets `data-theme="dark"` and stores `dark`; `applyTheme("system")` removes the attribute and the stored value.
+- [x] Test (`e2e/visual.spec.ts` "an agent's label sits above the frame it changed, not on it"): an agent adds a rectangle inside `Home`; every entry of `__klein.labels` has `y + h <= screenRect(top).y` and does not overlap the frame's own label. Fails on M3's canvas (the label is drawn on the touched layer).
+- [x] Implement: the label is placed on the label row above the top-level layer that holds what was touched, after the frame's own name (`name width + 8`); when the touched layers span several top-level layers, above the first. `themeNow` replaces the canvas's media query; the view menu (the zoom menu, renamed "View") gets a Theme group of three radio items, "System (currently light|dark)", "Light", "Dark"; `storage` events keep tabs in step.
+- [x] `npm run check`, `npm run e2e`; commit `fix(editor): agent labels sit above the frame; theme setting`.
 
 ### Task 2: Host — a tab may write; assets by hash
 
@@ -86,8 +86,8 @@ labels: { text: string; x: number; y: number; w: number; h: number; top: string 
 
 **Interfaces — produces:** the messages and routes in Global Constraints. `PERSON: Actor = { kind: "user", id: "editor", name: "You" }` exported from `editor.ts`. `result` is the Session's `TxResult`, or `UndoResult | null` for undo and redo, with `preview` and `changes` left out.
 
-- [ ] Tests, each named for its rule: `apply` from a tab commits as the person, every tab gets the `tx`, the sender gets `result` after it; a message naming another `actor` still commits as the person; bad ops answer `{ ok: false, problems }` and change nothing; `undo` takes back the person's last transaction and not the agent's later one; a 70 kB message closes the socket; `GET /asset/<key>/<hash>` gives the bytes with the image's own `Content-Type` and the security headers; unknown hash, malformed hash, unknown key, a symlink, a text file named `<hash>.png` → 404; no cookie → 401; cross `Origin` → 403; `POST /asset/<key>` with a PNG returns `{ hash }` and the file exists; `POST` with no `Origin` → 403; with text → 400; over 32 MiB → 413.
-- [ ] Implement; `npm run check`; commit `feat(host): a tab writes as the person; assets served and stored by hash`.
+- [x] Tests, each named for its rule: `apply` from a tab commits as the person, every tab gets the `tx`, the sender gets `result` after it; a message naming another `actor` still commits as the person; bad ops answer `{ ok: false, problems }` and change nothing; `undo` takes back the person's last transaction and not the agent's later one; a 70 kB message closes the socket; `GET /asset/<key>/<hash>` gives the bytes with the image's own `Content-Type` and the security headers; unknown hash, malformed hash, unknown key, a symlink, a text file named `<hash>.png` → 404; no cookie → 401; cross `Origin` → 403; `POST /asset/<key>` with a PNG returns `{ hash }` and the file exists; `POST` with no `Origin` → 403; with text → 400; over 32 MiB → 413.
+- [x] Implement; `npm run check`; commit `feat(host): a tab writes as the person; assets served and stored by hash`.
 
 ### Task 3: Core and DocClient — gestures and the preview overlay
 
@@ -120,9 +120,9 @@ readonly busy: boolean;
 
 `doc` is the replica with the gesture's ops applied (`openSession(base, { mint }).apply(tx, { dryRun: true }).preview`, with a counting `mint` so a previewed create keeps one id, `draft1`, `draft2`, …). When a `tx` arrives during a gesture the overlay is recomputed on the new base; if the ops no longer apply, the gesture is cancelled.
 
-- [ ] Tests (core): previews leave `rev` and `history()` alone; `commit` makes exactly one history entry and one undo step; a transaction by another actor between `preview` and `commit` is kept (its cell and the gesture's cell both hold); `cancel` then `commit` returns null.
-- [ ] Tests (doc-client, fake socket and `localDoc`): `preview` changes `doc` and tells subscribers the ids; `commit` sends one `apply` and `doc` keeps showing the preview until `result`; an agent `tx` mid-gesture is visible under the overlay and the committed ops are the gesture's own; a `tx` that deletes the dragged node cancels the gesture; `undo` resolves with `skipped`; `localDoc` passes the same cases.
-- [ ] Implement; `npm run check`; commit `feat(core,editor): Session.gesture and the DocClient preview overlay`.
+- [x] Tests (core): previews leave `rev` and `history()` alone; `commit` makes exactly one history entry and one undo step; a transaction by another actor between `preview` and `commit` is kept (its cell and the gesture's cell both hold); `cancel` then `commit` returns null.
+- [x] Tests (doc-client, fake socket and `localDoc`): `preview` changes `doc` and tells subscribers the ids; `commit` sends one `apply` and `doc` keeps showing the preview until `result`; an agent `tx` mid-gesture is visible under the overlay and the committed ops are the gesture's own; a `tx` that deletes the dragged node cancels the gesture; `undo` resolves with `skipped`; `localDoc` passes the same cases.
+- [x] Implement; `npm run check`; commit `feat(core,editor): Session.gesture and the DocClient preview overlay`.
 
 ### Task 4: Pure geometry
 
@@ -143,8 +143,8 @@ export const pickHandle: (box: Quad, p: Point, zoom: number) => { handle: Handle
 export const snapAngle: (degrees: number) => number;                                    // to 15°
 ```
 
-- [ ] Tests: move by (10, 5) on an unrotated item is `x + 10, y + 5`; inside a parent turned 90° the same page distance is `(5, -10)` in the parent; resizing `se` by (20, 10) grows `w, h`; resizing `nw` of a layer turned 30° leaves its `se` corner's page position unchanged to 1e-6 (a property test over angles and distances); a resize never gives a size under 1 (0 for a line's height); `keepRatio` holds `w / h`; resizing two items by the union's `e` handle scales both positions and widths; rotating one item changes only `rotation`; rotating two orbits their centres about the common centre; `snapAngle(52)` is 45; `createOp` with `b` up and left of `a` gives a positive size at the top-left corner, in the parent's coordinates; `pickHandle` finds a corner within 12 screen px at any zoom and the rotate zone just outside it; `hit` misses the empty corner of a rotated layer's bounds.
-- [ ] Implement; `npm run check`; commit `feat(editor): geometry for move, resize, rotate and create`.
+- [x] Tests: move by (10, 5) on an unrotated item is `x + 10, y + 5`; inside a parent turned 90° the same page distance is `(5, -10)` in the parent; resizing `se` by (20, 10) grows `w, h`; resizing `nw` of a layer turned 30° leaves its `se` corner's page position unchanged to 1e-6 (a property test over angles and distances); a resize never gives a size under 1 (0 for a line's height); `keepRatio` holds `w / h`; resizing two items by the union's `e` handle scales both positions and widths; rotating one item changes only `rotation`; rotating two orbits their centres about the common centre; `snapAngle(52)` is 45; `createOp` with `b` up and left of `a` gives a positive size at the top-left corner, in the parent's coordinates; `pickHandle` finds a corner within 12 screen px at any zoom and the rotate zone just outside it; `hit` misses the empty corner of a rotated layer's bounds.
+- [x] Implement; `npm run check`; commit `feat(editor): geometry for move, resize, rotate and create`.
 
 ### Task 5: Canvas — select, move, resize, rotate, draw
 
@@ -154,16 +154,16 @@ export const snapAngle: (degrees: number) => number;                            
 
 Behaviour: pointer-down on a layer selects it at once; a drag past 3 px moves the selection (pointer-down on a top-level frame that has children and is not selected starts a marquee instead; its label moves it). Handles on the selection resize; just outside a corner rotates (Shift snaps to 15°); Shift keeps the ratio. A drawing tool drags out a new layer inside the frame under the first point, or on the page, selects it and returns to Move; a click without a drag makes one 100 × 100 (text: hug). The image tool opens the file chooser, uploads, and places the image at its own size (at most 400 wide). Dropping an image file on the canvas does the same. Escape cancels a drag. One preview per animation frame. Selection outlines follow rotation; a size label sits 8 px under the selection while it is resized.
 
-- [ ] Tests (`edit.spec.ts`): draw a frame with the Frame tool and three rectangles in it; drag one and it moved by the same distance; drag its `se` handle and it grew; each drag added exactly one history entry by "You"; Escape mid-drag leaves the file unchanged; an image placed with the tool is drawn (a pixel inside it is not the fill colour) and `GET /asset/...` was 200.
-- [ ] Implement; `npm run check`, `npm run e2e`; commit `feat(editor): select, move, resize, rotate and draw on the canvas`.
+- [x] Tests (`edit.spec.ts`): draw a frame with the Frame tool and three rectangles in it; drag one and it moved by the same distance; drag its `se` handle and it grew; each drag added exactly one history entry by "You"; Escape mid-drag leaves the file unchanged; an image placed with the tool is drawn (a pixel inside it is not the fill colour) and `GET /asset/...` was 200.
+- [x] Implement; `npm run check`, `npm run e2e`; commit `feat(editor): select, move, resize, rotate and draw on the canvas`.
 
 ### Task 6: Undo and redo
 
 **Files:** Modify `ui/app.tsx`, `styles.css`. Test `e2e/edit.spec.ts`.
 
-- [ ] Test: the acceptance run. After drawing a frame and three children, moving and resizing them: Ctrl+Z until the page is empty, Ctrl+Shift+Z until the file's text equals what it was before the undos; reload; the tree and the file are the same. The undo and redo buttons are disabled when there is nothing to undo or redo.
-- [ ] Implement: buttons in the top bar ("Undo" `Ctrl Z`, "Redo" `Ctrl Shift Z`), the keys on the document (not while a text field has focus), and a polite live region that says what was undone ("Undid: Move Card") and, if anything was skipped, how many changes were kept because something changed them since.
-- [ ] Commit `feat(editor): undo and redo for the person`.
+- [x] Test: the acceptance run. After drawing a frame and three children, moving and resizing them: Ctrl+Z until the page is empty, Ctrl+Shift+Z until the file's text equals what it was before the undos; reload; the tree and the file are the same. The undo and redo buttons are disabled when there is nothing to undo or redo.
+- [x] Implement: buttons in the top bar ("Undo" `Ctrl Z`, "Redo" `Ctrl Shift Z`), the keys on the document (not while a text field has focus), and a polite live region that says what was undone ("Undid: Move Card") and, if anything was skipped, how many changes were kept because something changed them since.
+- [x] Commit `feat(editor): undo and redo for the person`.
 
 ### Task 7: Properties panel
 
@@ -182,9 +182,9 @@ export function parseColor(text: string): string | null;                      //
 
 Sections, in this order, each only for kinds that have the property: geometry (X, Y, W, H, rotation, radius, opacity); Fill (rows of swatch + hex, opacity, remove; a plus adds `#D9D9D9`); Stroke (the same, and width); Effects (shadows: X, Y, blur, colour; layer blur); Text (content, font, size, weight, alignment, line height). Several layers selected: the fields show the shared value or "Mixed" and write to all. The swatch opens a `popover="auto"` anchored under it (`position-area` inside `@supports`, centred where anchors are missing), growing from the swatch with the `popover` spring; inside: a saturation and brightness area (`role="slider"`, arrow keys), hue and opacity as native range inputs, and a hex field.
 
-- [ ] Tests (unit): the expression and colour examples above, a round trip `toHex(toHsva(x)) === x` for 200 random colours, and that junk gives null.
-- [ ] Tests (e2e): typing `200` in W and pressing Enter resizes the layer and is one undo step; ArrowUp steps by 1 and Shift+ArrowUp by 10; dragging the grip 30 px adds 30 and is one undo step; the swatch opens the picker, the hex field sets the fill, Escape closes it and focus returns to the swatch; every field has an accessible name.
-- [ ] Implement; commit `feat(editor): properties panel with scrub fields and a colour picker`.
+- [x] Tests (unit): the expression and colour examples above, a round trip `toHex(toHsva(x)) === x` for 200 random colours, and that junk gives null.
+- [x] Tests (e2e): typing `200` in W and pressing Enter resizes the layer and is one undo step; ArrowUp steps by 1 and Shift+ArrowUp by 10; dragging the grip 30 px adds 30 and is one undo step; the swatch opens the picker, the hex field sets the fill, Escape closes it and focus returns to the swatch; every field has an accessible name.
+- [x] Implement; commit `feat(editor): properties panel with scrub fields and a colour picker`.
 
 ### Task 8: Layers — rename, reorder, reparent
 
@@ -201,9 +201,9 @@ export function keyMove(doc: Doc, id: Id, key: "up" | "down" | "in" | "out"): Op
 
 The list shows the topmost layer first (reverse of paint order). A drop in the middle half of a row that can hold children goes inside it; the upper and lower quarters go before and after. A layer cannot go into itself, its own descendants, or a kind that cannot hold it.
 
-- [ ] Tests (unit): the three zones; refusing a descendant and a rectangle as parent; `keyMove` up and down among siblings, `in` to the previous sibling when it is a frame or group, `out` to after the parent.
-- [ ] Tests (e2e): Enter (and F2, and a double click) turns the name into a field, Enter renames, Escape restores; dragging a row above another reorders, onto a frame reparents, Escape mid-drag leaves it; Alt+ArrowUp and Alt+ArrowDown reorder, Alt+ArrowRight and Alt+ArrowLeft move in and out; Delete removes and Ctrl+Z brings back; each is announced in the live region.
-- [ ] Implement: pointer capture on the row, a 2 px `user.mark` line between rows or `user.tint` on the row when dropping inside, one transaction on release, a `drop` spring on the moved row (none under reduced motion). Space selects (Enter now renames). Commit `feat(editor): rename, reorder and reparent in the layers tree`.
+- [x] Tests (unit): the three zones; refusing a descendant and a rectangle as parent; `keyMove` up and down among siblings, `in` to the previous sibling when it is a frame or group, `out` to after the parent.
+- [x] Tests (e2e): Enter (and F2, and a double click) turns the name into a field, Enter renames, Escape restores; dragging a row above another reorders, onto a frame reparents, Escape mid-drag leaves it; Alt+ArrowUp and Alt+ArrowDown reorder, Alt+ArrowRight and Alt+ArrowLeft move in and out; Delete removes and Ctrl+Z brings back; each is announced in the live region.
+- [x] Implement: pointer capture on the row, a 2 px `user.mark` line between rows or `user.tint` on the row when dropping inside, one transaction on release, a `drop` spring on the moved row (none under reduced motion). Space selects (Enter now renames). Commit `feat(editor): rename, reorder and reparent in the layers tree`.
 
 ### Task 9: Keyboard map
 
@@ -224,24 +224,66 @@ The list shows the topmost layer first (reverse of paint order). A drop in the m
 
 (`Cmd` where the platform has it.)
 
-- [ ] Test "a card is designed with the keyboard alone": no pointer event is sent; a frame and a rectangle are made, moved, resized, rotated, recoloured through the hex field, renamed, reordered and deleted, and the file shows each.
-- [ ] Implement; commit `feat(editor): a key path for every action`.
+- [x] Test "a card is designed with the keyboard alone": no pointer event is sent; a frame and a rectangle are made, moved, resized, rotated, recoloured through the hex field, renamed, reordered and deleted, and the file shows each.
+- [x] Implement; commit `feat(editor): a key path for every action`.
 
 ### Task 10: Acceptance — agent mid-drag, accessibility, visual regression, performance
 
 **Files:** Create `e2e/a11y.spec.ts`. Modify `e2e/edit.spec.ts`, `e2e/visual.spec.ts`, `e2e/perf.spec.ts`, `package.json`, `.github/workflows/ci.yml`.
 
-- [ ] `edit.spec.ts` "an agent's change that arrives during a drag survives it": the pointer is down and has moved `Card`; an MCP client sets `Card`'s fill and adds a rectangle; the pointer is released; the file has the agent's fill, the agent's rectangle and the person's position; the person's Ctrl+Z puts the position back and leaves both of the agent's changes; the history shows the two actors.
-- [ ] `a11y.spec.ts`: `AxeBuilder` on the layers tree (with a row selected, a row open, a row being renamed) and on the whole shell with a layer selected and with the picker open: no violations.
-- [ ] `visual.spec.ts`: `toHaveScreenshot` of the whole editor with a layer selected, of the properties panel, of the layers panel, of the open picker, each in light and dark, on a fixed document, `maxDiffPixelRatio: 0.02`, animations disabled. Baselines are made on the dev machine; on CI the comparison runs only if the baseline for that platform exists.
-- [ ] `perf.spec.ts`: on `grid-5000.klein`, drag one layer inside a frame, and one whole top-level frame, for 240 frames with one pointer move per frame; report frame intervals (median, p95, max, frames over 18.2 ms) and `__klein.previews`; where a GPU draws, assert the median frame is under 18.2 ms (above 55 fps) and at most 5% of frames are over it. Written to `test-results/perf.json`.
-- [ ] Commit `test(e2e): acceptance for direct manipulation`.
+- [x] `edit.spec.ts` "an agent's change that arrives during a drag survives it": the pointer is down and has moved `Card`; an MCP client sets `Card`'s fill and adds a rectangle; the pointer is released; the file has the agent's fill, the agent's rectangle and the person's position; the person's Ctrl+Z puts the position back and leaves both of the agent's changes; the history shows the two actors.
+- [x] `a11y.spec.ts`: `AxeBuilder` on the layers tree (with a row selected, a row open, a row being renamed) and on the whole shell with a layer selected and with the picker open: no violations.
+- [x] `visual.spec.ts`: `toHaveScreenshot` of the whole editor with a layer selected, of the properties panel, of the layers panel, of the open picker, each in light and dark, on a fixed document, `maxDiffPixelRatio: 0.02`, animations disabled. Baselines are made on the dev machine; on CI the comparison runs only if the baseline for that platform exists.
+- [x] `perf.spec.ts`: on `grid-5000.klein`, drag one layer inside a frame, and one whole top-level frame, for 240 frames with one pointer move per frame; report frame intervals (median, p95, max, frames over 18.2 ms) and `__klein.previews`; where a GPU draws, assert the median frame is under 18.2 ms (above 55 fps) and at most 5% of frames are over it. Written to `test-results/perf.json`.
+- [x] Commit `test(e2e): acceptance for direct manipulation`.
 
 ### Task 11: Demo and docs
 
-- [ ] `scripts/demo-m4.ts`: a person (scripted pointer and keys) designs a small card while a scripted MCP agent builds a frame beside it. Screenshots `docs/demo/m4-1-draw-frame.png`, `m4-2-multi-select.png`, `m4-3-rotate.png`, `m4-4-picker.png`, `m4-5-layers-drag.png`, `m4-6-dark.png`, and the video `m4-editing.webm`. Look at each and fix the editor until it matches the preview.
-- [ ] README, `GLOSSARY.md` (Gesture), architecture §2 where it now differs, this plan's Deviations with the measured numbers. Commit `docs: M4 demo and deviations`.
+- [x] `scripts/demo-m4.ts`: a person (scripted pointer and keys) designs a small card while a scripted MCP agent builds a frame beside it. Screenshots `docs/demo/m4-1-draw-frame.png`, `m4-2-multi-select.png`, `m4-3-rotate.png`, `m4-4-picker.png`, `m4-5-layers-drag.png`, `m4-6-dark.png`, and the video `m4-editing.webm`. Look at each and fix the editor until it matches the preview.
+- [x] README, `GLOSSARY.md` (Gesture), architecture §2 where it now differs, this plan's Deviations with the measured numbers. Commit `docs: M4 demo and deviations`.
 
 ## Left out on purpose (M5 and later)
 
 Snapping and smart guides, in-canvas text editing, auto-layout controls and fixed/hug/fill, copy and paste and duplicate, alignment, the command palette, accept and revert in the lane, gradients in the picker, locking, panel resizing.
+
+## Deviations (as built)
+
+Measured on the dev machine (Chrome 1440x900, ANGLE Vulkan on an RTX 4070 laptop GPU), `fixtures/grid-5000.klein`
+(5,050 layers, 50 top-level frames, the whole page in view).
+
+- **Drag performance.** `e2e/perf.spec.ts` "dragging on 5,000 nodes" counts only frames that previewed the drag
+  (the pointer is moved more often than the screen refreshes; idle frames are left out). Two runs: one layer in a
+  frame, 249 frames, median 16.7 ms (60 fps), p95 16.7 to 16.8, max 16.8, 0 frames over 18.2 ms; a whole frame of
+  100 layers by its name, median 16.7 ms, p95 16.7 to 16.8, max 16.8 to 33.3, 0 to 1 frame over. Preview (dry run,
+  evaluate, record) median 2.4 to 2.6 ms; paint 6.2 to 6.4 ms. The test asserts median under 18.2 ms and at most
+  5% of frames over it where a GPU draws; CI (SwiftShader) only prints.
+- **It did not pass at first.** The first measurement was 20 ms per preview and 8 to 10% of frames over: 13 ms
+  laying out the frame's text again to evaluate it, 6 ms building the same paragraphs to record it. Fixed by a
+  measure cache in the editor (`measure.ts`) and a cache of plain-colour paragraphs in `@klein/render`. The same
+  change took M3's edit-to-screen median from about 47 ms to 24 ms.
+- **M3's pan test is on the edge and was before M4.** "pan and zoom on 5,000 nodes" fails when 12 of 240 frames of
+  the whole-page pan miss; M3 recorded 10 and it still gives 7 to 12, so it failed in roughly one full run in
+  three during this milestone and passed on rerun. Not changed here; it needs either a fix for the first frames
+  of a pan or an honest threshold.
+- **Tab is not captured by the canvas.** The plan had Tab cycle siblings. That would trap keyboard users on the
+  canvas with no way to the properties of the selected layer, so Page Down and Page Up do it and Tab always leaves.
+- **The layers list keeps document order** (first child first), as in M3, not topmost first: it reads in the order
+  an auto-layout frame lays out. `keyMove` returns a `Place` and `moveTo` builds the ops (and keeps a reparented
+  layer where it was on the page; position only, not rotation).
+- **The overlay is a queue.** Every change by the person, not only drags, is shown at once and kept over the
+  replica until answered; found when ten quick key presses resized by two.
+- **Picker commits per action** (each drag in the area, each slider release, each hex entry is one undo step),
+  not one step per picker session: one overlay gesture cannot stay open while the canvas starts another.
+- **Theme** is set with `data-theme` only; `<meta name="color-scheme">` is not touched because tokens.css sets
+  `color-scheme` on `[data-theme]`.
+- **Visual baselines** (`e2e/visual.spec.ts-snapshots`, 8 files, light and dark) are from the dev machine's GPU
+  and the comparison is skipped on CI, where the canvas is drawn in software.
+- **Small selections** show corner handles only (a side under 32 px has no middle handle) and inside the
+  selection only the handle's own 8 px counts, so a small layer can still be moved.
+- **Text** is edited in the properties panel (double-click a text layer to go there); typing on the canvas is M5.
+  New layers are named by the highest existing number of that name plus one.
+- **Test-first lapses.** `theme.ts`, `Session.gesture`, `manip.ts` and the agent-mid-drag e2e were written with
+  their tests and never seen red; the rest were.
+- **Not done:** gradients in the picker, pointer lock on scrub fields, auto-scroll while dragging a row, rotation
+  kept on reparent, groups moved inside turned frames (each marked `shortcut:` in the code).
+
