@@ -2,6 +2,8 @@ export type { Change, Op, Place, ResolvedOp } from "./apply.ts";
 export { applyResolved } from "./apply.ts";
 export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { evaluate } from "./evaluate.ts";
+export { childrenOf } from "./index-derived.ts";
+export { layout } from "./layout.ts";
 export { MAX_DEPTH, MAX_NODES } from "./limits.ts";
 export type { LintCode, LintIssue } from "./lint.ts";
 export { lint } from "./lint.ts";

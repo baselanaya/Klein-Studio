@@ -1,0 +1,489 @@
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Actor } from "@klein/core";
+import { z } from "zod";
+import { sniff } from "../src/assets.ts";
+import { type Ctx, callTool, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
+import { openWorkspace } from "../src/workspace.ts";
+
+let root: string;
+let outside: string;
+let ctx: Ctx;
+let other: Ctx;
+const actor = (id: string): Actor => ({ kind: "agent", id, name: id });
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "klein-tools-")));
+  outside = realpathSync(mkdtempSync(join(tmpdir(), "klein-outside-")));
+  cpSync("fixtures/hello.klein", join(root, "hello.klein"));
+  cpSync("fixtures/overflow.klein", join(root, "overflow.klein"));
+  mkdirSync(join(root, ".git"));
+  const workspace = openWorkspace({ journalDir: join(outside, "journal") });
+  ctx = { actor: actor("a"), roots: [root], workspace };
+  other = { actor: actor("b"), roots: [root], workspace };
+});
+afterEach(() => {
+  rmSync(root, { recursive: true });
+  rmSync(outside, { recursive: true });
+});
+
+/** Calls a tool and checks the answer against the tool's own output schema, strictly. */
+async function ok(name: string, args: Record<string, unknown>, as = ctx) {
+  const r = await callTool(as, name, args);
+  if ("problems" in r) throw new Error(`${name}: ${JSON.stringify(r.problems)}`);
+  const checked = z.strictObject((TOOLS[name] as (typeof TOOLS)[string]).output).safeParse(r.structured);
+  if (!checked.success) throw new Error(`${name} output: ${checked.error.message}`);
+  // biome-ignore lint/suspicious/noExplicitAny: tests read the answers freely
+  return { ...(r.structured as any), image: (r as ToolResult).image };
+}
+async function codes(name: string, args: Record<string, unknown>, as = ctx) {
+  const r = await callTool(as, name, args);
+  if (!("problems" in r)) return ["ok"];
+  for (const p of r.problems) expect(p.hint, p.code).not.toBe("");
+  return r.problems.map((p) => p.code);
+}
+const doc = "hello.klein";
+const disk = (name = doc) => readFileSync(join(root, name), "utf8");
+const create = (name: string, props = {}) => ({
+  op: "create",
+  kind: "rect",
+  name,
+  at: { parent: "n_home" },
+  props,
+});
+
+describe("read tools", () => {
+  test("list_documents: every document under the root, not dot-folders, paged", async () => {
+    mkdirSync(join(root, "design"));
+    cpSync("fixtures/hello.klein", join(root, "design/app.klein"));
+    cpSync("fixtures/hello.klein", join(root, ".git/hidden.klein"));
+    writeFileSync(join(root, "broken.klein"), "{nope");
+    const r = await ok("klein_list_documents", {});
+    expect(r.documents.map((d: { doc: string }) => d.doc)).toEqual([
+      "broken.klein",
+      "design/app.klein",
+      "hello.klein",
+      "overflow.klein",
+    ]);
+    expect(r.documents[0]).toMatchObject({ invalid: true });
+    expect(r.documents[2]).toMatchObject({ name: "Hello", pages: 1, nodes: 5 });
+    expect(r).toMatchObject({ total: 4, has_more: false });
+    const page = await ok("klein_list_documents", { limit: 1, cursor: "1" });
+    expect(page).toMatchObject({ has_more: true, next_cursor: "2" });
+    expect(page.documents[0].doc).toBe("design/app.klein");
+  });
+
+  test("get_outline: the tree to a depth, with boxes and the start of text", async () => {
+    const r = await ok("klein_get_outline", { doc });
+    expect(r.nodes.map((n: { id: string }) => n.id)).toEqual(["doc", "p1", "n_home"]);
+    expect(r.nodes[2]).toEqual({
+      id: "n_home",
+      name: "Home",
+      kind: "frame",
+      parent: "p1",
+      children: 2,
+      box: [0, 0, 390, 844],
+    });
+    expect(r).toMatchObject({ rev: 0, total: 3, has_more: false });
+    const deep = await ok("klein_get_outline", { doc, root: "n_home", depth: 1 });
+    expect(deep.nodes.map((n: { id: string }) => n.id)).toEqual(["n_home", "n_title", "n_card"]);
+    expect(deep.nodes[1]).toMatchObject({ kind: "text", text: expect.any(String), box: expect.any(Array) });
+  });
+
+  test("pagination walks every node exactly once; a bad cursor is refused", async () => {
+    const seen: string[] = [];
+    for (let cursor: string | undefined; ; ) {
+      const r = await ok("klein_get_outline", { doc, depth: 6, limit: 2, ...(cursor ? { cursor } : {}) });
+      seen.push(...r.nodes.map((n: { id: string }) => n.id));
+      expect(r.total).toBe(5);
+      if (!r.has_more) break;
+      cursor = r.next_cursor;
+    }
+    expect(seen).toEqual(["doc", "p1", "n_home", "n_title", "n_card"]);
+    for (const cursor of ["x", "-1", "99", "1.5"])
+      expect(await codes("klein_get_outline", { doc, cursor })).toEqual(["bad-value"]);
+    expect(await codes("klein_get_outline", { doc, root: "nope" })).toEqual(["unknown-node"]);
+  });
+
+  test("get_nodes: authored props, defaults on request, chosen props, descendants, missing", async () => {
+    const r = await ok("klein_get_nodes", { doc, ids: ["n_home", "nope"] });
+    expect(r.nodes).toEqual([
+      {
+        id: "n_home",
+        name: "Home",
+        kind: "frame",
+        parent: "p1",
+        props: { gap: 12, h: 844, layout: "column", w: 390 },
+        box: [0, 0, 390, 844],
+      },
+    ]);
+    expect(r).toMatchObject({ missing: ["nope"], truncated: false });
+    const full = await ok("klein_get_nodes", { doc, ids: ["n_home"], response_format: "detailed", depth: 1 });
+    expect(full.nodes[0].props).toMatchObject({ gap: 12, padding: [0, 0, 0, 0], opacity: 1 });
+    expect(full.nodes).toHaveLength(3);
+    const some = await ok("klein_get_nodes", { doc, ids: ["n_home", "n_home"], props: ["gap"] });
+    expect(some.nodes.map((n: { props: unknown }) => n.props)).toEqual([{ gap: 12 }]);
+    expect(await codes("klein_get_nodes", { doc, ids: Array.from({ length: 51 }, () => "x") })).toEqual([
+      "bad-value",
+    ]);
+  });
+
+  test("get_nodes cuts huge values and stops before the answer is too big", async () => {
+    const content = "word ".repeat(20_000); // 100 kB
+    const ops = [{ op: "set", id: "n_title", props: { content } }];
+    await ok("klein_apply", { doc, label: "big", ops });
+    const one = await ok("klein_get_nodes", { doc, ids: ["n_title"] });
+    expect(one.nodes[0].props.content).toMatch(/…\[\+98000 chars\]$/);
+    expect(one.truncated).toBe(false);
+    const small = [{ op: "set", id: "n_title", props: { content: "word ".repeat(600) } }];
+    await ok("klein_apply", { doc, label: "smaller", ops: small });
+    const copies = Array.from({ length: 49 }, () => ({
+      op: "copy",
+      id: "n_title",
+      at: { parent: "n_home" },
+    }));
+    const made = await ok("klein_apply", { doc, label: "many", ops: copies });
+    const ids = made.changes.map((c: { id: string }) => c.id);
+    const many = await ok("klein_get_nodes", { doc, ids });
+    expect(many.truncated).toBe(true);
+    expect(many.nodes.length).toBeGreaterThan(5);
+    expect(tokens(JSON.stringify(many))).toBeLessThan(20_000);
+  });
+
+  test("find_nodes by kind, name, text, within and prop", async () => {
+    const ids = async (where: Record<string, unknown>) =>
+      (await ok("klein_find_nodes", { doc, where })).matches.map((m: { id: string }) => m.id);
+    expect(await ids({ kind: "text" })).toEqual(["n_title"]);
+    expect(await ids({ kind: ["text", "page"] })).toEqual(["p1", "n_title"]);
+    expect(await ids({ name: "HOM" })).toEqual(["n_home"]);
+    expect(await ids({ within: "n_home" })).toEqual(["n_title", "n_card"]);
+    expect(await ids({ prop: { name: "gap" } })).toEqual(["n_home"]);
+    expect(await ids({ prop: { name: "radius", equals: 0 } })).toEqual(["n_home", "n_card"]); // defaults count
+    expect(await ids({ prop: { name: "layout", equals: "column" } })).toEqual(["n_home"]);
+    const title = (await ok("klein_get_nodes", { doc, ids: ["n_title"] })).nodes[0].props.content as string;
+    expect(await ids({ text: title.slice(1, 4).toUpperCase() })).toEqual(["n_title"]);
+    expect(await ids({ text: "no such text anywhere" })).toEqual([]);
+    const r = await ok("klein_find_nodes", { doc, where: { kind: "text" } });
+    expect(r.matches[0]).toMatchObject({ path: "Screens / Home / Title", kind: "text" });
+    expect(await codes("klein_find_nodes", { doc, where: { within: "nope" } })).toEqual(["unknown-node"]);
+  });
+
+  test("get_schema comes from the property table", async () => {
+    const r = await ok("klein_get_schema", { kinds: ["frame", "text"], fonts: true });
+    expect(r.kinds.map((k: { kind: string }) => k.kind)).toEqual(["frame", "text"]);
+    expect(Object.keys(r.kinds[0].props)).toContain("padding");
+    expect(r.kinds[0].defaults).toMatchObject({ layout: "none" });
+    expect(r.kinds[0].allowed_children).toContain("text");
+    expect(r.kinds[1].allowed_children).toEqual([]);
+    expect(r.fonts[0]).toMatchObject({ family: "Hanken Grotesk" });
+    expect(r.notes.join(" ")).toMatch(/hug/);
+    expect(tokens(JSON.stringify(r))).toBeLessThan(3000);
+    expect(await codes("klein_get_schema", { kinds: ["frmae"] })).toEqual(["bad-value"]);
+  });
+
+  test("check: issues with hints, and boxes", async () => {
+    const outline = await ok("klein_get_outline", { doc: "overflow.klein", depth: 6 });
+    const frame = outline.nodes.find((n: { kind: string }) => n.kind === "frame");
+    const r = await ok("klein_check", { doc: "overflow.klein", target: frame.id, boxes_for: [frame.id] });
+    expect(r.issues.length).toBeGreaterThan(0);
+    expect(r.issues[0]).toMatchObject({
+      code: "overflow",
+      name: expect.any(String),
+      hint: expect.stringMatching(/fill/),
+    });
+    expect(r.boxes[frame.id]).toMatchObject({ x: 0, y: 0 });
+    expect((await ok("klein_check", { doc, target: "n_home" })).issues).toEqual([]);
+    expect(await codes("klein_check", { doc, target: "doc" })).toEqual(["bad-value"]);
+  });
+
+  test("refusals: unknown document, outside the root, dot-path, not a document, unknown tool, bad arguments", async () => {
+    expect(await codes("klein_get_outline", { doc: "missing.klein" })).toEqual(["not-found"]);
+    writeFileSync(join(outside, "x.klein"), disk());
+    expect(await codes("klein_get_outline", { doc: join(outside, "x.klein") })).toEqual(["outside-root"]);
+    expect(await codes("klein_get_outline", { doc: "../x.klein" })).toEqual(["outside-root"]);
+    symlinkSync(join(outside, "x.klein"), join(root, "link.klein"));
+    expect(await codes("klein_get_outline", { doc: "link.klein" })).toEqual(["outside-root"]);
+    cpSync("fixtures/hello.klein", join(root, ".git/x.klein"));
+    expect(await codes("klein_get_outline", { doc: ".git/x.klein" })).toEqual(["dot-path"]);
+    writeFileSync(join(root, "notes.txt"), disk());
+    expect(await codes("klein_get_outline", { doc: "notes.txt" })).toEqual(["bad-path"]);
+    expect(await codes("klein_nope", {})).toEqual(["bad-value"]);
+    expect(await codes("klein_get_outline", {})).toEqual(["bad-value"]);
+    expect(await codes("klein_get_outline", { doc, extra: 1 })).toEqual(["bad-value"]);
+    expect(await codes("klein_get_outline", { doc, depth: 7 })).toEqual(["bad-value"]);
+  });
+});
+
+describe("write tools", () => {
+  test("create_document, then outline; refusals", async () => {
+    const made = await ok("klein_create_document", { doc: "design/new.klein", name: "New" });
+    expect(made).toEqual({ doc: "design/new.klein", root: "doc", page: "p1", rev: 0 });
+    expect((await ok("klein_get_outline", { doc: "design/new.klein" })).nodes[0]).toMatchObject({
+      name: "New",
+    });
+    expect((await ok("klein_create_document", { doc: "plain.klein" })).rev).toBe(0);
+    expect(disk("plain.klein")).toContain('"name":"plain"');
+    const before = disk();
+    expect(await codes("klein_create_document", { doc })).toEqual(["exists"]);
+    expect(disk()).toBe(before);
+    expect(await codes("klein_create_document", { doc: "run.sh" })).toEqual(["bad-path"]);
+    expect(await codes("klein_create_document", { doc: ".git/hooks/x.klein" })).toEqual(["dot-path"]);
+    expect(await codes("klein_create_document", { doc: "../x.klein" })).toEqual(["outside-root"]);
+    expect(existsSync(join(root, ".git/hooks"))).toBe(false);
+  });
+
+  test("apply: refs, summary, names, saved to disk", async () => {
+    const r = await ok("klein_apply", {
+      doc,
+      label: "Add card",
+      ops: [
+        {
+          op: "create",
+          ref: "$c",
+          kind: "frame",
+          name: "Plan",
+          at: { parent: "n_home" },
+          props: { layout: "column" },
+        },
+        { op: "create", kind: "text", name: "Price", at: { parent: "$c" }, props: { content: "$12" } },
+        { op: "set", id: "n_card", name: "Old card", props: { x: 4, y: 5 } },
+        { op: "move", id: "n_title", at: { parent: "$c" } },
+      ],
+    });
+    expect(r).toMatchObject({
+      rev: 1,
+      applied: true,
+      summary: { created: 2, updated: 1, moved: 1, deleted: 0 },
+      changes_truncated: false,
+      issues: [],
+    });
+    expect(r.refs.$c).toMatch(/^n_/);
+    expect(r.changes).toEqual(
+      [
+        { id: r.refs.$c, name: "Plan", change: "created" },
+        { id: expect.any(String), name: "Price", change: "created", props: undefined },
+        { id: "n_card", name: "Old card", change: "renamed", props: ["x", "y"] },
+        { id: "n_title", name: "Title", change: "moved" },
+      ].map((c) => (c.props === undefined ? { id: c.id, name: c.name, change: c.change } : c)),
+    );
+    expect(disk()).toContain('"name":"Old card"');
+    expect(readdirSync(root).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("apply: a failing batch reports every problem with its op and a hint, and changes nothing", async () => {
+    const before = disk();
+    const r = await callTool(ctx, "klein_apply", {
+      doc,
+      label: "bad",
+      ops: [create("fine"), { op: "set", id: "n_card", props: { nope: 1 } }, { op: "delete", id: "missing" }],
+    });
+    expect("problems" in r && r.problems).toMatchObject([
+      {
+        op_index: 1,
+        code: "unknown-prop",
+        path: "props.nope",
+        hint: expect.stringMatching(/klein_get_schema/),
+      },
+      { op_index: 2, code: "unknown-node", path: "id" },
+    ]);
+    expect(disk()).toBe(before);
+    expect(await codes("klein_apply", { doc, label: "", ops: [create("x")] })).toEqual(["bad-value"]);
+    expect(await codes("klein_apply", { doc, label: "x", ops: [] })).toEqual(["bad-value"]);
+    expect(
+      await codes("klein_apply", { doc, label: "x", ops: Array.from({ length: 501 }, () => create("x")) }),
+    ).toEqual(["bad-value"]);
+    const big = [
+      create("x", { fills: [] }),
+      { op: "set", id: "n_title", props: { content: "x".repeat(260_000) } },
+    ];
+    expect(await codes("klein_apply", { doc, label: "x", ops: big })).toEqual(["too-large"]);
+    expect(disk()).toBe(before);
+  });
+
+  test("apply: dry run, lint issues, key and base_rev", async () => {
+    const before = disk();
+    const wide = [
+      { op: "create", kind: "rect", name: "Too wide", at: { parent: "n_home" }, props: { w: 5000 } },
+    ];
+    const dry = await ok("klein_apply", { doc, label: "dry", ops: wide, dry_run: true });
+    expect(dry).toMatchObject({ applied: false, rev: 0, summary: { created: 1 } });
+    expect(dry.issues).toMatchObject([{ code: "overflow", name: "Too wide", hint: expect.any(String) }]);
+    expect(disk()).toBe(before);
+
+    const first = await ok("klein_apply", { doc, label: "k", ops: [create("Once")], key: "k1" });
+    const again = await ok("klein_apply", { doc, label: "k", ops: [create("Once")], key: "k1" });
+    expect([first.rev, again.rev]).toEqual([1, 1]);
+    expect(disk().match(/"name":"Once"/g)).toHaveLength(1);
+    expect(await codes("klein_apply", { doc, label: "s", ops: [create("x")], base_rev: 0 })).toEqual([
+      "stale-rev",
+    ]);
+    expect((await ok("klein_apply", { doc, label: "s", ops: [create("x")], base_rev: 1 })).rev).toBe(2);
+  });
+
+  test("apply with render returns a still; a bad render target does not undo the edit", async () => {
+    const r = await ok("klein_apply", {
+      doc,
+      label: "r",
+      ops: [create("Box", { w: 40, h: 20 })],
+      render: "n_home",
+      max_px: 211,
+    });
+    const size = sniff(new Uint8Array(Buffer.from(r.image.data, "base64")));
+    expect(r.image.mimeType).toBe("image/png");
+    expect(size).toMatchObject({ ext: "png", h: 211 });
+    const dry = await ok("klein_apply", {
+      doc,
+      label: "r",
+      ops: [
+        {
+          op: "create",
+          ref: "$n",
+          kind: "rect",
+          at: { parent: "n_home" },
+          props: { w: 10, h: 10, fills: [{ kind: "solid", color: "#FF0000" }] },
+        },
+      ],
+      render: "$n",
+      dry_run: true,
+    });
+    expect(sniff(new Uint8Array(Buffer.from(dry.image.data, "base64")))).toMatchObject({ w: 10, h: 10 });
+    const bad = await ok("klein_apply", { doc, label: "r", ops: [create("Kept")], render: "nope" });
+    expect(bad).toMatchObject({ applied: true, render_error: expect.stringMatching(/nope/) });
+    expect(bad.image).toBeUndefined();
+    expect(disk()).toContain('"name":"Kept"');
+  });
+
+  test("history and revert: own steps, a whole revision, exactly one of the two", async () => {
+    await ok("klein_apply", { doc, label: "mine 1", ops: [{ op: "set", id: "n_card", props: { x: 1 } }] });
+    await ok(
+      "klein_apply",
+      { doc, label: "theirs", ops: [{ op: "set", id: "n_card", props: { y: 2 } }] },
+      other,
+    );
+    await ok("klein_apply", {
+      doc,
+      label: "mine 2",
+      ops: [{ op: "set", id: "n_card", props: { x: 3, y: 3 } }],
+    });
+    const h = await ok("klein_get_history", { doc });
+    expect(
+      h.entries.map((e: { label: string; mine: boolean; rev: number }) => [e.rev, e.label, e.mine]),
+    ).toEqual([
+      [3, "mine 2", true],
+      [2, "theirs", false],
+      [1, "mine 1", true],
+    ]);
+    expect(h.entries[1].actor).toEqual({ kind: "agent", name: "b" });
+    expect(Number.isNaN(Date.parse(h.entries[0].at))).toBe(false);
+
+    const undone = await ok("klein_revert", { doc, steps: 5 });
+    expect(undone.reverted).toEqual([
+      { rev: 4, label: "Undo: mine 2" },
+      { rev: 5, label: "Undo: mine 1" },
+    ]);
+    const props = async () => (await ok("klein_get_nodes", { doc, ids: ["n_card"] })).nodes[0].props;
+    expect(await props()).toMatchObject({ y: 2 }); // the other agent's work stands
+    expect(await props()).not.toHaveProperty("x");
+
+    await ok(
+      "klein_apply",
+      { doc, label: "theirs 2", ops: [{ op: "set", id: "n_card", props: { x: 9 } }] },
+      other,
+    );
+    const skipped = await ok("klein_revert", { doc, steps: 1 }); // redo is not offered; nothing of ours is left
+    expect(skipped.reverted).toEqual([]);
+
+    const back = await ok("klein_revert", { doc, to_rev: 1 });
+    expect(back.reverted).toEqual([{ rev: 7, label: "Restore revision 1" }]);
+    expect(await props()).toEqual({ x: 1 });
+    expect(disk()).toContain('"x":1');
+    expect(await codes("klein_revert", { doc, to_rev: 99 })).toEqual(["stale-rev"]);
+    expect(await codes("klein_revert", { doc })).toEqual(["bad-value"]);
+    expect(await codes("klein_revert", { doc, steps: 1, to_rev: 1 })).toEqual(["bad-value"]);
+  });
+
+  test("revert reports what it left alone, with names", async () => {
+    await ok("klein_apply", { doc, label: "mine", ops: [{ op: "set", id: "n_card", props: { x: 1 } }] });
+    await ok(
+      "klein_apply",
+      { doc, label: "theirs", ops: [{ op: "set", id: "n_card", props: { x: 2 } }] },
+      other,
+    );
+    const r = await ok("klein_revert", { doc, steps: 1 });
+    expect(r.skipped).toEqual([
+      { id: "n_card", name: "Card", prop: "x", reason: "it has been changed since" },
+    ]);
+  });
+
+  test("render_image: size cap, save_as inside klein-out only, svg as an export", async () => {
+    const r = await ok("klein_render_image", { doc, target: "n_home", max_px: 100 });
+    expect(sniff(new Uint8Array(Buffer.from(r.image.data, "base64")))).toMatchObject({ h: 100 });
+    expect(r).toMatchObject({ height: 100, rev: 0 });
+    const twice = await ok("klein_render_image", { doc, target: "n_home", scale: 2, max_px: 2048 });
+    expect([twice.width, twice.height]).toEqual([780, 1688]);
+    const saved = await ok("klein_render_image", { doc, target: "n_home", save_as: "a.png" });
+    expect(saved.path).toBe("klein-out/a.png");
+    expect(sniff(new Uint8Array(readFileSync(join(root, "klein-out/a.png"))))).toMatchObject({
+      w: 390,
+      h: 844,
+    });
+    const svg = await ok("klein_render_image", { doc, target: "n_home", format: "svg", save_as: "a.svg" });
+    expect(svg).toMatchObject({ width: 390, height: 844, path: "klein-out/a.svg" });
+    expect(svg.image).toBeUndefined();
+    expect(readFileSync(join(root, "klein-out/a.svg"), "utf8")).toMatch(/^<svg/);
+    for (const save_as of ["../a.png", "a.sh", ".a.png", "sub/a.png", "a.svg"])
+      expect(await codes("klein_render_image", { doc, target: "n_home", save_as })).toEqual(["bad-path"]);
+    expect(await codes("klein_render_image", { doc, target: "n_home", format: "svg" })).toEqual([
+      "bad-value",
+    ]);
+    expect(await codes("klein_render_image", { doc, target: "nope" })).toEqual(["unknown-node"]);
+    expect(await codes("klein_render_image", { doc, target: "n_home", max_px: 4096 })).toEqual(["bad-value"]);
+    expect(readdirSync(root).sort()).toEqual([".git", "hello.klein", "klein-out", "overflow.klein"]);
+    rmSync(join(root, "klein-out"), { recursive: true });
+    symlinkSync(outside, join(root, "klein-out"));
+    expect(await codes("klein_render_image", { doc, target: "n_home", save_as: "a.png" })).toEqual([
+      "outside-root",
+    ]);
+    expect(existsSync(join(outside, "a.png"))).toBe(false);
+  });
+
+  test("import_asset: real images only, from inside the root, into a real assets folder", async () => {
+    cpSync("fixtures/stills/photo.klein.assets", join(root, "pics"), { recursive: true });
+    const png = readdirSync(join(root, "pics"))[0] as string;
+    const r = await ok("klein_import_asset", { doc, path: `pics/${png}` });
+    expect(r).toMatchObject({ hash: png.replace(".png", ""), kind: "image" });
+    expect(r.width).toBeGreaterThan(0);
+    expect(readdirSync(join(root, "hello.klein.assets"))).toEqual([png]);
+    const use = [{ op: "create", kind: "image", at: { parent: "n_home" }, props: { asset: r.hash } }];
+    expect((await ok("klein_apply", { doc, label: "use", ops: use })).issues).toEqual([]);
+
+    writeFileSync(join(root, "fake.png"), "#!/bin/sh\necho not an image\n");
+    expect(await codes("klein_import_asset", { doc, path: "fake.png" })).toEqual(["bad-asset"]);
+    expect(await codes("klein_import_asset", { doc, path: "pics" })).toEqual(["bad-asset"]);
+    expect(await codes("klein_import_asset", { doc, path: "missing.png" })).toEqual(["not-found"]);
+    cpSync(join(root, "pics", png), join(outside, "real.png"));
+    expect(await codes("klein_import_asset", { doc, path: join(outside, "real.png") })).toEqual([
+      "outside-root",
+    ]);
+    symlinkSync(join(outside, "real.png"), join(root, "link.png"));
+    expect(await codes("klein_import_asset", { doc, path: "link.png" })).toEqual(["outside-root"]);
+    expect(readdirSync(join(root, "hello.klein.assets"))).toEqual([png]);
+
+    symlinkSync(outside, join(root, "overflow.klein.assets"));
+    expect(await codes("klein_import_asset", { doc: "overflow.klein", path: `pics/${png}` })).toEqual([
+      "outside-root",
+    ]);
+    expect(readdirSync(outside).sort()).toEqual(["journal", "real.png"]);
+  });
+});
