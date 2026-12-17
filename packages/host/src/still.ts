@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type Doc, type Env, evaluate, type Id, type LintIssue, lint } from "@klein/core";
-import { createRenderer, FONT_FILES, fontUrl, type Renderer, toSvg } from "@klein/render";
+import { createRenderer, FONT_FILES, fontUrl, type Renderer, SHEET, toSvg } from "@klein/render";
 import CanvasKitInit from "canvaskit-wasm";
 import { type AssetStore, assetStore } from "./assets.ts";
 
 export const MAX_STILL_SIDE = 16384;
+export const MAX_FILMSTRIP_FRAMES = 24;
 
 // CanvasKit and the fonts load once per process. The package is CommonJS: its `default` is the function.
 let loaded: ReturnType<typeof load> | undefined;
@@ -44,11 +45,11 @@ async function open(assetsDir: string) {
 export async function renderStill(
   doc: Doc,
   target: Id,
-  opts: { assetsDir: string; format: "png" | "svg"; scale?: number; maxSide?: number },
+  opts: { assetsDir: string; format: "png" | "svg"; scale?: number; maxSide?: number; t?: number },
 ): Promise<Uint8Array | string> {
   if (!((opts.scale ?? 1) > 0)) throw new Error("scale must be more than 0");
   const { renderer, env, read } = await open(opts.assetsDir);
-  const scene = evaluate(doc, target, 0, env);
+  const scene = evaluate(doc, target, opts.t ?? 0, env);
   // `maxSide` lowers the scale until the long edge fits
   const long = Math.max(scene.size.w, scene.size.h);
   const scale = Math.min(opts.scale ?? 1, long > 0 ? (opts.maxSide ?? Infinity) / long : Infinity);
@@ -65,4 +66,41 @@ export const stillEnv = async (assetsDir: string): Promise<Env> => (await open(a
 /** Lint for a page or a design node, with real text measurement and the assets beside the file. */
 export async function check(doc: Doc, target: Id, assetsDir: string): Promise<readonly LintIssue[]> {
   return lint(doc, target, (await open(assetsDir)).env);
+}
+
+/**
+ * Several stills of a scene on one PNG, in a grid, the time under each: what an agent looks at to see motion.
+ * `maxSide` bounds the sheet's long edge; frames are never drawn larger than the scene.
+ */
+export async function renderFilmstrip(
+  doc: Doc,
+  scene: Id,
+  opts: { assetsDir: string; times: readonly number[]; columns?: number; maxSide?: number },
+): Promise<Uint8Array> {
+  if (doc.nodes.get(scene)?.kind !== "scene") throw new Error(`"${scene}" is not a scene`);
+  const n = opts.times.length;
+  if (n < 1) throw new Error("a filmstrip needs at least one frame");
+  if (n > MAX_FILMSTRIP_FRAMES) throw new Error(`a filmstrip has at most ${MAX_FILMSTRIP_FRAMES} frames`);
+  const { renderer, env } = await open(opts.assetsDir);
+  const frames = opts.times.map((t) => evaluate(doc, scene, t, env));
+  const { w, h } = (frames[0] as (typeof frames)[number]).size;
+  const cols = Math.min(Math.max(1, Math.floor(opts.columns ?? 4)), n);
+  const rows = Math.ceil(n / cols);
+  // what the sheet adds around the frames does not scale; the frames take what is left of `maxSide`
+  const max = Math.min(opts.maxSide ?? 1600, MAX_STILL_SIDE);
+  const across = (max - 2 * SHEET.pad - (cols - 1) * SHEET.gap) / (cols * w);
+  const down = (max - 2 * SHEET.pad - (rows - 1) * SHEET.gap - rows * SHEET.label) / (rows * h);
+  const scale = Math.min(1, across, down);
+  if (!(Math.floor(w * scale) >= 8 && Math.floor(h * scale) >= 8))
+    throw new Error(
+      "the frames would be too small to see: ask for fewer frames, more columns or a larger max_px",
+    );
+  // floor, so rounding a frame up never pushes the sheet past `maxSide`
+  const fit = Math.min(Math.floor(w * scale) / w, Math.floor(h * scale) / h);
+  return renderer.toSheet(
+    frames,
+    opts.times.map((t) => `${t.toFixed(2)} s`),
+    cols,
+    fit,
+  );
 }

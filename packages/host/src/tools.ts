@@ -27,7 +27,7 @@ import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import type { Approval, EditorState, Verdict } from "./editor.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
-import { renderStill, stillEnv } from "./still.ts";
+import { MAX_FILMSTRIP_FRAMES, renderFilmstrip, renderStill, stillEnv } from "./still.ts";
 import type { OpenDoc, Workspace } from "./workspace.ts";
 
 /** Who is calling and what they may touch. One per connection. */
@@ -238,13 +238,19 @@ const issuesOut = (doc: Doc, issues: readonly LintIssue[]) =>
     hint: LINT_HINTS[i.code] ?? "",
   }));
 
-async function still(doc: Doc, target: Id, o: OpenDoc, opts: { scale?: number; max_px?: number }) {
+async function still(
+  doc: Doc,
+  target: Id,
+  o: OpenDoc,
+  opts: { scale?: number; max_px?: number; t?: number },
+) {
   try {
     const bytes = await renderStill(doc, target, {
       assetsDir: o.assetsDir,
       format: "png",
       scale: opts.scale ?? 1,
       maxSide: opts.max_px ?? 1024,
+      ...(opts.t === undefined ? {} : { t: opts.t }),
     });
     const size = sniff(bytes as Uint8Array);
     return { bytes: bytes as Uint8Array, width: size?.w ?? 0, height: size?.h ?? 0 };
@@ -305,6 +311,23 @@ const NOTES = [
   "A screen is a frame placed directly on a page. Build it from nested auto-layout frames rather than absolute positions.",
   "Setting a property to null resets it to its default.",
 ];
+
+const MOTION_NOTES = [
+  "A scene is a child of the document with w, h, duration (seconds), fps and background. It holds layers, as a page does, and blocks.",
+  "A block animates one property of one layer of its scene: { target, prop, from?, to, t0, t1, ease }, times in seconds. Without from it starts from the value the property has at t0. After t1 the value stays at to. A block that starts later on the same property takes over at its t0; blocks never blend.",
+  'ease is "linear", { cubic: [x1, y1, x2, y2] } or { spring: { bounce } } with bounce 0 (no overshoot) to 0.8.',
+  "Numbers, colours and paint lists of the same shape are interpolated; anything else switches at t0.",
+  "In an auto-layout frame a child's x and y are ignored at rest, and a block on them moves the child by its value minus the rest value: from 24 to 0 on y slides it up into place.",
+  "An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger: the same for each item, each starting 0.06 s after the one before, all in one klein_apply.",
+  "Look at motion with klein_render_filmstrip; klein_render_image takes t.",
+];
+
+/** A node that is a scene, or a refusal that says what it is. */
+function sceneIn(doc: Doc, id: string): Node {
+  const node = nodeIn(doc, id, "scene");
+  if (node.kind !== "scene") throw new Refused("bad-value", `"${id}" is a ${node.kind}, not a scene`);
+  return node;
+}
 
 export const TOOLS: Record<string, Tool> = {
   klein_list_documents: {
@@ -579,7 +602,7 @@ export const TOOLS: Record<string, Tool> = {
         .array(z.string())
         .max(12)
         .describe(
-          'e.g. ["frame", "text"]; kinds: document, page, frame, rect, ellipse, line, path, image, text, group',
+          'e.g. ["frame", "text"]; kinds: document, page, frame, rect, ellipse, line, path, image, text, group, scene, block',
         ),
       fonts: z.boolean().optional(),
     },
@@ -621,7 +644,12 @@ export const TOOLS: Record<string, Tool> = {
         allowed_children: CHILD_KINDS[k as Kind],
       }));
       return {
-        structured: { kinds, defs: all.$defs ?? {}, notes: NOTES, ...(args.fonts ? { fonts: FONTS } : {}) },
+        structured: {
+          kinds,
+          defs: all.$defs ?? {},
+          notes: args.kinds.some((k) => k === "scene" || k === "block") ? [...NOTES, ...MOTION_NOTES] : NOTES,
+          ...(args.fonts ? { fonts: FONTS } : {}),
+        },
       };
     },
   },
@@ -636,7 +664,7 @@ Ops:
 {"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}} (duplicates the subtree)
 {"op":"delete","id":"<id>"}
 "at" places a node last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node created earlier in the same call. Property names and values are in klein_get_schema.
-The result lists lint issues (overflow, clipped text, overlap) in what was touched: fix them. Deletes apply at once and klein_revert undoes them, except deleting a page: with the document open in the editor the person is asked first, and the call fails with approval-denied or approval-pending (nothing applied) unless they allow it. ${DATA}`,
+The result lists lint issues (overflow, clipped text, overlap) in what was touched: fix them. Deletes apply at once and klein_revert undoes them, except deleting a page or a scene: with the document open in the editor the person is asked first, and the call fails with approval-denied or approval-pending (nothing applied) unless they allow it. ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -703,11 +731,16 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
               if (n.parent === page) return true;
             return false;
           }).length;
+        const blocksIn = (scene: Id) =>
+          gone.filter((c) => now.nodes.get(c.id)?.kind === "block" && now.nodes.get(c.id)?.parent === scene)
+            .length;
         const lines = gone.flatMap((c) => {
           const node = now.nodes.get(c.id);
           const n = inside(c.id);
-          return node?.kind === "page"
-            ? [`Delete page ${cut(node.name, 60)} (${n ? plural(n, "layer") : "empty"})`]
+          // a scene's blocks are how it moves, not layers the person would miss by name
+          const layers = node?.kind === "scene" ? n - blocksIn(c.id) : n;
+          return node?.kind === "page" || node?.kind === "scene"
+            ? [`Delete ${node.kind} ${cut(node.name, 60)} (${layers ? plural(layers, "layer") : "empty"})`]
             : [];
         });
         if (!lines.length) return null;
@@ -857,15 +890,22 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
 
   klein_render_image: {
     title: "Render image",
-    description: `A still of a page or a node, to look at (PNG) or to export. save_as writes it to klein-out/ in the workspace. ${DATA}`,
+    description: `A still of a page, a scene or a node, to look at (PNG) or to export. save_as writes it to klein-out/ in the workspace. ${DATA}`,
     input: {
       doc,
-      target: z.string().describe("Page or node id"),
+      target: z.string().describe("Page, scene or node id"),
+      t: z.number().min(0).optional().describe("Seconds; a scene or a node in one. Default 0"),
       format: z.enum(["png", "svg"]).optional().describe("Default png; svg needs save_as"),
       ...stillIn,
       save_as: z.string().optional().describe("File name in klein-out/, e.g. settings.png"),
     },
-    output: { width: z.number(), height: z.number(), rev: z.number(), path: z.string().optional() },
+    output: {
+      width: z.number(),
+      height: z.number(),
+      rev: z.number(),
+      t: z.number().optional(),
+      path: z.string().optional(),
+    },
     annotations: ADD,
     async run(
       ctx,
@@ -876,11 +916,17 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
         scale?: number;
         max_px?: number;
         save_as?: string;
+        t?: number;
       },
     ) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
       const target = nodeIn(d, args.target, "target").id;
+      if (args.t !== undefined) {
+        let n: Node | undefined = d.nodes.get(target);
+        while (n && n.kind !== "scene") n = n.parent ? d.nodes.get(n.parent) : undefined;
+        if (!n) throw new Refused("bad-value", "t is for a scene or a node inside one; a page has no time");
+      }
       const format = args.format ?? "png";
       if (args.save_as !== undefined && !args.save_as.endsWith(`.${format}`))
         throw new Refused("bad-path", `save_as must end in .${format}`);
@@ -891,7 +937,11 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
           throw new Refused("bad-value", "svg is an export: give save_as, or use png to look at the design");
         let svg: string;
         try {
-          svg = (await renderStill(d, target, { assetsDir: o.assetsDir, format: "svg" })) as string;
+          svg = (await renderStill(d, target, {
+            assetsDir: o.assetsDir,
+            format: "svg",
+            ...(args.t === undefined ? {} : { t: args.t }),
+          })) as string;
         } catch (e) {
           throw new Refused("bad-value", (e as Error).message);
         }
@@ -902,6 +952,7 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
             width: Number(size?.[1] ?? 0),
             height: Number(size?.[2] ?? 0),
             rev: o.session.rev,
+            ...(args.t === undefined ? {} : { t: args.t }),
             ...saved,
           },
         };
@@ -909,8 +960,77 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
       const picture = await still(d, target, o, args);
       if (file) writeFileSync(file, picture.bytes);
       return {
-        structured: { width: picture.width, height: picture.height, rev: o.session.rev, ...saved },
+        structured: {
+          width: picture.width,
+          height: picture.height,
+          rev: o.session.rev,
+          ...(args.t === undefined ? {} : { t: args.t }),
+          ...saved,
+        },
         image: image(picture.bytes),
+      };
+    },
+  },
+
+  klein_render_filmstrip: {
+    title: "Render filmstrip",
+    description: `One image of a scene at several times, in a grid, the time under each frame: how to look at motion. Frames run from the start to the end unless times is given. ${DATA}`,
+    input: {
+      doc,
+      scene: z.string().describe("Scene id"),
+      frames: z.number().int().min(2).max(MAX_FILMSTRIP_FRAMES).optional().describe("Default 8"),
+      times: z
+        .array(z.number())
+        .min(1)
+        .max(MAX_FILMSTRIP_FRAMES)
+        .optional()
+        .describe("Seconds, in place of frames"),
+      columns: z.number().int().min(1).max(12).optional().describe("Default 4"),
+      max_px: z.number().int().min(64).max(2048).optional().describe("Longest edge; default 1600"),
+    },
+    output: {
+      times: z.array(z.number()),
+      duration: z.number(),
+      fps: z.number(),
+      rev: z.number(),
+      width: z.number(),
+      height: z.number(),
+    },
+    annotations: READ,
+    async run(
+      ctx,
+      args: {
+        doc: string;
+        scene: string;
+        frames?: number;
+        times?: number[];
+        columns?: number;
+        max_px?: number;
+      },
+    ) {
+      const o = openDoc(ctx, args.doc);
+      const d = o.session.doc;
+      const scene = sceneIn(d, args.scene);
+      const { duration, fps } = { ...DEFAULTS.scene, ...scene.props } as { duration: number; fps: number };
+      const n = args.frames ?? 8;
+      const times = (args.times ?? Array.from({ length: n }, (_, i) => (i * duration) / (n - 1))).map(
+        (t) => Math.round(Math.min(duration, Math.max(0, t)) * 1000) / 1000,
+      );
+      let bytes: Uint8Array;
+      try {
+        bytes = await renderFilmstrip(d, scene.id, {
+          assetsDir: o.assetsDir,
+          times,
+          ...(args.columns ? { columns: args.columns } : {}),
+          ...(args.max_px ? { maxSide: args.max_px } : {}),
+        });
+      } catch (e) {
+        throw new Refused("bad-value", (e as Error).message);
+      }
+      const size = sniff(bytes);
+      return {
+        structured: { times, duration, fps, rev: o.session.rev, width: size?.w ?? 0, height: size?.h ?? 0 },
+        image: image(bytes),
       };
     },
   },

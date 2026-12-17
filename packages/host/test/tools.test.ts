@@ -697,6 +697,21 @@ describe("destructive transactions wait for the person", () => {
     expect(pages()).toBe(1);
   });
 
+  test("deleting a scene asks, as deleting a page does", async () => {
+    const made = await ok("klein_apply", {
+      doc,
+      label: "scene",
+      ops: [
+        { op: "create", ref: "$s", kind: "scene", name: "Launch", at: { parent: "doc" } },
+        { op: "create", kind: "rect", at: { parent: "$s" } },
+      ],
+    });
+    const { as, asked } = withPerson("denied");
+    const ops = [{ op: "delete", id: made.refs.$s }];
+    expect(await codes("klein_apply", { doc, label: "Tidy up", ops }, as)).toEqual(["approval-denied"]);
+    expect(asked[0]?.lines).toEqual(["Delete scene Launch (1 layer)"]);
+  });
+
   test("returning the whole document to a revision asks too", async () => {
     await ok("klein_apply", { doc, label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 5 } }] });
     const { as, asked } = withPerson("denied");
@@ -707,5 +722,91 @@ describe("destructive transactions wait for the person", () => {
     expect(disk()).toContain('"x":5');
     await ok("klein_revert", { doc, steps: 1 }, as); // undoing your own work is not destructive
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe("motion", () => {
+  const scene = async () =>
+    (
+      await ok("klein_apply", {
+        doc,
+        label: "A box crosses the scene",
+        ops: [
+          {
+            op: "create",
+            ref: "$s",
+            kind: "scene",
+            name: "Launch",
+            at: { parent: "doc" },
+            props: { w: 320, h: 180, duration: 2, fps: 30 },
+          },
+          {
+            op: "create",
+            ref: "$box",
+            kind: "rect",
+            at: { parent: "$s" },
+            props: { w: 40, h: 40, fills: [{ kind: "solid", color: "#C9A227" }] },
+          },
+          {
+            op: "create",
+            kind: "block",
+            at: { parent: "$s" },
+            props: { target: "$box", prop: "x", from: 0, to: 280, t0: 0, t1: 2 },
+          },
+        ],
+      })
+    ).refs.$s as string;
+  const bytes = (r: { image?: { data: string } }) => r.image?.data ?? "";
+
+  test("render_filmstrip: eight frames from start to end by default, on one image", async () => {
+    const id = await scene();
+    const r = await ok("klein_render_filmstrip", { doc, scene: id });
+    expect(r.times).toHaveLength(8);
+    expect([r.times[0], r.times[7]]).toEqual([0, 2]);
+    expect(r).toMatchObject({ duration: 2, fps: 30, rev: 1 });
+    expect(sniff(new Uint8Array(Buffer.from(bytes(r), "base64")))).toMatchObject({ w: r.width, h: r.height });
+    expect(Math.max(r.width, r.height)).toBeLessThanOrEqual(1600);
+    expect(tokens(JSON.stringify({ ...r, image: undefined }))).toBeLessThan(200);
+  });
+
+  test("render_filmstrip: chosen times are kept inside the scene; frames, columns and size are limited", async () => {
+    const id = await scene();
+    const r = await ok("klein_render_filmstrip", {
+      doc,
+      scene: id,
+      times: [0.5, 99, -1],
+      columns: 1,
+      max_px: 600,
+    });
+    expect(r.times).toEqual([0.5, 2, 0]);
+    expect(r.height).toBeGreaterThan(r.width); // one column
+    expect(Math.max(r.width, r.height)).toBeLessThanOrEqual(600);
+    expect((await ok("klein_render_filmstrip", { doc, scene: id, frames: 24 })).times).toHaveLength(24);
+    const bad = (args: Record<string, unknown>) =>
+      codes("klein_render_filmstrip", { doc, scene: id, ...args });
+    expect(await bad({ frames: 25 })).toEqual(["bad-value"]);
+    expect(await bad({ times: Array.from({ length: 25 }, () => 0) })).toEqual(["bad-value"]);
+    expect(await bad({ times: [] })).toEqual(["bad-value"]);
+    expect(await bad({ max_px: 4096 })).toEqual(["bad-value"]);
+    expect(await bad({ columns: 0 })).toEqual(["bad-value"]);
+    expect(await bad({ scene: "p1" })).toEqual(["bad-value"]);
+    expect(await bad({ scene: "nope" })).toEqual(["unknown-node"]);
+    expect(await bad({ save_as: "a.png" })).toEqual(["bad-value"]); // it writes nothing
+  });
+
+  test("render_image takes t for a scene: the same t the same picture, another t another", async () => {
+    const id = await scene();
+    const at = async (t: number) => bytes(await ok("klein_render_image", { doc, target: id, t }));
+    expect(await at(0.5)).toBe(await at(0.5));
+    expect(await at(0.5)).not.toBe(await at(1.5));
+    expect((await ok("klein_render_image", { doc, target: id, t: 1 })).t).toBe(1);
+    expect(await codes("klein_render_image", { doc, target: "n_home", t: 1 })).toEqual(["bad-value"]);
+    expect(await codes("klein_render_image", { doc, target: id, t: -1 })).toEqual(["bad-value"]);
+  });
+
+  test("get_schema explains scenes and blocks", async () => {
+    const r = await ok("klein_get_schema", { kinds: ["block", "scene"] });
+    expect(JSON.stringify(r)).toMatch(/spring/);
+    expect(JSON.stringify(r)).toMatch(/duration/);
   });
 });

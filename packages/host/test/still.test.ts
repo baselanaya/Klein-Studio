@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Doc, Id, Kind, Node } from "@klein/core";
-import { assetStore, check, renderStill } from "../src/index.ts";
+import { assetStore, check, MAX_FILMSTRIP_FRAMES, renderFilmstrip, renderStill } from "../src/index.ts";
 
 type T = [kind: Kind, id: string, props?: Record<string, unknown>, children?: T[]];
 /** A document with one page `p1` holding the given trees. */
@@ -70,4 +70,56 @@ test("check lints with real text measurement", async () => {
     [["text", "t", { content: "This line is far too long for its frame" }]],
   ]);
   expect((await check(doc, "f" as Id, assetsDir)).map((i) => [i.id, i.code])).toEqual([["t", "overflow"]]);
+});
+
+describe("scenes", () => {
+  const scene: Doc = (() => {
+    const doc = docOf();
+    const nodes = new Map(doc.nodes);
+    const add = (kind: Kind, id: string, parent: string, props: Record<string, unknown>) =>
+      nodes.set(id as Id, { id: id as Id, kind, name: id, parent: parent as Id, order: id, props });
+    add("scene", "s1", "doc", { w: 200, h: 100, duration: 2, background: "#202020" });
+    add("rect", "box", "s1", { w: 40, h: 40, y: 30, fills: red });
+    add("block", "z1", "s1", { target: "box", prop: "x", from: 0, to: 160, t0: 0, t1: 2, ease: "linear" });
+    return { ...doc, nodes };
+  })();
+  const at = async (t: number) =>
+    Buffer.from((await renderStill(scene, "s1" as Id, { assetsDir, format: "png", t })) as Uint8Array);
+
+  test("a still of a scene is the scene's size and shows it at t: the same t the same bytes, another t others", async () => {
+    expect(size(await at(0))).toEqual([200, 100]);
+    expect((await at(0.5)).equals(await at(0.5))).toBe(true);
+    expect((await at(0.5)).equals(await at(1.5))).toBe(false);
+    await at(1.9);
+    expect((await at(0.5)).equals(await at(0.5))).toBe(true); // whatever was drawn in between
+  });
+
+  test("a filmstrip is one sheet: frames in a grid, each with its time under it", async () => {
+    const sheet = (times: number[], columns?: number, maxSide?: number) =>
+      renderFilmstrip(scene, "s1" as Id, {
+        assetsDir,
+        times,
+        ...(columns ? { columns } : {}),
+        ...(maxSide ? { maxSide } : {}),
+      });
+    const [w, h] = size(await sheet([0, 1, 2, 2])) as [number, number];
+    const [w2, h2] = size(await sheet([0, 1, 2, 2], 2)) as [number, number];
+    expect(w).toBeGreaterThan(4 * 200); // four across, with gutters
+    expect(h).toBeGreaterThan(100);
+    expect(h).toBeLessThan(200);
+    expect(w2).toBeLessThan(w);
+    expect(h2).toBeGreaterThan(2 * 100); // two rows
+    expect(Buffer.from(await sheet([0, 1])).equals(Buffer.from(await sheet([0, 1])))).toBe(true);
+    expect(Buffer.from(await sheet([0, 1])).equals(Buffer.from(await sheet([0, 0])))).toBe(false);
+    const small = size(await sheet([0, 1, 2, 2], 4, 400));
+    expect(Math.max(...(small as number[]))).toBeLessThanOrEqual(400);
+  });
+
+  test("a filmstrip has at most 24 frames and needs a scene", async () => {
+    const strip = (id: string, n: number) =>
+      renderFilmstrip(scene, id as Id, { assetsDir, times: Array.from({ length: n }, () => 0) });
+    await expect(strip("s1", MAX_FILMSTRIP_FRAMES + 1)).rejects.toThrow(/at most 24/);
+    await expect(strip("s1", 0)).rejects.toThrow(/at least one/);
+    await expect(strip("p1", 2)).rejects.toThrow(/not a scene/);
+  });
 });

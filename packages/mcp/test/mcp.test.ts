@@ -96,11 +96,12 @@ const NAMES = [
   "klein_import_asset",
   "klein_list_documents",
   "klein_open_in_editor",
+  "klein_render_filmstrip",
   "klein_render_image",
   "klein_revert",
 ];
 
-test("tools/list: fourteen tools, described, annotated, and under the definition budget", async () => {
+test("tools/list: fifteen tools, described, annotated, and under the definition budget", async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(NAMES);
@@ -114,7 +115,8 @@ test("tools/list: fourteen tools, described, annotated, and under the definition
   };
   const reads = NAMES.filter((n) => /_(get|find|list|check)/.test(n));
   expect(reads).toHaveLength(8);
-  for (const name of reads) expect(hints(name), name).toEqual([true, false, true]);
+  for (const name of [...reads, "klein_render_filmstrip"])
+    expect(hints(name), name).toEqual([true, false, true]);
   for (const name of [
     "klein_render_image",
     "klein_create_document",

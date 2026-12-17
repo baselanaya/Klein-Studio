@@ -7,7 +7,14 @@ export { startEditorServer } from "./editor.ts";
 export type { Conn, Handler } from "./rpc.ts";
 export { checkRoot, exportPath, Refused, resolveInside } from "./sandbox.ts";
 export { saveFile } from "./save.ts";
-export { check, MAX_STILL_SIDE, renderStill, stillEnv } from "./still.ts";
+export {
+  check,
+  MAX_FILMSTRIP_FRAMES,
+  MAX_STILL_SIDE,
+  renderFilmstrip,
+  renderStill,
+  stillEnv,
+} from "./still.ts";
 export type { Ctx, Tool, ToolProblem, ToolResult } from "./tools.ts";
 export { callTool, TOKEN_CAP, TOOLS, tokens } from "./tools.ts";
 export type { OpenDoc, WatchEvent, Workspace } from "./workspace.ts";

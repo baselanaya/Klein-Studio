@@ -27,6 +27,16 @@ export interface Renderer {
   readonly text: TextMeasurer;
   /** Paints a scene on a CPU surface. Throws if the scene has no area. */
   toPng(scene: ResolvedScene, scale: number): Uint8Array;
+  /**
+   * Several scenes of one size on one image: a grid `columns` wide, each frame at `scale` with its label under
+   * it. For looking at motion: a contact sheet, not an export.
+   */
+  toSheet(
+    frames: readonly ResolvedScene[],
+    labels: readonly string[],
+    columns: number,
+    scale: number,
+  ): Uint8Array;
   /** Paints layers on a canvas the caller owns (any surface, any transform already on it). */
   draw(canvas: Canvas, layers: readonly ResolvedLayer[]): void;
   /** The layers as one picture to replay with `canvas.drawPicture`. `bounds` is what it may cover. The caller deletes it. */
@@ -36,6 +46,9 @@ export interface Renderer {
   /** A text layer's words laid out at the layer's width, for an editor's caret and selection. The caller deletes it. */
   paragraph(run: TextRun, width: number): Paragraph;
 }
+
+/** A contact sheet's own measures, in pixels: the edge, the gutter and the band a label sits in. */
+export const SHEET = { pad: 12, gap: 12, label: 22 } as const;
 
 type Deletable = { delete(): void };
 const m3 = (m: Mat2D) => [m[0], m[2], m[4], m[1], m[3], m[5], 0, 0, 1];
@@ -305,6 +318,59 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     }
   }
 
+  function toSheet(
+    frames: readonly ResolvedScene[],
+    labels: readonly string[],
+    columns: number,
+    scale: number,
+  ): Uint8Array {
+    const first = frames[0];
+    if (!first) throw new Error("nothing to draw: no frames");
+    const w = Math.ceil(first.size.w * scale);
+    const h = Math.ceil(first.size.h * scale);
+    const cols = Math.min(columns, frames.length);
+    const rows = Math.ceil(frames.length / cols);
+    const { pad, gap, label: band } = SHEET;
+    const width = 2 * pad + cols * w + (cols - 1) * gap;
+    const height = 2 * pad + rows * (h + band) + (rows - 1) * gap;
+    if (!(w > 0 && h > 0)) throw new Error("nothing to draw: the scene has no area");
+    const surface = ck.MakeSurface(width, height);
+    if (!surface) throw new Error(`cannot make a ${width} x ${height} surface`);
+    try {
+      const canvas = surface.getCanvas();
+      canvas.clear(color("#E7E8EAFF"));
+      frames.forEach((frame, i) => {
+        const x = pad + (i % cols) * (w + gap);
+        const y = pad + Math.floor(i / cols) * (h + band + gap);
+        canvas.save();
+        canvas.clipRect(ck.XYWHRect(x, y, w, h), ck.ClipOp.Intersect, false);
+        canvas.drawColor(color(frame.background));
+        canvas.translate(x, y);
+        canvas.scale(scale, scale);
+        draw(canvas, frame.layers);
+        canvas.restore();
+        const run = {
+          content: labels[i] ?? "",
+          font: "Commit Mono",
+          size: 11,
+          weight: 400,
+          align: "left" as const,
+          lineHeight: 1.3,
+        };
+        const text = label(run, "#14161A");
+        canvas.drawParagraph(text, x, y + h + 4);
+        text.delete();
+      });
+      const image = surface.makeImageSnapshot();
+      const png = image.encodeToBytes();
+      image.delete();
+      if (!png) throw new Error("PNG encoding failed");
+      return png.slice();
+    } finally {
+      surface.delete();
+    }
+  }
+
   function record(layers: readonly ResolvedLayer[], bounds: Rect): SkPicture {
     const recorder = new ck.PictureRecorder();
     // `true`: Skia indexes the draws by their bounds, so replaying a clipped picture skips what is outside
@@ -322,5 +388,5 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return p;
   }
 
-  return { text, toPng, draw, record, label, paragraph: (run, width) => paragraph(run, width) };
+  return { text, toPng, toSheet, draw, record, label, paragraph: (run, width) => paragraph(run, width) };
 }
