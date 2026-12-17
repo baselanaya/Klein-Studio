@@ -91,8 +91,8 @@ test("the remaining static kinds have their own props and no one else's", () => 
   expect(codes("group", { w: 10 })).toEqual([["w", "unknown-prop"]]);
   expect(codes("text", { font: "Commit Mono", align: "center", lineHeight: 1.5 })).toEqual([]);
   expect(codes("text", { strokes: [] })).toEqual([["strokes", "unknown-prop"]]);
-  expect(codes("frame", { mainAlign: "space-between", crossAlign: "stretch" })).toEqual([]);
-  expect(codes("frame", { mainAlign: "stretch" })).toEqual([["mainAlign", "bad-value"]]);
+  expect(codes("frame", { mainAlign: "space-between", crossAlign: "end" })).toEqual([]);
+  expect(codes("frame", { crossAlign: "stretch" })).toEqual([["crossAlign", "bad-value"]]);
 });
 
 test("paints: gradients, image fills, shadows and blur", () => {

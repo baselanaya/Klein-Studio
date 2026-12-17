@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Id, Kind, TempRef } from "./types.ts";
+import type { Id, Kind, Node, TempRef } from "./types.ts";
 
 const size = z.union([z.number().min(0), z.literal("hug"), z.literal("fill")]);
 const color = z.string().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, "expected #RRGGBB or #RRGGBBAA");
@@ -44,7 +44,7 @@ const shapeDefaults = {
 const black: Paint[] = [{ kind: "solid", color: "#000000" }];
 
 /** The one table of property names and types per kind. Every property is optional; defaults live in DEFAULTS. */
-export const PROPS: { readonly [K in Kind]: z.ZodObject } = {
+const table = {
   document: z.strictObject({}),
   page: z.strictObject({}),
   frame: z
@@ -57,7 +57,7 @@ export const PROPS: { readonly [K in Kind]: z.ZodObject } = {
       gap,
       padding: z.tuple([gap, gap, gap, gap]), // top, right, bottom, left
       mainAlign: z.enum(["start", "center", "end", "space-between"]),
-      crossAlign: z.enum(["start", "center", "end", "stretch"]),
+      crossAlign: z.enum(["start", "center", "end"]), // a child stretches by having size "fill"
     })
     .partial(),
   rect: z.strictObject({ ...box, ...look, radius: gap }).partial(),
@@ -88,7 +88,17 @@ export const PROPS: { readonly [K in Kind]: z.ZodObject } = {
     })
     .partial(),
   group: z.strictObject(place).partial(), // no size of its own: it reaches around its children
-};
+} satisfies { readonly [K in Kind]: z.ZodObject };
+export const PROPS: { readonly [K in Kind]: z.ZodObject } = table;
+
+export type Size = z.infer<typeof size>;
+/** Every property of every kind with its type, for reading a node's props over its defaults. A kind that lacks a property reads undefined. */
+type Set<T> = { [P in keyof T]-?: Exclude<T[P], undefined> };
+export type AnyProps = {
+  [K in Kind]: (p: Set<z.infer<(typeof table)[K]>>) => void;
+}[Kind] extends (p: infer P) => void
+  ? P
+  : never;
 
 export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>> } = {
   document: {},
@@ -140,6 +150,9 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
 export const KINDS = Object.keys(PROPS) as [Kind, ...Kind[]];
 export const isId = (s: string): s is Id => /^[a-z][a-z0-9_]{0,31}$/.test(s);
 export const isTempRef = (s: string): s is TempRef => /^\$[A-Za-z][A-Za-z0-9_]*$/.test(s);
+
+/** The node's props over its kind's defaults. */
+export const propsOf = (node: Node): AnyProps => ({ ...DEFAULTS[node.kind], ...node.props }) as AnyProps;
 
 /** "fills[0].color" from ["fills", 0, "color"]. */
 export const pathOf = (parts: readonly PropertyKey[]): string =>

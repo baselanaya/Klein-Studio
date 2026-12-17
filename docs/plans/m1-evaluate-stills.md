@@ -30,7 +30,7 @@
 
 ### Layout rules (the contract `layout.test.ts` pins)
 
-- A frame with `layout: "row" | "column"` is a flex container: `gap`, `padding`, `mainAlign` (`start | center | end | space-between` → justify-content), `crossAlign` (`start | center | end | stretch` → align-items).
+- A frame with `layout: "row" | "column"` is a flex container: `gap`, `padding`, `mainAlign` (`start | center | end | space-between` → justify-content), `crossAlign` (`start | center | end` → align-items; there is no `stretch`, a child stretches by being `fill`).
 - A child's size on an axis: a number is fixed and never shrinks; `fill` on the main axis is `flex: 1 1 0`, on the cross axis `align-self: stretch`; `hug` is its content size.
 - Content size: text is measured through `env.text` (rounded up to whole pixels); an image is its asset's natural size; an auto-layout frame is what its children need; a frame with `layout: "none"` and a group reach from their origin to their children's far edges (`max(x + w)`, `max(y + h)`, rotation ignored); other shapes are 0.
 - In a frame with `layout: "none"`, in a group and on a page, children sit at their `x`, `y`; `fill` is the parent's size. Where the parent's own size on that axis is `hug`, `fill` acts as `hug`.
@@ -73,7 +73,7 @@ Property table (all optional, defaults in `DEFAULTS`):
 |---|---|---|
 | box | `x` 0, `y` 0, `w` 100, `h` 100, `rotation` 0, `opacity` 1, `visible` true | all design kinds; group has no `w`, `h` |
 | look | `fills` [], `strokes` [] (same `Paint` list), `strokeWidth` 1, `shadows` [], `blur` 0 | frame, rect, ellipse, line, path, image |
-| frame | `radius` 0, `clip` false, `layout` none, `gap` 0, `padding` [0,0,0,0], `mainAlign` start, `crossAlign` start | frame |
+| frame | `radius` 0, `clip` false, `layout` none, `gap` 0, `padding` [0,0,0,0], `mainAlign` start (`start | center | end | space-between`), `crossAlign` start (`start | center | end`) | frame |
 | rect, image | `radius` 0; image adds `asset` (hash; no default, absent means none) and `fit` cover | |
 | line | drawn along the top edge of its box; `h` defaults to 0, `strokes` to solid `#000000` | |
 | path | `d` `""`: SVG path data in the node's own coordinates, at most 100 000 characters, only the characters `MmLlHhVvCcSsQqTtAaZz0-9eE+-.,` and whitespace | |
@@ -119,10 +119,10 @@ export interface AssetInfo { size(hash: string): { w: number; h: number } | null
 export interface Env { text: TextMeasurer; assets: AssetInfo }
 ```
 
-- Produces, internal: `layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect>` — every visible node at or under `target`, each box relative to its parent's box (the target's own box is at 0,0). `propsOf(node): Record<string, any>` — the node's props over its kind's defaults.
+- Produces, internal: `layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect>` — every visible node at or under `target`, each box relative to its parent's box (the target's own box is at 0,0). `propsOf(node): AnyProps` (in `schema.ts`) — the node's props over its kind's defaults, typed from the property table.
 - `test/env.ts`: `fakeEnv` — every character advances `size / 2`, a line is `size * lineHeight` high, greedy wrap at spaces, families `["Hanken Grotesk"]`, `assets.size` answers from a small table.
 
-- [ ] **Step 1: Write the failing tests.** The acceptance case, with the numbers worked by hand in comments: frame 390×844, `layout: column`, `padding: [16,16,16,16]`, `gap: 12`; children A rect `w: fill, h: 100`; T text `"Hello"` (hug; 5 × 8 = 40 wide, ⌈16 × 1.3⌉ = 21 high); C rect `w: 50, h: fill` → A `{16,16,358,100}`, T `{16,128,40,21}`, C `{16,161,50,667}`. Also: a row with `mainAlign: space-between` and `crossAlign: center`; `crossAlign: stretch`; a hug column frame equals padding + children + gaps; nested auto-layout; text with fixed `w` wraps and its hug height grows; `fill` text in a column wraps at the inner width; `layout: none` children at `x`,`y` with `fill` = parent size; hug `none` frame and group reach their children's far edges; invisible child takes no space; image hug uses the asset size.
+- [ ] **Step 1: Write the failing tests.** The acceptance case, with the numbers worked by hand in comments: frame 390×844, `layout: column`, `padding: [16,16,16,16]`, `gap: 12`; children A rect `w: fill, h: 100`; T text `"Hello"` (hug; 5 × 8 = 40 wide, ⌈16 × 1.3⌉ = 21 high); C rect `w: 50, h: fill` → A `{16,16,358,100}`, T `{16,128,40,21}`, C `{16,161,50,667}`. Also: a row with `mainAlign: space-between` and `crossAlign: center`; a hug column frame equals padding + children + gaps; nested auto-layout; text with fixed `w` wraps and its hug height grows; `fill` text in a column wraps at the inner width; `layout: none` children at `x`,`y` with `fill` = parent size; hug `none` frame and group reach their children's far edges; invisible child takes no space; image hug uses the asset size.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement** following the layout rules above. One Yoga tree per outermost auto-layout frame, descending through nested auto-layout frames; any other node is a Yoga leaf with a measure function; `layout: none` frames, groups and pages place their children by arithmetic. Free every Yoga node.
 - [ ] **Step 4:** `npm run check` — PASS. **Step 5: Commit** `feat(core): auto-layout through Yoga`.
 
