@@ -18,6 +18,14 @@ const paint = z.discriminatedUnion("kind", [
 ]);
 const paints = z.array(paint);
 const shadow = z.strictObject({ x: z.number(), y: z.number(), blur: gap, color });
+const unit = z.number().min(0).max(1);
+/** How a block moves from its start to its end (architecture §4.5). */
+const ease = z.union([
+  z.literal("linear"),
+  z.strictObject({ cubic: z.tuple([unit, z.number(), unit, z.number()]) }),
+  z.strictObject({ spring: z.strictObject({ bounce: z.number().min(0).max(0.8) }) }),
+]);
+export type Ease = z.infer<typeof ease>;
 export type Paint = z.infer<typeof paint>;
 export type Shadow = z.infer<typeof shadow>;
 
@@ -88,6 +96,27 @@ const table = {
     })
     .partial(),
   group: z.strictObject(place).partial(), // no size of its own: it reaches around its children
+  scene: z
+    .strictObject({
+      w: z.number().positive(),
+      h: z.number().positive(),
+      duration: z.number().positive().max(3600), // seconds
+      fps: z.number().int().min(1).max(240),
+      background: color,
+    })
+    .partial(),
+  // `from` and `to` are checked against the target's own property when the block is written (motion.ts)
+  block: z
+    .strictObject({
+      target: z.string(),
+      prop: z.string(),
+      from: z.unknown(),
+      to: z.unknown(),
+      t0: z.number().min(0),
+      t1: z.number().min(0),
+      ease,
+    })
+    .partial(),
 } satisfies { readonly [K in Kind]: z.ZodObject };
 export const PROPS: { readonly [K in Kind]: z.ZodObject } = table;
 
@@ -95,8 +124,8 @@ export type Size = z.infer<typeof size>;
 /** Every property of every kind with its type, for reading a node's props over its defaults. A kind that lacks a property reads undefined. */
 type Set<T> = { [P in keyof T]-?: Exclude<T[P], undefined> };
 export type AnyProps = {
-  [K in Kind]: (p: Set<z.infer<(typeof table)[K]>>) => void;
-}[Kind] extends (p: infer P) => void
+  [K in Exclude<Kind, "scene" | "block">]: (p: Set<z.infer<(typeof table)[K]>>) => void;
+}[Exclude<Kind, "scene" | "block">] extends (p: infer P) => void
   ? P
   : never;
 
@@ -131,11 +160,13 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
     lineHeight: 1.3,
   },
   group: placeDefaults,
+  scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
+  block: { t0: 0, t1: 0.5, ease: "linear" },
 };
 
 const DESIGN: readonly Kind[] = ["frame", "rect", "ellipse", "line", "path", "image", "text", "group"];
 export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
-  document: ["page"],
+  document: ["page", "scene"],
   page: DESIGN,
   frame: DESIGN,
   group: DESIGN,
@@ -145,6 +176,8 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   path: [],
   image: [],
   text: [],
+  scene: [...DESIGN, "block"],
+  block: [],
 };
 
 export const KINDS = Object.keys(PROPS) as [Kind, ...Kind[]];

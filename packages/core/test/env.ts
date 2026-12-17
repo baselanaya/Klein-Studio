@@ -56,3 +56,31 @@ export function docOf(...top: T[]): Doc {
   add([["document", "doc", {}, [["page", "p1", {}, top]]]], null);
   return { version: 1, root: "doc" as Id, nodes };
 }
+
+/** A document with an empty page `p1` and a scene `s1` holding the given trees (layers and blocks). */
+export function sceneOf(props: Record<string, unknown>, ...top: T[]): Doc {
+  const nodes = new Map<Id, Node>();
+  const add = (list: T[], parent: Id | null) => {
+    let order: string | null = null;
+    for (const [kind, id, p = {}, children = []] of list) {
+      order = orderBetween(order, null);
+      nodes.set(id as Id, { id: id as Id, kind, name: id, parent, order, props: p });
+      add(children, id as Id);
+    }
+  };
+  add(
+    [
+      [
+        "document",
+        "doc",
+        {},
+        [
+          ["page", "p1"],
+          ["scene", "s1", props, top],
+        ],
+      ],
+    ],
+    null,
+  );
+  return { version: 1, root: "doc" as Id, nodes };
+}

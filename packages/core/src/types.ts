@@ -3,7 +3,18 @@ export type Id = string & { readonly __brand: "Id" };
 export type TempRef = `$${string}`;
 export type Actor = { kind: "user" | "agent"; id: string; name?: string };
 export type Kind =
-  "document" | "page" | "frame" | "rect" | "ellipse" | "line" | "path" | "image" | "text" | "group";
+  | "document"
+  | "page"
+  | "frame"
+  | "rect"
+  | "ellipse"
+  | "line"
+  | "path"
+  | "image"
+  | "text"
+  | "group"
+  | "scene"
+  | "block";
 
 export interface Node {
   readonly id: Id;

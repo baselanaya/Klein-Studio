@@ -1,7 +1,8 @@
 import { childrenOf } from "./index-derived.ts";
 import { layout, textRun } from "./layout.ts";
+import { sampleScene } from "./motion.ts";
 import type { Clip, Env, Mat2D, Rect, ResolvedLayer, ResolvedScene } from "./scene.ts";
-import { type Paint, propsOf } from "./schema.ts";
+import { DEFAULTS, type Paint, propsOf } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 const IDENTITY: Mat2D = [1, 0, 0, 1, 0, 0];
@@ -44,20 +45,29 @@ const resolved = (paints: readonly Paint[] = []): Paint[] =>
 const PAINT_KIND = { frame: "rect", rect: "rect", image: "rect", ellipse: "ellipse", line: "line" } as const;
 
 /**
- * What a page or a design node looks like, as flat layers in paint order. Pure: the same arguments give the same
- * scene. `t` is carried through; nothing depends on it until scenes and blocks exist (M6).
+ * What a page, a scene or a design node looks like, as flat layers in paint order. Pure: the same arguments give
+ * the same scene. A scene, and a node inside one, is shown as its blocks leave it at `t` seconds; for anything
+ * else `t` is only carried through.
  */
 export function evaluate(
-  doc: Doc,
+  source: Doc,
   target: Id,
   t: number,
   env: Env,
   /** `inPlace`: a node directly on a page is drawn where it is on the page, turned as it is, not at the origin. */
   opts: { inPlace?: boolean } = {},
 ): ResolvedScene {
-  const root = doc.nodes.get(target);
-  if (!root || root.kind === "document")
-    throw new Error(`cannot evaluate "${target}": it is not a page or a node on one`);
+  let doc = source;
+  let root = doc.nodes.get(target);
+  if (!root || root.kind === "document" || root.kind === "block")
+    throw new Error(`cannot evaluate "${target}": it is not a page, a scene or a node on one`);
+  let scene: Node | undefined = root;
+  while (scene && scene.kind !== "scene") scene = scene.parent ? doc.nodes.get(scene.parent) : undefined;
+  let shift: ReadonlyMap<Id, { x: number; y: number }> = new Map();
+  if (scene) {
+    ({ doc, shift } = sampleScene(source, scene.id, t));
+    root = doc.nodes.get(target) as Node;
+  }
   const boxes = layout(doc, target, env);
   const rootBox = boxes.get(target);
   if (!rootBox || propsOf(root).visible === false)
@@ -68,13 +78,15 @@ export function evaluate(
     // shortcut: opacity multiplies down to each layer, so overlapping children of a faded frame show through
     // each other; composite the subtree as one when that is visible in real designs.
     const walk = (n: Node, parent: Mat2D, clips: readonly Clip[], fade: number) => {
-      const box = boxes.get(n.id);
-      if (!box) return; // hidden
+      const laid = boxes.get(n.id);
+      if (!laid) return; // hidden
+      const moved = shift.get(n.id);
+      const box = moved ? { ...laid, x: laid.x + moved.x, y: laid.y + moved.y } : laid;
       const p = propsOf(n);
       const transform = n === root && !opts.inPlace ? parent : mul(parent, place(box, p.rotation));
       const opacity = fade * (p.opacity ?? 1);
       const { w, h } = box;
-      if (n.kind !== "group" && n.kind !== "page") {
+      if (n.kind !== "group" && n.kind !== "page" && n.kind !== "scene") {
         const image: Paint[] =
           n.kind === "image" && p.asset ? [{ kind: "image", asset: p.asset, fit: p.fit }] : [];
         layers.push({
@@ -121,6 +133,20 @@ export function evaluate(
         }
       : { w: 0, h: 0 };
     if (layers.length && (x || y)) layers = flatten([1, 0, 0, 1, -x, -y]);
+  }
+  if (root.kind === "scene") {
+    const p = { ...DEFAULTS.scene, ...root.props } as { [k in "w" | "h" | "duration" | "fps"]: number } & {
+      background: string;
+    };
+    return {
+      size: { w: p.w, h: p.h },
+      t,
+      duration: p.duration,
+      fps: p.fps,
+      background: rgba(p.background),
+      stage: null,
+      layers,
+    };
   }
   return { size, t, duration: 0, fps: 0, background: "#00000000", stage: null, layers };
 }

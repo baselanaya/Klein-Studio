@@ -1,7 +1,7 @@
 import { evaluate } from "../src/evaluate.ts";
 import type { ResolvedLayer } from "../src/scene.ts";
-import type { Id } from "../src/types.ts";
-import { docOf, fakeEnv, HASH, type T } from "./env.ts";
+import type { Doc, Id } from "../src/types.ts";
+import { docOf, fakeEnv, HASH, sceneOf, type T } from "./env.ts";
 
 const scene = (top: T[], target: string) => evaluate(docOf(...top), target as Id, 0, fakeEnv);
 const layer = (top: T[], target: string, id: string) =>
@@ -172,4 +172,81 @@ test("in place, a node on a page keeps its position and rotation there", () => {
   expect(rectOf(at("r"))).toEqual([130, 70, 40, 100]); // turned about its centre (150, 120)
   expect(at("o")).toEqual(layer(tree, "o", "o")); // at the origin and unrotated: the same as the plain result
   expect(evaluate(docOf(...tree), "f" as Id, 0, fakeEnv, { inPlace: true }).size).toEqual({ w: 200, h: 100 });
+});
+
+describe("scenes", () => {
+  const block = (id: string, target: string, props: Record<string, unknown>): T => [
+    "block",
+    id,
+    { target, ease: "linear", ...props },
+  ];
+  const title = sceneOf(
+    { w: 800, h: 600, duration: 2, fps: 30, background: "#101010" },
+    ["text", "title", { content: "Hello", x: 100, y: 200 }],
+    block("b1", "title", { prop: "opacity", from: 0, to: 1, t0: 0, t1: 0.5 }),
+    block("b2", "title", { prop: "y", from: 240, to: 200, t0: 0, t1: 0.5 }),
+  );
+  const s1 = "s1" as Id;
+  const layer = (doc: Doc, t: number, id: string) => {
+    const l = evaluate(doc, s1, t, fakeEnv).layers.find((x) => x.source === id);
+    if (!l) throw new Error(`no layer ${id}`);
+    return l;
+  };
+
+  test("a scene has its own size, duration, frame rate and background, and draws no layer of its own", () => {
+    const scene = evaluate(title, s1, 0.25, fakeEnv);
+    expect(scene).toMatchObject({ size: { w: 800, h: 600 }, t: 0.25, duration: 2, fps: 30 });
+    expect(scene.background).toBe("#101010FF");
+    expect(scene.layers.map((l) => l.source)).toEqual(["title"]);
+  });
+  test("a title fades and slides in: each property has its value at t", () => {
+    expect(layer(title, 0, "title")).toMatchObject({ opacity: 0, rect: { x: 100, y: 240 } });
+    expect(layer(title, 0.25, "title")).toMatchObject({ opacity: 0.5, rect: { x: 100, y: 220 } });
+    expect(layer(title, 0.5, "title")).toMatchObject({ opacity: 1, rect: { x: 100, y: 200 } });
+    expect(layer(title, 1.9, "title")).toMatchObject({ opacity: 1, rect: { x: 100, y: 200 } });
+  });
+  test("two overlapping blocks on one property: the later-starting one takes over, from where the first had got to", () => {
+    const doc = sceneOf(
+      {},
+      ["rect", "box", { x: 0 }],
+      block("b1", "box", { prop: "x", from: 0, to: 100, t0: 0, t1: 2 }),
+      block("b2", "box", { prop: "x", to: 0, t0: 1, t1: 2 }), // no from: starts at 50, where b1 is at t = 1
+    );
+    const x = (t: number) => layer(doc, t, "box").rect.x;
+    expect([0, 0.5, 1, 1.5, 2, 3].map(x)).toEqual([0, 25, 50, 25, 0, 0]);
+  });
+  test("a child of an auto-layout frame slides by the difference from its rest value", () => {
+    const doc = sceneOf(
+      {},
+      [
+        "frame",
+        "list",
+        { layout: "column", gap: 10, x: 50, y: 50, w: 200, h: "hug" },
+        [
+          ["rect", "a", { w: 200, h: 40 }],
+          ["rect", "b", { w: 200, h: 40 }],
+        ],
+      ],
+      block("b1", "b", { prop: "y", from: 24, to: 0, t0: 0, t1: 1 }),
+    );
+    expect(layer(doc, 0, "b").rect).toMatchObject({ x: 50, y: 124 });
+    expect(layer(doc, 0.5, "b").rect).toMatchObject({ x: 50, y: 112 });
+    expect(layer(doc, 1, "b").rect).toMatchObject({ x: 50, y: 100 });
+    expect(layer(doc, 0, "a").rect).toMatchObject({ x: 50, y: 50 }); // its neighbour stays
+    expect(layer(doc, 0, "list").size).toEqual({ w: 200, h: 90 }); // and the frame does not grow
+  });
+  test("a node inside a scene is evaluated at t too", () => {
+    expect(evaluate(title, "title" as Id, 0.25, fakeEnv).layers[0]?.opacity).toBe(0.5);
+  });
+  test("a block that is not valid changes nothing", () => {
+    const doc = sceneOf(
+      {},
+      ["rect", "box", { x: 7 }],
+      block("b1", "box", { prop: "x", to: "far", t0: 0, t1: 1 }),
+    );
+    expect(layer(doc, 0.5, "box").rect.x).toBe(7);
+  });
+  test("a block and the document cannot be evaluated", () => {
+    expect(() => evaluate(title, "b1" as Id, 0, fakeEnv)).toThrow(/cannot evaluate/);
+  });
 });

@@ -350,3 +350,103 @@ test("copy problems", () => {
     ]),
   ).toEqual([[1, "duplicate-ref", "ref"]]);
 });
+
+describe("scenes and blocks", () => {
+  const scene: Op[] = [
+    {
+      op: "create",
+      ref: "$s",
+      kind: "scene",
+      name: "Launch",
+      at: { parent: id("doc") },
+      props: { duration: 2 },
+    },
+    { op: "create", ref: "$title", kind: "text", at: { parent: "$s" }, props: { content: "Hi" } },
+  ];
+  const block = (props: Record<string, unknown>): Op => ({
+    op: "create",
+    ref: "$b",
+    kind: "block",
+    at: { parent: "$s" },
+    props: { target: "$title", prop: "opacity", from: 0, to: 1, t0: 0, t1: 0.5, ...props },
+  });
+
+  test("a block is created under its scene, and $ref in target becomes the id", () => {
+    const r = apply([...scene, block({ ease: { spring: { bounce: 0.2 } } })]);
+    const b = r.doc.nodes.get(r.refs.$b!)!;
+    expect(b.parent).toBe(r.refs.$s);
+    expect(b.props.target).toBe(r.refs.$title);
+  });
+  test("what a block may not be", () => {
+    const bad = (props: Record<string, unknown>) => problems([...scene, block(props)]);
+    expect(bad({ t1: 0 })).toEqual([[2, "bad-value", "props.t1"]]); // zero length
+    expect(bad({ t0: 1, t1: 0.5 })).toEqual([[2, "bad-value", "props.t1"]]);
+    expect(bad({ prop: "colour" })).toEqual([[2, "bad-value", "props.prop"]]);
+    expect(bad({ to: "full" })).toEqual([[2, "bad-value", "props.to"]]);
+    expect(bad({ from: 7 })).toEqual([[2, "bad-value", "props.from"]]);
+    expect(bad({ target: "n_title" })).toEqual([[2, "bad-value", "props.target"]]); // a layer on a page
+    expect(bad({ target: "$nobody" })).toEqual([[2, "unknown-node", "props.target"]]);
+    expect(bad({ to: null })).toEqual([[2, "bad-value", "props"]]); // nothing to go to
+    expect(bad({ ease: "bouncy" })[0]?.slice(0, 2)).toEqual([2, "bad-value"]);
+    expect(bad({ ease: { spring: { bounce: 0.9 } } })[0]?.slice(0, 2)).toEqual([2, "bad-value"]);
+    expect(bad({ prop: "fills", from: null, to: [{ kind: "solid", color: "red" }] })).toEqual([
+      [2, "bad-value", "props.to[0].color"],
+    ]);
+  });
+  test("a set that breaks a block is refused; one that keeps it whole is applied", () => {
+    const made = apply([...scene, block({})]);
+    const b = made.refs.$b!;
+    expect(problems([{ op: "set", id: b, props: { t0: 0.5 } }], made.doc)).toEqual([
+      [0, "bad-value", "props.t1"],
+    ]);
+    const r = apply([{ op: "set", id: b, props: { t0: 0.25, to: 0.5 } }], made.doc);
+    expect(r.doc.nodes.get(b)?.props).toMatchObject({ t0: 0.25, to: 0.5 });
+  });
+  test("a block lives only in a scene, and a scene only in the document", () => {
+    expect(problems([...scene, { ...block({}), at: { parent: id("p1") } } as Op])[0]).toEqual([
+      2,
+      "bad-parent",
+      "at.parent",
+    ]);
+    expect(problems([{ op: "create", kind: "scene", at: { parent: id("p1") } }])).toEqual([
+      [0, "bad-parent", "at.parent"],
+    ]);
+  });
+  test("deleting a layer deletes the blocks that target it, and undoing brings both back", () => {
+    const made = apply([
+      ...scene,
+      { op: "create", ref: "$box", kind: "frame", at: { parent: "$s" } },
+      { op: "create", ref: "$in", kind: "rect", at: { parent: "$box" } },
+      {
+        op: "create",
+        ref: "$b1",
+        kind: "block",
+        at: { parent: "$s" },
+        props: { target: "$in", prop: "x", to: 9 },
+      },
+      block({}),
+    ]);
+    const r = apply([{ op: "delete", id: made.refs.$box! }], made.doc);
+    expect(r.doc.nodes.has(made.refs.$b1!)).toBe(false);
+    expect(r.doc.nodes.has(made.refs.$b!)).toBe(true); // the title's block stays
+    expect(serialize(applyResolved(r.doc, r.inverse))).toBe(serialize(made.doc));
+  });
+  test("a copied scene's blocks point at the copies", () => {
+    const made = apply([...scene, block({})]);
+    const r = apply([{ op: "copy", id: made.refs.$s!, ref: "$twin", at: { parent: id("doc") } }], made.doc);
+    const copies = childrenOf(r.doc, r.refs.$twin!);
+    const text = copies.find((n) => n.kind === "text")!;
+    expect(copies.find((n) => n.kind === "block")?.props.target).toBe(text.id);
+    expect(text.id).not.toBe(made.refs.$title);
+  });
+  test("a block moved to another scene, away from its target, is refused", () => {
+    const made = apply([
+      ...scene,
+      block({}),
+      { op: "create", ref: "$other", kind: "scene", at: { parent: id("doc") } },
+    ]);
+    expect(
+      problems([{ op: "move", id: made.refs.$b!, at: { parent: made.refs.$other! } }], made.doc),
+    ).toEqual([[0, "bad-value", "props.target"]]);
+  });
+});

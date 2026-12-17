@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { childrenOf } from "./index-derived.ts";
 import { limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
+import { blockIssues } from "./motion.ts";
 import { orderBetween } from "./order.ts";
 import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
 import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
@@ -205,6 +206,8 @@ export function applyBatch(
   const problems: Problem[] = [];
   const forward: ResolvedOp[] = [];
   const steps: Step[] = [];
+  /** The blocks this batch wrote or moved, and the op that did it last: checked whole once every op has run. */
+  const blocks = new Map<Id, number>();
 
   for (const [opIndex, op] of ops.entries()) {
     const start = problems.length;
@@ -278,6 +281,12 @@ export function applyBatch(
         );
     };
     const failed = () => problems.length > start || dependsOnFailure;
+    /** A block's `target` may name a node made earlier in the batch. */
+    const pointed = (kind: Kind, values: Record<string, unknown> = {}) => {
+      const { target } = values;
+      if (kind !== "block" || typeof target !== "string" || !target.startsWith("$")) return values;
+      return { ...values, target: resolve(target, "props.target")?.id ?? target };
+    };
     const run = (resolved: ResolvedOp) => {
       const done = step(nodes, resolved);
       if (!done) return;
@@ -304,7 +313,8 @@ export function applyBatch(
       const parent = resolve(op.at.parent, "at.parent");
       if (parent && kind && !CHILD_KINDS[parent.kind].includes(kind))
         bad("bad-parent", "at.parent", `a ${kind} cannot be inside a ${parent.kind}`);
-      if (op.op === "create") checkProps(op.kind, op.props ?? {});
+      const given = op.op === "create" ? pointed(op.kind, op.props) : {};
+      if (op.op === "create") checkProps(op.kind, given);
       // list the whole subtree before creating anything, so a copy placed inside its source is not copied again
       const inside = source ? below(nodes, source.id) : { list: [], height: 1 };
       if (parent && !failed()) room(parent, inside.list.length + 1, inside.height);
@@ -316,7 +326,8 @@ export function applyBatch(
       const id = fresh();
       if (op.ref !== undefined) refs.set(op.ref, id);
       if (op.op === "create") {
-        const set = Object.entries(op.props ?? {}).filter(([, value]) => value !== null);
+        const set = Object.entries(given).filter(([, value]) => value !== null);
+        if (kind === "block") blocks.set(id, opIndex);
         run({
           op: "create",
           id,
@@ -331,10 +342,20 @@ export function applyBatch(
       const twins = new Map<Id, Id>([[(source as Node).id, id]]);
       const todo = inside.list;
       const { name, props } = source as Node;
+      if (kind === "block") blocks.set(id, opIndex);
       run({ op: "create", id, kind, name, parent: parent.id, order, props: { ...props } });
+      // every twin has its id before any is made: a copied block points at the copy of its target
+      const taken = new Set<Id>([id]);
       for (const n of todo) {
-        const twin = fresh();
+        let twin = mint();
+        while (nodes.has(twin) || taken.has(twin)) twin = mint();
+        taken.add(twin);
         twins.set(n.id, twin);
+      }
+      for (const n of todo) {
+        const twin = twins.get(n.id) as Id;
+        if (n.kind === "block") blocks.set(twin, opIndex);
+        const target = n.kind === "block" ? twins.get(n.props.target as Id) : undefined;
         run({
           op: "create",
           id: twin,
@@ -342,17 +363,18 @@ export function applyBatch(
           name: n.name,
           parent: twins.get(n.parent as Id) as Id,
           order: n.order,
-          props: { ...n.props },
+          props: { ...n.props, ...(target ? { target } : {}) },
         });
       }
     } else if (op.op === "set") {
       const node = resolve(op.id, "id");
       if (op.name === undefined && !op.props) bad("bad-value", "op", "set needs a name, props, or both");
-      if (node) checkProps(node.kind, op.props ?? {});
+      const given = node ? pointed(node.kind, op.props) : {};
+      if (node) checkProps(node.kind, given);
       if (!node || failed()) continue;
+      if (node.kind === "block") blocks.set(node.id, opIndex);
       if (op.name !== undefined) run({ op: "rename", id: node.id, name: op.name });
-      for (const [prop, value] of Object.entries(op.props ?? {}))
-        run({ op: "set", id: node.id, prop, value });
+      for (const [prop, value] of Object.entries(given)) run({ op: "set", id: node.id, prop, value });
     } else if (op.op === "move") {
       const node = resolve(op.id, "id");
       const parent = resolve(op.at.parent, "at.parent");
@@ -364,16 +386,37 @@ export function applyBatch(
         bad("cycle", "at.parent", `"${op.at.parent}" is "${op.id}" or inside it`);
       else room(parent, 0, below(nodes, node.id).height);
       const order = failed() ? undefined : place(parent, op.at);
-      if (order !== undefined && !failed()) run({ op: "move", id: node.id, parent: parent.id, order });
+      if (order !== undefined && !failed()) {
+        if (node.kind === "block") blocks.set(node.id, opIndex);
+        run({ op: "move", id: node.id, parent: parent.id, order });
+      }
     } else {
       const node = resolve(op.id, "id");
       if (!node) continue;
       const why = protectedReason(nodes, node);
       if (why) bad("protected", "id", why);
-      else run({ op: "delete", id: node.id });
+      else {
+        // the blocks that animate what is going go with it, in this transaction, so undo brings them back together
+        const going = new Set([node.id, ...below(nodes, node.id).list.map((n) => n.id)]);
+        const orphans: Id[] = [];
+        for (const b of nodes.values())
+          if (b.kind === "block" && going.has(b.props.target as Id) && !going.has(b.id)) orphans.push(b.id);
+        for (const id of orphans) run({ op: "delete", id });
+        run({ op: "delete", id: node.id });
+      }
     }
   }
 
+  for (const [id, opIndex] of blocks) {
+    const block = nodes.get(id);
+    for (const issue of block ? blockIssues(nodes, block) : [])
+      problems.push({
+        opIndex,
+        code: "bad-value",
+        path: issue.path ? `props.${issue.path}` : "props",
+        message: issue.message,
+      });
+  }
   // a backstop: each op was checked before it ran
   const over = problems.length ? undefined : limitProblem(nodes);
   if (over) problems.push({ opIndex: -1, code: "limit", path: "ops", message: over });

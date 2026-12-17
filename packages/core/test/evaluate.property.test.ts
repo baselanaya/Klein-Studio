@@ -3,7 +3,7 @@ import { evaluate } from "../src/evaluate.ts";
 import { layout } from "../src/layout.ts";
 import { propsOf } from "../src/schema.ts";
 import type { Id } from "../src/types.ts";
-import { docOf, fakeEnv, type T } from "./env.ts";
+import { docOf, fakeEnv, sceneOf, type T } from "./env.ts";
 
 type Shape = { kind: T[0]; props: Record<string, unknown>; children: Shape[] };
 const dim = fc.oneof(fc.nat(300), fc.constantFrom("hug", "fill"));
@@ -86,6 +86,47 @@ test("whatever hugs contains its children on the axes it hugs", () => {
         if (hugs(p.w)) expect([box.x >= 0, box.x + box.w <= outer.w + 0.01], `${id} x`).toEqual([true, true]);
         if (hugs(p.h)) expect([box.y >= 0, box.y + box.h <= outer.h + 0.01], `${id} y`).toEqual([true, true]);
       }
+    }),
+  );
+});
+
+test("a scene: the same t gives the same frame whatever was asked in between; with no blocks t does not matter", () => {
+  const time = fc.double({ min: 0, max: 3, noNaN: true });
+  const motion = fc.array(
+    fc.record({
+      prop: fc.constantFrom("x", "y", "opacity", "rotation"),
+      to: fc.double({ min: 0, max: 1, noNaN: true }),
+      t0: fc.nat(8),
+      len: fc.integer({ min: 1, max: 8 }),
+      bounce: fc.double({ min: 0, max: 0.8, noNaN: true }),
+    }),
+    { maxLength: 6 },
+  );
+  fc.assert(
+    fc.property(fc.array(tree, { maxLength: 3 }), motion, time, time, (shapes, moves, t, other) => {
+      let n = 0;
+      const named = (s: Shape): T => [s.kind, `n${n++}`, s.props, s.children.map(named)];
+      const layers = shapes.map(named);
+      const blocks: T[] = moves.map((m, i) => [
+        "block",
+        `b${i}`,
+        {
+          target: `n${i % Math.max(1, n)}`,
+          prop: m.prop,
+          to: m.to,
+          t0: m.t0 / 4,
+          t1: (m.t0 + m.len) / 4,
+          ease: { spring: { bounce: m.bounce } },
+        },
+      ]);
+      const scene = "s1" as Id;
+      const moving = sceneOf({}, ...layers, ...(n ? blocks : []));
+      const a = evaluate(moving, scene, t, fakeEnv);
+      evaluate(moving, scene, other, fakeEnv);
+      expect(evaluate(moving, scene, t, fakeEnv)).toEqual(a);
+      expect(evaluate(structuredClone(moving), scene, t, fakeEnv)).toEqual(a);
+      const still = sceneOf({}, ...layers);
+      expect({ ...evaluate(still, scene, other, fakeEnv), t }).toEqual(evaluate(still, scene, t, fakeEnv));
     }),
   );
 });

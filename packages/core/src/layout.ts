@@ -153,14 +153,15 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
 
   let top = doc.nodes.get(target);
   if (!top || top.kind === "document") throw new Error(`cannot lay out "${target}"`);
-  while (top.kind !== "page") {
+  while (top.kind !== "page" && top.kind !== "scene") {
     const parent = doc.nodes.get(top.parent as Id);
-    if (!parent || parent.kind === "page") break;
+    if (!parent || parent.kind === "page" || parent.kind === "scene") break;
     top = parent;
   }
   const p = propsOf(top);
-  const w = want(p.w, undefined);
-  const h = want(p.h, undefined);
+  // a scene's layers are laid out as a page's are, each by itself: "fill" has nothing to fill there
+  const w = top.kind === "scene" ? undefined : want(p.w, undefined);
+  const h = top.kind === "scene" ? undefined : want(p.h, undefined);
   boxes.set(top.id, { x: p.x ?? 0, y: p.y ?? 0, ...sized(top, w, h) });
   place(top, w, h);
   return boxes;
