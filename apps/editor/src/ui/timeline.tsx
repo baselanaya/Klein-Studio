@@ -1,0 +1,326 @@
+import type { Id, Node } from "@klein/core";
+import { Clapperboard, Pause, Play, Repeat, SkipBack } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { CanvasView } from "../canvas.ts";
+import type { ClientGesture, DocClient } from "../doc-client.ts";
+import { blockOf, retime, sceneOf, snapTime, timelineRows } from "../motion.ts";
+import { type Store, useUi } from "../store.ts";
+
+const two = (n: number) => String(n).padStart(2, "0");
+/** 75.5 → "01:15.50". */
+export const timecode = (t: number) => {
+  const cs = Math.round(t * 100);
+  return `${two(Math.floor(cs / 6000))}:${two(Math.floor(cs / 100) % 60)}.${two(cs % 100)}`;
+};
+const seconds = (t: number) => `${Math.round(t * 100) / 100}`;
+/** How far apart the ruler's labels are, so that there are eight of them at most. */
+const tickStep = (duration: number) =>
+  [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 300, 600].find((s) => duration / s <= 8) ?? 900;
+const DRAG_PX = 3; // design system §7: a drag starts after 3px
+
+/**
+ * The scene's time, under the lane: a ruler that is a slider, a row per animated property, and the blocks on it.
+ * Blocks sit at percentages of the duration, so the sheet needs no measuring to lay out.
+ */
+export function Timeline({
+  client,
+  store,
+  canvas,
+  onError,
+}: {
+  client: DocClient;
+  store: Store;
+  canvas: CanvasView | null;
+  onError(message: string): void;
+}) {
+  const page = useUi(store, (s) => s.page);
+  const playing = useUi(store, (s) => s.playing);
+  const loop = useUi(store, (s) => s.loop);
+  const t = useUi(store, (s) => s.t);
+  const selected = useUi(store, (s) => s.block);
+  const layers = useUi(store, (s) => s.selection);
+  const doc = client.doc;
+  const node = doc && page ? doc.nodes.get(page) : undefined;
+  const scene = node?.kind === "scene" ? sceneOf(node) : null;
+  const frames = scene ? Math.round(scene.duration * scene.fps) : 0;
+
+  const ruler = useRef<HTMLInputElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const clock = useRef<HTMLSpanElement>(null);
+  /** Moves the playhead without a render: this runs on every frame of playback. */
+  const show = (at: number) => {
+    if (!scene) return;
+    const frame = Math.round(at * scene.fps);
+    head.current?.style.setProperty("--p", String(Math.min(1, at / scene.duration)));
+    if (clock.current) clock.current.textContent = timecode(at);
+    if (ruler.current) {
+      ruler.current.value = String(frame);
+      ruler.current.setAttribute("aria-valuetext", `${seconds(at)} seconds, frame ${frame}`);
+    }
+  };
+  const showRef = useRef(show);
+  showRef.current = show;
+  useEffect(() => {
+    if (!canvas) return;
+    canvas.onTime = (at) => showRef.current(at);
+    return () => {
+      canvas.onTime = () => {};
+    };
+  }, [canvas]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new scene or length puts the playhead elsewhere
+  useEffect(() => showRef.current(store.get().t), [t, page, scene?.duration, scene?.fps, store]);
+  // a layer picked on the canvas or in the list takes the panel back from the block
+  useEffect(() => {
+    if (layers.length && store.get().block) store.set({ block: null });
+  }, [layers, store]);
+
+  const [said, setSaid] = useState("");
+  /** The block the arrow keys start from: the one Tab lands on. */
+  const [active, setActive] = useState<Id | null>(null);
+  const focusNext = useRef<Id | null>(null);
+  const tracks = useRef<HTMLUListElement>(null);
+  const drag = useRef<{
+    x: number;
+    width: number;
+    block: Node;
+    how: "move" | "start" | "end";
+    moved: boolean;
+    gesture: ClientGesture | null;
+  } | null>(null);
+  useEffect(() => {
+    const id = focusNext.current;
+    if (!id) return;
+    focusNext.current = null;
+    tracks.current?.querySelector<HTMLElement>(`[data-block="${id}"]`)?.focus();
+  });
+  // Escape while a block is held: the pointer has the capture, so the key is heard on the window
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const d = drag.current;
+      if (e.key !== "Escape" || !d?.moved) return;
+      e.stopPropagation();
+      d.gesture?.cancel();
+      drag.current = null;
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  if (!doc || !node || !scene || !page) return null;
+  const rows = timelineRows(doc, page);
+  const seek = (at: number) => {
+    if (store.get().playing) store.set({ playing: false }); // first: pausing leaves the playhead where it played to
+    store.set({ t: Math.min(scene.duration, Math.max(0, at)) });
+  };
+  const nameOf = (block: Node, label: string) => block.name || label;
+  const spanOf = (block: Node) => {
+    const b = blockOf(block);
+    return `${seconds(b.t0)} to ${seconds(b.t1)} seconds`;
+  };
+  const told = (what: string) => (r: { ok: boolean; message?: string }) => {
+    if (r.ok) setSaid(what);
+    else onError(r.message ?? "That could not be changed");
+  };
+  const change = (block: Node, label: string, how: "move" | "start" | "end", dt: number) => {
+    const ops = retime(block, how, dt, scene);
+    if (!ops.length) return;
+    const b = { ...blockOf(block), ...(ops[0] as { props: { t0?: number; t1?: number } }).props };
+    client
+      .apply(how === "move" ? "Move block" : "Trim block", ops)
+      .then(told(`${label} now ${seconds(b.t0)} to ${seconds(b.t1)} seconds`));
+  };
+  const step = tickStep(scene.duration);
+  // none at the very end: its label would hang over the edge
+  const ticks = Array.from({ length: Math.ceil(scene.duration / step - 1e-9) }, (_, i) => i * step);
+  const first = rows[0]?.blocks[0]?.id ?? null;
+  const tabStop = active && doc.nodes.has(active) ? active : (selected ?? first);
+
+  return (
+    <section className="ed-timeline" aria-label="Timeline">
+      <div className="tl-head">
+        <Clapperboard className="i c-2" aria-hidden="true" />
+        <h2 className="t-strong trunc" style={{ fontSize: "inherit" }}>
+          {node.name}
+        </h2>
+        <span className="grow" />
+        <button
+          type="button"
+          className="k-iconbtn"
+          aria-label="Go to start"
+          title="Go to start"
+          onClick={() => seek(0)}
+        >
+          <SkipBack className="i" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="k-iconbtn"
+          aria-label={playing ? "Pause" : "Play"}
+          aria-keyshortcuts="Space"
+          title={playing ? "Pause (Space)" : "Play (Space)"}
+          onClick={() => store.set({ playing: !playing })}
+        >
+          {playing ? <Pause className="i" aria-hidden="true" /> : <Play className="i" aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          className="k-iconbtn"
+          aria-label="Loop"
+          aria-pressed={loop}
+          title="Loop"
+          onClick={() => store.set({ loop: !loop })}
+        >
+          <Repeat className="i" aria-hidden="true" />
+        </button>
+        {/* a timer: read when asked for, not announced on every frame */}
+        <span ref={clock} className="tl-time" role="timer" aria-label="Time">
+          {timecode(t)}
+        </span>
+        <span className="c-3 mono">/ {timecode(scene.duration)}</span>
+        <span className="grow" />
+        <span className="c-3 mono">{scene.fps} fps</span>
+      </div>
+      <div className="tl-body">
+        <div className="tl-inner">
+          <div className="tl-row tl-row--ruler">
+            <span className="tl-label c-3 t-caption">Layer</span>
+            <div className="tl-ruler">
+              {ticks.map((at) => (
+                <span key={at} aria-hidden="true" style={{ left: `${(at / scene.duration) * 100}%` }}>
+                  {seconds(at)}s
+                </span>
+              ))}
+              <input
+                ref={ruler}
+                type="range"
+                aria-label="Playhead"
+                min={0}
+                max={frames}
+                step={1}
+                defaultValue={Math.round(t * scene.fps)}
+                onChange={(e) => seek(Number(e.target.value) / scene.fps)}
+                onKeyDown={(e) => {
+                  // a frame a press is the slider's own; Shift makes it a second
+                  if (!e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+                  e.preventDefault();
+                  seek(snapTime(store.get().t + (e.key === "ArrowRight" ? 1 : -1), scene.fps));
+                }}
+              />
+            </div>
+          </div>
+          {rows.length === 0 && (
+            <p className="tl-empty c-2">
+              Nothing moves yet. Ask your agent to animate a layer, and its blocks appear here.
+            </p>
+          )}
+          <ul ref={tracks} className="tl-rows">
+            {rows.map((row, r) => (
+              <li key={`${row.target} ${row.prop}`} className="tl-row">
+                <span className="tl-label">
+                  <span className="trunc">{row.name}</span>
+                  <span className="c-3 trunc">{row.label}</span>
+                </span>
+                <div className="tl-track">
+                  {row.blocks.map((block, i) => {
+                    const b = blockOf(block);
+                    const label = nameOf(block, row.label);
+                    /** The block nearest in time on another row. */
+                    const across = (by: number) =>
+                      [...(rows[r + by]?.blocks ?? [])].sort(
+                        (x, y) => Math.abs(blockOf(x).t0 - b.t0) - Math.abs(blockOf(y).t0 - b.t0),
+                      )[0]?.id;
+                    return (
+                      <button
+                        key={block.id}
+                        type="button"
+                        data-block={block.id}
+                        className={`tl-block${selected === block.id ? " is-selected" : ""}`}
+                        style={{
+                          left: `${(b.t0 / scene.duration) * 100}%`,
+                          width: `${((b.t1 - b.t0) / scene.duration) * 100}%`,
+                        }}
+                        tabIndex={tabStop === block.id ? 0 : -1}
+                        aria-pressed={selected === block.id}
+                        aria-label={`${label}, ${row.name} ${row.label}, ${spanOf(block)}`}
+                        aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight [ ] Delete"
+                        title={`${label}: ${spanOf(block)}`}
+                        onFocus={() => setActive(block.id)}
+                        onPointerDown={(e) => {
+                          if (e.button !== 0) return;
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          const end = (e.target as HTMLElement).dataset.end as "start" | "end" | undefined;
+                          drag.current = {
+                            x: e.clientX,
+                            width: e.currentTarget.parentElement?.getBoundingClientRect().width ?? 1,
+                            block,
+                            how: end ?? "move",
+                            moved: false,
+                            gesture: null,
+                          };
+                        }}
+                        onPointerMove={(e) => {
+                          const d = drag.current;
+                          if (!d) return;
+                          const dx = e.clientX - d.x;
+                          if (!d.moved && Math.abs(dx) < DRAG_PX) return;
+                          d.moved = true;
+                          d.gesture ??= client.gesture(d.how === "move" ? "Move block" : "Trim block");
+                          d.gesture.preview(retime(d.block, d.how, (dx / d.width) * scene.duration, scene));
+                        }}
+                        onPointerUp={() => {
+                          const d = drag.current;
+                          drag.current = null;
+                          if (!d?.moved) return; // a click: onClick selects
+                          d.gesture?.commit().then((r) => {
+                            const now = client.doc?.nodes.get(block.id);
+                            told(now ? `${label} now ${spanOf(now)}` : "")(r);
+                          });
+                        }}
+                        onLostPointerCapture={() => {
+                          drag.current?.gesture?.cancel();
+                          drag.current = null;
+                        }}
+                        onClick={() => store.set({ block: block.id, selection: [] })}
+                        onKeyDown={(e) => {
+                          const frame = (e.shiftKey ? 10 : 1) / scene.fps;
+                          const go = (id: Id | undefined) => {
+                            if (id) focusNext.current = id;
+                            if (id) setActive(id);
+                          };
+                          if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
+                            change(block, label, "move", e.key === "ArrowRight" ? frame : -frame);
+                          else if (e.key === "ArrowLeft") go(row.blocks[i - 1]?.id);
+                          else if (e.key === "ArrowRight") go(row.blocks[i + 1]?.id);
+                          else if (e.key === "ArrowUp") go(across(-1));
+                          else if (e.key === "ArrowDown") go(across(1));
+                          else if (e.key === "[") change(block, label, "start", store.get().t - b.t0);
+                          else if (e.key === "]") change(block, label, "end", store.get().t - b.t1);
+                          else if (e.key === "Delete" || e.key === "Backspace") {
+                            go(row.blocks[i + 1]?.id ?? row.blocks[i - 1]?.id ?? across(1) ?? across(-1));
+                            if (selected === block.id) store.set({ block: null });
+                            client
+                              .apply(`Delete block ${label}`, [{ op: "delete", id: block.id }])
+                              .then(told(`Deleted ${label}`));
+                          } else return;
+                          e.preventDefault();
+                        }}
+                      >
+                        <span className="tl-trim" data-end="start" aria-hidden="true" />
+                        <span className="trunc">{label}</span>
+                        <span className="tl-trim" data-end="end" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div ref={head} className="tl-playhead" aria-hidden="true" />
+        </div>
+      </div>
+      <span className="sr-only" role="status">
+        {said}
+      </span>
+    </section>
+  );
+}

@@ -26,6 +26,8 @@ export type UiState = {
   loop: boolean;
   /** Record: a change made at the playhead becomes a pose there, not the layer's rest value. */
   recording: boolean;
+  /** The block whose properties are shown: picked in the timeline, dropped when a layer is selected. */
+  block: Id | null;
 };
 export type Store = {
   get(): UiState;
@@ -48,6 +50,7 @@ export function createStore(): Store {
     playing: false,
     loop: false,
     recording: false,
+    block: null,
   };
   const listeners = new Set<() => void>();
   return {

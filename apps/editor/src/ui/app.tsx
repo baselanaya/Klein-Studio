@@ -17,6 +17,7 @@ import { Inspector } from "./inspector.tsx";
 import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
+import { Timeline } from "./timeline.tsx";
 import { Tools } from "./tools.tsx";
 
 /** A page that has nothing to show yet, or cannot go on: one title, one sentence on what to do. */
@@ -224,7 +225,7 @@ export function App(props: {
   const ctx = { client: props.client, store, canvas, travel, setTheme, onError: setNotice };
 
   return (
-    <div className="ed">
+    <div className={pageNode?.kind === "scene" ? "ed has-timeline" : "ed"}>
       <header className="ed-top">
         <span className="brand" aria-hidden="true" />
         <h1 className="t-strong trunc" style={{ marginLeft: 6, fontSize: "inherit" }}>
@@ -424,6 +425,7 @@ export function App(props: {
       <Inspector client={client} store={store} canvas={canvas} actions={ctx} />
       <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(false)} />
       <Lane client={client} store={store} onNotice={setNotice} />
+      <Timeline client={client} store={store} canvas={canvas} onError={setNotice} />
       <ApprovalPrompt client={client} agents={who} />
     </div>
   );

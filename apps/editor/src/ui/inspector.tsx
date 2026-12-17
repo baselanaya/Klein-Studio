@@ -29,10 +29,13 @@ import { type ActionContext, actions as actionsOf } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import { parseColor } from "../color.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
+import { blockOf, sceneOf, snapTime, trackLabel } from "../motion.ts";
 import { type Store, useUi } from "../store.ts";
 import { Swatch } from "./picker.tsx";
 import { Scrub } from "./scrub.tsx";
 
+/** What "Curve" starts as: the editor's own ease-out. */
+const EASE_OUT = [0.2, 0, 0, 1];
 const KINDS: Record<Kind, string> = {
   document: "Document",
   page: "Page",
@@ -166,6 +169,193 @@ export function Inspector({
   });
 
   const actions = actionsOf(ctx);
+  const page = useUi(store, (s) => s.page);
+  const picked = useUi(store, (s) => s.block);
+  const sceneNode = doc && page ? doc.nodes.get(page) : undefined;
+  const blockNode = doc && picked ? doc.nodes.get(picked) : undefined;
+  const alert = problem && (
+    <p className="k-section c-danger" role="alert" style={{ paddingTop: 8 }}>
+      {problem}
+    </p>
+  );
+  if (
+    doc &&
+    blockNode?.kind === "block" &&
+    sceneNode?.kind === "scene" &&
+    blockNode.parent === sceneNode.id
+  ) {
+    const b = blockOf(blockNode);
+    const { fps, duration } = sceneOf(sceneNode);
+    const put = (label: string, props: (v: number) => Record<string, unknown>) =>
+      edit(label, (v: number): Op[] => [{ op: "set", id: blockNode.id, props: props(v) }]);
+    const kind = b.ease === "linear" ? "linear" : "cubic" in b.ease ? "cubic" : "spring";
+    // opacity is kept from 0 to 1 and shown, as everywhere, in percent
+    const scale = b.prop === "opacity" ? 100 : 1;
+    const end = (label: "From" | "To", name: "from" | "to") =>
+      typeof b[name] === "number" ? (
+        <Scrub
+          label={label}
+          value={(b[name] as number) * scale}
+          unit={scale === 100 ? "%" : undefined}
+          {...put(`Set block ${name}`, (v) => ({ [name]: v / scale }))}
+        />
+      ) : (
+        <span className="c-3 trunc">{b[name] === undefined ? "Where it is" : "Set by its pose"}</span>
+      );
+    return (
+      <aside className="k-panel ed-right" aria-label="Properties">
+        <div className="k-panel-head">
+          <h2 className="t-strong trunc" style={{ fontSize: "inherit" }}>
+            {blockNode.name || trackLabel(b.prop)}
+          </h2>
+          <span className="c-3" style={{ marginLeft: 4 }}>
+            {KINDS.block}
+          </span>
+        </div>
+        {alert}
+        <div className="k-section" style={{ paddingTop: 8 }}>
+          <div className="k-row k-row--label">
+            <span className="c-2">Animates</span>
+            <span className="trunc">
+              {doc.nodes.get(b.target)?.name} <span className="c-3">{trackLabel(b.prop)}</span>
+            </span>
+          </div>
+          <div className="k-row k-row--label">
+            <span className="c-2">From</span>
+            {end("From", "from")}
+          </div>
+          <div className="k-row k-row--label">
+            <span className="c-2">To</span>
+            {end("To", "to")}
+          </div>
+        </div>
+        <div className="k-section">
+          <div className="k-section-head">Time</div>
+          <div className="k-row">
+            {/* typed in seconds, kept on the scene's frames */}
+            <Scrub
+              label="Start"
+              grip="S"
+              value={b.t0}
+              unit="s"
+              min={0}
+              max={b.t1 - 1 / fps}
+              step={1 / fps}
+              {...put("Set block start", (v) => ({ t0: snapTime(v, fps) }))}
+            />
+            <Scrub
+              label="End"
+              grip="E"
+              value={b.t1}
+              unit="s"
+              min={b.t0 + 1 / fps}
+              max={duration}
+              step={1 / fps}
+              {...put("Set block end", (v) => ({ t1: snapTime(v, fps) }))}
+            />
+          </div>
+        </div>
+        <div className="k-section">
+          <div className="k-section-head">Ease</div>
+          <div className="k-row k-row--one">
+            <label className="k-field k-select">
+              <select
+                aria-label="Ease"
+                value={kind}
+                onChange={(e) => {
+                  const to = e.target.value;
+                  const ease =
+                    to === "linear"
+                      ? "linear"
+                      : to === "cubic"
+                        ? { cubic: EASE_OUT }
+                        : { spring: { bounce: 0 } };
+                  client
+                    .apply("Set block ease", [{ op: "set", id: blockNode.id, props: { ease } }])
+                    .then(told);
+                }}
+              >
+                <option value="linear">Linear</option>
+                <option value="cubic">Curve</option>
+                <option value="spring">Spring</option>
+              </select>
+            </label>
+          </div>
+          {typeof b.ease === "object" && "spring" in b.ease && (
+            <div className="k-row k-row--label">
+              <span className="c-2">Bounce</span>
+              <Scrub
+                label="Bounce"
+                value={b.ease.spring.bounce}
+                min={0}
+                max={0.8}
+                step={0.05}
+                {...put("Set block bounce", (v) => ({ ease: { spring: { bounce: v } } }))}
+              />
+            </div>
+          )}
+          {typeof b.ease === "object" && "cubic" in b.ease && (
+            <div className="k-row" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 4 }}>
+              {b.ease.cubic.map((c, i) => (
+                <Scrub
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the four numbers of a curve are their places
+                  key={i}
+                  label={`Curve ${["x1", "y1", "x2", "y2"][i]}`}
+                  value={c}
+                  min={i % 2 ? -2 : 0}
+                  max={i % 2 ? 3 : 1}
+                  step={0.05}
+                  {...put("Set block curve", (v) => ({
+                    ease: { cubic: (b.ease as { cubic: number[] }).cubic.map((x, j) => (j === i ? v : x)) },
+                  }))}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </aside>
+    );
+  }
+  if (!nodes.length && sceneNode?.kind === "scene") {
+    const s = sceneOf(sceneNode);
+    const field = (label: string, name: "w" | "h" | "duration" | "fps", grip: string, more: object) => (
+      <Scrub
+        label={label}
+        grip={grip}
+        value={s[name]}
+        {...more}
+        {...edit(`Set scene ${label.toLowerCase()}`, (v: number): Op[] => [
+          { op: "set", id: sceneNode.id, props: { [name]: name === "fps" ? Math.round(v) : v } },
+        ])}
+      />
+    );
+    return (
+      <aside className="k-panel ed-right" aria-label="Properties">
+        <div className="k-panel-head">
+          <h2 className="t-strong trunc" style={{ fontSize: "inherit" }}>
+            {sceneNode.name}
+          </h2>
+          <span className="c-3" style={{ marginLeft: 4 }}>
+            {KINDS.scene}
+          </span>
+        </div>
+        {alert}
+        <div className="k-section" style={{ paddingTop: 8 }}>
+          <div className="k-row">
+            {field("Width", "w", "W", { min: 1 })}
+            {field("Height", "h", "H", { min: 1 })}
+          </div>
+          <div className="k-row">
+            {field("Duration", "duration", "D", { min: 0.1, max: 3600, step: 0.1, unit: "s" })}
+            {field("Frame rate", "fps", "F", { min: 1, max: 240, unit: "fps" })}
+          </div>
+        </div>
+        <p className="c-3" style={{ padding: 12 }}>
+          Select a layer to change its properties, or a block in the timeline to change its timing.
+        </p>
+      </aside>
+    );
+  }
   if (!nodes.length) {
     return (
       <aside className="k-panel ed-right" aria-label="Properties">
@@ -388,11 +578,7 @@ export function Inspector({
           </span>
         )}
       </div>
-      {problem && (
-        <p className="k-section c-danger" role="alert" style={{ paddingTop: 8 }}>
-          {problem}
-        </p>
-      )}
+      {alert}
       {has("x") && (
         <div className="k-section" style={{ paddingTop: 8 }}>
           <div className="k-arrange" role="toolbar" aria-label="Arrange">

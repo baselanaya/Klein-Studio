@@ -188,7 +188,7 @@ export function actions(ctx: ActionContext): Action[] {
           ])
           .then((r) => {
             const made = r.refs?.$scene;
-            if (made) store.set({ page: made, selection: [], t: 0, playing: false });
+            if (made) store.set({ page: made, selection: [], block: null, t: 0, playing: false });
             else ctx.onError(r.message ?? "The scene could not be made");
           });
       },

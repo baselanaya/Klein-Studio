@@ -1,4 +1,5 @@
 // Motion (roadmap M6): a scene on the canvas, the timeline, recording, and an agent's staggered entrance.
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { type Klein, ready, startKlein } from "./harness.ts";
 
@@ -105,4 +106,206 @@ for (const motion of ["no-preference", "reduce"] as const)
     await page.locator("canvas").press("Space");
     await page.waitForFunction(() => !window.__klein.playing);
     expect(await page.evaluate(() => window.__klein.t)).toBeLessThan(1);
+  });
+
+// --- the timeline sheet ---------------------------------------------------------------------------------
+const block = async (agent: Agent, id: string) =>
+  (await agent.call("klein_get_nodes", { doc, ids: [id] })).nodes[0].props as {
+    t0: number;
+    t1: number;
+    ease: unknown;
+  };
+const now = (page: Page) => page.evaluate(() => window.__klein.t);
+/** The canvas as pixels, once the frame for the time shown has been painted. */
+const frame = async (page: Page) => {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return page.locator("canvas").screenshot();
+};
+
+test("the timeline lists a row per layer and property, and scrubbing shows the same frame every time at the same t", async ({
+  page,
+}) => {
+  const agent = await klein.agent("claude-code");
+  await launch(agent);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  await expect(timeline.getByRole("listitem")).toHaveCount(2);
+  await expect(timeline.getByRole("listitem").nth(0)).toContainText("Title");
+  await expect(timeline.getByRole("listitem").nth(0)).toContainText("opacity");
+  await expect(timeline.getByRole("listitem").nth(1)).toContainText("position y");
+  await expect(timeline.getByRole("button", { name: /^Fade/ })).toBeVisible();
+
+  // by keys: one frame a press, a second with Shift, the ends with Home and End
+  const ruler = timeline.getByRole("slider", { name: "Playhead" });
+  await ruler.focus();
+  for (let i = 0; i < 15; i++) await page.keyboard.press("ArrowRight");
+  expect(await now(page)).toBe(15 / 60);
+  await expect(timeline.getByLabel("Time", { exact: true })).toHaveText("00:00.25");
+  await expect(ruler).toHaveAttribute("aria-valuetext", "0.25 seconds, frame 15");
+  const first = await frame(page);
+  await page.keyboard.press("End");
+  expect(await now(page)).toBe(1);
+  const end = await frame(page);
+  expect(end.equals(first)).toBe(false);
+  await page.keyboard.press("Home");
+  expect(await now(page)).toBe(0);
+  await page.keyboard.press("Shift+ArrowRight");
+  expect(await now(page)).toBe(1); // a second on, held at the end of a one-second scene
+
+  // by pointer: the same instant again is the same picture, byte for byte
+  const box = await ruler.boundingBox();
+  if (!box) throw new Error("no ruler");
+  for (let round = 0; round < 3; round++) {
+    await page.mouse.click(box.x + box.width * 0.8, box.y + box.height / 2);
+    expect(await now(page)).toBeGreaterThan(0.7);
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await ruler.focus();
+    // settle on the exact frame by keys: a pointer lands within a frame or two of it
+    while ((await now(page)) > 15 / 60 + 1e-9) await page.keyboard.press("ArrowLeft");
+    while ((await now(page)) < 15 / 60 - 1e-9) await page.keyboard.press("ArrowRight");
+    expect(await now(page)).toBe(15 / 60);
+    await page.mouse.move(700, 300);
+    expect((await frame(page)).equals(first), `round ${round}`).toBe(true);
+  }
+});
+
+test("a block is moved by dragging its body and trimmed by dragging an end, one undo step each; keys do the same", async ({
+  page,
+}) => {
+  const agent = await klein.agent("claude-code");
+  const ids = await launch(agent);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  const fade = timeline.getByRole("button", { name: /^Fade/ });
+  const track = await timeline.getByRole("listitem").nth(0).locator(".tl-track").boundingBox();
+  let box = await fade.boundingBox();
+  if (!box || !track) throw new Error("no block");
+  expect(box.width / track.width).toBeCloseTo(0.6, 1); // 0.6 s of a second
+
+  // the body: both ends move together
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + track.width * 0.2, box.y + box.height / 2, { steps: 5 });
+  expect((await fade.boundingBox())?.x).toBeGreaterThan(box.x + track.width * 0.15); // it follows the pointer
+  await page.mouse.up();
+  await expect.poll(async () => (await block(agent, ids.$fade)).t0).toBeCloseTo(0.2, 1);
+  const moved = await block(agent, ids.$fade);
+  expect(moved.t1 - moved.t0).toBeCloseTo(0.6, 6);
+  expect(Math.abs(moved.t0 * 60 - Math.round(moved.t0 * 60))).toBeLessThan(1e-6); // on a frame
+  await page.locator("canvas").focus();
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await block(agent, ids.$fade)).t0).toBe(0);
+  expect((await block(agent, ids.$fade)).t1).toBe(0.6);
+
+  // the end: only t1
+  box = await fade.boundingBox();
+  if (!box) throw new Error("no block");
+  await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 3 - track.width * 0.1, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await block(agent, ids.$fade)).t1).toBeCloseTo(0.5, 1);
+  expect((await block(agent, ids.$fade)).t0).toBe(0);
+
+  // keys: Alt+arrows nudge a frame, ] trims the end to the playhead, arrows go from block to block, Delete removes
+  await fade.focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(async () => (await block(agent, ids.$fade)).t0).toBeCloseTo(1 / 60, 6);
+  await timeline.getByRole("slider", { name: "Playhead" }).fill("45"); // the slider counts frames
+  await fade.focus();
+  await page.keyboard.press("]");
+  await expect.poll(async () => (await block(agent, ids.$fade)).t1).toBe(0.75);
+  await page.keyboard.press("ArrowDown");
+  await expect(timeline.getByRole("button", { name: /^Slide/ })).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(timeline.getByRole("listitem")).toHaveCount(1);
+  await expect(timeline.getByRole("status")).toContainText(/Deleted Slide/);
+});
+
+test("a block's properties: Enter opens them; start, end and ease are set there", async ({ page }) => {
+  const agent = await klein.agent("claude-code");
+  const ids = await launch(agent);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  await timeline.getByRole("button", { name: /^Fade/ }).press("Enter");
+  const panel = page.getByRole("complementary", { name: "Properties" });
+  await expect(panel).toContainText("Fade");
+  await expect(panel).toContainText("Title");
+  await panel.getByLabel("Ease").selectOption("Linear");
+  await expect.poll(async () => (await block(agent, ids.$fade)).ease).toBe("linear");
+  await panel.getByLabel("Ease").selectOption("Spring");
+  await panel.getByLabel("Bounce").fill("0.3");
+  await panel.getByLabel("Bounce").press("Enter");
+  await expect.poll(async () => (await block(agent, ids.$fade)).ease).toEqual({ spring: { bounce: 0.3 } });
+  await panel.getByLabel("End", { exact: true }).fill("0.9");
+  await panel.getByLabel("End", { exact: true }).press("Enter");
+  await expect.poll(async () => (await block(agent, ids.$fade)).t1).toBe(0.9);
+  // an end before the start is held a frame after it
+  await panel.getByLabel("End", { exact: true }).fill("0");
+  await panel.getByLabel("End", { exact: true }).press("Enter");
+  await expect.poll(async () => (await block(agent, ids.$fade)).t1).toBe(1 / 60);
+  await panel.getByLabel("Ease").selectOption("Curve");
+  await expect.poll(async () => (await block(agent, ids.$fade)).ease).toEqual({ cubic: [0.2, 0, 0, 1] });
+});
+
+test("transport: play and pause from the sheet, loop goes round, a new scene starts empty", async ({
+  page,
+}) => {
+  const agent = await klein.agent("claude-code");
+  await launch(agent, 0.5);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  await timeline.getByRole("button", { name: "Loop" }).click();
+  await expect(timeline.getByRole("button", { name: "Loop" })).toHaveAttribute("aria-pressed", "true");
+  await timeline.getByRole("button", { name: "Play" }).click();
+  await page.waitForTimeout(900); // nearly twice round
+  expect(await page.evaluate(() => window.__klein.playing)).toBe(true);
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  expect(await page.evaluate(() => window.__klein.playing)).toBe(false);
+  const paused = await now(page);
+  await expect(timeline.getByLabel("Time", { exact: true })).toHaveText(
+    `00:00.${paused.toFixed(2).slice(2)}`,
+  );
+  await timeline.getByRole("button", { name: "Go to start" }).click();
+  expect(await now(page)).toBe(0);
+
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").fill("new scene");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Scene 2/ }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(timeline).toContainText("Nothing moves yet");
+  await expect(page.getByRole("region", { name: "Timeline" })).toBeVisible();
+  // a page has no timeline
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { name: /Screens/ })
+    .click();
+  await expect(page.getByRole("region", { name: "Timeline" })).toBeHidden();
+});
+
+for (const scheme of ["light", "dark"] as const)
+  test(`the timeline is accessible and looks as it did, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const agent = await klein.agent("claude-code");
+    await launch(agent);
+    await show(page, agent);
+    const timeline = page.getByRole("region", { name: "Timeline" });
+    await timeline.getByRole("slider", { name: "Playhead" }).fill("15");
+    await timeline.getByRole("button", { name: /^Fade/ }).press("Enter");
+    const found = await new AxeBuilder({ page }).include(".ed-timeline").analyze();
+    expect(found.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    const panel = await new AxeBuilder({ page }).include(".ed-right").analyze();
+    expect(panel.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    test.skip(!!process.env.CI, "baselines are from a machine with a GPU");
+    await page.mouse.move(700, 300);
+    await expect(timeline).toHaveScreenshot(`timeline-${scheme}.png`, { maxDiffPixelRatio: 0.02 });
+    await expect(page.getByRole("complementary", { name: "Properties" })).toHaveScreenshot(
+      `block-properties-${scheme}.png`,
+      { maxDiffPixelRatio: 0.02 },
+    );
   });

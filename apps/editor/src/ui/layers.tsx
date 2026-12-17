@@ -166,7 +166,7 @@ export function Layers(props: {
               type="button"
               className="k-tree-row"
               aria-current={p.id === page ? "page" : undefined}
-              onClick={() => store.set({ page: p.id, selection: [], t: 0, playing: false })}
+              onClick={() => store.set({ page: p.id, selection: [], block: null, t: 0, playing: false })}
             >
               <span className={`trunc ${p.id === page ? "t-strong" : "c-2"}`}>{p.name}</span>
               <span className="tail mono">

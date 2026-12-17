@@ -1321,3 +1321,206 @@ dialog.k-cmd::backdrop {
 .k-cmd-foot .k-kbd {
   color: inherit;
 }
+
+/* ---- the timeline sheet (docs/design-system.md, "Timeline"): shown under the lane while a scene is ---- */
+.ed.has-timeline {
+  grid-template-rows: 40px minmax(0, 1fr) 40px 208px;
+}
+.ed-timeline {
+  --tl-label: 248px;
+  --tl-pad: 12px; /* room for half a playhead head at either end */
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--k-border-subtle);
+  background: var(--k-surface-panel);
+}
+.tl-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k-border-subtle);
+}
+.tl-time {
+  margin-left: 8px;
+  color: var(--k-time-text);
+  font-family: var(--k-font-mono);
+  font-size: 12px;
+}
+.tl-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+.tl-inner {
+  position: relative;
+  min-height: 100%;
+}
+.tl-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tl-row {
+  display: grid;
+  grid-template-columns: var(--tl-label) minmax(0, 1fr);
+  height: var(--k-size-timeline-track);
+  background: var(--k-surface-sunken);
+  box-shadow: inset 0 -1px 0 var(--k-surface-panel);
+}
+.tl-row--ruler {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--k-size-timeline-ruler);
+  background: var(--k-surface-panel);
+  box-shadow: inset 0 -1px 0 var(--k-border-subtle);
+}
+.tl-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 8px 0 12px;
+  border-right: 1px solid var(--k-border-subtle);
+  background: var(--k-surface-panel);
+}
+.tl-ruler,
+.tl-track {
+  position: relative;
+  margin: 0 var(--tl-pad);
+}
+.tl-ruler > span {
+  position: absolute;
+  top: 3px;
+  padding-left: 4px;
+  border-left: 1px solid var(--k-canvas-ruler-tick);
+  color: var(--k-canvas-ruler-text);
+  font-family: var(--k-font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+}
+/* The ruler is the browser's own slider, so its keys, its touch handling and its name come with it. Its thumb is
+   the playhead's head; it is wider than the ruler by one head so the head's middle runs from 0 to the end. */
+.tl-ruler input {
+  position: absolute;
+  inset: 0 -5.5px;
+  width: calc(100% + 11px);
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: ew-resize;
+  border-radius: var(--k-radius-sm);
+}
+.tl-ruler input:focus-visible {
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: 0;
+}
+.tl-ruler input::-webkit-slider-runnable-track {
+  height: 100%;
+  background: none;
+}
+.tl-ruler input::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 14px;
+  margin-top: 5px;
+  background: var(--k-canvas-playhead);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+}
+.tl-ruler input::-moz-range-track {
+  height: 100%;
+  background: none;
+}
+.tl-ruler input::-moz-range-thumb {
+  width: 11px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--k-canvas-playhead);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+}
+.tl-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--tl-label) + var(--tl-pad) + (100% - var(--tl-label) - 2 * var(--tl-pad)) * var(--p, 0));
+  z-index: 1;
+  width: 1px;
+  background: var(--k-canvas-playhead);
+  pointer-events: none;
+}
+.tl-block {
+  position: absolute;
+  top: 4px;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  min-width: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--k-canvas-block-border);
+  border-radius: var(--k-radius-sm);
+  background: var(--k-canvas-block-fill);
+  color: var(--k-canvas-block-text);
+  font: var(--k-text-caption);
+  font-weight: 600;
+  cursor: grab;
+  touch-action: none; /* a drag along the track is the block's, not a scroll */
+  user-select: none;
+}
+/* 20 high to the eye, 24 to the pointer */
+.tl-block::before {
+  content: "";
+  position: absolute;
+  inset: -3px -1px;
+}
+.tl-block:hover {
+  background: var(--k-time-solid-hover);
+}
+.tl-block:active {
+  cursor: grabbing;
+}
+.tl-block.is-selected {
+  border-color: var(--k-canvas-block-selected-stroke);
+  box-shadow: inset 0 0 0 2px var(--k-canvas-block-selected-stroke);
+}
+.tl-block:focus-visible {
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.tl-trim {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 8px;
+  cursor: ew-resize;
+}
+.tl-trim[data-end="start"] {
+  left: -1px;
+}
+.tl-trim[data-end="end"] {
+  right: -1px;
+}
+.tl-empty {
+  margin: 0;
+  padding: 12px 12px 12px calc(var(--tl-label) + var(--tl-pad));
+  text-wrap: pretty;
+}
+@media (pointer: coarse) {
+  .tl-trim {
+    width: 16px;
+  }
+}
+@media (forced-colors: active) {
+  .tl-block.is-selected {
+    outline: 2px solid Highlight;
+  }
+}
