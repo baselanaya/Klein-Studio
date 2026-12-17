@@ -10,12 +10,12 @@ export type Finish = "graphite" | "silver" | "sand";
 
 /** Metal for the band and the back, per finish. */
 const METAL: Record<Finish, { color: string; roughness: number }> = {
-  graphite: { color: "#3B3D42", roughness: 0.34 },
+  graphite: { color: "#585B62", roughness: 0.3 },
   silver: { color: "#C8CACE", roughness: 0.3 },
   sand: { color: "#C9B59C", roughness: 0.32 },
 };
 /** Frosted back glass, a shade of the metal. */
-const BACK: Record<Finish, string> = { graphite: "#2A2B2F", silver: "#D9DADC", sand: "#D8C8B4" };
+const BACK: Record<Finish, string> = { graphite: "#3A3C41", silver: "#D9DADC", sand: "#D8C8B4" };
 
 /** A rounded rectangle centred on the origin. */
 export function roundedRect(w: number, h: number, r: number): THREE.Shape {

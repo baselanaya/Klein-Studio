@@ -160,6 +160,12 @@ export function evaluate(
   return { size, t, duration: 0, fps: 0, background: "#00000000", stage: null, layers };
 }
 
+/** Only a scene's stage at `t`, without laying out its 2D layers: what a stage view needs each frame. */
+export function stageAt(doc: Doc, scene: Id, t: number, env: Env): ResolvedStage | null {
+  if (doc.nodes.get(scene)?.kind !== "scene") return null;
+  return stageOf(doc, sampleScene(doc, scene, t).doc, scene, t, env);
+}
+
 /** A frame on a page shows the same at every time: one evaluation per document, env and frame. */
 const screens = new WeakMap<Env, WeakMap<Doc, Map<Id, ResolvedScene | null>>>();
 function screenOf(source: Doc, frame: unknown, t: number, env: Env): ResolvedScene | null {

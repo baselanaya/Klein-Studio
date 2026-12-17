@@ -107,7 +107,9 @@ const sceneAbove = (doc: Doc, id: Id): Id | undefined => {
 };
 /** What a pose can hold: a number, or a list of paints. Words and modes are not posed, they are changed. */
 const posable = (prop: string, value: unknown) =>
-  typeof value === "number" || ((prop === "fills" || prop === "strokes") && Array.isArray(value));
+  typeof value === "number" ||
+  ((prop === "fills" || prop === "strokes") && Array.isArray(value)) ||
+  (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "number")); // a camera's position
 /** How a new pose is arrived at: settling, without a bounce. */
 const POSE_EASE = { spring: { bounce: 0 } };
 

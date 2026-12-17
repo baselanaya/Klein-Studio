@@ -14,6 +14,7 @@ import {
   resizeOps,
   rotateOps,
   snapAngle,
+  textFill,
   wrapOps,
 } from "../src/manip.ts";
 import { apply } from "../src/view.ts";
@@ -317,4 +318,23 @@ describe("align, distribute, duplicate, wrap", () => {
     expect((ops[0] as { props: unknown }).props).not.toHaveProperty("crossAlign");
     expect(ops.slice(1).map((o) => (o as { id: string }).id)).toEqual(["a", "b", "c"]);
   });
+});
+
+test("new text reads on what it is put on: light on the dark pasteboard and dark frames, dark on light ones", () => {
+  const node = (id: string, kind: "page" | "frame", parent: string | null, props = {}) =>
+    [id as Id, { id: id as Id, kind, name: id, parent: parent as Id | null, order: "a0", props }] as const;
+  const doc = {
+    version: 1,
+    root: "p" as Id,
+    nodes: new Map([
+      node("p", "page", null),
+      node("white", "frame", "p", { fills: [{ kind: "solid", color: "#FFFFFF" }] }),
+      node("inner", "frame", "white"), // no fill of its own: the white shows through
+      node("night", "frame", "p", { fills: [{ kind: "solid", color: "#14151A" }] }),
+    ]),
+  };
+  expect(textFill(doc, "p" as Id)).toEqual([{ kind: "solid", color: "#F5F5F7" }]);
+  expect(textFill(doc, "white" as Id)).toEqual([{ kind: "solid", color: "#111114" }]);
+  expect(textFill(doc, "inner" as Id)).toEqual([{ kind: "solid", color: "#111114" }]);
+  expect(textFill(doc, "night" as Id)).toEqual([{ kind: "solid", color: "#F5F5F7" }]);
 });

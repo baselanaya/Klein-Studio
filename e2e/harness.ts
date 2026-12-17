@@ -120,9 +120,32 @@ export type Probe = {
   playing: boolean;
   times: number[];
   frames: number[];
+  stage: { renders: number; w: number; h: number };
   view: { x: number; y: number; zoom: number };
   screenRect(id: string): { x: number; y: number; w: number; h: number } | undefined;
 };
+let kit: Promise<import("canvaskit-wasm").CanvasKit> | undefined;
+/** The RGBA of one pixel of a PNG (a screenshot), decoded by CanvasKit as the stills are. */
+export async function pixelAt(png: Uint8Array, x: number, y: number): Promise<number[]> {
+  // CommonJS: here its default export is the init function itself
+  kit ??= import("canvaskit-wasm").then((m) =>
+    (m.default as unknown as () => Promise<import("canvaskit-wasm").CanvasKit>)(),
+  );
+  const ck = await kit;
+  const image = ck.MakeImageFromEncoded(png);
+  if (!image) throw new Error("not an image");
+  const info = {
+    width: 1,
+    height: 1,
+    colorType: ck.ColorType.RGBA_8888,
+    alphaType: ck.AlphaType.Unpremul,
+    colorSpace: ck.ColorSpace.SRGB,
+  };
+  const px = [...((image.readPixels(x, y, info) as Uint8Array | null) ?? [])];
+  image.delete();
+  return px;
+}
+
 export const stats = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
   const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN;

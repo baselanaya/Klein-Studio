@@ -756,13 +756,25 @@ export function Inspector({
           )}
         </div>
       )}
+      {only && (only.kind === "stage" || only.kind === "camera" || only.kind === "device") && (
+        <Stage3D
+          node={only}
+          read={read}
+          frames={[...(doc?.nodes.values() ?? [])].filter(
+            (n) => n.kind === "frame" && doc?.nodes.get(n.parent as Id)?.kind === "page",
+          )}
+          edit={(label, props) =>
+            edit(label, (v: unknown) => [{ op: "set", id: only.id, props: props(v as never) }])
+          }
+        />
+      )}
       {has("content") && (
         <div className="k-section">
           <div className="k-section-head">Text</div>
           <div className="k-row k-row--one">
             <Content key={key} value={prop<string>("content")} {...text} />
           </div>
-          <div className="k-row">
+          <div className="k-row k-row--font">
             <label className="k-field k-select">
               <select
                 aria-label="Font"
@@ -953,5 +965,148 @@ function Content(props: {
         } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.blur();
       }}
     />
+  );
+}
+
+type Edit3D = (
+  label: string,
+  props: (v: never) => Record<string, unknown>,
+) => { onPreview(v: unknown): void; onCommit(v: unknown): void; onCancel(): void };
+const AXES = ["X", "Y", "Z"] as const;
+/**
+ * The stage, its camera and a device: the 3D numbers in centimetres and degrees. Every one of them can be posed
+ * at the playhead like any other property; the camera also moves by dragging on the scene.
+ */
+function Stage3D(props: {
+  node: Node;
+  read: (n: Node) => Record<string, unknown>;
+  frames: Node[];
+  edit: Edit3D;
+}) {
+  const { node, edit } = props;
+  const p = props.read(node);
+  const vec = (title: string, name: string, unit: string) => {
+    const v = p[name] as [number, number, number];
+    return (
+      <div className="k-row k-row--vec">
+        {AXES.map((axis, i) => (
+          <Scrub
+            key={axis}
+            label={`${title} ${axis}`}
+            grip={axis}
+            value={v[i] ?? 0}
+            unit={unit}
+            step={unit === "°" ? 1 : 0.5}
+            {...edit(`Set ${title.toLowerCase()}`, (n: number) => ({
+              [name]: v.map((x, j) => (j === i ? n : x)),
+            }))}
+          />
+        ))}
+      </div>
+    );
+  };
+  const one = (
+    label: string,
+    name: string,
+    more: { unit?: string; min?: number; max?: number; step?: number; scale?: number } = {},
+  ) => {
+    const k = more.scale ?? 1;
+    return (
+      <div className="k-row k-row--label">
+        <span className="c-2">{label}</span>
+        <Scrub
+          label={label}
+          value={(p[name] as number) * k}
+          unit={more.unit}
+          min={more.min}
+          max={more.max}
+          step={more.step}
+          {...edit(`Set ${label.toLowerCase()}`, (n: number) => ({ [name]: n / k }))}
+        />
+      </div>
+    );
+  };
+  const choice = <T extends string>(
+    label: string,
+    name: string,
+    options: readonly (readonly [T, string])[],
+  ) => (
+    <div className="k-row k-row--one">
+      <Seg
+        label={label}
+        options={options}
+        value={p[name] as T}
+        onChange={(v) => edit(`Set ${label.toLowerCase()}`, () => ({ [name]: v })).onCommit(undefined)}
+      />
+    </div>
+  );
+  if (node.kind === "stage")
+    return (
+      <div className="k-section">
+        <div className="k-section-head">Stage</div>
+        {choice("Light", "environment", [
+          ["studio", "Studio"],
+          ["soft", "Soft"],
+          ["night", "Night"],
+        ])}
+        {one("Shadow", "shadow", { unit: "%", min: 0, max: 100, scale: 100 })}
+        {one("Floor", "floor", { unit: "cm", step: 0.5 })}
+        {one("Glow", "bloom", { min: 0, max: 3, step: 0.05 })}
+      </div>
+    );
+  if (node.kind === "camera")
+    return (
+      <div className="k-section">
+        <div className="k-section-head">Camera</div>
+        <p className="c-3">
+          Drag on the scene to turn the camera; Shift slides it, Alt brings it nearer. With Record on, each
+          move is a shot.
+        </p>
+        <div className="c-2 k-label">Position</div>
+        {vec("Position", "position", "cm")}
+        <div className="c-2 k-label">Looks at</div>
+        {vec("Look at", "lookAt", "cm")}
+        {one("Field of view", "fov", { unit: "°", min: 10, max: 100 })}
+        {one("Focus", "focus", { unit: "cm", min: 0, step: 0.5 })}
+        {one("Blur", "aperture", { unit: "%", min: 0, max: 100, scale: 100 })}
+      </div>
+    );
+  const screen = typeof p.screen === "string" ? p.screen : "";
+  return (
+    <div className="k-section">
+      <div className="k-section-head">Device</div>
+      {choice("Model", "model", [
+        ["phone", "Phone"],
+        ["tablet", "Tablet"],
+        ["laptop", "Laptop"],
+      ])}
+      {choice("Finish", "finish", [
+        ["graphite", "Graphite"],
+        ["silver", "Silver"],
+        ["sand", "Sand"],
+      ])}
+      <div className="k-row k-row--one">
+        <label className="k-field k-select">
+          <select
+            aria-label="Screen"
+            value={screen}
+            onChange={(e) =>
+              edit("Set screen", () => ({ screen: e.target.value || null })).onCommit(undefined)
+            }
+          >
+            <option value="">No screen</option>
+            {props.frames.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="c-2 k-label">Position</div>
+      {vec("Position", "position", "cm")}
+      <div className="c-2 k-label">Rotation</div>
+      {vec("Rotation", "rotation", "°")}
+    </div>
   );
 }

@@ -65,6 +65,17 @@ test("wraps at a width, keeps every character, and aligns", () => {
   expect(r.text.measure(run({ content }), Math.ceil(natural.w)).lines).toHaveLength(1);
 });
 
+test("a stage's pixels go under the layers; a screen comes out as raw RGBA at the size asked", () => {
+  // a 10 × 10 blue picture under a red rect that covers the left half
+  const blue = new Uint8Array(10 * 10 * 4).map((_, i) => [0, 0, 255, 255][i % 4] as number);
+  const png = r.toPng(scene([layer({ size: { w: 5, h: 10 }, rect: { x: 0, y: 0, w: 5, h: 10 } })]), 1, blue);
+  expect(pixel(png, 2, 5)).toEqual([255, 0, 0, 255]);
+  expect(pixel(png, 8, 5)).toEqual([0, 0, 255, 255]);
+  const rgba = r.toRgba(scene([layer()]), 20, 20);
+  expect(rgba.length).toBe(20 * 20 * 4);
+  expect([...rgba.slice(0, 4)]).toEqual([255, 0, 0, 255]);
+});
+
 test("an unknown family is drawn in the default one; empty text and newlines measure", () => {
   expect(r.text.measure(run({ font: "Comic Sans" }), null)).toEqual(r.text.measure(run(), null));
   expect(r.text.measure(run({ content: "" }), null)).toMatchObject({ w: 0 });

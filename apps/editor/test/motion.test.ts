@@ -169,6 +169,22 @@ describe("recordOps: a change at the playhead becomes a pose there", () => {
     expect(shown(after, refs.$s as Id, refs.$title as Id, "x", 0)).toBe(0);
     expect(shown(after, refs.$s as Id, refs.$title as Id, "x", 0.5)).toBe(200);
   });
+  test("a camera's position, a list of numbers, is posed like a number: two poses are a two-shot move", () => {
+    const { doc, refs, then } = make();
+    const staged = then([
+      { op: "create", ref: "$stage", kind: "stage", at: { parent: refs.$s as Id } },
+      { op: "create", ref: "$cam", kind: "camera", at: { parent: "$stage" } },
+    ]);
+    const cam = [...staged.nodes.values()].find((n) => n.kind === "camera")?.id as Id;
+    const ops = recordOps(staged, refs.$s as Id, 1, [
+      { op: "set", id: cam, props: { position: [10, 0, 40] } },
+    ]);
+    expect(ops).toMatchObject([
+      { op: "create", kind: "block", props: { target: cam, prop: "position", to: [10, 0, 40], t1: 1 } },
+    ]);
+    const after = then(ops);
+    expect(shown(after, refs.$s as Id, cam, "position", 1)).toEqual([10, 0, 40]);
+  });
   test("at the start with nothing animated it is the rest value, as if not recording", () => {
     const { doc, refs } = make();
     const ops = moveTo(refs.$title as Id, 200);

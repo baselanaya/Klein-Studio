@@ -10,6 +10,7 @@ import {
   type Kind,
   type Mat2D,
   type Op,
+  type Paint,
   type Place,
   type Rect,
   type ResolvedLayer,
@@ -256,6 +257,28 @@ export function rotateOps(items: readonly Item[], degrees: number): Op[] {
 }
 
 const FILL = { frame: "#FFFFFF", rect: "#D9D9D9", ellipse: "#D9D9D9" } as const;
+
+/** Text colours for a new text: near white on dark, near black on light. */
+const INK = { light: "#F5F5F7", dark: "#111114" } as const;
+/**
+ * The fill a new text gets in `parent`: readable on the nearest solid fill under it, which on the page itself is
+ * the dark pasteboard. The schema's default stays black, so files that never set a fill look as they did.
+ */
+export function textFill(doc: Doc, parent: Id): Paint[] {
+  for (let n = doc.nodes.get(parent); n; n = n.parent ? doc.nodes.get(n.parent) : undefined) {
+    const fills = (n.props.fills ?? []) as Paint[];
+    const solid = fills.findLast((p) => p.kind === "solid");
+    if (solid?.kind !== "solid") continue;
+    const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(solid.color.slice(i, i + 2), 16) / 255) as [
+      number,
+      number,
+      number,
+    ];
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return [{ kind: "solid", color: lum > 0.5 ? INK.dark : INK.light }];
+  }
+  return [{ kind: "solid", color: INK.light }];
+}
 /**
  * A new layer from a drag between two page points (in either direction), inside `parent`: a frame, with the
  * transform of its layer, or the page. A click (no distance) makes one of a usual size at the point.

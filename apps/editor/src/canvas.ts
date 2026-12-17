@@ -10,7 +10,9 @@ import {
   type Rect,
   type ResolvedLayer,
   sampleScene,
+  stageAt,
   tracksOf,
+  type Vec3,
 } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import {
@@ -25,6 +27,7 @@ import {
 } from "@klein/tokens";
 import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "canvaskit-wasm";
 import type { Assets } from "./assets.ts";
+import { orbit, type Pose } from "./camera.ts";
 import type { ClientGesture, DocClient } from "./doc-client.ts";
 import {
   type CreateKind,
@@ -43,8 +46,10 @@ import {
   rotateOps,
   selectionQuad,
   snapAngle,
+  textFill,
 } from "./manip.ts";
 import { type Distance, distances, type Guide, snapMove, snapPoint } from "./snap.ts";
+import { stagePainter } from "./stage.ts";
 import type { Store } from "./store.ts";
 import { createTextEdit } from "./text-edit.ts";
 import {
@@ -114,6 +119,8 @@ export type Probe = {
   /** Each time shown since playback last started, and the milliseconds between those frames. */
   times: number[];
   frames: number[];
+  /** How many times the scene's 3D stage has been drawn, and at what size in pixels the last time. */
+  stage: { renders: number; w: number; h: number };
   view: View;
   /** Where a layer is on screen, in CSS pixels from the canvas's top left. */
   screenRect(id: string): Rect | undefined;
@@ -213,6 +220,7 @@ export function createCanvas(
     },
     times: [],
     frames: [],
+    stage: { renders: 0, w: 0, h: 0 },
     get view() {
       return view;
     },
@@ -436,6 +444,50 @@ export function createCanvas(
     }
   };
 
+  // --- the 3D stage: three.js draws it on its own canvas, which is drawn here under the scene's layers -----
+  let painter: Awaited<ReturnType<typeof stagePainter>> | null = null;
+  let painterLoading = false;
+  let stageImage: Image | null = null;
+  let stageDrawn: { doc: Doc; t: number; w: number; h: number } | null = null;
+  const stagePaint = new ck.Paint();
+  /** The stage of the scene shown, drawn for the view as it is now; null when there is none (yet). */
+  const stageFrame = (scene: { w: number; h: number; background: string }, still: boolean): Image | null => {
+    if (!doc || !page || !surface) return null;
+    const stage = stageAt(doc, page, time, env);
+    if (!stage) return null;
+    if (!painter) {
+      if (!painterLoading) {
+        painterLoading = true;
+        stagePainter(renderer).then((p) => {
+          painter = p;
+          invalidate();
+        });
+      }
+      return null;
+    }
+    // as many pixels as the scene has on screen, up to 4096 on its long edge
+    const k = Math.min(view.zoom * dpr, 4096 / Math.max(scene.w, scene.h));
+    const [w, h] = [Math.max(1, Math.round(scene.w * k)), Math.max(1, Math.round(scene.h * k))];
+    const same = stageDrawn?.doc === doc && stageDrawn.t === time;
+    // while the view moves, the last picture is stretched; it is drawn again at the new size once it stops
+    if (stageImage && same && ((stageDrawn?.w === w && stageDrawn.h === h) || !still)) return stageImage;
+    const source = painter.render(stage, scene.background, w, h) as HTMLCanvasElement;
+    stageImage?.delete();
+    // a canvas is a texture source too, though the type does not say so
+    const texture = source as unknown as ImageBitmap;
+    stageImage = gr
+      ? surface.makeImageFromTextureSource(texture, {
+          width: w,
+          height: h,
+          alphaType: ck.AlphaType.Premul,
+          colorType: ck.ColorType.RGBA_8888,
+        })
+      : ck.MakeImageFromCanvasImageSource(source);
+    stageDrawn = { doc, t: time, w, h };
+    probe.stage = { renders: probe.stage.renders + 1, w, h };
+    return stageImage;
+  };
+
   function paint() {
     if (!surface) return;
     const began = performance.now();
@@ -459,6 +511,16 @@ export function createCanvas(
       const frame = ck.XYWHRect(0, 0, scene.w, scene.h);
       fill.setColor(color(scene.background));
       canvas.drawRect(frame, fill);
+      const stage = stageFrame(scene, !inMotion);
+      if (stage)
+        canvas.drawImageRectOptions(
+          stage,
+          ck.XYWHRect(0, 0, stage.width(), stage.height()),
+          frame,
+          ck.FilterMode.Linear,
+          ck.MipmapMode.None,
+          stagePaint,
+        );
       if (playing) canvas.clipRect(frame, ck.ClipOp.Intersect, true);
     }
     for (const id of order) {
@@ -922,7 +984,9 @@ export function createCanvas(
   };
   /** A pointer that is down. Screen points are CSS pixels from the canvas's corner; page points are the document's. */
   let drag: {
-    mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw" | "text";
+    mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw" | "text" | "camera";
+    /** Moving the stage's camera: which one, how, and where it was when the drag began. */
+    camera?: { id: Id; how: "orbit" | "pan" | "dolly"; from: Pose };
     /** Where the pointer went down on screen (for a pan: where it last was). */
     x: number;
     y: number;
@@ -1097,6 +1161,24 @@ export function createCanvas(
       return;
     }
     textEdit.stop(); // a press anywhere else ends the typing
+    // with the camera selected, a drag on the scene moves the camera: turn, Shift to slide, Alt to go nearer
+    const cam = state.selection.length === 1 ? doc.nodes.get(state.selection[0] as Id) : undefined;
+    const sc = sceneNow();
+    if (cam?.kind === "camera" && sc && p.x >= 0 && p.y >= 0 && p.x <= sc.w && p.y <= sc.h) {
+      const posed = (sampleScene(doc, page, time).doc.nodes.get(cam.id) ?? cam).props;
+      const from = { ...DEFAULTS.camera, ...posed } as unknown as { position: Vec3; lookAt: Vec3 };
+      el.style.cursor = "grabbing";
+      drag = {
+        ...base,
+        mode: "camera",
+        camera: {
+          id: cam.id,
+          how: e.altKey ? "dolly" : e.shiftKey ? "pan" : "orbit",
+          from: { position: from.position, lookAt: from.lookAt },
+        },
+      };
+      return;
+    }
     if (state.tool !== "move") {
       if (state.tool !== "image")
         drag = {
@@ -1283,14 +1365,22 @@ export function createCanvas(
           y: d.start.y + Math.sign(to.y - d.start.y || 1) * side,
         };
       }
-      ops = [createOp(d.kind, d.parent, d.start, to, newName(d.kind))];
+      ops = [createOp(d.kind, d.parent, d.start, to, newName(d.kind), inkFor(d.kind, d.parent.id))];
       label = `Draw ${KIND_NAMES[d.kind].toLowerCase()}`;
+    } else if (d.mode === "camera" && d.camera) {
+      const { id, how, from } = d.camera;
+      const pose = orbit(from, how, (d.now.x - d.start.x) * view.zoom, (d.now.y - d.start.y) * view.zoom);
+      ops = [{ op: "set", id, props: how === "pan" ? pose : { position: pose.position } }];
+      label = "Move camera";
     } else return;
     d.gesture ??= client.gesture(label);
     d.gesture.preview(ops);
     probe.previews.push(performance.now() - began);
     if (probe.previews.length > 600) probe.previews.shift();
   }
+  /** A new text reads on what it is drawn on (manip.ts textFill). */
+  const inkFor = (kind: CreateKind, parent: Id) =>
+    kind === "text" && doc ? { fills: textFill(doc, parent) } : {};
   /** What was drawn or placed becomes the selection, and the Move tool comes back. */
   const drawn = (r: { ok: boolean; refs?: Record<string, Id>; message?: string }) => {
     said(r);
@@ -1512,7 +1602,7 @@ export function createCanvas(
       if (d.mode === "draw")
         client
           .apply(`Draw ${KIND_NAMES[d.kind].toLowerCase()}`, [
-            createOp(d.kind, d.parent, d.start, d.start, newName(d.kind)),
+            createOp(d.kind, d.parent, d.start, d.start, newName(d.kind), inkFor(d.kind, d.parent.id)),
           ])
           .then(after(d.kind));
       else if (d.narrow) select([d.narrow]);

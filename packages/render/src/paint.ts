@@ -25,8 +25,13 @@ export type ImageSource = (hash: string) => Uint8Array | null;
 
 export interface Renderer {
   readonly text: TextMeasurer;
-  /** Paints a scene on a CPU surface. Throws if the scene has no area. */
-  toPng(scene: ResolvedScene, scale: number): Uint8Array;
+  /**
+   * Paints a scene on a CPU surface. Throws if the scene has no area. `under` is a picture of the scene's stage:
+   * RGBA, rows top first, at the PNG's own size, drawn over the background and under the layers.
+   */
+  toPng(scene: ResolvedScene, scale: number, under?: Uint8Array): Uint8Array;
+  /** A scene's layers as RGBA, rows top first, stretched to w × h: a device screen's texture. */
+  toRgba(scene: ResolvedScene, w: number, h: number): Uint8Array;
   /**
    * Several scenes of one size on one image: a grid `columns` wide, each frame at `scale` with its label under
    * it. For looking at motion: a contact sheet, not an export.
@@ -297,7 +302,30 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     }
   }
 
-  function toPng(scene: ResolvedScene, scale: number): Uint8Array {
+  const rgbaInfo = (width: number, height: number) => ({
+    width,
+    height,
+    colorType: ck.ColorType.RGBA_8888,
+    alphaType: ck.AlphaType.Unpremul,
+    colorSpace: ck.ColorSpace.SRGB,
+  });
+  function toRgba(scene: ResolvedScene, w: number, h: number): Uint8Array {
+    const surface = ck.MakeSurface(w, h);
+    if (!surface) throw new Error(`cannot make a ${w} x ${h} surface`);
+    try {
+      const canvas = surface.getCanvas();
+      canvas.clear(ck.BLACK); // what a rounded frame's corners leave is the screen's black
+      canvas.scale(w / scene.size.w, h / scene.size.h);
+      draw(canvas, scene.layers);
+      const pixels = canvas.readPixels(0, 0, rgbaInfo(w, h));
+      if (!pixels) throw new Error("reading the screen's pixels failed");
+      return pixels as Uint8Array;
+    } finally {
+      surface.delete();
+    }
+  }
+
+  function toPng(scene: ResolvedScene, scale: number, under?: Uint8Array): Uint8Array {
     const width = Math.ceil(scene.size.w * scale);
     const height = Math.ceil(scene.size.h * scale);
     if (!(width > 0 && height > 0)) throw new Error("nothing to draw: the target has no area");
@@ -306,6 +334,12 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     try {
       const canvas = surface.getCanvas();
       canvas.clear(color(scene.background));
+      if (under) {
+        const stage = ck.MakeImage(rgbaInfo(width, height), under, width * 4);
+        if (!stage) throw new Error("the stage's pixels are not the still's size");
+        canvas.drawImage(stage, 0, 0, null);
+        stage.delete();
+      }
       canvas.scale(scale, scale);
       draw(canvas, scene.layers);
       const image = surface.makeImageSnapshot();
@@ -388,5 +422,14 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return p;
   }
 
-  return { text, toPng, toSheet, draw, record, label, paragraph: (run, width) => paragraph(run, width) };
+  return {
+    text,
+    toPng,
+    toRgba,
+    toSheet,
+    draw,
+    record,
+    label,
+    paragraph: (run, width) => paragraph(run, width),
+  };
 }

@@ -29,9 +29,9 @@ export interface StagePainter {
 
 /** The light per environment: how strong the room's reflections are, and the key light's colour and strength. */
 const LIGHT = {
-  studio: { env: 0.9, key: "#FFFFFF", keyI: 2.2, fill: 0.35 },
-  soft: { env: 1.25, key: "#FFF4E8", keyI: 1.1, fill: 0.5 },
-  night: { env: 0.3, key: "#AFC2FF", keyI: 2.6, fill: 0.1 },
+  studio: { env: 1.1, key: "#FFFFFF", keyI: 2.4, fill: 0.35, rim: 2.2 },
+  soft: { env: 1.4, key: "#FFF4E8", keyI: 1.2, fill: 0.5, rim: 1.2 },
+  night: { env: 0.4, key: "#AFC2FF", keyI: 2.6, fill: 0.1, rim: 3 },
 } as const;
 /** The longest side a screen texture gets, and how many texture pixels per design pixel below that. */
 const SCREEN_MAX = 2048;
@@ -65,7 +65,7 @@ export function createStagePainter(opts: {
   // greys come out as designed, and only highlights roll off
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.VSMShadowMap; // a blurred shadow map: the soft contact shadow of a studio
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -77,13 +77,15 @@ export function createStagePainter(opts: {
   const key = new THREE.DirectionalLight("#FFFFFF", 2);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  key.shadow.radius = 6;
+  key.shadow.radius = 14;
+  key.shadow.blurSamples = 16;
   key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.02;
   Object.assign(key.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
   scene.add(key, key.target);
   const fill = new THREE.HemisphereLight("#FFFFFF", "#202024", 0.3);
-  scene.add(fill);
+  // a light from behind and above, that draws the edge of a dark device against a dark background
+  const rim = new THREE.DirectionalLight("#FFFFFF", 1.4);
+  scene.add(fill, rim, rim.target);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(1000, 1000),
     new THREE.ShadowMaterial({ opacity: 0.45 }),
@@ -200,6 +202,9 @@ export function createStagePainter(opts: {
     const { lookAt, position } = stage.camera;
     key.target.position.set(...lookAt);
     key.position.set(lookAt[0] + 40, lookAt[1] + 90, lookAt[2] + 50);
+    rim.intensity = light.rim;
+    rim.target.position.set(...lookAt);
+    rim.position.set(lookAt[0] - 50, lookAt[1] + 60, lookAt[2] - 80);
     floor.position.y = stage.floor;
     (floor.material as THREE.ShadowMaterial).opacity = stage.shadow;
     floor.visible = stage.shadow > 0;

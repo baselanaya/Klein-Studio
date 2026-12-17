@@ -136,6 +136,10 @@ export function actions(ctx: ActionContext): Action[] {
   const state = store.get();
   const live = client.status === "live" && !state.peek && !!doc;
   const chosen = doc ? outermost(doc, state.selection) : [];
+  /** A frame on a page, alone in the selection: what "Show on a phone" puts on a phone's screen. */
+  const only = chosen.length === 1 && doc ? doc.nodes.get(chosen[0] as Id) : undefined;
+  const shownOnPhone =
+    only?.kind === "frame" && doc?.nodes.get(only.parent as Id)?.kind === "page" ? only : null;
   /** What "Stagger in" would bring in: a text's lines, one layer's children, or the selected layers. */
   const staggered = ((): { ops: Op[]; targets: (Id | `$${string}`)[] } | null => {
     if (!doc || !state.page || doc.nodes.get(state.page)?.kind !== "scene") return null;
@@ -199,6 +203,49 @@ export function actions(ctx: ActionContext): Action[] {
             if (made) store.set({ page: made, selection: [], block: null, t: 0, playing: false });
             else ctx.onError(r.message ?? "The scene could not be made");
           });
+      },
+    },
+    {
+      id: "show-on-phone",
+      title: "Show on a phone",
+      group: "Edit",
+      enabled: live && shownOnPhone !== null,
+      run: () => {
+        if (!doc || !shownOnPhone) return;
+        const n = childrenOf(doc, doc.root).filter((s) => s.kind === "scene").length + 1;
+        const ops: Op[] = [
+          {
+            op: "create",
+            ref: "$scene",
+            kind: "scene",
+            name: `${shownOnPhone.name} on a phone`.slice(0, 60) || `Scene ${n}`,
+            at: { parent: doc.root },
+            props: { background: "#0E0F12" },
+          },
+          { op: "create", ref: "$stage", kind: "stage", name: "Stage", at: { parent: "$scene" } },
+          {
+            op: "create",
+            ref: "$camera",
+            kind: "camera",
+            name: "Camera",
+            at: { parent: "$stage" },
+            props: { position: [0, 0, 62] },
+          },
+          {
+            op: "create",
+            kind: "device",
+            name: "Phone",
+            at: { parent: "$stage" },
+            props: { model: "phone", screen: shownOnPhone.id },
+          },
+        ];
+        client.apply("Show on a phone", ops).then((r) => {
+          const scene = r.refs?.$scene;
+          const camera = r.refs?.$camera;
+          if (scene && camera)
+            store.set({ page: scene, selection: [camera], block: null, t: 0, playing: false });
+          else ctx.onError(r.message ?? "The scene could not be made");
+        });
       },
     },
     {

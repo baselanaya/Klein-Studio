@@ -362,6 +362,16 @@ dialog .k-field {
 .k-row--one {
   grid-template-columns: 1fr;
 }
+/* a font name beside its weight: the name gets the room it needs */
+.k-row--font {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.k-row--vec {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.k-label {
+  margin: 10px 0 4px;
+}
 .k-row--label {
   grid-template-columns: 72px 1fr;
   align-items: center;
@@ -863,6 +873,10 @@ body {
   width: 100%;
   height: 100%;
   min-width: 0;
+  /* a long choice is cut short, never wrapped onto a second line */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0 22px 0 6px;
   border: 0;
   border-radius: inherit;

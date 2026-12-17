@@ -1,0 +1,67 @@
+/**
+ * The 3D stage in the browser: three.js is fetched the first time a scene with a stage is shown or asked for, so
+ * the 2D editor never pays for it. One painter per tab, shared by the canvas and by stills.
+ */
+import { type Doc, type Env, evaluate, type Id } from "@klein/core";
+import type { Renderer } from "@klein/render";
+import type { DeviceAsset, StagePainter } from "@klein/render/stage";
+
+/** The M1 still limit (host/still.ts): no side of a still is longer. */
+const MAX_STILL_SIDE = 16384;
+
+let loading: Promise<StagePainter> | undefined;
+
+/** Bought models named in the editor server's devices folder, if it has any (docs/devices.md). */
+async function models(m: typeof import("@klein/render/stage")): Promise<Map<string, DeviceAsset>> {
+  const found = new Map<string, DeviceAsset>();
+  try {
+    const response = await fetch("/devices/manifest.json");
+    if (!response.ok) return found; // none installed: procedural devices
+    const checked = m.checkManifest(await response.json());
+    if (!checked.ok) {
+      console.warn(`assets/devices/manifest.json: ${checked.message}`);
+      return found;
+    }
+    for (const [id, entry] of Object.entries(checked.devices))
+      try {
+        found.set(id, await m.loadDeviceAsset(id, entry, `/devices/${encodeURIComponent(entry.file)}`));
+      } catch (e) {
+        console.warn((e as Error).message);
+      }
+  } catch {
+    // no server to ask (a page opened from a file): procedural devices
+  }
+  return found;
+}
+
+/** The tab's stage painter, made on first use. */
+export function stagePainter(renderer: Renderer): Promise<StagePainter> {
+  loading ??= import("@klein/render/stage").then(async (m) =>
+    m.createStagePainter({
+      screen: (scene, w, h) => renderer.toRgba(scene, w, h),
+      models: await models(m),
+    }),
+  );
+  return loading;
+}
+
+/**
+ * A still as PNG bytes, painted here: the stage by three.js under the 2D layers by CanvasKit. The same picture
+ * the daemon would paint for a 2D target, and the only way to paint one with a stage.
+ */
+export async function stillPng(
+  deps: { renderer: Renderer; env: Env },
+  doc: Doc,
+  target: Id,
+  t: number,
+  maxSide: number,
+): Promise<Uint8Array> {
+  const scene = evaluate(doc, target, t, deps.env);
+  const long = Math.max(scene.size.w, scene.size.h);
+  const scale = Math.min(1, Math.min(maxSide, MAX_STILL_SIDE) / long);
+  const [w, h] = [Math.ceil(scene.size.w * scale), Math.ceil(scene.size.h * scale)];
+  if (!scene.stage) return deps.renderer.toPng(scene, scale);
+  const painter = await stagePainter(deps.renderer);
+  painter.render(scene.stage, scene.background, w, h);
+  return deps.renderer.toPng(scene, scale, painter.pixels());
+}
