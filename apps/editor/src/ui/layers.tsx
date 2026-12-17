@@ -1,4 +1,4 @@
-import { childrenOf, type Id, type Kind } from "@klein/core";
+import { childrenOf, type Id, type Kind, type Op, type Place } from "@klein/core";
 import {
   ChevronDown,
   ChevronRight,
@@ -15,7 +15,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { CanvasView } from "../canvas.ts";
 import type { DocClient } from "../doc-client.ts";
-import { type Agent, rows, treeKey } from "../model.ts";
+import { outermost } from "../manip.ts";
+import { type Agent, type Drop, dropTarget, keyMove, moveTo, rows, treeKey } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 import { tintStyle } from "./lane.tsx";
 
@@ -64,6 +65,66 @@ export function Layers(props: {
       tree.current?.querySelector(`[data-id="${CSS.escape(first)}"]`)?.scrollIntoView({ block: "nearest" }),
     );
   }, [first, props.client, store]);
+
+  /** What was just done here, for a screen reader. */
+  const [said, setSaid] = useState("");
+  const [renaming, setRenaming] = useState<Id | null>(null);
+  /** A row being dragged: where it would land, and where on screen to show that. */
+  const [drop, setDrop] = useState<(Drop & { y: number; level: number }) | null>(null);
+  const [landed, setLanded] = useState<readonly Id[]>([]);
+  const pull = useRef<{ ids: Id[]; x: number; y: number; moved: boolean } | null>(null);
+  const dropRef = useRef(drop);
+  dropRef.current = drop;
+  const nameOf = (id: Id | null | undefined) => (id && doc?.nodes.get(id)?.name) || "layer";
+  const whereOf = (parent: Id) => (parent === page ? "the page" : nameOf(parent));
+  /** One change by the person; then the words for it. */
+  const change = async (label: string, ops: Op[], words: string) => {
+    const r = await client.apply(label, ops);
+    setSaid(r.ok ? words : (r.message ?? "That could not be done"));
+    return r.ok;
+  };
+  const transformOf = (id: Id) => props.canvas?.layerOf(id)?.transform;
+  const move = async (ids: Id[], place: Place, words: string) => {
+    if (!doc) return;
+    const reparented = ids.some((id) => doc.nodes.get(id)?.parent !== place.parent);
+    if (
+      await change(
+        reparented ? `Move ${nameOf(ids[0])}` : `Reorder ${nameOf(ids[0])}`,
+        moveTo(doc, ids, place, transformOf),
+        words,
+      )
+    ) {
+      if (place.parent !== page) toggle(place.parent as Id, true); // what was moved stays in sight
+      setLanded(ids);
+    }
+  };
+  const endPull = (commit: boolean) => {
+    const p = pull.current;
+    const to = dropRef.current;
+    pull.current = null;
+    window.removeEventListener("keydown", onEscape, true);
+    setDrop(null);
+    if (!commit || !p?.moved || !to) return;
+    const what = p.ids.length === 1 ? nameOf(p.ids[0]) : `${p.ids.length} layers`;
+    move(
+      p.ids,
+      { parent: to.parent, before: to.before },
+      to.inside
+        ? `Moved ${what} into ${whereOf(to.parent)}`
+        : `Moved ${what}${to.before ? ` above ${nameOf(to.before)}` : ` to the end of ${whereOf(to.parent)}`}`,
+    );
+  };
+  const endRef = useRef(endPull);
+  endRef.current = endPull;
+  // Escape while a row is held: the pointer has the capture, so the key is heard on the window. Listened for
+  // from the press itself, not from an effect: the key may come before React has got round to one.
+  const onEscape = useRef((e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !pull.current?.moved) return;
+    e.stopPropagation();
+    endRef.current(false);
+    setSaid("Move cancelled");
+  }).current;
+  useEffect(() => () => window.removeEventListener("keydown", onEscape, true), [onEscape]);
 
   const toggle = (id: Id, open: boolean) => {
     const next = new Set(store.get().expanded);
@@ -115,14 +176,87 @@ export function Layers(props: {
           role="tree"
           aria-label="Layers"
           aria-multiselectable="true"
+          onPointerMove={(e) => {
+            const p = pull.current;
+            if (!p || !doc) return;
+            if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return;
+            // only now does the tree take the pointer (so the row can be dragged beyond the panel): a capture
+            // taken on the press would take the click and the double click away from the row too
+            if (!p.moved) e.currentTarget.setPointerCapture(e.pointerId);
+            p.moved = true;
+            // shortcut: the list does not scroll while a row is dragged; scroll near the edges when lists get long
+            const els = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-id]")];
+            const box = e.currentTarget.getBoundingClientRect();
+            const over = Math.max(
+              0,
+              els.findLastIndex((el) => el.getBoundingClientRect().top <= e.clientY),
+            );
+            const r = els[over]?.getBoundingClientRect();
+            if (!r) return;
+            const frac = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+            const to = dropTarget(doc, list, p.ids, over, frac);
+            const line =
+              to &&
+              (els[to.line]?.getBoundingClientRect().top ?? els.at(-1)?.getBoundingClientRect().bottom ?? 0);
+            const level = to
+              ? (list.find((x) => x.id === to.before)?.level ??
+                (list.find((x) => x.id === to.parent)?.level ?? 0) + 1)
+              : 1;
+            setDrop(
+              to && line !== undefined
+                ? { ...to, y: line - box.top + e.currentTarget.scrollTop, level }
+                : null,
+            );
+            if (!to) dropRef.current = null;
+          }}
+          onPointerUp={() => endPull(true)}
+          onLostPointerCapture={() => endPull(false)}
           onKeyDown={(e) => {
-            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.target !== e.currentTarget && (e.target as HTMLElement).tagName === "INPUT") return; // renaming
             const at = list.findIndex((r) => r.id === (e.target as HTMLElement).dataset.id);
             const row = list[at];
-            if (!row) return;
-            if (e.key === "Enter" || e.key === " ") {
+            if (!row || !doc) return;
+            if (e.altKey && !e.ctrlKey && !e.metaKey) {
+              const way = ({ ArrowUp: "up", ArrowDown: "down", ArrowRight: "in", ArrowLeft: "out" } as const)[
+                e.key
+              ];
+              if (!way) return;
+              e.preventDefault();
+              const place = keyMove(doc, row.id, way);
+              if (!place)
+                return setSaid(
+                  `${row.name} cannot move ${way === "in" ? "into the layer above" : way === "out" ? "out any further" : way}`,
+                );
+              const words =
+                way === "in"
+                  ? `Moved ${row.name} into ${whereOf(place.parent as Id)}`
+                  : way === "out"
+                    ? `Moved ${row.name} out of ${nameOf(doc.nodes.get(row.id)?.parent)}`
+                    : `Moved ${row.name} ${way}`;
+              move([row.id], place, words).then(() => focusRow(row.id));
+              return;
+            }
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.key === " ") {
               e.preventDefault();
               return select(row.id, e.shiftKey);
+            }
+            if (e.key === "Enter" || e.key === "F2") {
+              e.preventDefault();
+              return setRenaming(row.id);
+            }
+            if (e.key === "Delete" || e.key === "Backspace") {
+              e.preventDefault();
+              const ids = selection.includes(row.id) ? outermost(doc, selection) : [row.id];
+              const words = ids.length === 1 ? `Deleted ${nameOf(ids[0])}` : `Deleted ${ids.length} layers`;
+              const next =
+                list.find((r, i) => i > at && !ids.includes(r.id) && r.level <= row.level) ?? list[at - 1];
+              change(
+                words.replace("Deleted", "Delete"),
+                ids.map((id) => ({ op: "delete", id })),
+                words,
+              ).then(() => focusRow(next?.id));
+              return;
             }
             const act = treeKey(list, at, e.key);
             if (act.expand) toggle(act.expand, true);
@@ -140,7 +274,6 @@ export function Layers(props: {
               <div
                 key={r.id}
                 data-id={r.id}
-                className="k-tree-row"
                 role="treeitem"
                 aria-level={r.level}
                 aria-setsize={r.setsize}
@@ -148,9 +281,20 @@ export function Layers(props: {
                 aria-expanded={r.expanded}
                 aria-selected={selection.includes(r.id)}
                 tabIndex={r.id === stop ? 0 : -1}
+                className={`k-tree-row${landed.includes(r.id) ? " is-landed" : ""}${drop?.inside && drop.parent === r.id ? " is-target" : ""}`}
                 style={{ "--d": r.level - 1 } as React.CSSProperties}
+                onAnimationEnd={() => setLanded([])}
                 onFocus={() => setFocus(r.id)}
+                onDoubleClick={() => setRenaming(r.id)}
+                onPointerDown={(e) => {
+                  if (e.button !== 0 || renaming || !doc || (e.target as HTMLElement).closest(".chev"))
+                    return;
+                  const ids = selection.includes(r.id) ? outermost(doc, selection) : [r.id];
+                  pull.current = { ids, x: e.clientX, y: e.clientY, moved: false };
+                  window.addEventListener("keydown", onEscape, true);
+                }}
                 onClick={(e) => {
+                  if (renaming) return;
                   setFocus(r.id);
                   select(r.id, e.shiftKey || e.metaKey || e.ctrlKey);
                 }}
@@ -171,7 +315,35 @@ export function Layers(props: {
                   </span>
                 )}
                 <Icon className="i" aria-hidden="true" />
-                <span className={`trunc${r.level === 1 ? " t-strong" : ""}`}>{r.name}</span>
+                {renaming === r.id ? (
+                  <input
+                    className="k-tree-name"
+                    aria-label="Layer name"
+                    defaultValue={r.name}
+                    maxLength={200}
+                    // biome-ignore lint/a11y/noAutofocus: the field appears because the person asked to rename this row
+                    autoFocus
+                    onFocus={(e) => e.target.select()}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" && e.key !== "Escape") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (e.key === "Escape") e.currentTarget.value = r.name; // the blur below then changes nothing
+                      focusRow(r.id);
+                    }}
+                    onBlur={(e) => {
+                      const name = e.target.value.trim();
+                      setRenaming(null);
+                      if (name && name !== r.name)
+                        change(`Rename ${r.name}`, [{ op: "set", id: r.id, name }], `Renamed to ${name}`);
+                    }}
+                  />
+                ) : (
+                  <span className={`trunc${r.level === 1 ? " t-strong" : ""}`}>{r.name}</span>
+                )}
                 {agent && (
                   <span className="tail">
                     <span
@@ -186,8 +358,17 @@ export function Layers(props: {
               </div>
             );
           })}
+          {drop && !drop.inside && (
+            <div
+              className="k-tree-drop"
+              style={{ top: drop.y, "--d": drop.level - 1 } as React.CSSProperties}
+            />
+          )}
         </div>
       )}
+      <span className="sr-only" aria-live="polite">
+        {said}
+      </span>
     </aside>
   );
 }

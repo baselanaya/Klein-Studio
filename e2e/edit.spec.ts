@@ -322,3 +322,101 @@ test("properties: type a size, step it, drag a grip, pick a colour; each is one 
   await page.keyboard.press("Control+z");
   await expect.poll(props).toMatchObject({ x: 330, w: 220, fills: [{ kind: "solid", color: "#D9D9D9" }] });
 });
+
+test("layers: rename, reorder, reparent and delete, by keyboard and by dragging", async ({ page }) => {
+  await open(page, "blank.klein");
+  await drawCard(page);
+  await tool(page, "r");
+  await drag(page, [800, 200], [900, 260]);
+  const row = (name: string) => page.getByRole("treeitem", { name });
+  await expect(row("Rectangle 4")).toHaveAttribute("aria-selected", "true");
+  const said = page.locator(".ed-left [aria-live]");
+  /** The names inside a layer (or on the page), in document order. */
+  const inside = (name: string) => {
+    const all = nodes("blank.klein") as (FileNode & { order: string })[];
+    const parent = all.find((n) => n.name === name);
+    return all
+      .filter((n) => n.parent === parent?.id)
+      .sort((a, b) => (a.order < b.order ? -1 : 1))
+      .map((n) => n.name);
+  };
+  const count = async () => (await history("blank.klein")).length;
+
+  // rename: Enter, F2 or a double click; Enter keeps the name, Escape drops it
+  await row("Rectangle 4").focus();
+  await page.keyboard.press("Enter");
+  const field = page.getByRole("textbox", { name: "Layer name" });
+  await expect(field).toBeFocused();
+  await field.fill("Badge");
+  await field.press("Enter");
+  await expect.poll(() => inside("Page 1")).toEqual(["Frame 1", "Badge"]);
+  await expect(row("Badge")).toBeFocused();
+  await expect(said).toHaveText("Renamed to Badge");
+  await page.keyboard.press("F2");
+  await field.fill("Nope");
+  await field.press("Escape");
+  await expect(row("Badge")).toBeFocused();
+  await row("Badge").dblclick();
+  await expect(field).toBeFocused();
+  await field.press("Escape");
+  expect(await count()).toBe(6);
+
+  // Space selects
+  await row("Rectangle 2").focus();
+  await page.keyboard.press("Space");
+  await expect(row("Rectangle 2")).toHaveAttribute("aria-selected", "true");
+
+  // Alt and the arrows: up and down among siblings, right into the layer above, left out again
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(() => inside("Frame 1")).toEqual(["Rectangle 2", "Rectangle 1", "Rectangle 3"]);
+  await expect(row("Rectangle 2")).toBeFocused();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(() => inside("Frame 1")).toEqual(["Rectangle 1", "Rectangle 2", "Rectangle 3"]);
+  await row("Badge").focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(() => inside("Frame 1")).toEqual(["Rectangle 1", "Rectangle 2", "Rectangle 3", "Badge"]);
+  await expect(said).toHaveText("Moved Badge into Frame 1");
+  expect(named("blank.klein", "Badge").props).toMatchObject({ x: 500, y: 0 }); // where it was on the page
+  await expect(row("Badge")).toBeFocused();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect.poll(() => inside("Page 1")).toEqual(["Frame 1", "Badge"]);
+  expect(named("blank.klein", "Badge").props).toMatchObject({ x: 800, y: 200 });
+
+  // dragging: above a row reorders, onto a frame goes inside it, Escape leaves everything
+  const box = async (name: string) => {
+    const b = await row(name).boundingBox();
+    if (!b) throw new Error(`no row ${name}`);
+    return b;
+  };
+  const pull = async (from: string, to: string, frac: number, release = true) => {
+    const [a, b] = [await box(from), await box(to)];
+    await page.mouse.move(a.x + 60, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 60, b.y + b.height * frac, { steps: 6 });
+    if (release) await page.mouse.up();
+  };
+  const before = await count();
+  await pull("Rectangle 3", "Rectangle 1", 0.2);
+  await expect.poll(() => inside("Frame 1")).toEqual(["Rectangle 3", "Rectangle 1", "Rectangle 2"]);
+  expect(await count()).toBe(before + 1);
+  await pull("Badge", "Frame 1", 0.5);
+  await expect.poll(() => inside("Frame 1")).toEqual(["Rectangle 3", "Rectangle 1", "Rectangle 2", "Badge"]);
+  await pull("Badge", "Rectangle 3", 0.2, false);
+  await expect(page.locator(".k-tree-drop")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".k-tree-drop")).toBeHidden();
+  expect((await history("blank.klein")).map((e) => e.label).slice(before)).toEqual([
+    "Reorder Rectangle 3",
+    "Move Badge",
+  ]);
+
+  // Delete removes, and undo brings it back
+  await row("Badge").focus();
+  await page.keyboard.press("Delete");
+  await expect(row("Badge")).toHaveCount(0);
+  await expect(said).toHaveText("Deleted Badge");
+  await page.keyboard.press("Control+z");
+  await expect(row("Badge")).toHaveCount(1);
+  expect(inside("Frame 1")).toContain("Badge");
+});

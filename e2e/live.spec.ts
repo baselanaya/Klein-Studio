@@ -137,7 +137,7 @@ test("everything works from the keyboard", async ({ page }) => {
   await expect(item("Title")).toBeFocused();
   await page.keyboard.press("End");
   await expect(item("Card")).toBeFocused();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space"); // Enter renames
   await expect(item("Card")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowLeft"); // to the parent
   await expect(item("Home")).toBeFocused();

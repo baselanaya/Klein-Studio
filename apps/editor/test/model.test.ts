@@ -1,6 +1,26 @@
 import { readFileSync } from "node:fs";
-import { type Actor, type Doc, type HistoryEntry, type Id, parse } from "@klein/core";
-import { agents, chips, monogram, rows, touchedBy, treeKey, undoable } from "../src/model.ts";
+import {
+  type Actor,
+  childrenOf,
+  type Doc,
+  type HistoryEntry,
+  type Id,
+  type Mat2D,
+  openSession,
+  parse,
+} from "@klein/core";
+import {
+  agents,
+  chips,
+  dropTarget,
+  keyMove,
+  monogram,
+  moveTo,
+  rows,
+  touchedBy,
+  treeKey,
+  undoable,
+} from "../src/model.ts";
 
 const doc = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -137,5 +157,129 @@ describe("what the person can undo and redo, read from the history", () => {
     expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
     list.push(h(you, "Undo: Move B", 7), h(you, "Draw frame", 8)); // a new change ends what could be redone
     expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
+  });
+});
+
+describe("moving layers in the tree", () => {
+  // page: A (frame: r1, r2, G (group: t1)), B (frame, empty), r3
+  const session = openSession(doc);
+  const page = "p1" as Id;
+  const made = session.apply({
+    actor: me,
+    label: "make",
+    ops: [
+      { op: "delete", id: "n_home" as Id },
+      { op: "create", ref: "$a", kind: "frame", name: "A", at: { parent: page }, props: { x: 100, y: 50 } },
+      { op: "create", ref: "$r1", kind: "rect", name: "r1", at: { parent: "$a" }, props: { x: 10, y: 20 } },
+      { op: "create", ref: "$r2", kind: "rect", name: "r2", at: { parent: "$a" } },
+      { op: "create", ref: "$g", kind: "group", name: "G", at: { parent: "$a" } },
+      { op: "create", ref: "$t1", kind: "text", name: "t1", at: { parent: "$g" } },
+      { op: "create", ref: "$b", kind: "frame", name: "B", at: { parent: page }, props: { x: 400, y: 0 } },
+      { op: "create", ref: "$r3", kind: "rect", name: "r3", at: { parent: page } },
+    ],
+  });
+  if (!made.ok) throw new Error("fixture");
+  const d = session.doc;
+  const id = (name: string) => [...d.nodes.values()].find((x) => x.name === name)?.id as Id;
+  const [A, r1, r2, G, t1, B, r3] = ["A", "r1", "r2", "G", "t1", "B", "r3"].map(id) as [
+    Id,
+    Id,
+    Id,
+    Id,
+    Id,
+    Id,
+    Id,
+  ];
+  const list = rows(d, page, new Set([A, G]), new Map()); // A r1 r2 G t1 B r3
+  const at = (x: Id) => list.findIndex((r) => r.id === x);
+
+  test("a row that can hold layers has three zones; one that cannot has two", () => {
+    expect(list.map((r) => r.name)).toEqual(["A", "r1", "r2", "G", "t1", "B", "r3"]);
+    expect(dropTarget(d, list, [r3], at(B), 0.1)).toEqual({
+      parent: page,
+      before: B,
+      line: at(B),
+      inside: false,
+    });
+    expect(dropTarget(d, list, [r3], at(B), 0.5)).toEqual({
+      parent: B,
+      before: null,
+      line: at(B),
+      inside: true,
+    });
+    expect(dropTarget(d, list, [r1], at(B), 0.9)).toEqual({
+      parent: page,
+      before: r3,
+      line: at(B) + 1,
+      inside: false,
+    });
+    expect(dropTarget(d, list, [r3], at(r1), 0.4)).toEqual({
+      parent: A,
+      before: r1,
+      line: at(r1),
+      inside: false,
+    });
+    expect(dropTarget(d, list, [r3], at(r1), 0.6)).toEqual({
+      parent: A,
+      before: r2,
+      line: at(r2),
+      inside: false,
+    });
+    // below an open row is the top of what is inside it
+    expect(dropTarget(d, list, [r3], at(A), 0.9)).toEqual({
+      parent: A,
+      before: r1,
+      line: at(r1),
+      inside: false,
+    });
+    // below the last row of all
+    expect(dropTarget(d, list, [r1], at(r3), 0.9)).toEqual({
+      parent: page,
+      before: null,
+      line: list.length,
+      inside: false,
+    });
+  });
+  test("a layer does not go into itself, into what is inside it, or into a layer that holds nothing", () => {
+    expect(dropTarget(d, list, [A], at(A), 0.5)).toBeUndefined();
+    expect(dropTarget(d, list, [A], at(G), 0.5)).toBeUndefined();
+    expect(dropTarget(d, list, [A], at(t1), 0.2)).toBeUndefined();
+    expect(dropTarget(d, list, [r3], at(r1), 0.5)).toMatchObject({ inside: false }); // a rectangle is never a parent
+    expect(dropTarget(d, list, [r1], at(r1), 0.2)).toBeUndefined(); // where it already is
+    expect(dropTarget(d, list, [r1], at(r2), 0.2)).toBeUndefined();
+    expect(dropTarget(d, list, [r1, r3], at(B), 0.5)).toMatchObject({ parent: B, inside: true });
+  });
+  test("the keys: up and down among siblings, in to the layer above when it holds layers, out to after the parent", () => {
+    expect(keyMove(d, r2, "up")).toEqual({ parent: A, before: r1 });
+    expect(keyMove(d, r1, "up")).toBeUndefined();
+    expect(keyMove(d, r1, "down")).toEqual({ parent: A, after: r2 });
+    expect(keyMove(d, G, "down")).toBeUndefined();
+    expect(keyMove(d, r3, "in")).toEqual({ parent: B });
+    expect(keyMove(d, r2, "in")).toBeUndefined(); // r1 is a rectangle
+    expect(keyMove(d, t1, "out")).toEqual({ parent: A, after: G });
+    expect(keyMove(d, A, "out")).toBeUndefined(); // already on the page
+  });
+  test("a layer moved to another parent stays where it was on the page", () => {
+    const origin: Record<string, Mat2D> = {
+      [A]: [1, 0, 0, 1, 100, 50],
+      [r1]: [1, 0, 0, 1, 110, 70],
+      [B]: [1, 0, 0, 1, 400, 0],
+    };
+    const ops = moveTo(d, [r1], { parent: B }, (x) => origin[x]);
+    expect(ops).toEqual([
+      { op: "move", id: r1, at: { parent: B } },
+      { op: "set", id: r1, props: { x: -290, y: 70 } },
+    ]);
+    expect(moveTo(d, [r1], { parent: page }, (x) => origin[x])[1]).toEqual({
+      op: "set",
+      id: r1,
+      props: { x: 110, y: 70 },
+    });
+    // the same parent: only the order changes
+    expect(moveTo(d, [r2], { parent: A, before: r1 }, (x) => origin[x])).toEqual([
+      { op: "move", id: r2, at: { parent: A, before: r1 } },
+    ]);
+    const moved = session.apply({ actor: me, label: "move", ops }, { dryRun: true });
+    expect(moved.ok && moved.preview && childrenOf(moved.preview, B).map((x) => x.id)).toEqual([r1]);
   });
 });

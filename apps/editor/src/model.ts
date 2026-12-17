@@ -1,5 +1,16 @@
 /** What the panels show, computed from the document and its history. Pure: no DOM, no state. */
-import { childrenOf, type Doc, type HistoryEntry, type Id, type Kind } from "@klein/core";
+import {
+  CHILD_KINDS,
+  childrenOf,
+  type Doc,
+  type HistoryEntry,
+  type Id,
+  type Kind,
+  type Mat2D,
+  type Op,
+  type Place,
+} from "@klein/core";
+import { apply, invert } from "./view.ts";
 
 /** Two letters that stand for an agent wherever its colour alone would not say which one it is. */
 export function monogram(name: string): string {
@@ -173,4 +184,94 @@ export function undoable(history: readonly HistoryEntry[], actor = "editor"): { 
     }
   }
   return { undo, redo };
+}
+
+/** Where dragged rows would land. `line`: the row boundary the marker sits on; `inside`: the row is the new parent. */
+export type Drop = { parent: Id; before: Id | null; line: number; inside: boolean };
+const nextOf = (doc: Doc, id: Id): Id | null => {
+  const parent = doc.nodes.get(id)?.parent;
+  const beside = parent ? childrenOf(doc, parent) : [];
+  return beside[beside.findIndex((n) => n.id === id) + 1]?.id ?? null;
+};
+const within = (doc: Doc, id: Id, ancestor: Id): boolean => {
+  for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
+    if (n.id === ancestor) return true;
+  return false;
+};
+/**
+ * Where the dragged layers would land with the pointer `frac` (0..1) of the way down row `over`. On a row that
+ * can hold layers the middle half means "inside it"; otherwise the top half is before and the bottom half after.
+ * Undefined: not there (into itself, into a kind that cannot hold it, or where it already is).
+ */
+export function dropTarget(
+  doc: Doc,
+  list: readonly Row[],
+  dragged: readonly Id[],
+  over: number,
+  frac: number,
+): Drop | undefined {
+  const row = list[over];
+  const node = row && doc.nodes.get(row.id);
+  if (!row || !node?.parent) return undefined;
+  const holds = CHILD_KINDS[node.kind].length > 0;
+  const edge = holds ? 0.25 : 0.5;
+  const drop: Drop =
+    frac < edge
+      ? { parent: node.parent, before: node.id, line: over, inside: false }
+      : holds && frac <= 0.75
+        ? { parent: node.id, before: null, line: over, inside: true }
+        : row.expanded
+          ? { parent: node.id, before: list[over + 1]?.id ?? null, line: over + 1, inside: false }
+          : { parent: node.parent, before: nextOf(doc, node.id), line: over + 1, inside: false };
+  const parent = doc.nodes.get(drop.parent);
+  if (!parent || (drop.before && dragged.includes(drop.before))) return undefined;
+  for (const id of dragged) {
+    const moving = doc.nodes.get(id);
+    if (!moving || within(doc, drop.parent, id) || !CHILD_KINDS[parent.kind].includes(moving.kind))
+      return undefined;
+  }
+  const only = dragged.length === 1 ? doc.nodes.get(dragged[0] as Id) : undefined;
+  if (only?.parent === drop.parent && nextOf(doc, only.id) === drop.before) return undefined;
+  return drop;
+}
+
+/** Where Alt and an arrow key take a layer: up or down among its siblings, into the layer above it, or out of its parent. */
+export function keyMove(doc: Doc, id: Id, key: "up" | "down" | "in" | "out"): Place | undefined {
+  const node = doc.nodes.get(id);
+  const parent = node?.parent ? doc.nodes.get(node.parent) : undefined;
+  if (!node || !parent) return undefined;
+  const beside = childrenOf(doc, parent.id);
+  const at = beside.findIndex((n) => n.id === id);
+  const above = beside[at - 1];
+  const below = beside[at + 1];
+  if (key === "up") return above && { parent: parent.id, before: above.id };
+  if (key === "down") return below && { parent: parent.id, after: below.id };
+  if (key === "in")
+    return above && CHILD_KINDS[above.kind].includes(node.kind) ? { parent: above.id } : undefined;
+  const outer = parent.parent ? doc.nodes.get(parent.parent) : undefined;
+  return outer && outer.kind !== "document" && CHILD_KINDS[outer.kind].includes(node.kind)
+    ? { parent: outer.id, after: parent.id }
+    : undefined;
+}
+
+/**
+ * The ops that put layers at a place in the tree, in the order given. A layer that changes parent keeps its place
+ * on the page: `transformOf` is where a layer's own box is on the page (the page itself needs none).
+ * shortcut: only the position is kept, so a layer moved into or out of a turned frame turns with it; and a
+ * group, which has no box of its own, is taken to be at the page's origin. Carry rotation when that is noticed.
+ */
+export function moveTo(
+  doc: Doc,
+  ids: readonly Id[],
+  place: Place,
+  transformOf: (id: Id) => Mat2D | undefined,
+): Op[] {
+  const to = transformOf(place.parent as Id);
+  return ids.flatMap((id): Op[] => {
+    const move: Op = { op: "move", id, at: place };
+    const from = transformOf(id);
+    if (doc.nodes.get(id)?.parent === place.parent || !from) return [move];
+    const p = to ? apply(invert(to), { x: from[4], y: from[5] }) : { x: from[4], y: from[5] };
+    return [move, { op: "set", id, props: { x: Math.round(p.x), y: Math.round(p.y) } }];
+  });
 }

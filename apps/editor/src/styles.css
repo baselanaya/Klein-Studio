@@ -1017,3 +1017,47 @@ input.k-range:focus-visible {
   outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
   outline-offset: 2px;
 }
+
+/* Layers: renaming in place, and where a dragged row would land. */
+.k-tree {
+  position: relative;
+}
+.k-tree-name {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0 -5px;
+  padding: 0 4px;
+  border: 1px solid var(--k-focus-ring);
+  border-radius: var(--k-radius-sm);
+  outline: 0;
+  background: var(--k-surface-raised);
+  color: var(--k-text-primary);
+  font: inherit;
+  user-select: text;
+}
+.k-tree-drop {
+  position: absolute;
+  left: calc(8px + var(--d, 0) * 16px);
+  right: 8px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--k-user-solid);
+  pointer-events: none;
+}
+.k-tree-row.is-target {
+  background: var(--k-user-tint);
+  box-shadow: inset 0 0 0 1px var(--k-user-solid);
+}
+@keyframes k-landed {
+  from {
+    translate: 0 -6px;
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .k-tree-row.is-landed {
+    animation: k-landed var(--k-spring-drop-duration, 300ms) var(--k-spring-drop);
+  }
+}
