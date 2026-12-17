@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { spawn } from "node:child_process";
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   type Doc,
@@ -12,8 +14,21 @@ import {
   serialize,
   type Transaction,
 } from "@klein/core";
-import { check, renderStill, runtimeDir, startDaemon } from "@klein/host";
+import {
+  callTool,
+  check,
+  checkRoot,
+  connectDaemon,
+  type DaemonClient,
+  openWorkspace,
+  renderStill,
+  runtimeDir,
+  startDaemon,
+} from "@klein/host";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import pkg from "../package.json" with { type: "json" };
+import { createServer } from "./server.ts";
 
 const USAGE = `usage:
   klein validate <file>
@@ -60,18 +75,95 @@ function nodeIn(doc: Doc, id: string): Id {
 
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {
+  const dir = runtimeDir();
+  let workspace: ReturnType<typeof openWorkspace> | undefined;
   const started = await startDaemon({
-    runtimeDir: runtimeDir(),
+    runtimeDir: dir,
     version: pkg.version,
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
-    handler: async (_conn, method) => {
-      throw new Error(`unknown method ${method}`);
+    async handler(conn, tool, args) {
+      workspace ??= openWorkspace({ journalDir: join(dir, "journal") });
+      const actor = { kind: "agent" as const, id: `agent:${conn.name}:${conn.id}`, name: conn.name };
+      const began = performance.now();
+      let outcome = "threw";
+      try {
+        const result = await callTool({ actor, roots: conn.roots, workspace }, tool, args);
+        outcome = "problems" in result ? result.problems.map((p) => p.code).join(",") : "ok";
+        return result;
+      } finally {
+        // one line per call (architecture §14).
+        // shortcut: the log only grows; rotate it when someone runs a daemon for weeks.
+        const line = {
+          at: new Date().toISOString(),
+          actor: actor.id,
+          tool,
+          ms: Math.round(performance.now() - began),
+          outcome,
+        };
+        appendFileSync(join(dir, "daemon.log"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+      }
     },
     onExit: () => process.exit(0),
   });
   if (!started) return;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, () => void started.close().then(() => process.exit(0)));
+}
+
+/** The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. */
+async function mcp(): Promise<void> {
+  let roots: string[];
+  try {
+    roots = [checkRoot(process.cwd())];
+  } catch (e) {
+    throw new Failure(2, `klein mcp: ${(e as Error).message}`);
+  }
+  let client: Promise<DaemonClient> | undefined;
+  /** The client's own roots if it offers any we accept; otherwise the folder we were started in. */
+  const clientRoots = async (): Promise<string[]> => {
+    if (!server.server.getClientCapabilities()?.roots) return roots;
+    const listed = await server.server.listRoots(undefined, { timeout: 2000 }).catch(() => ({ roots: [] }));
+    const usable = listed.roots.flatMap((r) => {
+      try {
+        return [checkRoot(fileURLToPath(r.uri))];
+      } catch (e) {
+        console.error(`klein mcp: root ${r.uri} not used: ${(e as Error).message}`);
+        return [];
+      }
+    });
+    return usable.length ? usable : roots;
+  };
+  // connects on the first call, when the client has said who it is
+  const connect = async () => {
+    roots = await clientRoots();
+    return connectDaemon({
+      runtimeDir: runtimeDir(),
+      version: pkg.version,
+      name: server.server.getClientVersion()?.name ?? "client",
+      roots,
+      // detached and with no stdio of ours, so it outlives this process and never writes to our stdout
+      spawn: () =>
+        spawn(process.execPath, [process.argv[1] as string, "daemon"], {
+          detached: true,
+          stdio: "ignore",
+        }).unref(),
+    });
+  };
+  const server = createServer(async (tool, args) => {
+    client ??= connect();
+    client.catch(() => {
+      client = undefined; // try again on the next call
+    });
+    return (await client).call(tool, args);
+  }, pkg.version);
+  server.server.setNotificationHandler(RootsListChangedNotificationSchema, async () => {
+    if (client)
+      await (await client)
+        .setRoots(await clientRoots())
+        .catch((e) => console.error(`klein mcp: ${e.message}`));
+  });
+  process.stdin.on("close", () => process.exit(0)); // the client has gone
+  await server.connect(new StdioServerTransport());
 }
 
 async function main(argv: string[]): Promise<void> {
@@ -90,6 +182,7 @@ async function main(argv: string[]): Promise<void> {
   const expected = { validate: 2, apply: 3, new: 2, render: 2, check: 2, mcp: 1, daemon: 1 }[command ?? ""];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
   if (command === "daemon") return daemon();
+  if (command === "mcp") return mcp();
   if (!file) throw new Failure(2, USAGE);
 
   if (command === "validate") {
