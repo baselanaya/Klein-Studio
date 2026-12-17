@@ -1,0 +1,256 @@
+/**
+ * The stage painter: a ResolvedStage to pixels with three.js on WebGL2 (architecture §5). Browser only. It keeps
+ * the devices and their screen textures between frames, so a camera move only re-renders, and a design change
+ * re-uploads only the screen that changed.
+ */
+import { deviceSize, type ResolvedDevice, type ResolvedScene, type ResolvedStage } from "@klein/core";
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { buildDevice, screenFit } from "./devices.ts";
+import type { DeviceAsset } from "./gltf.ts";
+
+export { buildDevice, screenFit } from "./devices.ts";
+export type { DeviceAsset, ManifestEntry } from "./gltf.ts";
+export { checkManifest, loadDeviceAsset } from "./gltf.ts";
+
+export interface StagePainter {
+  /** Draws the stage at w × h pixels, the scene's background behind it, and returns the canvas it drew on. */
+  render(stage: ResolvedStage, background: string, w: number, h: number): HTMLCanvasElement | OffscreenCanvas;
+  /** RGBA, rows top first, of what `render` just drew. Call it straight after `render`. */
+  pixels(): Uint8Array;
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas;
+  dispose(): void;
+}
+
+/** The light per environment: how strong the room's reflections are, and the key light's colour and strength. */
+const LIGHT = {
+  studio: { env: 0.9, key: "#FFFFFF", keyI: 2.2, fill: 0.35 },
+  soft: { env: 1.25, key: "#FFF4E8", keyI: 1.1, fill: 0.5 },
+  night: { env: 0.3, key: "#AFC2FF", keyI: 2.6, fill: 0.1 },
+} as const;
+/** The longest side a screen texture gets, and how many texture pixels per design pixel below that. */
+const SCREEN_MAX = 2048;
+const SCREEN_DENSITY = 2;
+
+type Placed = {
+  key: string;
+  group: THREE.Group;
+  screen: THREE.Mesh;
+  texture?: THREE.DataTexture;
+  shown?: ResolvedScene | null;
+};
+
+export function createStagePainter(opts: {
+  canvas?: HTMLCanvasElement | OffscreenCanvas;
+  /** The 2D painter for a screen: RGBA rows top first, w × h. */
+  screen(scene: ResolvedScene, w: number, h: number): Uint8Array;
+  /** Bought models by id (gltf.ts); a device whose asset is not here is drawn procedurally. */
+  models?: ReadonlyMap<string, DeviceAsset>;
+}): StagePainter {
+  const canvas = opts.canvas ?? document.createElement("canvas");
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: "high-performance",
+  });
+  renderer.setPixelRatio(1);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // Khronos PBR Neutral leaves colours below its knee as they are: the scene's background and a design's dark
+  // greys come out as designed, and only highlights roll off
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  scene.environment = pmrem.fromScene(room, 0.04).texture;
+  room.dispose();
+  const camera = new THREE.PerspectiveCamera(30, 16 / 9, 1, 10_000);
+
+  const key = new THREE.DirectionalLight("#FFFFFF", 2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.radius = 6;
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.02;
+  Object.assign(key.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
+  scene.add(key, key.target);
+  const fill = new THREE.HemisphereLight("#FFFFFF", "#202024", 0.3);
+  scene.add(fill);
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(1000, 1000),
+    new THREE.ShadowMaterial({ opacity: 0.45 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const composer = new EffectComposer(renderer);
+  const passes = {
+    render: new RenderPass(scene, camera),
+    bokeh: new BokehPass(scene, camera, { focus: 60, aperture: 0, maxblur: 0.012 }),
+    bloom: new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.45, 0.82),
+    output: new OutputPass(),
+  };
+  composer.addPass(passes.render);
+  composer.addPass(passes.bokeh);
+  composer.addPass(passes.bloom);
+  composer.addPass(passes.output);
+
+  const placed = new Map<string, Placed>();
+  const background = new THREE.Color();
+  let size = { w: 0, h: 0 };
+
+  const screenAspect = (d: ResolvedDevice, asset: DeviceAsset | undefined) =>
+    asset
+      ? asset.entry.aspect
+      : (() => {
+          const s = deviceSize(d.model, d.screen ? d.screen.size.w / d.screen.size.h : 0.5).screen;
+          return s.w / s.h;
+        })();
+
+  /** The device's meshes, made once per model, finish and shape. */
+  const deviceFor = (d: ResolvedDevice): Placed => {
+    const asset = d.asset ? opts.models?.get(d.asset) : undefined;
+    const aspect = d.screen ? d.screen.size.w / d.screen.size.h : 0.5;
+    const shape = asset ? `asset ${asset.id}` : `${d.model} ${d.finish} ${aspect.toFixed(3)}`;
+    let p = placed.get(d.addr);
+    if (p?.key !== shape) {
+      if (p) {
+        scene.remove(p.group);
+        p.texture?.dispose();
+      }
+      const group = asset ? (asset.scene.clone(true) as THREE.Group) : buildDevice(d.model, d.finish, aspect);
+      let screen: THREE.Mesh | undefined;
+      group.traverse((o) => {
+        if (o.name === "screen") screen = o as THREE.Mesh;
+      });
+      if (asset && screen) screen.material = (screen.material as THREE.Material).clone(); // not shared between copies
+      p = { key: shape, group, screen: screen as THREE.Mesh };
+      placed.set(d.addr, p);
+      scene.add(group);
+    }
+    // the screen: drawn again only when the frame's picture is a new one
+    if (p.shown !== d.screen) {
+      p.shown = d.screen;
+      const material = p.screen.material as THREE.MeshBasicMaterial;
+      if (d.screen) {
+        const fit = Math.min(SCREEN_DENSITY, SCREEN_MAX / Math.max(d.screen.size.w, d.screen.size.h));
+        const w = Math.max(1, Math.round(d.screen.size.w * fit));
+        const h = Math.max(1, Math.round(d.screen.size.h * fit));
+        const data = opts.screen(d.screen, w, h);
+        if (!p.texture || p.texture.image.width !== w || p.texture.image.height !== h) {
+          p.texture?.dispose();
+          p.texture = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+          p.texture.colorSpace = THREE.SRGBColorSpace;
+          p.texture.generateMipmaps = true;
+          p.texture.minFilter = THREE.LinearMipmapLinearFilter;
+          p.texture.magFilter = THREE.LinearFilter;
+          p.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        } else p.texture.image.data = data;
+        const { repeat, offset } = screenFit(w / h, screenAspect(d, asset), asset?.entry.uv);
+        p.texture.repeat.set(...repeat);
+        p.texture.offset.set(...offset);
+        p.texture.needsUpdate = true;
+        material.map = p.texture;
+        material.color.set("#FFFFFF");
+      } else {
+        material.map = null;
+        material.color.set("#050507"); // a screen that is off
+      }
+      material.needsUpdate = true;
+    }
+    return p;
+  };
+
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  function render(stage: ResolvedStage, bg: string, w: number, h: number) {
+    if (w !== size.w || h !== size.h) {
+      size = { w, h };
+      renderer.setSize(w, h, false);
+      composer.setSize(w, h);
+    }
+    // devices
+    const seen = new Set<string>();
+    for (const d of stage.devices) {
+      seen.add(d.addr);
+      const p = deviceFor(d);
+      p.group.position.set(...d.position);
+      p.group.rotation.set(rad(d.rotation[0]), rad(d.rotation[1]), rad(d.rotation[2]), "XYZ");
+    }
+    for (const [addr, p] of placed)
+      if (!seen.has(addr)) {
+        scene.remove(p.group);
+        p.texture?.dispose();
+        placed.delete(addr);
+      }
+    // light and floor
+    const light = LIGHT[stage.environment];
+    scene.environmentIntensity = light.env;
+    key.color.set(light.key);
+    key.intensity = light.keyI;
+    fill.intensity = light.fill;
+    const { lookAt, position } = stage.camera;
+    key.target.position.set(...lookAt);
+    key.position.set(lookAt[0] + 40, lookAt[1] + 90, lookAt[2] + 50);
+    floor.position.y = stage.floor;
+    (floor.material as THREE.ShadowMaterial).opacity = stage.shadow;
+    floor.visible = stage.shadow > 0;
+    background.set(bg.slice(0, 7));
+    scene.background = background;
+    // camera: a position on its target is moved off it, and straight down keeps a usable up
+    camera.fov = stage.camera.fov;
+    camera.aspect = w / h;
+    camera.position.set(...position);
+    const at = new THREE.Vector3(...lookAt);
+    if (camera.position.distanceTo(at) < 1e-3) at.z -= 1;
+    const dir = at.clone().sub(camera.position).normalize();
+    camera.up.set(0, 1, 0);
+    if (Math.abs(dir.y) > 0.999) camera.up.set(0, 0, -1);
+    camera.lookAt(at);
+    const distance = camera.position.distanceTo(at);
+    camera.near = Math.max(0.5, distance / 200);
+    camera.far = distance * 20 + 500;
+    camera.updateProjectionMatrix();
+    // effects: off when not asked for, so a plain stage is one render pass
+    passes.bokeh.enabled = stage.camera.aperture > 0;
+    const u = passes.bokeh.uniforms as Record<string, { value: number }>;
+    (u.focus as { value: number }).value = stage.camera.focus > 0 ? stage.camera.focus : distance;
+    (u.aperture as { value: number }).value = stage.camera.aperture * 0.0012;
+    (u.aspect as { value: number }).value = w / h;
+    passes.bloom.enabled = stage.bloom > 0;
+    passes.bloom.strength = stage.bloom;
+    if (passes.bokeh.enabled || passes.bloom.enabled) composer.render();
+    else renderer.render(scene, camera);
+    return canvas;
+  }
+
+  return {
+    canvas,
+    render,
+    pixels() {
+      const gl = renderer.getContext();
+      const { w, h } = size;
+      const raw = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+      // GL's rows run bottom first
+      const out = new Uint8Array(raw.length);
+      const row = w * 4;
+      for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+      return out;
+    },
+    dispose() {
+      for (const p of placed.values()) p.texture?.dispose();
+      composer.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+    },
+  };
+}

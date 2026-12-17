@@ -6,10 +6,15 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
+    "./stage": "./src/stage/painter.ts",
     "./fonts/*": "./fonts/*"
   },
   "dependencies": {
     "@klein/core": "0.0.0",
-    "canvaskit-wasm": "0.42.0"
+    "canvaskit-wasm": "0.42.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0"
   }
 }
