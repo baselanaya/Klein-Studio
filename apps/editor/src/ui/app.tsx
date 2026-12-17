@@ -5,15 +5,16 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
-import type { DocClient } from "../doc-client.ts";
+import type { DocChange, DocClient } from "../doc-client.ts";
 import { agents, touchedBy } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 import { applyTheme, readTheme, systemTheme, type ThemeSetting } from "../theme.ts";
 import { Inspector } from "./inspector.tsx";
 import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
-import { Tools } from "./tools.tsx";
+import { TOOL_KEYS, Tools } from "./tools.tsx";
 
 /** A page that has nothing to show yet, or cannot go on: one title, one sentence on what to do. */
 export function Stopped({ title, body }: { title: string; body: string }) {
@@ -41,7 +42,14 @@ function useClient(client: DocClient) {
 
 const WORKING_MS = 4000; // an agent that changed something this recently is "working"
 
-export function App(props: { client: DocClient; store: Store; ck: CanvasKit; renderer: Renderer; env: Env }) {
+export function App(props: {
+  client: DocClient;
+  store: Store;
+  ck: CanvasKit;
+  renderer: Renderer;
+  env: Env;
+  assets: Assets;
+}) {
   const { store } = props;
   const client = useClient(props.client);
   const doc = client.doc;
@@ -50,6 +58,13 @@ export function App(props: { client: DocClient; store: Store; ck: CanvasKit; ren
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvas, setCanvas] = useState<CanvasView | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  /** Something the person asked for that could not be done, said once and then put away. */
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [theme, setTheme] = useState<ThemeSetting>(readTheme);
   // the setting pins the page and the canvas; another tab changing it changes this one
   useEffect(() => {
@@ -87,18 +102,13 @@ export function App(props: { client: DocClient; store: Store; ck: CanvasKit; ren
       renderer: props.renderer,
       env: props.env,
       store,
+      client: props.client,
+      assets: props.assets,
       onView: later,
     });
+    view.onError = (message) => setNotice(message);
     let shown: Id | null = null;
-    const sync = (change: {
-      tx?: {
-        rev: number;
-        ids: readonly Id[];
-        label: string;
-        at: number;
-        actor: { kind: string; id: string };
-      };
-    }) => {
+    const sync = (change: DocChange) => {
       const d = props.client.doc;
       if (!d) return;
       const pages = childrenOf(d, d.root);
@@ -109,7 +119,9 @@ export function App(props: { client: DocClient; store: Store; ck: CanvasKit; ren
       }
       if (!current) return;
       // an agent working on another page takes the view there only if nothing is shown yet
-      view.setDoc(d, current, change.tx && shown === current ? change.tx.ids : undefined);
+      const touched =
+        change.tx || change.ids ? [...(change.tx?.ids ?? []), ...(change.ids ?? [])] : undefined;
+      view.setDoc(d, current, shown === current ? touched : undefined);
       shown = current;
       const live = store.get().selection.filter((id) => d.nodes.has(id));
       if (live.length !== store.get().selection.length) store.set({ selection: live });
@@ -134,7 +146,7 @@ export function App(props: { client: DocClient; store: Store; ck: CanvasKit; ren
       document.removeEventListener("visibilitychange", report);
       view.destroy();
     };
-  }, [props.client, props.ck, props.renderer, props.env, store]);
+  }, [props.client, props.ck, props.renderer, props.env, props.assets, store]);
 
   // "working" goes quiet by itself
   const who = agents(client.history);
@@ -169,7 +181,7 @@ export function App(props: { client: DocClient; store: Store; ck: CanvasKit; ren
       <header className="ed-top">
         <span className="brand" aria-hidden="true" />
         <h1 className="t-strong trunc" style={{ marginLeft: 6, fontSize: "inherit" }}>
-          {(doc && doc.nodes.get(doc.root)?.name) || client.name.replace(/\.klein$/, "") || "Klein"}
+          {doc?.nodes.get(doc.root)?.name || client.name.replace(/\.klein$/, "") || "Klein"}
         </h1>
         {pageNode && (
           <>
@@ -252,28 +264,35 @@ export function App(props: { client: DocClient; store: Store; ck: CanvasKit; ren
       />
 
       <main className="ed-canvas">
-        <Tools store={store} />
+        <Tools store={store} onImage={(file) => canvas?.placeImage(file)} />
         <canvas
           ref={canvasRef}
           tabIndex={0}
-          aria-label={`Canvas${pageNode ? `, page ${pageNode.name}` : ""}. Arrow keys pan; plus and minus zoom; Shift 1 fits the page.`}
+          aria-label={`Canvas${pageNode ? `, page ${pageNode.name}` : ""}. Enter selects a layer, arrow keys move it, Tab goes to the next one, Escape leaves. With nothing selected, arrow keys pan.`}
           onKeyDown={(e) => {
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             if (e.key === "+" || e.key === "=") canvas?.zoomBy(1.25);
             else if (e.key === "-") canvas?.zoomBy(0.8);
             else if (e.key === "!" || (e.shiftKey && e.code === "Digit1")) canvas?.fit();
             else if (e.key === "0") canvas?.zoomTo(1);
-            else if (e.key === "v") store.set({ tool: "move" });
-            else if (e.key === "h") store.set({ tool: "hand" });
+            else {
+              const tool = TOOL_KEYS[e.key.toLowerCase()];
+              if (tool) store.set({ tool });
+            }
           }}
         />
         {empty && (
           <div className="k-empty">
             <h4>Nothing on this page yet</h4>
             <p>
-              Ask your agent to design something here. Each change it makes appears on this canvas as it
-              happens.
+              Press <kbd className="k-kbd">F</kbd> and drag to draw a frame, drop an image, or ask your agent
+              to design something here.
             </p>
+          </div>
+        )}
+        {notice && client.status === "live" && (
+          <div className="ed-notice" role="alert">
+            {notice}
           </div>
         )}
         {(client.status === "offline" || client.status === "gone") && (

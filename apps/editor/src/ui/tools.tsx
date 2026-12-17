@@ -1,14 +1,40 @@
-import { Hand, MousePointer2 } from "lucide-react";
-import { type KeyboardEvent, useRef } from "react";
-import { type Store, useUi } from "../store.ts";
+import {
+  Circle,
+  Frame,
+  Hand,
+  Image,
+  type LucideIcon,
+  Minus,
+  MousePointer2,
+  Square,
+  Type,
+} from "lucide-react";
+import { type KeyboardEvent, useEffect, useRef } from "react";
+import { type Store, type Tool, useUi } from "../store.ts";
 
 /** Chrome 146+ moves focus between a toolbar's buttons itself (`focusgroup`); elsewhere the arrows do it here. */
 const native = typeof HTMLElement !== "undefined" && "focusGroup" in HTMLElement.prototype;
 
-/** M3 looks and does not edit, so there are two tools: pick layers, or move the canvas. */
-export function Tools({ store }: { store: Store }) {
+/** In groups: pick, draw, look. Each has one key, shown in its tooltip. */
+const TOOLS: { id: Tool; label: string; key: string; Icon: LucideIcon; group: number }[] = [
+  { id: "move", label: "Move", key: "V", Icon: MousePointer2, group: 0 },
+  { id: "frame", label: "Frame", key: "F", Icon: Frame, group: 1 },
+  { id: "rect", label: "Rectangle", key: "R", Icon: Square, group: 1 },
+  { id: "ellipse", label: "Ellipse", key: "O", Icon: Circle, group: 1 },
+  { id: "line", label: "Line", key: "L", Icon: Minus, group: 1 },
+  { id: "text", label: "Text", key: "T", Icon: Type, group: 1 },
+  { id: "image", label: "Image", key: "I", Icon: Image, group: 1 },
+  { id: "hand", label: "Hand", key: "H", Icon: Hand, group: 2 },
+];
+export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(
+  TOOLS.map((t) => [t.key.toLowerCase(), t.id]),
+);
+
+/** The image tool is the file chooser: picking a file places it, and the Move tool comes back. */
+export function Tools({ store, onImage }: { store: Store; onImage(file: File): void }) {
   const tool = useUi(store, (s) => s.tool);
   const ref = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   const onKeyDown = (e: KeyboardEvent) => {
     if (native) return;
     const buttons = [...(ref.current?.querySelectorAll("button") ?? [])];
@@ -27,10 +53,12 @@ export function Tools({ store }: { store: Store }) {
     e.preventDefault();
     buttons[(to + buttons.length) % buttons.length]?.focus();
   };
-  const items = [
-    { id: "move" as const, label: "Move", key: "V", Icon: MousePointer2 },
-    { id: "hand" as const, label: "Hand", key: "H", Icon: Hand },
-  ];
+  // the I key picks the tool from anywhere; the chooser opens here and the tool in hand is Move again
+  useEffect(() => {
+    if (tool !== "image") return;
+    file.current?.click();
+    store.set({ tool: "move" });
+  }, [tool, store]);
   return (
     <div
       ref={ref}
@@ -40,22 +68,38 @@ export function Tools({ store }: { store: Store }) {
       onKeyDown={onKeyDown}
       {...({ focusgroup: "toolbar wrap" } as object)}
     >
-      {items.map(({ id, label, key, Icon }) => (
-        <button
-          key={id}
-          type="button"
-          className="k-iconbtn"
-          aria-pressed={tool === id}
-          aria-label={label}
-          aria-keyshortcuts={key}
-          title={`${label} (${key})`}
-          // without focusgroup, one tab stop: the pressed tool
-          tabIndex={native || tool === id ? 0 : -1}
-          onClick={() => store.set({ tool: id })}
-        >
-          <Icon className="i" aria-hidden="true" />
-        </button>
+      {TOOLS.map(({ id, label, key, Icon, group }, i) => (
+        <span key={id} style={{ display: "contents" }}>
+          {i > 0 && TOOLS[i - 1]?.group !== group && <span className="k-toolbar-sep" aria-hidden="true" />}
+          <button
+            type="button"
+            className="k-iconbtn"
+            // the image tool acts at once and is never the tool in hand, so it is not a toggle
+            aria-pressed={id === "image" ? undefined : tool === id}
+            aria-label={label}
+            aria-keyshortcuts={key}
+            title={`${label} (${key})`}
+            // without focusgroup, one tab stop: the pressed tool
+            tabIndex={native || tool === id || (tool === "image" && id === "move") ? 0 : -1}
+            onClick={() => store.set({ tool: id })}
+          >
+            <Icon className="i" aria-hidden="true" />
+          </button>
+        </span>
       ))}
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        tabIndex={-1}
+        aria-label="Image file"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          e.target.value = ""; // the same file can be placed twice
+          if (picked) onImage(picked);
+        }}
+      />
     </div>
   );
 }

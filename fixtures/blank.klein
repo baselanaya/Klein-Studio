@@ -1,0 +1,5 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Blank","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Page 1","parent":"doc","order":"a0","props":{}}
+]}

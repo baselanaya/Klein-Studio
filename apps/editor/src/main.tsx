@@ -6,6 +6,7 @@ import hanken from "@klein/render/fonts/HankenGrotesk.ttf?url";
 import CanvasKitInit from "canvaskit-wasm";
 import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
+import { createAssets } from "./assets.ts";
 import { remoteDoc } from "./doc-client.ts";
 import { createStore } from "./store.ts";
 import { applyTheme, readTheme } from "./theme.ts";
@@ -25,12 +26,13 @@ async function start(doc: string) {
   ]);
   const families = ["Hanken Grotesk", "Commit Mono", "Commit Mono"];
   const fonts = data.map((d, i) => ({ family: families[i] as string, data: d }));
-  // shortcut: images are not fetched, so an image layer shows its fill only; add an asset route to the
-  // editor server when the editor places images (M4).
-  const renderer = createRenderer(ck, fonts, () => null);
-  const env = { text: renderer.text, assets: { size: () => null } };
+  const assets = createAssets(ck, doc);
+  const renderer = createRenderer(ck, fonts, assets.bytes);
+  const env = { text: renderer.text, assets };
   const client = remoteDoc(`${location.origin.replace(/^http/, "ws")}/ws?doc=${encodeURIComponent(doc)}`);
-  root.render(<App client={client} store={createStore()} ck={ck} renderer={renderer} env={env} />);
+  root.render(
+    <App client={client} store={createStore()} ck={ck} renderer={renderer} env={env} assets={assets} />,
+  );
 }
 
 if (!key) {

@@ -4,6 +4,8 @@ import {
   type Env,
   evaluate,
   type Id,
+  type Mat2D,
+  type Op,
   type Rect,
   type ResolvedLayer,
 } from "@klein/core";
@@ -19,6 +21,26 @@ import {
   themes,
 } from "@klein/tokens";
 import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "canvaskit-wasm";
+import type { Assets } from "./assets.ts";
+import type { ClientGesture, DocClient } from "./doc-client.ts";
+import {
+  type CreateKind,
+  createOp,
+  type Handle,
+  handles as handlesOf,
+  type Item,
+  itemOf,
+  moveOps,
+  outermost,
+  type Point,
+  pickHandle,
+  type Quad,
+  quadOf,
+  resizeOps,
+  rotateOps,
+  selectionQuad,
+  snapAngle,
+} from "./manip.ts";
 import type { Store } from "./store.ts";
 import { themeNow } from "./theme.ts";
 import { fit, hit, intersects, pan, toPage, union, type View, visible, zoomAt } from "./view.ts";
@@ -52,6 +74,12 @@ export type Probe = {
   highlighted: string[];
   /** The agent labels drawn in the last frame, in CSS pixels, and the top-level layer each sits above. */
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
+  /** The selection's handles as drawn in the last frame, in CSS pixels from the canvas's top left. */
+  handles: { handle: string; x: number; y: number }[];
+  /** The drag in progress: "move", "resize", "rotate", "draw", "marquee", "pan"; or null. */
+  drag: string | null;
+  /** Milliseconds each preview of a drag took: the dry run, the evaluate and the recording. */
+  previews: number[];
   view: View;
   /** Where a layer is on screen, in CSS pixels from the canvas's top left. */
   screenRect(id: string): Rect | undefined;
@@ -67,6 +95,10 @@ export interface CanvasView {
     mono: string,
   ): void;
   layerOf(id: Id): ResolvedLayer | undefined;
+  /** Stores an image file with the document and puts it on the page, at a screen point or the middle of the view. */
+  placeImage(file: File, at?: { clientX: number; clientY: number }): Promise<void>;
+  /** A sentence for the person when something they asked for could not be done. */
+  onError: (message: string) => void;
   viewport(): Rect;
   fit(animate?: boolean): void;
   zoomBy(factor: number): void;
@@ -80,9 +112,17 @@ const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
 
 export function createCanvas(
   el: HTMLCanvasElement,
-  deps: { ck: CanvasKit; renderer: Renderer; env: Env; store: Store; onView(): void },
+  deps: {
+    ck: CanvasKit;
+    renderer: Renderer;
+    env: Env;
+    store: Store;
+    client: DocClient;
+    assets: Assets;
+    onView(): void;
+  },
 ): CanvasView {
-  const { ck, renderer, env, store } = deps;
+  const { ck, renderer, env, store, client } = deps;
   let view: View = { x: 0, y: 0, zoom: 1 };
   let size = { w: 1, h: 1 };
   let dpr = 1;
@@ -101,6 +141,8 @@ export function createCanvas(
   const monos = new Map<number, string>();
   let pending: number[] = []; // commit times of transactions not painted yet
   let marquee: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  let labelRects: { id: Id; x: number; y: number; w: number; h: number }[] = [];
+  let hover: Id | null = null;
   let frame = 0;
   let animation: ((now: number) => boolean) | null = null; // returns false when it has finished
   const probe: Probe = {
@@ -111,6 +153,11 @@ export function createCanvas(
     layers: 0,
     highlighted: [],
     labels: [],
+    handles: [],
+    get drag() {
+      return drag?.mode ?? null;
+    },
+    previews: [],
     get view() {
       return view;
     },
@@ -224,18 +271,15 @@ export function createCanvas(
   fill.setAntiAlias(true);
   // labels are laid out once per text and colour
   const labels = new Map<string, Paragraph>();
-  const label = (text: string, hex: string, weight = 500): Paragraph => {
-    const key = `${weight}|${hex}|${text}`;
+  const label = (text: string, hex: string, weight = 500, font = "Hanken Grotesk"): Paragraph => {
+    const key = `${font}|${weight}|${hex}|${text}`;
     let p = labels.get(key);
     if (!p) {
       if (labels.size > 400) {
         for (const old of labels.values()) old.delete();
         labels.clear();
       }
-      p = renderer.label(
-        { content: text, font: "Hanken Grotesk", size: 11, weight, align: "left", lineHeight: 16 / 11 },
-        hex,
-      );
+      p = renderer.label({ content: text, font, size: 11, weight, align: "left", lineHeight: 16 / 11 }, hex);
       labels.set(key, p);
     }
     return p;
@@ -303,9 +347,17 @@ export function createCanvas(
       const hex = selected.has(top.id) ? t.user.text : c.frameLabel;
       return label(top.name.length > 40 ? `${top.name.slice(0, 39)}…` : top.name, hex);
     };
+    labelRects = [];
     for (const top of shown) {
       const p = frameLabel(top);
       if (!p) continue;
+      labelRects.push({
+        id: top.id,
+        x: (top.rect.x - view.x) * view.zoom,
+        y: (top.rect.y - view.y) * view.zoom - M.frameLabelGap - 16,
+        w: p.getLongestLine(),
+        h: 16 + M.frameLabelGap,
+      });
       canvas.drawParagraph(
         p,
         (top.rect.x - view.x) * view.zoom,
@@ -373,14 +425,90 @@ export function createCanvas(
     if (hovered) show({ ...hovered, start: now }, 1, true);
 
     // the selection: yours, so ultramarine, with a halo that survives any artwork
-    for (const id of selected) {
-      const r = rectOf(id);
-      if (!r) continue;
-      const s = onScreen(r);
-      const [l = 0, t0 = 0, r1 = 0, b = 0] = s;
-      const halo = M.selectionStrokeWidth / 2 + M.selectionHaloWidth / 2;
-      outline(ck.LTRBRect(l - halo, t0 - halo, r1 + halo, b + halo), c.selectionHalo, M.selectionHaloWidth);
-      outline(s, c.selectionStroke, M.selectionStrokeWidth);
+    const toScreen = (p: Point): Point => ({ x: (p.x - view.x) * view.zoom, y: (p.y - view.y) * view.zoom });
+    /** A box on the page, as it is turned, outlined on screen. `grow` pushes the line out, for the halo. */
+    const trace = (quad: Quad, hex: string, width: number, grow = 0) => {
+      if (!stroke) return;
+      const points = quad.map(toScreen);
+      const cx = ((points[0]?.x ?? 0) + (points[2]?.x ?? 0)) / 2;
+      const cy = ((points[0]?.y ?? 0) + (points[2]?.y ?? 0)) / 2;
+      const out = points.map((q) => {
+        const far = Math.hypot(q.x - cx, q.y - cy) || 1;
+        return { x: q.x + ((q.x - cx) / far) * grow, y: q.y + ((q.y - cy) / far) * grow };
+      });
+      stroke.setColor(color(hex));
+      stroke.setStrokeWidth(width);
+      stroke.setStrokeCap(ck.StrokeCap.Square); // so the four sides meet in a corner
+      out.forEach((q, i) => {
+        const to = out[(i + 1) % out.length] as Point;
+        canvas.drawLine(q.x, q.y, to.x, to.y, stroke);
+      });
+      stroke.setStrokeCap(ck.StrokeCap.Butt);
+    };
+    const picked = itemsOf(state.selection, false);
+    const box = selectionQuad(itemsOf(state.selection, true));
+    if (hover && !selected.has(hover) && !drag) {
+      const it = itemsOf([hover], false)[0];
+      if (it) trace(quadOf(it), c.selectionStroke, M.hoverStrokeWidth);
+    }
+    for (const it of picked) {
+      if (picked.length === 1) trace(quadOf(it), c.selectionHalo, M.selectionHaloWidth, 1.8);
+      trace(quadOf(it), c.selectionStroke, picked.length === 1 ? M.selectionStrokeWidth : 1);
+    }
+    probe.handles = [];
+    if (box && state.tool === "move") {
+      if (picked.length > 1) {
+        trace(box, c.selectionHalo, M.selectionHaloWidth, 1.8);
+        trace(box, c.selectionStroke, M.selectionStrokeWidth);
+      }
+      const corners = box.map(toScreen);
+      // while it is being moved the handles would only hide what is being lined up
+      if (drag?.mode !== "move" && stroke) {
+        const half = M.handleSize / 2;
+        for (const h of handlesOf(box)) {
+          const q = toScreen(h);
+          probe.handles.push({ handle: h.handle, x: q.x, y: q.y });
+          const r = ck.RRectXY(
+            ck.XYWHRect(q.x - half, q.y - half, M.handleSize, M.handleSize),
+            M.handleRadius,
+            M.handleRadius,
+          );
+          fill.setColor(color(c.handleFill));
+          canvas.drawRRect(r, fill);
+          stroke.setColor(color(c.handleStroke));
+          stroke.setStrokeWidth(M.handleStrokeWidth);
+          canvas.drawRRect(r, stroke);
+        }
+      }
+      // the size, or the angle while it is being turned, 8px under the selection
+      const only = picked.length === 1 ? picked[0] : undefined;
+      const measured = only ?? union(picked.map((i) => i.rect));
+      const n = (v: number) => String(Math.round(v * 100) / 100);
+      const text =
+        drag?.mode === "rotate" && only ? `${n(only.rotation)}°` : `${n(measured.w)} × ${n(measured.h)}`;
+      const p = label(text, c.measureText, 400, "Commit Mono");
+      const w = p.getLongestLine() + 8;
+      const xs = corners.map((q) => q.x);
+      const x = (Math.min(...xs) + Math.max(...xs)) / 2 - w / 2;
+      const y = Math.max(...corners.map((q) => q.y)) + 8;
+      fill.setColor(color(c.measureFill));
+      canvas.drawRRect(
+        ck.RRectXY(ck.XYWHRect(x, y, w, M.measureLabelHeight), M.measureLabelRadius, M.measureLabelRadius),
+        fill,
+      );
+      canvas.drawParagraph(p, x + 4, y);
+    }
+    if (drag?.mode === "draw" && drag.moved && stroke) {
+      // the outline of what is being drawn; the layer itself is already there, as a preview
+      const [a, b] = [toScreen(drag.start), toScreen(drag.now)];
+      stroke.setColor(color(c.selectionStroke));
+      stroke.setStrokeWidth(1);
+      if (drag.kind === "line") canvas.drawLine(a.x, a.y, b.x, b.y, stroke);
+      else
+        canvas.drawRect(
+          ck.LTRBRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)),
+          stroke,
+        );
     }
     if (marquee) {
       const m = ck.LTRBRect(
@@ -408,8 +536,9 @@ export function createCanvas(
   function invalidate() {
     if (frame) return;
     frame = requestAnimationFrame((now) => {
-      frame = 0;
       if (animation && !animation(now)) animation = null;
+      applyDrag(); // one preview per frame, however often the pointer moved; it is painted in this frame
+      frame = 0;
       paint();
       if (animation) invalidate();
     });
@@ -526,43 +655,323 @@ export function createCanvas(
       setView(zoomAt(view, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.01)), p.x, p.y));
     else setView(pan(view, -e.deltaX, -e.deltaY));
   };
+  /** A pointer that is down. Screen points are CSS pixels from the canvas's corner; page points are the document's. */
   let drag: {
-    mode: "pan" | "pick";
+    mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw";
+    /** Where the pointer went down on screen (for a pan: where it last was). */
     x: number;
     y: number;
+    start: Point;
+    now: Point;
+    /** Past the 3 px a click may wander. */
     moved: boolean;
+    /** The pointer has moved since the last preview. */
+    dirty: boolean;
+    shift: boolean;
     trail: { x: number; y: number; t: number }[];
+    /** What is being moved, resized or turned, as it was when the drag began. */
+    items: Item[];
+    handle: Handle;
+    kind: CreateKind;
+    parent: { id: Id; transform?: Mat2D };
+    gesture: ClientGesture | null;
+    /** A marquee with Shift adds to what was selected. */
+    keep: Id[];
+    /** Released without moving, on one of several selected layers: select just that one. */
+    narrow: Id | null;
   } | null = null;
   let space = false;
+
+  const KIND_NAMES: Record<CreateKind, string> = {
+    frame: "Frame",
+    rect: "Rectangle",
+    ellipse: "Ellipse",
+    line: "Line",
+    text: "Text",
+    image: "Image",
+  };
+  /** "Rectangle 3": the kind and the next number not yet used for it in this document. */
+  const newName = (kind: CreateKind) => {
+    let n = 1;
+    for (const node of doc?.nodes.values() ?? []) if (node.kind === kind && !node.id.startsWith("draft")) n++;
+    return `${KIND_NAMES[kind]} ${n}`;
+  };
+  const nameOf = (items: readonly Item[]) =>
+    items.length === 1 ? (doc?.nodes.get((items[0] as Item).id)?.name ?? "layer") : `${items.length} layers`;
+  const select = (ids: Id[]) => store.set({ selection: ids });
+  const said = (r: { ok: boolean; message?: string }) => {
+    if (!r.ok && r.message) api.onError(r.message);
+  };
+  /** One transaction by the person, from a key. */
+  const act = (label: string, ops: Op[]) => {
+    following = false;
+    if (ops.length) client.apply(label, ops).then(said);
+  };
+
+  /** The selected layers as a drag needs them. `outer`: leave out what is inside another selected layer. */
+  function itemsOf(ids: readonly Id[], outer: boolean): Item[] {
+    const d = doc;
+    if (!d) return [];
+    return (outer ? outermost(d, ids) : ids).flatMap((id) => {
+      const own = layerById.get(id);
+      if (own) return itemOf(d, own) ?? [];
+      const node = d.nodes.get(id);
+      const rect = rectOf(id);
+      if (!node || !rect) return [];
+      // shortcut: a group draws nothing itself, so it is moved as if nothing around it were turned; give
+      // groups a layer (or carry the parent's transform here) when turned frames hold groups.
+      const p = node.props as { x?: number; y?: number };
+      return [
+        {
+          id,
+          kind: node.kind,
+          x: p.x ?? 0,
+          y: p.y ?? 0,
+          w: rect.w,
+          h: rect.h,
+          rotation: 0,
+          transform: [1, 0, 0, 1, rect.x, rect.y] as const,
+          rect,
+        },
+      ];
+    });
+  }
+  const layersInView = () => {
+    const seen = visible(view, size.w, size.h);
+    return order.flatMap((id) => {
+      const top = tops.get(id);
+      return top && intersects(top.bounds, seen) ? top.layers : [];
+    });
+  };
+  /** The layer under a screen point: a frame by its name above it, anything by its own shape. */
+  const hitAt = (s: Point): { id: Id; label: boolean } | undefined => {
+    const named = labelRects.find((r) => s.x >= r.x && s.x < r.x + r.w && s.y >= r.y && s.y < r.y + r.h);
+    if (named) return { id: named.id, label: true };
+    const p = toPage(view, s.x, s.y);
+    const id = hit(layersInView(), p.x, p.y, 3 / view.zoom);
+    return id ? { id, label: false } : undefined;
+  };
+  /** The frame a new layer drawn from this page point goes into, if there is one under it. */
+  const frameAt = (p: Point): { id: Id; transform: Mat2D } | undefined => {
+    const d = doc;
+    if (!d) return undefined;
+    const frames = layersInView().filter((l) => d.nodes.get(l.source)?.kind === "frame");
+    const id = hit(frames, p.x, p.y, 0);
+    const layer = id ? layerById.get(id) : undefined;
+    return layer ? { id: layer.source, transform: layer.transform } : undefined;
+  };
+  const whole = (p: Point): Point => ({ x: Math.round(p.x), y: Math.round(p.y) });
+
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
     el.setPointerCapture(e.pointerId);
     animation = null; // a moving canvas is caught where it is
-    const p = local(e);
-    const panning = e.button === 1 || space || store.get().tool === "hand";
-    drag = { mode: panning ? "pan" : "pick", ...p, moved: false, trail: [{ ...p, t: e.timeStamp }] };
-    if (panning) {
+    const s = local(e);
+    const p = toPage(view, s.x, s.y);
+    const state = store.get();
+    const base = {
+      ...s,
+      start: p,
+      now: p,
+      moved: false,
+      dirty: false,
+      shift: e.shiftKey,
+      trail: [{ ...s, t: e.timeStamp }],
+      items: [],
+      handle: "se" as Handle,
+      kind: "rect" as CreateKind,
+      parent: { id: page as Id },
+      gesture: null,
+      keep: [],
+      narrow: null,
+    };
+    if (e.button === 1 || space || state.tool === "hand") {
       following = false;
       el.style.cursor = "grabbing";
+      drag = { ...base, mode: "pan" };
+      return;
+    }
+    if (!doc || !page) return;
+    following = false; // the person is working here: the view stays where they put it
+    if (state.tool !== "move") {
+      if (state.tool !== "image")
+        drag = {
+          ...base,
+          mode: "draw",
+          kind: state.tool,
+          start: whole(p),
+          parent: frameAt(p) ?? { id: page },
+        };
+      return;
+    }
+    const chosen = itemsOf(state.selection, true);
+    const quad = selectionQuad(chosen);
+    const grab = quad && pickHandle(quad, p, view.zoom);
+    const sized = chosen.filter((i) => i.kind !== "group"); // a group has no size of its own to set
+    if (grab && (grab.rotate || sized.length)) {
+      drag = {
+        ...base,
+        mode: grab.rotate ? "rotate" : "resize",
+        handle: grab.handle,
+        items: grab.rotate ? chosen : sized,
+      };
+      return invalidate();
+    }
+    const under = hitAt(s);
+    if (!under) {
+      // empty canvas: a marquee; the selection goes at once unless Shift is adding to it
+      if (!e.shiftKey && state.selection.length) select([]);
+      drag = { ...base, mode: "marquee", keep: e.shiftKey ? state.selection : [] };
+      return;
+    }
+    const { id } = under;
+    if (e.shiftKey) {
+      const now = state.selection;
+      return select(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
+    }
+    if (state.selection.includes(id)) {
+      drag = { ...base, mode: "move", items: chosen, narrow: state.selection.length > 1 ? id : null };
+      return;
+    }
+    select([id]); // on pointer-down, not on release
+    const node = doc.nodes.get(id);
+    // a screen is mostly its frame: dragging on one that holds layers selects them; its name moves it
+    const holder =
+      node?.kind === "frame" && node.parent === page && childrenOf(doc, id).length > 0 && !under.label;
+    drag = holder ? { ...base, mode: "marquee" } : { ...base, mode: "move", items: itemsOf([id], true) };
+  };
+
+  const CURSORS: Record<Handle, string> = {
+    nw: "nwse-resize",
+    se: "nwse-resize",
+    ne: "nesw-resize",
+    sw: "nesw-resize",
+    n: "ns-resize",
+    s: "ns-resize",
+    e: "ew-resize",
+    w: "ew-resize",
+  };
+  /** No button is down: show what a press here would do. */
+  const idle = (s: Point) => {
+    const { tool, selection } = store.get();
+    let cursor = "";
+    let over: Id | null = null;
+    if (tool === "hand" || space) cursor = "grab";
+    else if (tool !== "move") cursor = "crosshair";
+    else {
+      const quad = selectionQuad(itemsOf(selection, true));
+      const grab = quad && pickHandle(quad, toPage(view, s.x, s.y), view.zoom);
+      // shortcut: the resize cursors are not turned with a turned layer; draw our own when that confuses
+      if (grab) cursor = grab.rotate ? "grab" : CURSORS[grab.handle];
+      else over = hitAt(s)?.id ?? null;
+    }
+    el.style.cursor = cursor;
+    if (over !== hover) {
+      hover = over;
+      invalidate();
     }
   };
+  const onLeave = () => {
+    if (!hover) return;
+    hover = null;
+    invalidate();
+  };
+
   const onMove = (e: PointerEvent) => {
-    if (!drag) return;
-    const p = local(e);
+    const s = local(e);
+    if (!drag) return idle(s);
     if (drag.mode === "pan") {
-      setView(pan(view, p.x - drag.x, p.y - drag.y)); // 1:1 with the pointer
-      drag.x = p.x;
-      drag.y = p.y;
-      drag.trail.push({ ...p, t: e.timeStamp });
+      setView(pan(view, s.x - drag.x, s.y - drag.y)); // 1:1 with the pointer
+      drag.x = s.x;
+      drag.y = s.y;
+      drag.trail.push({ ...s, t: e.timeStamp });
       if (drag.trail.length > 6) drag.trail.shift();
       return;
     }
-    if (!drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) < motion.dragThreshold) return;
+    if (!drag.moved && Math.hypot(s.x - drag.x, s.y - drag.y) < motion.dragThreshold) return;
     drag.moved = true;
-    marquee = { x0: drag.x, y0: drag.y, x1: p.x, y1: p.y };
-    store.set({ selection: inMarquee() });
+    drag.shift = e.shiftKey;
+    if (drag.mode === "marquee") {
+      marquee = { x0: drag.x, y0: drag.y, x1: s.x, y1: s.y };
+      const found = inMarquee();
+      select(drag.keep.length ? [...new Set([...drag.keep, ...found])] : found);
+    } else {
+      // the document is not touched here: the next frame previews wherever the pointer is by then
+      drag.now = toPage(view, s.x, s.y);
+      drag.dirty = true;
+    }
     invalidate();
   };
+
+  /** Shows the drag as it stands: the ops it would commit, applied as a preview. At most once a frame. */
+  function applyDrag(d = drag) {
+    if (!d?.dirty || !doc) return;
+    d.dirty = false;
+    const began = performance.now();
+    let dx = Math.round(d.now.x - d.start.x);
+    let dy = Math.round(d.now.y - d.start.y);
+    const name = nameOf(d.items);
+    let ops: Op[];
+    let label: string;
+    if (d.mode === "move") {
+      if (d.shift && Math.abs(dx) > Math.abs(dy))
+        dy = 0; // along one axis
+      else if (d.shift) dx = 0;
+      ops = moveOps(d.items, dx, dy);
+      label = `Move ${name}`;
+    } else if (d.mode === "resize") {
+      ops = resizeOps(d.items, d.handle, dx, dy, d.shift);
+      label = `Resize ${name}`;
+    } else if (d.mode === "rotate") {
+      const box = union(d.items.map((i) => i.rect));
+      const angle = (q: Point) =>
+        (Math.atan2(q.y - (box.y + box.h / 2), q.x - (box.x + box.w / 2)) * 180) / Math.PI;
+      const turned = angle(d.now) - angle(d.start);
+      const only = d.items.length === 1 ? d.items[0] : undefined;
+      // Shift lands on multiples of 15°
+      const by = !d.shift
+        ? Math.round(turned)
+        : only
+          ? snapAngle(only.rotation + turned) - only.rotation
+          : snapAngle(turned);
+      ops = rotateOps(d.items, by);
+      label = `Rotate ${name}`;
+    } else if (d.mode === "draw") {
+      let to = whole(d.now);
+      if (d.shift && d.kind !== "line") {
+        // a square or a circle
+        const side = Math.max(Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y));
+        to = {
+          x: d.start.x + Math.sign(to.x - d.start.x || 1) * side,
+          y: d.start.y + Math.sign(to.y - d.start.y || 1) * side,
+        };
+      }
+      ops = [createOp(d.kind, d.parent, d.start, to, newName(d.kind))];
+      label = `Draw ${KIND_NAMES[d.kind].toLowerCase()}`;
+    } else return;
+    d.gesture ??= client.gesture(label);
+    d.gesture.preview(ops);
+    probe.previews.push(performance.now() - began);
+    if (probe.previews.length > 600) probe.previews.shift();
+  }
+  /** What was drawn or placed becomes the selection, and the Move tool comes back. */
+  const drawn = (r: { ok: boolean; refs?: Record<string, Id>; message?: string }) => {
+    said(r);
+    const id = r.refs?.$new;
+    store.set({ tool: "move", ...(r.ok && id ? { selection: [id] } : {}) });
+  };
+  const cancelDrag = () => {
+    drag?.gesture?.cancel();
+    drag = null;
+    marquee = null;
+    el.style.cursor = "";
+    invalidate();
+  };
+  /** The browser took the pointer away (or Escape): nothing is committed. After a normal release `drag` is already null. */
+  const onCancel = () => {
+    if (drag) cancelDrag();
+  };
+
   /** What a marquee selects: the layers of one frame if it lies inside that frame, else the page's own layers. */
   const inMarquee = (): Id[] => {
     if (!marquee || !doc) return [];
@@ -581,9 +990,10 @@ export function createCanvas(
       return r && intersects(r, box);
     });
   };
+
   const onUp = (e: PointerEvent) => {
-    if (!drag) return;
     const d = drag;
+    if (!d) return;
     drag = null;
     el.style.cursor = "";
     if (d.mode === "pan") {
@@ -606,41 +1016,129 @@ export function createCanvas(
       };
       return invalidate();
     }
-    if (d.moved) {
+    invalidate();
+    if (d.mode === "marquee") {
       marquee = null;
-      return invalidate();
+      return;
     }
-    // a click: the topmost layer under it; Shift adds to or takes from the selection
-    const p = toPage(view, d.x, d.y);
-    const seen = visible(view, size.w, size.h);
-    const layers = order.flatMap((id) => {
-      const top = tops.get(id);
-      return top && intersects(top.bounds, seen) ? top.layers : [];
-    });
-    const id = hit(layers, p.x, p.y);
-    const now = store.get().selection;
-    if (!id) store.set({ selection: e.shiftKey ? now : [] });
-    else if (e.shiftKey)
-      store.set({ selection: now.includes(id) ? now.filter((s) => s !== id) : [...now, id] });
-    else store.set({ selection: [id] });
+    if (!d.moved) {
+      // a click: with a drawing tool, one of the usual size; on one of several selected layers, just that one
+      if (d.mode === "draw")
+        client
+          .apply(`Draw ${KIND_NAMES[d.kind].toLowerCase()}`, [
+            createOp(d.kind, d.parent, d.start, d.start, newName(d.kind)),
+          ])
+          .then(drawn);
+      else if (d.narrow) select([d.narrow]);
+      return;
+    }
+    const s = local(e);
+    d.now = toPage(view, s.x, s.y);
+    d.shift = e.shiftKey;
+    d.dirty = true;
+    applyDrag(d); // where the pointer was let go, not where the last frame saw it
+    d.gesture?.commit().then(d.mode === "draw" ? drawn : said);
   };
+
+  async function placeImage(file: File, at?: { clientX: number; clientY: number }) {
+    if (!doc || !page) return;
+    try {
+      const image = await deps.assets.upload(file);
+      const s = at ? local(at) : { x: size.w / 2, y: size.h / 2 };
+      const p = toPage(view, s.x, s.y);
+      const scale = Math.min(1, 400 / image.w); // its own size, up to 400 wide
+      const [w, h] = [Math.round(image.w * scale), Math.round(image.h * scale)];
+      const corner = whole({ x: p.x - w / 2, y: p.y - h / 2 });
+      const name = file.name.replace(/\.[^.]+$/, "").slice(0, 60) || "Image";
+      const parent = (page && frameAt(p)) ?? { id: page };
+      drawn(
+        await client.apply("Place image", [
+          createOp("image", parent, corner, corner, name, { asset: image.hash, w, h }),
+        ]),
+      );
+    } catch (err) {
+      api.onError((err as Error).message);
+    }
+  }
+  const onDragOver = (e: DragEvent) => {
+    if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); // say that a drop here does something
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    for (const file of e.dataTransfer?.files ?? []) if (file.type.startsWith("image/")) placeImage(file, e);
+  };
+
+  const ARROWS: Record<string, readonly [number, number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+  /** The keyboard's way to everything the pointer does here (the table in docs/plans/m4, Task 9). */
   const onKey = (e: KeyboardEvent) => {
     if (e.key === " ") space = e.type === "keydown";
-    if (e.type !== "keydown" || e.ctrlKey || e.metaKey || e.altKey) return;
-    const step = e.shiftKey ? 256 : 64;
-    const moves: Record<string, [number, number]> = {
-      ArrowLeft: [step, 0],
-      ArrowRight: [-step, 0],
-      ArrowUp: [0, step],
-      ArrowDown: [0, -step],
-    };
-    const move = moves[e.key];
-    if (move) {
+    if (e.type !== "keydown") return;
+    const state = store.get();
+    const d = doc;
+    const mod = e.ctrlKey || e.metaKey;
+    const chosen = itemsOf(state.selection, true);
+    const arrow = ARROWS[e.key];
+    const step = e.shiftKey ? 10 : 1;
+    const name = nameOf(chosen);
+    if (e.key === "Escape") {
+      if (drag) cancelDrag();
+      else if (state.tool !== "move") store.set({ tool: "move" });
+      else if (state.selection.length) {
+        // out one level, then out of the selection altogether
+        const parent = d?.nodes.get(state.selection[0] as Id)?.parent;
+        select(parent && d?.nodes.get(parent)?.kind !== "page" ? [parent] : []);
+      } else return; // nothing to leave
+    } else if (arrow && chosen.length) {
+      const sized = chosen.filter((i) => i.kind !== "group");
+      if (e.altKey) {
+        if (!arrow[0]) return;
+        act(`Rotate ${name}`, rotateOps(chosen, arrow[0] * (e.shiftKey ? 15 : 1)));
+      } else if (mod) act(`Resize ${name}`, resizeOps(sized, "se", arrow[0] * step, arrow[1] * step, false));
+      else act(`Move ${name}`, moveOps(chosen, arrow[0] * step, arrow[1] * step));
+    } else if (arrow && !mod && !e.altKey) {
+      // nothing selected: the arrows move the view
+      const far = e.shiftKey ? 256 : 64;
       animation = null;
       following = false;
-      setView(pan(view, ...move));
-    } else if (e.key === "Escape") store.set({ selection: [] });
-    else return;
+      setView(pan(view, -arrow[0] * far, -arrow[1] * far));
+    } else if ((e.key === "Delete" || e.key === "Backspace") && chosen.length) {
+      act(
+        `Delete ${name}`,
+        chosen.map((i) => ({ op: "delete", id: i.id })),
+      );
+    } else if (mod && e.key.toLowerCase() === "a" && d && page) {
+      select(childrenOf(d, page).map((n) => n.id));
+    } else if (e.key === "Tab" && state.selection.length && d && !mod) {
+      // focus on the canvas is the selection: Tab goes to the next layer beside it. Escape lets Tab leave.
+      const parent = d.nodes.get(state.selection[0] as Id)?.parent;
+      const beside = parent ? childrenOf(d, parent).toReversed() : [];
+      const at = beside.findIndex((n) => n.id === state.selection[0]);
+      const next = beside[(at + (e.shiftKey ? -1 : 1) + beside.length) % beside.length];
+      if (next) select([next.id]);
+    } else if (e.key === "Enter" && d && page && !mod) {
+      const tool = state.tool;
+      if (tool !== "move" && tool !== "hand" && tool !== "image") {
+        // the drawing tool's layer, at the usual size, in the middle of what is on screen
+        const middle = toPage(view, size.w / 2, size.h / 2);
+        const at = whole({ x: middle.x - 50, y: middle.y - 50 });
+        following = false;
+        client
+          .apply(`Draw ${KIND_NAMES[tool].toLowerCase()}`, [
+            createOp(tool, frameAt(middle) ?? { id: page }, at, at, newName(tool)),
+          ])
+          .then(drawn);
+      } else {
+        // into the selected frame, or onto the page's top layer when nothing is selected
+        const inside = childrenOf(d, state.selection[0] ?? page).at(-1);
+        if (!inside) return;
+        select([inside.id]);
+      }
+    } else return;
     e.preventDefault();
   };
 
@@ -648,7 +1146,11 @@ export function createCanvas(
   el.addEventListener("pointerdown", onDown);
   el.addEventListener("pointermove", onMove);
   el.addEventListener("pointerup", onUp);
-  el.addEventListener("pointercancel", onUp);
+  el.addEventListener("pointercancel", onCancel);
+  el.addEventListener("lostpointercapture", onCancel);
+  el.addEventListener("pointerleave", onLeave);
+  el.addEventListener("dragover", onDragOver);
+  el.addEventListener("drop", onDrop);
   el.addEventListener("keydown", onKey);
   el.addEventListener("keyup", onKey);
   const observer = new ResizeObserver(resize);
@@ -658,7 +1160,10 @@ export function createCanvas(
   const unsubscribe = store.subscribe(invalidate);
   resize();
 
-  return {
+  deps.assets.onLoad = () => {
+    if (doc && page) api.setDoc(doc, page); // an image arrived: record the pictures again, with it
+  };
+  const api: CanvasView = {
     setDoc(next, nextPage, changed) {
       const samePage = page === nextPage && doc !== null;
       const before = doc;
@@ -692,6 +1197,8 @@ export function createCanvas(
         if (built) tops.set(id, built);
       }
       reindex();
+      // the first content is fitted to the view, unless the person is the one putting it there
+      if (!fitted && tops.size && size.w > 1 && !following) fitted = true;
       if (!fitted && tops.size && size.w > 1) fitNow(false);
       else if (following && fitted && JSON.stringify(contentBounds()) !== fittedTo) fitNow(true);
       settleSoon();
@@ -705,6 +1212,8 @@ export function createCanvas(
       invalidate();
     },
     layerOf: (id) => layerById.get(id),
+    placeImage,
+    onError: () => {},
     viewport: () => visible(view, size.w, size.h),
     fit: (animate = true) => fitNow(animate),
     zoomBy,
@@ -723,7 +1232,11 @@ export function createCanvas(
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("pointercancel", onCancel);
+      el.removeEventListener("lostpointercapture", onCancel);
+      el.removeEventListener("pointerleave", onLeave);
+      el.removeEventListener("dragover", onDragOver);
+      el.removeEventListener("drop", onDrop);
       el.removeEventListener("keydown", onKey);
       el.removeEventListener("keyup", onKey);
       for (const t of tops.values()) {
@@ -736,4 +1249,5 @@ export function createCanvas(
       surface?.delete();
     },
   };
+  return api;
 }

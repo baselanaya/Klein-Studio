@@ -1,0 +1,199 @@
+// A person designs in the editor (roadmap M4): real Chrome, a real daemon, and the file on disk as the witness.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { type Klein, painted, startKlein } from "./harness.ts";
+
+let klein: Klein;
+let agent: Awaited<ReturnType<Klein["agent"]>>;
+let problems: string[];
+test.beforeEach(async ({ page }) => {
+  klein = await startKlein("fixtures/blank.klein", "fixtures/hello.klein");
+  agent = await klein.agent("claude-code");
+  problems = [];
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(String(e)));
+});
+test.afterEach(async () => {
+  await klein.stop();
+  expect(problems).toEqual([]);
+});
+
+type FileNode = {
+  id: string;
+  kind: string;
+  name: string;
+  parent: string | null;
+  props: Record<string, unknown>;
+};
+/** The document as it is on disk: what the daemon saved, not what the tab believes. */
+const text = (doc: string) => readFileSync(join(klein.root, doc), "utf8");
+const nodes = (doc: string): FileNode[] => JSON.parse(text(doc)).nodes;
+const named = (doc: string, name: string) => {
+  const n = nodes(doc).find((x) => x.name === name);
+  if (!n) throw new Error(`no layer named ${name} in ${doc}`);
+  return n;
+};
+const history = async (doc: string) =>
+  // oldest first
+  (
+    (await agent.call("klein_get_history", { doc })).entries as {
+      label: string;
+      actor: { kind: string; name: string };
+    }[]
+  ).toReversed();
+
+async function open(page: Page, doc: string) {
+  await page.goto(await agent.open(doc));
+  await page.waitForFunction(painted);
+  await expect(page.getByRole("status").first()).toHaveText(`Saved to ${doc}`);
+}
+const canvas = (page: Page) => page.locator("canvas");
+/** A point on the canvas, in the page's own pixels, from a point measured from the canvas's corner. */
+async function on(page: Page, x: number, y: number) {
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error("no canvas");
+  return { x: box.x + x, y: box.y + y };
+}
+/** Presses at one canvas point and lets go at another, moving through the points between as a hand does. */
+async function drag(
+  page: Page,
+  from: [number, number],
+  to: [number, number],
+  opts: { release?: boolean } = {},
+) {
+  const a = await on(page, ...from);
+  const b = await on(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  if (opts.release !== false) await page.mouse.up();
+}
+const tool = async (page: Page, key: string) => {
+  await canvas(page).focus();
+  await page.keyboard.press(key);
+};
+/** Where a layer is on the canvas, by its name in the layers tree. */
+async function where(page: Page, name: string) {
+  const id = await page.getByRole("treeitem", { name }).first().getAttribute("data-id");
+  const r = await page.evaluate((id) => window.__klein.screenRect(id as string), id);
+  if (!r) throw new Error(`${name} is not on the canvas`);
+  return { ...r, cx: r.x + r.w / 2, cy: r.y + r.h / 2 };
+}
+const handle = async (page: Page, which: string) => {
+  const found = await page.waitForFunction(
+    (w) => window.__klein.drag === null && window.__klein.handles.find((x) => x.handle === w),
+    which,
+  );
+  return (await found.jsonValue()) as { handle: string; x: number; y: number };
+};
+/** A frame and three rectangles in it, drawn with the tools. */
+async function drawCard(page: Page) {
+  await tool(page, "f");
+  await drag(page, [300, 200], [700, 500]);
+  await expect(page.getByRole("treeitem", { name: "Frame 1" })).toHaveAttribute("aria-selected", "true");
+  for (const [i, x] of [340, 460, 580].entries()) {
+    await tool(page, "r");
+    await drag(page, [x, 240], [x + 100, 300]);
+    await expect(page.getByRole("treeitem", { name: `Rectangle ${i + 1}` })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  }
+}
+
+test("draw a frame and three layers in it, move one, resize it: each drag is one change by the person", async ({
+  page,
+}) => {
+  await open(page, "blank.klein");
+  await drawCard(page);
+  const frame = named("blank.klein", "Frame 1");
+  expect(frame.props).toMatchObject({ x: 300, y: 200, w: 400, h: 300 });
+  // a layer drawn over a frame is inside it, placed in the frame's own coordinates
+  const one = named("blank.klein", "Rectangle 1");
+  expect([one.parent, one.props]).toMatchObject([frame.id, { x: 40, y: 40, w: 100, h: 60 }]);
+  expect(named("blank.klein", "Rectangle 3").props).toMatchObject({ x: 280, y: 40 });
+  await expect(page.getByRole("button", { name: "Move" })).toHaveAttribute("aria-pressed", "true");
+
+  // move: the layer goes exactly as far as the pointer
+  const r = await where(page, "Rectangle 1");
+  await drag(page, [r.cx, r.cy], [r.cx + 50, r.cy + 30]);
+  await expect
+    .poll(() => named("blank.klein", "Rectangle 1").props)
+    .toMatchObject({ x: 90, y: 70, w: 100, h: 60 });
+
+  // resize: the corner follows the pointer, the opposite corner stays
+  const se = await handle(page, "se");
+  await drag(page, [se.x, se.y], [se.x + 20, se.y + 10]);
+  await expect
+    .poll(() => named("blank.klein", "Rectangle 1").props)
+    .toMatchObject({ x: 90, y: 70, w: 120, h: 70 });
+
+  // turn: from just outside a corner; Shift lands on a multiple of 15 degrees
+  const ne = await handle(page, "ne");
+  await page.keyboard.down("Shift");
+  await drag(page, [ne.x + 14, ne.y - 14], [ne.x + 40, ne.y + 30]);
+  await page.keyboard.up("Shift");
+  await expect.poll(() => Number(named("blank.klein", "Rectangle 1").props.rotation) % 15).toBe(0);
+  expect(named("blank.klein", "Rectangle 1").props.rotation).not.toBe(0);
+
+  const entries = await history("blank.klein");
+  expect(entries.map((e) => e.label)).toEqual([
+    "Draw frame",
+    "Draw rectangle",
+    "Draw rectangle",
+    "Draw rectangle",
+    "Move Rectangle 1",
+    "Resize Rectangle 1",
+    "Rotate Rectangle 1",
+  ]);
+  expect(new Set(entries.map((e) => `${e.actor.kind} ${e.actor.name}`))).toEqual(new Set(["user You"]));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  // what the person did is theirs: the agent lane lists agents' changes only
+  await expect(page.getByLabel("Agent lane")).toContainText("No agent has changed this document");
+});
+
+test("Escape in the middle of a drag puts everything back and writes nothing", async ({ page }) => {
+  await open(page, "blank.klein");
+  await drawCard(page);
+  const before = text("blank.klein");
+  const made = (await history("blank.klein")).length;
+  const r = await where(page, "Rectangle 2");
+  await drag(page, [r.cx, r.cy], [r.cx + 80, r.cy + 40], { release: false });
+  await page.waitForFunction(() => window.__klein.drag === "move" && window.__klein.previews.length > 0);
+  await expect.poll(async () => (await where(page, "Rectangle 2")).cx).toBeCloseTo(r.cx + 80, 0); // it follows the pointer
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect.poll(async () => (await where(page, "Rectangle 2")).cx).toBeCloseTo(r.cx, 0);
+  expect(text("blank.klein")).toBe(before);
+  expect(await history("blank.klein")).toHaveLength(made);
+});
+
+test("an image is stored with the document by its hash and drawn on the canvas", async ({ page }) => {
+  await open(page, "blank.klein");
+  const hash = "74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb";
+  await page.getByLabel("Image file").setInputFiles({
+    name: "Sunset.png",
+    mimeType: "image/png",
+    buffer: readFileSync(`fixtures/stills/photo.klein.assets/${hash}.png`),
+  });
+  await expect(page.getByRole("treeitem", { name: "Sunset" })).toHaveAttribute("aria-selected", "true");
+  expect(named("blank.klein", "Sunset")).toMatchObject({ kind: "image", props: { asset: hash } });
+  expect(existsSync(join(klein.root, "blank.klein.assets", `${hash}.png`))).toBe(true);
+
+  // a fresh tab has to fetch it: only the daemon's asset route can give it the picture
+  const fetched = page.waitForResponse((r) => r.url().includes(`/asset/`) && r.url().endsWith(hash));
+  await page.reload();
+  expect((await fetched).status()).toBe(200);
+  await page.waitForFunction(painted);
+  await page.keyboard.press("Escape");
+  const at = await where(page, "Sunset");
+  const patch = async (x: number, y: number) => {
+    const p = await on(page, x, y);
+    return page.screenshot({ clip: { x: p.x - 4, y: p.y - 4, width: 8, height: 8 } });
+  };
+  // an image layer has no fill of its own: where it is, the canvas shows the picture or nothing
+  await expect
+    .poll(async () => (await patch(at.cx, at.cy)).equals(await patch(at.x - 30, at.y - 30)))
+    .toBe(false);
+});

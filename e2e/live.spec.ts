@@ -147,6 +147,8 @@ test("everything works from the keyboard", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Move" })).toBeFocused();
   await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "Frame" })).toBeFocused();
+  await page.keyboard.press("End");
   await expect(page.getByRole("button", { name: "Hand" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Hand" })).toHaveAttribute("aria-pressed", "true");

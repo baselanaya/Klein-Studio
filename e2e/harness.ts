@@ -81,6 +81,8 @@ export async function startKlein(...fixtures: string[]) {
 /** True once the canvas has drawn the document. A function, not a string: the page's policy forbids eval. */
 export const ready = () =>
   window.__klein && window.__klein.pictures.total > 0 && window.__klein.paints.length > 0;
+/** The same for a document with nothing on it yet. */
+export const painted = () => window.__klein && window.__klein.paints.length > 0;
 declare global {
   interface Window {
     __klein: Probe;
@@ -95,6 +97,9 @@ export type Probe = {
   layers: number;
   highlighted: string[];
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
+  handles: { handle: string; x: number; y: number }[];
+  drag: string | null;
+  previews: number[];
   view: { x: number; y: number; zoom: number };
   screenRect(id: string): { x: number; y: number; w: number; h: number } | undefined;
 };
