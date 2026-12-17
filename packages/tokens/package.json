@@ -1,0 +1,16 @@
+{
+  "name": "@klein/tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Klein Studio design tokens: typed TypeScript source, generated CSS custom properties, contrast contract.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./dist/tokens.css"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "node scripts/build.ts --check"
+  }
+}
