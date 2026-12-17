@@ -1,0 +1,25 @@
+<evaluation>
+  <!-- Read-only questions over fixtures/settings.klein (copy it into a workspace root first). Each needs several
+       tool calls and has one answer, compared as a string. packages/mcp/test/evals.test.ts solves each with the
+       tools and fails if an answer here is no longer true. -->
+  <qa_pair>
+    <question>In settings.klein, the settings screen has switches. How many of them are switched on?</question>
+    <answer>2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In settings.klein, every settings row has a text node named "Label". Exactly one of those labels is filled with a different colour from the others. What does that label say?</question>
+    <answer>Sign out</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In settings.klein, below the Agents card there is a footnote. After layout, how many lines does its text take, and how tall is its box in pixels? Answer as "lines,height".</question>
+    <answer>2,32</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In settings.klein, which font family is used by exactly one text node, and what does that node say? Answer as "family: content".</question>
+    <answer>Commit Mono: Klein Studio 0.1.0</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In settings.klein, the frame named "Avatar" and one of the switches share the same solid fill colour. What is the label of the settings row that holds that switch?</question>
+    <answer>Notifications</answer>
+  </qa_pair>
+</evaluation>

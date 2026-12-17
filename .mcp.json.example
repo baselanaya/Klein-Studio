@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "klein": {
+      "command": "node",
+      "args": ["/absolute/path/to/Klein-Studio/packages/mcp/dist/cli.mjs", "mcp"]
+    }
+  }
+}

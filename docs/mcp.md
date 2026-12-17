@@ -167,7 +167,7 @@ type Op =
   | { op: "create"; ref?: Ref; kind: Kind; name?: string;
       at: { parent: Id | Ref; after?: Id | Ref | null; before?: Id | Ref | null };  // default: last child
       props?: Record<string, unknown> }
-  | { op: "set"; id: Id | Ref | NodeAddr; props: Record<string, unknown> }          // null resets to default
+  | { op: "set"; id: Id | Ref | NodeAddr; name?: string; props?: Record<string, unknown> }  // null resets to default; name renames
   | { op: "move"; id: Id | Ref; at: { parent; after?; before? } }
   | { op: "copy"; id: Id; ref?: Ref; at: { parent; after?; before? } }              // duplicate a subtree
   | { op: "delete"; id: Id | Ref };
@@ -417,3 +417,26 @@ Tools arrive with the milestone that makes them real ([roadmap.md](roadmap.md)):
 `klein_check`, `klein_render_image`, `klein_get_history`, `klein_revert`, `klein_import_asset`; M3
 `klein_open_in_editor`, `klein_get_editor_state`; M5 approvals; M6 to M8 `klein_render_filmstrip`,
 `klein_suggest_camera`, `klein_export_video`, `klein_job`; M9 `klein_export_code`.
+
+## 11. As built in M2
+
+The twelve M2 tools are implemented in `packages/host/src/tools.ts` (one table: schema, description, annotations
+and `run`), registered by `packages/mcp/src/server.ts`. Where they differ from the sketches above:
+
+| Tool | Difference | Why |
+|---|---|---|
+| all | `outputSchema` is not published in `tools/list`. Every result still carries `structuredContent` and the same JSON as text, and the contract tests hold each answer to the table's output schema | with output schemas the twelve definitions measured 6,526 tokens against the 5,000 budget; without, 3,828 |
+| `klein_list_documents` | no `scenes` or `open_in_editor`; an unreadable file is listed with `invalid: true` | scenes are M6, the editor M3 |
+| `klein_create_document` | no `template` | not needed for the first demo |
+| `klein_get_nodes` | no `resolved`; a `box` is always included; long strings are cut at 2,000 characters; `truncated` when nodes are left out at 15,000 tokens | nothing to resolve before variables and instances |
+| `klein_find_nodes` | `name` is a substring only, no `/regex/`; no `is_component`, `instance_of`, `bound_to` | an agent-supplied regular expression can stall the shared daemon |
+| `klein_get_schema` | `props` is JSON Schema from the table, with shared parts in `defs`; `notes` holds the layout rules; no `animatable` | generated, so it cannot drift |
+| `klein_apply` | `set` takes `name`; `scale` and `max_px` go with `render`; no before/after values; `conflict` and `render_error` fields | |
+| `klein_check` | no `t`; codes are the five that lint has | scenes are M6 |
+| `klein_render_image` | `scale` added; no `background` or `annotate`; `svg` needs `save_as` | an SVG is an export, not something to look at |
+| `klein_get_history` | no `summary` per entry | |
+| `klein_import_asset` | images only | custom fonts need the renderer to load them |
+
+Token counts are `ceil(UTF-8 bytes / 3)`, a deliberate over-count, since Claude's tokenizer is not available
+offline. Measured: definitions 3,828; the default outline page of a 5,002-node document 1,815; its largest page of
+200 nodes 8,167.
