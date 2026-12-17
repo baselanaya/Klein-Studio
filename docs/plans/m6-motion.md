@@ -183,6 +183,42 @@ A pose at `t` for `(node, prop)`: a block ending within half a frame of `t` gets
 - [x] `scripts/demo-m6.ts` → `docs/demo/m6-*.png`, `m6-motion.webm`; look at each.
 - [x] README, GLOSSARY, architecture §4.5/§6, mcp.md as built; Deviations below.
 
+## Performance (measured)
+
+`npx playwright test e2e/perf.spec.ts --workers=1`, run twice on 2026-12-17 at `12687e1` (and twice before it at
+`b446660`, with the same numbers), on the RTX 4070 laptop GPU with nothing else running (`pgrep -f "$KLEIN_CI_WAIT_FOR"`
+found nothing), real Chrome through ANGLE on Vulkan, 1440 × 900. Times are frame intervals in ms; the budget is
+16.7 at 60 fps, and a frame "over" is one past 20 ms (18.2 for a drag).
+
+| Test | Run | Median | p95 | Max | Over budget |
+|---|---|---|---|---|---|
+| Playback, 300 moving layers, 6 s scene at 60 fps | 1 | 16.7 | 16.7 | 33.4 | 2 of 357 |
+| | 2 | 16.7 | 16.8 | 383.4 | 2 of 336 |
+| Drag one layer in a frame, 5,050 layers | 1 | 16.7 | 16.8 | 16.8 | 0 of 249 |
+| | 2 | 16.7 | 16.7 | 16.8 | 0 of 249 |
+| Drag a whole top-level frame, 5,050 layers | 1 | 16.7 | 16.8 | 16.8 | 0 of 249 |
+| | 2 | 16.7 | 16.8 | 16.8 | 0 of 249 |
+| Pan the whole page | 1 | 16.7 | 16.7 | 16.8 | 0 of 240 |
+| | 2 | 16.7 | 16.8 | 16.8 | 0 of 240 |
+| Zoom the whole page | 1 | 16.7 | 16.8 | 49.9 | 1 of 240 |
+| | 2 | 16.7 | 16.8 | 33.4 | 1 of 240 |
+| Pan zoomed in | 1 | 16.7 | 16.8 | 16.8 | 0 of 240 |
+| | 2 | 16.7 | 16.8 | 16.8 | 0 of 240 |
+
+So playback holds 60 fps at the median and at p95. A drag preview takes 2.1 to 2.3 ms at the median (p95 2.7 to
+3.1); playback paints in 2.6 to 2.7 ms at the median. The 5,050-layer page opens in 926 to 945 ms.
+
+The late frames, explained:
+- Playback drops one or two frames in every run, always at the same places: frame 2, as playback starts, and frame
+  150 or 151, which is t = 2.5 s, where all twelve "Turn" blocks start at once. Four more playback-only runs gave
+  1 or 2 late frames each, at the same indices, of 33 to 50 ms.
+- Run 2's 383 ms frame was one paint of 368 ms. It did not come back in the four runs after it, so it is
+  counted here and not explained: something on the machine, not a pattern in the editor.
+- The one late zoom frame is frame 33 in every run: the hitch the M3 plan describes, where the zoom pauses and the
+  kept pixels are drawn again at the new scale.
+
+The playback report now lists its late frames (`late`, frame index and ms), as the pan report does.
+
 ## Left out on purpose
 
 Stage, device and camera (M7); video export (M8); instances and variables in scenes; keyframe diamonds in the layer tree; timeline zoom and the draggable sheet edge; blending between overlapping blocks (the spec says there is none); an `orphan-block` lint; per-glyph text animation.

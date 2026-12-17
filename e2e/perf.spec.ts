@@ -351,6 +351,7 @@ test("playing a scene of 300 layers", async ({ page }) => {
     frame_ms: frame,
     fps_median: Math.round(1000 / frame.median),
     over_20ms: r.frames.filter((f) => f > 20).length,
+    late: r.frames.flatMap((f, i) => (f > 20 ? `${i}:${Math.round(f)}` : [])).join(" "), // frame index: ms
     paint_ms: stats(r.paints),
   };
   console.log(`perf (playback): ${JSON.stringify(report, null, 2)}`);
