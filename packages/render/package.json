@@ -1,0 +1,15 @@
+{
+  "name": "@klein/render",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fonts/*": "./fonts/*"
+  },
+  "dependencies": {
+    "@klein/core": "0.0.0",
+    "canvaskit-wasm": "0.42.0"
+  }
+}

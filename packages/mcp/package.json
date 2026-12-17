@@ -8,6 +8,7 @@
     "klein": "./src/cli.ts"
   },
   "dependencies": {
-    "@klein/core": "0.0.0"
+    "@klein/core": "0.0.0",
+    "@klein/host": "0.0.0"
   }
 }
