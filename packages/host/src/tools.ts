@@ -95,6 +95,8 @@ const HINTS: Record<string, string> = {
   "bad-asset": "Only PNG, JPEG and WebP images up to 32 MiB and 8192 px a side can be imported.",
   "too-large": "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
   "approval-denied": "Do not retry. Tell the person what you wanted to do and why, and go on without it.",
+  "approval-stale":
+    "Read the document again, then make the call again: the person will be asked about what it does now.",
   "approval-pending":
     "Tell the person that Klein is asking them in the editor. Once they have answered, make the same call again.",
   internal: "This is a bug in Klein. Read the document again before retrying.",
@@ -143,8 +145,9 @@ async function approved(
   label: string,
   lines: string[],
   what: unknown,
-): Promise<void> {
-  if (!ctx.editor) return;
+): Promise<Verdict> {
+  if (!ctx.editor) return "none";
+  // `what` names the exact effect, so an answer is good for that effect and no other
   const key = createHash("sha256")
     .update(JSON.stringify([ctx.actor.id, real, what]))
     .digest("hex");
@@ -160,7 +163,16 @@ async function approved(
         "the person at the editor has been asked to allow this change and has not answered yet; nothing was applied",
       ),
     ]);
+  return verdict;
 }
+/** The document moved under an approval: what the person allowed is not what would happen now. */
+const stale = () =>
+  new Problems([
+    problem(
+      "approval-stale",
+      "the document changed while the person was deciding, so what they allowed is not what this would do now; nothing was applied",
+    ),
+  ]);
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function nodeIn(doc: Doc, id: string, path: string): Node {
@@ -676,11 +688,14 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
         ops: args.ops as Op[],
         ...(args.base_rev === undefined ? {} : { baseRev: args.base_rev }),
       };
-      if (!args.dry_run) {
-        // what it would delete is read from a dry run, so no way of writing the ops hides a page
-        const first = openDoc(ctx, args.doc);
-        const now = first.session.doc;
-        const dry = first.session.apply(tx, { dryRun: true });
+      /**
+       * The destructive part of this transaction on the document as it is now: a line per page it deletes,
+       * and a digest of everything it deletes, as it stands. Read from a dry run, so no way of writing the
+       * ops hides a page. Null: nothing to ask about.
+       */
+      const effect = (o: OpenDoc) => {
+        const now = o.session.doc;
+        const dry = o.session.apply(tx, { dryRun: true });
         const gone = dry.ok ? dry.changes.filter((c) => c.change === "deleted") : [];
         const inside = (page: Id) =>
           gone.filter((c) => {
@@ -695,7 +710,20 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
             ? [`Delete page ${cut(node.name, 60)} (${n ? plural(n, "layer") : "empty"})`]
             : [];
         });
-        if (lines.length) await approved(ctx, first.path, args.label, lines, args.ops);
+        if (!lines.length) return null;
+        const digest = createHash("sha256")
+          .update(JSON.stringify(gone.map((c) => now.nodes.get(c.id))))
+          .digest("hex");
+        return { lines, digest };
+      };
+      if (!args.dry_run) {
+        const first = openDoc(ctx, args.doc);
+        const asked = effect(first);
+        const verdict = asked
+          ? await approved(ctx, first.path, args.label, asked.lines, [args.ops, asked.digest])
+          : "none";
+        // the person allowed what they were shown. Checked again here, with no await before the apply below
+        if (verdict === "allowed" && effect(openDoc(ctx, args.doc))?.digest !== asked?.digest) throw stale();
       }
       const o = openDoc(ctx, args.doc);
       const before = o.session.doc;
@@ -980,14 +1008,16 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
       if (to !== undefined) {
         const first = openDoc(ctx, args.doc);
         const { rev } = first.session;
-        if (to < rev && first.session.at(to))
-          await approved(
+        if (to < rev && first.session.at(to)) {
+          const verdict = await approved(
             ctx,
             first.path,
             `Restore revision ${to}`,
             [`Return the whole document to revision ${to}, undoing ${plural(rev - to, "change")} by anyone`],
             ["to_rev", to, rev],
           );
+          if (verdict === "allowed" && openDoc(ctx, args.doc).session.rev !== rev) throw stale();
+        }
       }
       const { session } = openDoc(ctx, args.doc);
       const reverted: { rev: number; label: string }[] = [];

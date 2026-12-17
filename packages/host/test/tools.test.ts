@@ -588,6 +588,80 @@ describe("destructive transactions wait for the person", () => {
     expect(asked[2]?.key).not.toBe(asked[0]?.key);
   });
 
+  test("an approval covers what the person saw: a change to it while they decide refuses the apply", async () => {
+    const made = await ok("klein_apply", {
+      doc,
+      label: "Add page",
+      ops: [
+        { op: "create", ref: "$p", kind: "page", name: "Archive", at: { parent: "doc" } },
+        { op: "create", ref: "$r", kind: "rect", name: "Old", at: { parent: "$p" } },
+      ],
+    });
+    const ops = [{ op: "delete", id: made.refs.$p }];
+    const meanwhile = (change: unknown[]): NonNullable<Ctx["editor"]> => ({
+      show: async () => ({ opened: false, attached: true }),
+      state: () => undefined,
+      async approve() {
+        await ok("klein_apply", { doc, label: "Meanwhile", ops: change }, other);
+        return "allowed";
+      },
+    });
+    // someone puts more on the page while the person looks at "1 layer"
+    const more = meanwhile([{ op: "create", kind: "rect", name: "New work", at: { parent: made.refs.$p } }]);
+    const r = await callTool({ ...ctx, editor: more }, "klein_apply", { doc, label: "Tidy up", ops });
+    expect(r).toMatchObject({ problems: [{ code: "approval-stale" }] });
+    expect("problems" in r && r.problems[0]?.hint).not.toBe("");
+    expect(pages()).toBe(2);
+    expect(disk()).toContain("New work");
+    // or changes a layer on it
+    const edited = meanwhile([{ op: "set", id: made.refs.$r, props: { x: 77 } }]);
+    expect(await codes("klein_apply", { doc, label: "Tidy up", ops }, { ...ctx, editor: edited })).toEqual([
+      "approval-stale",
+    ]);
+    // a change somewhere else is no reason to refuse
+    const elsewhere = meanwhile([{ op: "set", id: "n_card", props: { x: 9 } }]);
+    await ok("klein_apply", { doc, label: "Tidy up", ops }, { ...ctx, editor: elsewhere });
+    expect(pages()).toBe(1);
+  });
+
+  test("the key names the effect, so an answer cannot be reused once the page holds something else", async () => {
+    const made = await ok("klein_apply", {
+      doc,
+      label: "Add page",
+      ops: [{ op: "create", ref: "$p", kind: "page", name: "Archive", at: { parent: "doc" } }],
+    });
+    const { as, asked } = withPerson("pending");
+    const ops = [{ op: "delete", id: made.refs.$p }];
+    await callTool(as, "klein_apply", { doc, label: "Tidy up", ops });
+    await ok(
+      "klein_apply",
+      { doc, label: "Fill", ops: [{ op: "create", kind: "rect", at: { parent: made.refs.$p } }] },
+      other,
+    );
+    await callTool(as, "klein_apply", { doc, label: "Tidy up", ops });
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.key).not.toBe(asked[0]?.key);
+    expect(asked[1]?.lines).toEqual(["Delete page Archive (1 layer)"]);
+  });
+
+  test("a restore approved at one revision is refused if the document has moved on", async () => {
+    await ok("klein_apply", { doc, label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 5 } }] });
+    const editor: NonNullable<Ctx["editor"]> = {
+      show: async () => ({ opened: false, attached: true }),
+      state: () => undefined,
+      async approve() {
+        await ok(
+          "klein_apply",
+          { doc, label: "Meanwhile", ops: [{ op: "set", id: "n_card", props: { y: 6 } }] },
+          other,
+        );
+        return "allowed";
+      },
+    };
+    expect(await codes("klein_revert", { doc, to_rev: 0 }, { ...ctx, editor })).toEqual(["approval-stale"]);
+    expect(disk()).toContain('"y":6');
+  });
+
   test("nobody is asked about an ordinary delete, a dry run, or a transaction that would fail anyway", async () => {
     const page = (await addPage()).refs.$p;
     const { as, asked } = withPerson("denied");
