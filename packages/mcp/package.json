@@ -1,16 +1,37 @@
 {
-  "name": "@klein/cli",
-  "version": "0.0.0",
+  "name": "klein-studio",
+  "version": "0.1.0",
   "private": true,
+  "description": "Klein Studio: a design tool agents can drive. The klein CLI and its MCP server.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baselanaya/Klein-Studio.git"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
   "bin": {
-    "klein": "./src/cli.ts"
+    "klein": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "fonts"
+  ],
+  "scripts": {
+    "build": "tsdown && node scripts/copy-assets.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "canvaskit-wasm": "0.42.0",
+    "fractional-indexing": "4.0.0",
+    "yoga-layout": "3.2.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
     "@klein/core": "0.0.0",
     "@klein/host": "0.0.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "zod": "4.6.7"
+    "@klein/render": "0.0.0"
   }
 }

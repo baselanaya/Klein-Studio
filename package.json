@@ -12,7 +12,8 @@
   },
   "scripts": {
     "check": "biome check . && tsc --noEmit -p . && vitest run",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build": "npm run build -w klein-studio"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

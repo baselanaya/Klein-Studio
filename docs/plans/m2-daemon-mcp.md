@@ -38,7 +38,7 @@ packages/host/src/tools.ts           TOOLS: the twelve tools, and callTool(ctx, 
 packages/mcp/src/server.ts           createServer(call): registers TOOLS on an McpServer
 packages/mcp/src/cli.ts              + `klein mcp`, `klein daemon`
 packages/mcp/test/*.test.ts          contract, concurrency, external change, budgets, evals, e2e
-packages/mcp/tsdown.config.ts        bundle → dist/cli.js; fonts copied beside it
+packages/mcp/tsdown.config.ts        bundle → dist/cli.mjs; fonts copied beside it
 scripts/demo-m2.ts                   the scripted agent session that draws docs/demo/m2-settings.png
 fixtures/evals/m2.xml                five read-only evaluation questions over fixtures/settings.klein
 ```
@@ -206,10 +206,10 @@ Every problem gets a hint from one table keyed by code (`unknown-prop` → `klei
 
 ### Task 10: Package build
 
-**Files:** Create `packages/mcp/tsdown.config.ts`. Modify `packages/mcp/package.json` (name `klein-studio`, version `0.1.0`, `bin.klein` → `./dist/cli.js`, `files`, runtime dependencies pinned, workspace packages moved to `devDependencies`, still `private` until launch), root `package.json` (`build`), `.gitignore`, `.github/workflows/ci.yml`, `packages/host/src/still.ts` (fonts through `fontUrl`).
+**Files:** Create `packages/mcp/tsdown.config.ts`. Modify `packages/mcp/package.json` (name `klein-studio`, version `0.1.0`, `bin.klein` → `./dist/cli.mjs`, `files`, runtime dependencies pinned, workspace packages moved to `devDependencies`, still `private` until launch), root `package.json` (`build`), `.gitignore`, `.github/workflows/ci.yml`, `packages/host/src/still.ts` (fonts through `fontUrl`).
 
-- [ ] `fontUrl(file) = new URL("../fonts/" + file, import.meta.url)` in `render/src/fonts.ts`: from source it is `packages/render/fonts`, from the bundle `dist/cli.js` it is the package's `fonts/`, which the build copies.
-- [ ] `npm run build` writes `packages/mcp/dist/cli.js` with `@klein/*` inlined and the npm dependencies external. CI runs the build and then `node packages/mcp/dist/cli.js render fixtures/stills/card.klein --node main -o card.png` and compares it with the golden.
+- [ ] `fontUrl(file) = new URL("../fonts/" + file, import.meta.url)` in `render/src/fonts.ts`: from source it is `packages/render/fonts`, from the bundle `dist/cli.mjs` it is the package's `fonts/`, which the build copies.
+- [ ] `npm run build` writes `packages/mcp/dist/cli.mjs` with `@klein/*` inlined and the npm dependencies external. CI runs the build and then `node packages/mcp/dist/cli.mjs render fixtures/stills/card.klein --node main -o card.png` and compares it with the golden.
 - [ ] Once, by hand: `npm pack`, install the tarball in an empty directory, run `npx klein mcp` from an SDK client there and list tools. Record the output in Deviations. Commit `build: bundle klein-studio with tsdown so npx can run it`.
 
 ### Task 11: Demo, evaluation questions, docs

@@ -13,6 +13,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: The published bundle draws the same pixels as the sources
+        run: |
+          npm run build
+          node packages/mcp/dist/cli.mjs render fixtures/stills/card.klein --node main -o card.png
+          cmp card.png fixtures/stills/card.png
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
