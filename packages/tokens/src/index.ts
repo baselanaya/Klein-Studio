@@ -4,7 +4,6 @@
 // Spec and rationale: docs/design-system.md
 
 export type Hex = `#${string}`;
-export type ThemeName = "light" | "dark";
 
 /** `#RRGGBB` + opacity -> `#RRGGBBAA`. */
 export const alpha = (hex: Hex, a: number): Hex =>
@@ -97,7 +96,7 @@ const p = primitives;
 const n = p.neutral;
 
 // ---------------------------------------------------------------------------------------------
-// Semantic colour. Light and dark share one shape; the self-check enforces it.
+// Semantic colour. One dark scheme (docs/decisions.md, 9).
 // ---------------------------------------------------------------------------------------------
 
 interface Role {
@@ -212,7 +211,7 @@ export interface ColorScheme {
     blockFill: Hex;
     blockBorder: Hex;
     blockText: Hex;
-    /** Inset ring on a selected block. Ultramarine 700 in both themes: it is measured against gold, not the track. */
+    /** Inset ring on a selected block. Ultramarine 700: it is measured against gold, not the track. */
     blockSelectedStroke: Hex;
     animatedMark: Hex;
     checkerA: Hex;
@@ -223,109 +222,7 @@ export interface ColorScheme {
   };
 }
 
-const light: ColorScheme = {
-  surface: {
-    canvas: n[150],
-    panel: n[50],
-    sunken: n[100],
-    raised: p.white,
-    overlay: p.white,
-    inverse: n[950],
-    scrim: alpha(n[950], 0.4),
-  },
-  border: { subtle: n[150], default: n[200], control: n[450] },
-  text: { primary: n[950], secondary: n[650], tertiary: n[550], disabled: n[400], inverse: n[50] },
-  state: { hover: alpha(n[950], 0.06), pressed: alpha(n[950], 0.1), selectedInactive: alpha(n[950], 0.08) },
-  user: {
-    solid: p.ultramarine[700],
-    solidHover: p.ultramarine[800],
-    solidPressed: p.ultramarine[900],
-    onSolid: p.white,
-    text: p.ultramarine[700],
-    mark: p.ultramarine[700],
-    tint: alpha(p.ultramarine[700], 0.1),
-    tintStrong: alpha(p.ultramarine[700], 0.18),
-  },
-  agent: {
-    solid: p.rose[500],
-    solidHover: p.rose[600],
-    solidPressed: p.rose[700],
-    onSolid: n[950],
-    text: p.rose[700],
-    mark: p.rose[500],
-    tint: alpha(p.rose[500], 0.1),
-    tintStrong: alpha(p.rose[500], 0.18),
-  },
-  time: {
-    solid: p.gold[500],
-    solidHover: p.gold[400],
-    solidPressed: p.gold[600],
-    onSolid: n[950],
-    text: p.gold[700],
-    mark: p.gold[600],
-    tint: alpha(p.gold[500], 0.16),
-    tintStrong: alpha(p.gold[500], 0.28),
-  },
-  danger: { solid: p.red[600], onSolid: p.white, text: p.red[700], tint: alpha(p.red[600], 0.1) },
-  warning: { solid: p.orange[600], onSolid: p.white, text: p.orange[700], tint: alpha(p.orange[600], 0.1) },
-  success: { solid: p.green[600], onSolid: p.white, text: p.green[700], tint: alpha(p.green[600], 0.1) },
-  focus: { ring: p.ultramarine[700] },
-  agentTints: [
-    {
-      name: "fuchsia",
-      mark: p.agent.fuchsia[600],
-      onMark: p.white,
-      text: p.agent.fuchsia[700],
-      tint: alpha(p.agent.fuchsia[600], 0.1),
-    },
-    {
-      name: "mulberry",
-      mark: p.agent.mulberry[600],
-      onMark: p.white,
-      text: p.agent.mulberry[700],
-      tint: alpha(p.agent.mulberry[600], 0.1),
-    },
-    {
-      name: "orchid",
-      mark: p.agent.orchid[600],
-      onMark: p.white,
-      text: p.agent.orchid[700],
-      tint: alpha(p.agent.orchid[600], 0.1),
-    },
-  ],
-  canvas: {
-    selectionStroke: p.ultramarine[700],
-    selectionHalo: alpha(p.white, 0.7),
-    handleFill: p.white,
-    handleStroke: p.ultramarine[700],
-    marqueeFill: alpha(p.ultramarine[700], 0.08),
-    marqueeStroke: p.ultramarine[700],
-    guideSnap: p.ultramarine[700],
-    guideRuler: alpha(p.ultramarine[700], 0.55),
-    measureFill: p.ultramarine[700],
-    measureText: p.white,
-    agentEditStroke: p.rose[500],
-    agentEditFill: alpha(p.rose[500], 0.08),
-    agentEditLabelFill: p.rose[500],
-    agentEditLabelText: n[950],
-    frameLabel: n[650],
-    playhead: p.gold[600],
-    keyframeFill: p.gold[600],
-    keyframeSelected: p.ultramarine[700],
-    blockFill: p.gold[500],
-    blockBorder: p.gold[600],
-    blockText: n[950],
-    blockSelectedStroke: p.ultramarine[700],
-    animatedMark: p.gold[600],
-    checkerA: p.white,
-    checkerB: n[150],
-    pixelGrid: alpha(n[950], 0.1),
-    rulerText: n[550],
-    rulerTick: n[300],
-  },
-};
-
-const dark: ColorScheme = {
+export const colors: ColorScheme = {
   surface: {
     canvas: n[950],
     panel: n[850],
@@ -431,14 +328,12 @@ const dark: ColorScheme = {
   },
 };
 
-export const themes: Record<ThemeName, ColorScheme> = { light, dark };
-
 /**
  * Tint for the Nth connected agent (0-based). Agent 0 is Rose itself. Four tints, then they
  * repeat: colour never identifies an agent on its own, the two-letter monogram does.
  */
-export function agentTint(index: number, theme: ThemeName): AgentTint {
-  const t = themes[theme];
+export function agentTint(index: number): AgentTint {
+  const t = colors;
   const all: AgentTint[] = [
     { name: "rose", mark: t.agent.mark, onMark: t.agent.onSolid, text: t.agent.text, tint: t.agent.tint },
     ...t.agentTints,
@@ -582,30 +477,17 @@ export interface ShadowLayer {
   color: Hex;
 }
 
-/** Shadows are neutral, never tinted. In dark, the hairline does the work and the shadow only grounds it. */
-export const shadows: Record<ThemeName, Record<"sm" | "md" | "lg", ShadowLayer[]>> = {
-  light: {
-    sm: [{ x: 0, y: 1, blur: 2, spread: 0, color: alpha(n[950], 0.08) }],
-    md: [
-      { x: 0, y: 0, blur: 0, spread: 1, color: alpha(n[950], 0.08) },
-      { x: 0, y: 4, blur: 12, spread: -2, color: alpha(n[950], 0.12) },
-    ],
-    lg: [
-      { x: 0, y: 0, blur: 0, spread: 1, color: alpha(n[950], 0.08) },
-      { x: 0, y: 16, blur: 40, spread: -8, color: alpha(n[950], 0.22) },
-    ],
-  },
-  dark: {
-    sm: [{ x: 0, y: 1, blur: 2, spread: 0, color: alpha(p.black, 0.3) }],
-    md: [
-      { x: 0, y: 0, blur: 0, spread: 1, color: alpha(p.white, 0.09) },
-      { x: 0, y: 6, blur: 16, spread: -2, color: alpha(p.black, 0.5) },
-    ],
-    lg: [
-      { x: 0, y: 0, blur: 0, spread: 1, color: alpha(p.white, 0.09) },
-      { x: 0, y: 20, blur: 48, spread: -8, color: alpha(p.black, 0.65) },
-    ],
-  },
+/** Shadows are neutral, never tinted. The hairline does the work and the shadow only grounds it. */
+export const shadows: Record<"sm" | "md" | "lg", ShadowLayer[]> = {
+  sm: [{ x: 0, y: 1, blur: 2, spread: 0, color: alpha(p.black, 0.3) }],
+  md: [
+    { x: 0, y: 0, blur: 0, spread: 1, color: alpha(p.white, 0.09) },
+    { x: 0, y: 6, blur: 16, spread: -2, color: alpha(p.black, 0.5) },
+  ],
+  lg: [
+    { x: 0, y: 0, blur: 0, spread: 1, color: alpha(p.white, 0.09) },
+    { x: 0, y: 20, blur: 48, spread: -8, color: alpha(p.black, 0.65) },
+  ],
 };
 
 /**

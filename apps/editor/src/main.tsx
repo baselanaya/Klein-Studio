@@ -10,10 +10,8 @@ import { createAssets } from "./assets.ts";
 import { recording, remoteDoc } from "./doc-client.ts";
 import { remember } from "./measure.ts";
 import { createStore } from "./store.ts";
-import { applyTheme, readTheme } from "./theme.ts";
 import { App, Stopped } from "./ui/app.tsx";
 
-applyTheme(readTheme()); // before the first paint, so a pinned theme does not flash the other one
 const root = createRoot(document.getElementById("app") as HTMLElement);
 const key = new URLSearchParams(location.search).get("doc");
 

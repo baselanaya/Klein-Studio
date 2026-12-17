@@ -11,7 +11,6 @@ import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
 import { agents, touchedBy, undoable } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
-import { applyTheme, readTheme, systemTheme, type ThemeSetting } from "../theme.ts";
 import { ApprovalPrompt } from "./approval.tsx";
 import { Inspector } from "./inspector.tsx";
 import { Lane, tintStyle } from "./lane.tsx";
@@ -107,18 +106,7 @@ export function App(props: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const [theme, setTheme] = useState<ThemeSetting>(readTheme);
   const [palette, setPalette] = useState(false);
-  // the setting pins the page and the canvas; another tab changing it changes this one
-  useEffect(() => {
-    applyTheme(theme);
-    canvas?.invalidate();
-  }, [theme, canvas]);
-  useEffect(() => {
-    const onStorage = () => setTheme(readTheme());
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
 
   // The canvas is driven straight from the client, not through React: an agent's edit is on screen in the
   // next frame whatever the panels are doing.
@@ -222,7 +210,7 @@ export function App(props: {
           ? "Opening"
           : `Saved to ${client.name}`;
   const zooms = [0.25, 0.5, 1, 2, 4];
-  const ctx = { client: props.client, store, canvas, travel, setTheme, onError: setNotice };
+  const ctx = { client: props.client, store, canvas, travel, onError: setNotice };
 
   return (
     <div className={pageNode?.kind === "scene" ? "ed has-timeline" : "ed"}>
@@ -307,22 +295,6 @@ export function App(props: {
                     )}
                   </Menu.Item>
                 ))}
-                <Menu.Separator className="k-menu-sep" />
-                <Menu.Label className="k-menu-label">Theme</Menu.Label>
-                <Menu.RadioGroup value={theme} onValueChange={(v) => setTheme(v as ThemeSetting)}>
-                  {(["system", "light", "dark"] as const).map((v) => (
-                    <Menu.RadioItem key={v} value={v} className="k-menu-item">
-                      {v === "system"
-                        ? `System (currently ${systemTheme()})`
-                        : v === "light"
-                          ? "Light"
-                          : "Dark"}
-                      <Menu.ItemIndicator style={{ marginLeft: "auto" }}>
-                        <Check className="i" aria-hidden="true" />
-                      </Menu.ItemIndicator>
-                    </Menu.RadioItem>
-                  ))}
-                </Menu.RadioGroup>
                 <Menu.Separator className="k-menu-sep" />
                 <Menu.CheckboxItem
                   className="k-menu-item"

@@ -16,12 +16,12 @@ import type { Renderer } from "@klein/render";
 import {
   agentTint,
   alpha,
+  colors,
   type Hex,
   canvasMetrics as M,
   motion,
   springs,
   springValue,
-  themes,
 } from "@klein/tokens";
 import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "canvaskit-wasm";
 import type { Assets } from "./assets.ts";
@@ -47,7 +47,6 @@ import {
 import { type Distance, distances, type Guide, snapMove, snapPoint } from "./snap.ts";
 import type { Store } from "./store.ts";
 import { createTextEdit } from "./text-edit.ts";
-import { themeNow } from "./theme.ts";
 import {
   apply as applyM,
   fit,
@@ -436,8 +435,7 @@ export function createCanvas(
   function paint() {
     if (!surface) return;
     const began = performance.now();
-    const theme = themeNow();
-    const t = themes[theme];
+    const t = colors;
     const c = t.canvas;
     const canvas: Canvas = surface.getCanvas();
     const state = store.get();
@@ -533,7 +531,7 @@ export function createCanvas(
     probe.labels = [];
     const show = (f: Flash, strength: number, labelled: boolean) => {
       if (strength > 0) probe.highlighted.push(...f.ids);
-      const tint = agentTint(f.agent, theme);
+      const tint = agentTint(f.agent);
       // only the outermost layers a transaction touched: a card it made, not also every line inside the card
       const touched = new Set(f.ids);
       const inside = (id: Id) => {
@@ -545,7 +543,7 @@ export function createCanvas(
       if (!rects.length) return;
       for (const r of rects) {
         const s = onScreen(r);
-        wash(s, alpha(tint.mark as Hex, theme === "dark" ? 0.1 : 0.08), strength);
+        wash(s, alpha(tint.mark as Hex, 0.1), strength);
         outline(s, tint.mark, M.agentEditStrokeWidth, strength);
       }
       // one label, for the newest transaction on screen. It sits on the label row above the top-level layer
@@ -1651,8 +1649,6 @@ export function createCanvas(
   el.addEventListener("keyup", onKey);
   const observer = new ResizeObserver(resize);
   observer.observe(el);
-  const scheme = matchMedia("(prefers-color-scheme: dark)");
-  scheme.addEventListener("change", invalidate);
   const offStore = store.subscribe(invalidate);
   const offClock = store.subscribe(() => syncClock());
   const unsubscribe = () => {
@@ -1747,7 +1743,6 @@ export function createCanvas(
       clearTimeout(settleTimer);
       observer.disconnect();
       unsubscribe();
-      scheme.removeEventListener("change", invalidate);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);

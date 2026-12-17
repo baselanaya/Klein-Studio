@@ -11,10 +11,10 @@ import { type Store, useUi } from "../store.ts";
 
 /**
  * The custom properties the design system's agent components read, for agent number `index`. They point at the
- * tokens' own variables, so they follow the theme without any script.
+ * tokens' own variables.
  */
 export function tintStyle(index: number): CSSProperties {
-  const name = agentTint(index, "light").name;
+  const name = agentTint(index).name;
   const v = (part: string, rose: string) =>
     name === "rose" ? `var(--k-agent-${rose})` : `var(--k-agent-tints-${name}-${part})`;
   return {

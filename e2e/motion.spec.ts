@@ -422,27 +422,25 @@ test("Stagger in: a frame's children, or a text's lines, come in one after anoth
     await expect(page.getByRole("treeitem", { name: line })).toBeVisible();
 });
 
-for (const scheme of ["light", "dark"] as const)
-  test(`the timeline is accessible and looks as it did, ${scheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    const agent = await klein.agent("claude-code");
-    await launch(agent);
-    await show(page, agent);
-    const timeline = page.getByRole("region", { name: "Timeline" });
-    await timeline.getByRole("slider", { name: "Playhead" }).fill("15");
-    await timeline.getByRole("button", { name: /^Fade/ }).press("Enter");
-    const found = await new AxeBuilder({ page }).include(".ed-timeline").analyze();
-    expect(found.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-    const panel = await new AxeBuilder({ page }).include(".ed-right").analyze();
-    expect(panel.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-    test.skip(!!process.env.CI, "baselines are from a machine with a GPU");
-    await page.mouse.move(700, 300);
-    await expect(timeline).toHaveScreenshot(`timeline-${scheme}.png`, { maxDiffPixelRatio: 0.02 });
-    await expect(page.getByRole("complementary", { name: "Properties" })).toHaveScreenshot(
-      `block-properties-${scheme}.png`,
-      { maxDiffPixelRatio: 0.02 },
-    );
-  });
+test("the timeline is accessible and looks as it did", async ({ page }) => {
+  const agent = await klein.agent("claude-code");
+  await launch(agent);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  await timeline.getByRole("slider", { name: "Playhead" }).fill("15");
+  await timeline.getByRole("button", { name: /^Fade/ }).press("Enter");
+  const found = await new AxeBuilder({ page }).include(".ed-timeline").analyze();
+  expect(found.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  const panel = await new AxeBuilder({ page }).include(".ed-right").analyze();
+  expect(panel.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  test.skip(!!process.env.CI, "baselines are from a machine with a GPU");
+  await page.mouse.move(700, 300);
+  await expect(timeline).toHaveScreenshot("timeline.png", { maxDiffPixelRatio: 0.02 });
+  await expect(page.getByRole("complementary", { name: "Properties" })).toHaveScreenshot(
+    "block-properties.png",
+    { maxDiffPixelRatio: 0.02 },
+  );
+});
 
 // --- an agent animates (roadmap M6, acceptance c) ----------------------------------------------------------
 test("an agent staggers five list items in one batch and checks it with a filmstrip", async ({ page }) => {

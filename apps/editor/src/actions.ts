@@ -6,7 +6,6 @@ import { type Align, alignOps, distributeOps, duplicateOps, outermost, wrapOps }
 import { chips } from "./model.ts";
 import { splitLinesOps, staggerOps } from "./motion.ts";
 import type { Store, Tool } from "./store.ts";
-import type { ThemeSetting } from "./theme.ts";
 
 /**
  * Everything the person can ask for by name: the command palette lists these, the canvas runs them from their
@@ -28,7 +27,6 @@ export type ActionContext = {
   store: Store;
   canvas: CanvasView | null;
   travel(way: "undo" | "redo"): void;
-  setTheme(theme: ThemeSetting): void;
   onError(message: string): void;
 };
 
@@ -358,15 +356,6 @@ export function actions(ctx: ActionContext): Action[] {
       enabled: !!canvas,
       run: () => canvas?.zoomBy(0.8),
     },
-    ...(["system", "light", "dark"] as const).map(
-      (theme): Action => ({
-        id: `theme-${theme}`,
-        title: theme === "system" ? "Theme: match the system" : `Theme: ${theme}`,
-        group: "View",
-        enabled: true,
-        run: () => ctx.setTheme(theme),
-      }),
-    ),
     {
       id: "accept-all",
       title: "Accept all agent changes",

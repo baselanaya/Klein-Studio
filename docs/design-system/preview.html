@@ -4,10 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Klein Studio design system</title>
-<script>
-// Theme before first paint. ?theme=light|dark wins (used for screenshots), then the stored choice, else the system.
-try { var th = new URLSearchParams(location.search).get('theme') || localStorage.getItem('klein-theme'); if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; } catch (e) {}
-</script>
+<meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="../../packages/tokens/dist/tokens.css">
 <style>
@@ -20,7 +17,6 @@ try { var th = new URLSearchParams(location.search).get('theme') || localStorage
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--k-surface-canvas); }
 body { margin: 0; color: var(--k-text-primary); font: var(--k-text-body); letter-spacing: var(--k-text-body-tracking); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
-[data-theme] { color: var(--k-text-primary); }
 button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 button { cursor: default; }
 p { margin: 0; }
@@ -237,7 +233,7 @@ p { margin: 0; }
 .try h2, .col h2 { margin: 0 0 4px; font: var(--k-text-heading); letter-spacing: var(--k-text-heading-tracking); }
 .try h3 { margin: 0 0 4px; font: var(--k-text-label-strong); }
 .try p { color: var(--k-text-secondary); max-width: 52ch; text-wrap: pretty; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+.pair { display: grid; gap: 24px; margin-top: 24px; }
 .col { min-width: 0; padding: 24px; border-radius: var(--k-radius-xl); background: var(--k-surface-panel); }
 .col > h2 { margin-bottom: 0; }
 .spec { margin-top: 32px; }
@@ -405,11 +401,6 @@ p { margin: 0; }
   <h1>Klein Studio</h1>
   <span class="c-3 t-label">Design system preview</span>
   <span class="grow"></span>
-  <div class="k-seg k-seg--md" role="radiogroup" aria-label="Theme" id="theme">
-    <button role="radio" data-theme-set="system"><svg class="i"><use href="#i-monitor"/></svg>System</button>
-    <button role="radio" data-theme-set="light"><svg class="i"><use href="#i-sun"/></svg>Light</button>
-    <button role="radio" data-theme-set="dark"><svg class="i"><use href="#i-moon"/></svg>Dark</button>
-  </div>
 </header>
 
 <main class="wrap">
@@ -589,14 +580,14 @@ p { margin: 0; }
   </div>
   <div>
     <h3>Reading this page</h3>
-    <p>The mock above follows the theme switch. Below, every token and component state is drawn twice from the same markup: light on the left, dark on the right. Values come from <span class="mono">packages/tokens</span>; nothing on this page defines a colour of its own except the artwork inside the two frames.</p>
+    <p>Below, every token and component state is drawn from the tokens. Klein has one dark theme. Values come from <span class="mono">packages/tokens</span>; nothing on this page defines a colour of its own except the artwork inside the two frames.</p>
   </div>
 </section>
 
 <div class="pair" id="pair"></div>
 </main>
 
-<!-- ======================= Component specimens (cloned into both theme columns) ======================= -->
+<!-- ======================= Component specimens (cloned under the tokens) ======================= -->
 <template id="components">
 <section class="spec"><h3>Button</h3>
   <div class="states">
@@ -858,9 +849,9 @@ const h = (html) => { const t = document.createElement('template'); t.innerHTML 
 const kebab = (s) => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 const css = (hex) => hex; // #RRGGBBAA is valid CSS
 
-// ---- Token sections, drawn from packages/tokens for one theme ----
-function tokenSections(theme) {
-  const scheme = T.themes[theme];
+// ---- Token sections, drawn from packages/tokens ----
+function tokenSections() {
+  const scheme = T.colors;
   const sw = (name, v) => `<div class="sw"><i style="--c:${css(v)}"></i><div class="trunc"><b class="trunc">${name}</b><span>${v}</span></div></div>`;
   const group = (title, obj) => `<div class="group-name">${title}</div><div class="sw-grid">${Object.entries(obj).map(([k, v]) => sw(k, v)).join('')}</div>`;
   const titles = { surface: 'Surface', border: 'Border', text: 'Text', state: 'State', user: 'You: ultramarine', agent: 'Agents: rose', time: 'Time: gold', danger: 'Danger', warning: 'Warning', success: 'Success', focus: 'Focus' };
@@ -875,7 +866,7 @@ function tokenSections(theme) {
   const shadow = ['sm', 'md', 'lg'].map((k) => `<div class="st"><div style="width:120px;height:56px;border-radius:8px;background:var(--k-surface-overlay);box-shadow:var(--k-shadow-${k})"></div><small>shadow ${k}</small></div>`).join('');
   const springs = Object.entries(T.springs).map(([k, s]) => `<div class="spring-row" data-spring="${kebab(k)}"><b style="font-weight:500">${k}</b><div class="lane"><i style="transition:translate var(--k-spring-${kebab(k)}-duration) var(--k-spring-${kebab(k)})"></i></div><small class="mono c-3">${s.response}s · ζ ${s.dampingRatio} · k ${s.stiffness} · c ${s.damping}</small></div>`).join('');
   return `
-  <section class="spec"><h3>Colour: semantic <small>${theme}</small></h3>${semantic}</section>
+  <section class="spec"><h3>Colour: semantic</h3>${semantic}</section>
   <section class="spec"><h3>Colour: canvas <small>drawn by CanvasKit from the same tokens</small></h3><div class="sw-grid">${Object.entries(scheme.canvas).map(([k, v]) => sw(k, v)).join('')}</div></section>
   <section class="spec"><h3>Colour: primitives <small>never used directly</small></h3>${ramps}</section>
   <section class="spec"><h3>Type</h3>${type}</section>
@@ -884,24 +875,14 @@ function tokenSections(theme) {
 }
 
 const pair = document.getElementById('pair');
-for (const theme of ['light', 'dark']) {
+{
   const col = document.createElement('div');
-  col.className = 'col'; col.dataset.theme = theme;
-  col.append(h(`<h2>${theme === 'light' ? 'Light' : 'Dark'}</h2>` + tokenSections(theme)), document.getElementById('components').content.cloneNode(true));
+  col.className = 'col';
+  col.append(h(tokenSections()), document.getElementById('components').content.cloneNode(true));
   pair.append(col);
 }
 document.addEventListener('click', (e) => e.target.closest('.spring-row')?.classList.toggle('go'));
 
-// ---- Theme switch: system (no attribute) / light / dark ----
-const root = document.documentElement;
-const syncTheme = () => document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-checked', String((root.dataset.theme || 'system') === b.dataset.themeSet)));
-document.getElementById('theme').addEventListener('click', (e) => {
-  const v = e.target.closest('[data-theme-set]')?.dataset.themeSet; if (!v) return;
-  if (v === 'system') { delete root.dataset.theme; try { localStorage.removeItem('klein-theme'); } catch {} }
-  else { root.dataset.theme = v; try { localStorage.setItem('klein-theme', v); } catch {} }
-  syncTheme();
-});
-syncTheme();
 
 // ---- Numeric scrub field: 1:1 drag with pointer capture, starts on pointer-down ----
 document.addEventListener('pointerdown', (e) => {

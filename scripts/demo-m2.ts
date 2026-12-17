@@ -6,14 +6,14 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { primitives, radius, shadows, space, themes } from "@klein/tokens";
+import { colors, primitives, radius, shadows, space } from "@klein/tokens";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const t = themes.light;
+const t = colors;
 const s = space;
 const solid = (color: string) => [{ kind: "solid", color }];
-const sm = shadows.light.sm.map(({ x, y, blur, color }) => ({ x, y, blur, color }));
+const sm = shadows.sm.map(({ x, y, blur, color }) => ({ x, y, blur, color }));
 const UI = "Hanken Grotesk";
 const MONO = "Commit Mono";
 
@@ -64,7 +64,7 @@ const toggle = (parent: string, on: boolean, color: string) =>
       w: 44,
       h: 26,
       radius: 13,
-      fills: solid(on ? color : primitives.neutral[300]),
+      fills: solid(on ? color : t.border.control),
       layout: "row",
       padding: [2, 2, 2, 2],
       mainAlign: on ? "end" : "start",
