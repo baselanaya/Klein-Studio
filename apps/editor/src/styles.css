@@ -294,6 +294,11 @@ p {
   margin: 4px 0;
   background: var(--k-border-subtle);
 }
+.k-menu-label {
+  padding: 4px 8px 2px;
+  color: var(--k-text-tertiary);
+  font: var(--k-text-caption);
+}
 .k-panel {
   display: flex;
   flex-direction: column;

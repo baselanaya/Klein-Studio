@@ -16,11 +16,11 @@ import {
   motion,
   springs,
   springValue,
-  type ThemeName,
   themes,
 } from "@klein/tokens";
 import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "canvaskit-wasm";
 import type { Store } from "./store.ts";
+import { themeNow } from "./theme.ts";
 import { fit, hit, intersects, pan, toPage, union, type View, visible, zoomAt } from "./view.ts";
 
 /** One layer directly on the page: evaluated and recorded once, replayed every frame it is on screen. */
@@ -50,6 +50,8 @@ export type Probe = {
   layers: number;
   /** The layers drawn with an agent's highlight in the last frame. */
   highlighted: string[];
+  /** The agent labels drawn in the last frame, in CSS pixels, and the top-level layer each sits above. */
+  labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   view: View;
   /** Where a layer is on screen, in CSS pixels from the canvas's top left. */
   screenRect(id: string): Rect | undefined;
@@ -75,7 +77,6 @@ export interface CanvasView {
 }
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const themeNow = (): ThemeName => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
 export function createCanvas(
   el: HTMLCanvasElement,
@@ -109,6 +110,7 @@ export function createCanvas(
     pictures: { total: 0, drawn: 0 },
     layers: 0,
     highlighted: [],
+    labels: [],
     get view() {
       return view;
     },
@@ -296,10 +298,14 @@ export function createCanvas(
     const selected = new Set(state.selection);
 
     // frame labels, 6px above each frame; left out when the frame is too small to carry one
-    for (const top of shown) {
-      if (!top.frame || top.rect.w * view.zoom < 48) continue;
+    const frameLabel = (top: Top): Paragraph | undefined => {
+      if (!top.frame || top.rect.w * view.zoom < 48) return undefined;
       const hex = selected.has(top.id) ? t.user.text : c.frameLabel;
-      const p = label(top.name.length > 40 ? `${top.name.slice(0, 39)}…` : top.name, hex);
+      return label(top.name.length > 40 ? `${top.name.slice(0, 39)}…` : top.name, hex);
+    };
+    for (const top of shown) {
+      const p = frameLabel(top);
+      if (!p) continue;
       canvas.drawParagraph(
         p,
         (top.rect.x - view.x) * view.zoom,
@@ -312,6 +318,7 @@ export function createCanvas(
     const still = reducedMotion();
     let moving = false;
     probe.highlighted = [];
+    probe.labels = [];
     const show = (f: Flash, strength: number, labelled: boolean) => {
       if (strength > 0) probe.highlighted.push(...f.ids);
       const tint = agentTint(f.agent, theme);
@@ -329,16 +336,22 @@ export function createCanvas(
         wash(s, alpha(tint.mark as Hex, theme === "dark" ? 0.1 : 0.08), strength);
         outline(s, tint.mark, M.agentEditStrokeWidth, strength);
       }
-      // one label, for the newest transaction on screen, on the top edge of what it touched; it leaves first
+      // one label, for the newest transaction on screen. It sits on the label row above the top-level layer
+      // that holds what was touched, after that layer's own name: outside the artwork, never on it.
       if (!labelled || strength <= 0.5) return;
-      const all = union(rects);
+      const topId = f.ids.map((id) => topOf.get(id)).find((id) => id !== undefined);
+      const top = topId === undefined ? undefined : tops.get(topId);
+      if (!top) return;
       const text = `${monos.get(f.agent) ?? ""}  ${f.label.length > 32 ? `${f.label.slice(0, 31)}…` : f.label}`;
       const p = label(text, tint.onMark, 600);
-      const x = (all.x - view.x) * view.zoom;
-      const y = (all.y - view.y) * view.zoom - 18;
+      const named = frameLabel(top);
+      const x = (top.rect.x - view.x) * view.zoom + (named ? named.getLongestLine() + 8 : 0);
+      const y = (top.rect.y - view.y) * view.zoom - M.frameLabelGap - 16;
+      const w = p.getLongestLine() + 12;
       fill.setColor(color(tint.mark));
-      canvas.drawRRect(ck.RRectXY(ck.XYWHRect(x, y, p.getLongestLine() + 12, 16), 3, 3), fill);
+      canvas.drawRRect(ck.RRectXY(ck.XYWHRect(x, y, w, 16), 3, 3), fill);
       canvas.drawParagraph(p, x + 6, y);
+      probe.labels.push({ text, x, y, w, h: 16, top: top.id });
     };
     for (let i = flashes.length - 1; i >= 0; i--) {
       const f = flashes[i] as Flash;
