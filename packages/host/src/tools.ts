@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import {
@@ -24,7 +25,7 @@ import {
 import { FONTS } from "@klein/render";
 import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
-import type { EditorState } from "./editor.ts";
+import type { Approval, EditorState, Verdict } from "./editor.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import { renderStill, stillEnv } from "./still.ts";
 import type { OpenDoc, Workspace } from "./workspace.ts";
@@ -40,6 +41,8 @@ export type Ctx = {
     show(real: string): Promise<{ opened: boolean; attached: boolean }>;
     /** What the tab that spoke last is showing; undefined with no tab. */
     state(real: string): EditorState | undefined;
+    /** Asks the person to allow a destructive change; see EditorServer.approve. */
+    approve(real: string, ask: Approval): Promise<Verdict>;
   };
 };
 export type ToolResult = { structured: Record<string, unknown>; image?: { data: string; mimeType: string } };
@@ -91,6 +94,9 @@ const HINTS: Record<string, string> = {
     "A document path ends in .klein; an export name is a plain file name with the format's extension.",
   "bad-asset": "Only PNG, JPEG and WebP images up to 32 MiB and 8192 px a side can be imported.",
   "too-large": "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
+  "approval-denied": "Do not retry. Tell the person what you wanted to do and why, and go on without it.",
+  "approval-pending":
+    "Tell the person that Klein is asking them in the editor. Once they have answered, make the same call again.",
   internal: "This is a bug in Klein. Read the document again before retrying.",
 };
 const LINT_HINTS: Record<string, string> = {
@@ -127,6 +133,36 @@ function openDoc(ctx: Ctx, doc: string): OpenDoc & { root: string } {
   if (!real.endsWith(".klein")) throw new Refused("bad-path", `${doc} is not a .klein document`);
   return { ...ctx.workspace.use(real), root };
 }
+/**
+ * A destructive change (mcp.md §6) goes ahead only if the person at the editor allows it, where there is one.
+ * Nothing the caller sends decides this: the answer is the editor's.
+ */
+async function approved(
+  ctx: Ctx,
+  real: string,
+  label: string,
+  lines: string[],
+  what: unknown,
+): Promise<void> {
+  if (!ctx.editor) return;
+  const key = createHash("sha256")
+    .update(JSON.stringify([ctx.actor.id, real, what]))
+    .digest("hex");
+  const verdict = await ctx.editor.approve(real, { actor: ctx.actor, label, lines, key });
+  if (verdict === "denied")
+    throw new Problems([
+      problem("approval-denied", "the person at the editor refused this change; nothing was applied"),
+    ]);
+  if (verdict === "pending")
+    throw new Problems([
+      problem(
+        "approval-pending",
+        "the person at the editor has been asked to allow this change and has not answered yet; nothing was applied",
+      ),
+    ]);
+}
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
 function nodeIn(doc: Doc, id: string, path: string): Node {
   const node = doc.nodes.get(id as Id);
   if (!node) throw new Problems([problem("unknown-node", `node "${id}" does not exist`, path)]);
@@ -588,7 +624,7 @@ Ops:
 {"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}} (duplicates the subtree)
 {"op":"delete","id":"<id>"}
 "at" places a node last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node created earlier in the same call. Property names and values are in klein_get_schema.
-The result lists lint issues (overflow, clipped text, overlap) in what was touched: fix them. Deletes apply at once; klein_revert undoes. ${DATA}`,
+The result lists lint issues (overflow, clipped text, overlap) in what was touched: fix them. Deletes apply at once and klein_revert undoes them, except deleting a page: with the document open in the editor the person is asked first, and the call fails with approval-denied or approval-pending (nothing applied) unless they allow it. ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -634,16 +670,37 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
     },
     annotations: WRITE,
     async run(ctx, args) {
+      const tx = {
+        actor: ctx.actor,
+        label: args.label,
+        ops: args.ops as Op[],
+        ...(args.base_rev === undefined ? {} : { baseRev: args.base_rev }),
+      };
+      if (!args.dry_run) {
+        // what it would delete is read from a dry run, so no way of writing the ops hides a page
+        const first = openDoc(ctx, args.doc);
+        const now = first.session.doc;
+        const dry = first.session.apply(tx, { dryRun: true });
+        const gone = dry.ok ? dry.changes.filter((c) => c.change === "deleted") : [];
+        const inside = (page: Id) =>
+          gone.filter((c) => {
+            for (let n = now.nodes.get(c.id); n?.parent; n = now.nodes.get(n.parent))
+              if (n.parent === page) return true;
+            return false;
+          }).length;
+        const lines = gone.flatMap((c) => {
+          const node = now.nodes.get(c.id);
+          const n = inside(c.id);
+          return node?.kind === "page"
+            ? [`Delete page ${cut(node.name, 60)} (${n ? plural(n, "layer") : "empty"})`]
+            : [];
+        });
+        if (lines.length) await approved(ctx, first.path, args.label, lines, args.ops);
+      }
       const o = openDoc(ctx, args.doc);
       const before = o.session.doc;
       const r = o.session.apply(
-        {
-          actor: ctx.actor,
-          label: args.label,
-          ops: args.ops as Op[],
-          ...(args.key === undefined ? {} : { key: args.key }),
-          ...(args.base_rev === undefined ? {} : { baseRev: args.base_rev }),
-        },
+        { ...tx, ...(args.key === undefined ? {} : { key: args.key }) },
         { dryRun: args.dry_run ?? false },
       );
       if (!r.ok) throw new Problems(r.problems.map(fromCore));
@@ -902,7 +959,7 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
   klein_revert: {
     title: "Revert",
     description:
-      "Undo work. Give exactly one of: steps, to undo your own last transactions without touching what others changed since (what it leaves alone is in skipped); or to_rev, to return the whole document to that revision, including other actors' later work. Both can themselves be undone.",
+      "Undo work. Give exactly one of: steps, to undo your own last transactions without touching what others changed since (what it leaves alone is in skipped); or to_rev, to return the whole document to that revision, including other actors' later work. Both can themselves be undone. With the document open in the editor, to_rev needs the person's approval (approval-denied, approval-pending).",
     input: {
       doc,
       steps: z.number().int().min(1).max(20).optional(),
@@ -919,6 +976,19 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
     async run(ctx, args: { doc: string; steps?: number; to_rev?: number }) {
       if ((args.steps === undefined) === (args.to_rev === undefined))
         throw new Problems([problem("bad-value", "give exactly one of steps and to_rev")]);
+      const to = args.to_rev;
+      if (to !== undefined) {
+        const first = openDoc(ctx, args.doc);
+        const { rev } = first.session;
+        if (to < rev && first.session.at(to))
+          await approved(
+            ctx,
+            first.path,
+            `Restore revision ${to}`,
+            [`Return the whole document to revision ${to}, undoing ${plural(rev - to, "change")} by anyone`],
+            ["to_rev", to, rev],
+          );
+      }
       const { session } = openDoc(ctx, args.doc);
       const reverted: { rev: number; label: string }[] = [];
       const skipped: unknown[] = [];

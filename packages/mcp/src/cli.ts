@@ -15,6 +15,7 @@ import {
   type Transaction,
 } from "@klein/core";
 import {
+  type Approval,
   callTool,
   check,
   checkRoot,
@@ -30,6 +31,7 @@ import {
   startEditorServer,
   type ToolProblem,
   type ToolResult,
+  type Verdict,
 } from "@klein/host";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -145,6 +147,8 @@ async function daemon(): Promise<void> {
       return { opened: await launch(serving.link(real)), attached: false };
     },
     state: (real: string) => serving?.state(real),
+    approve: async (real: string, ask: Approval): Promise<Verdict> =>
+      serving ? serving.approve(real, ask) : "none",
   };
   mkdirSync(join(dir, "calls"), { recursive: true, mode: 0o700 });
   const started = await startDaemon({

@@ -3,7 +3,7 @@ import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, extname, join, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type Actor, type Op, type Session, snapshotOf, type TxResult, txOf } from "@klein/core";
+import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
 import { type WebSocket, WebSocketServer } from "ws";
 import { assetStore, MAX_IMAGE_BYTES } from "./assets.ts";
 import type { Workspace } from "./workspace.ts";
@@ -31,10 +31,29 @@ export interface EditorServer {
   link(real: string): string;
   attached(real: string): boolean;
   state(real: string): EditorState | undefined;
+  /**
+   * Asks the person at the document's tabs to allow a destructive change, and waits. "none": nobody is asked
+   * (no tab shows the document, or the person's setting is `auto`). "pending": no answer in time; the request
+   * stays on screen, and an answer given later is kept for the next call with the same `key`, once.
+   * The answer comes only from a tab, over the WebSocket this server has checked; nothing else can give it.
+   */
+  approve(real: string, ask: Approval, waitMs?: number): Promise<Verdict>;
   close(): Promise<void>;
 }
 
+export type Approval = {
+  actor: Actor;
+  label: string;
+  /** What would be lost, a line each. */
+  lines: string[];
+  /** The same for the same request by the same actor: a retry finds the answer given to the first. */
+  key: string;
+};
+export type Verdict = "none" | "allowed" | "denied" | "pending";
+
 const ADDRESS = "127.0.0.1";
+const APPROVAL_WAIT_MS = 25_000; // inside common MCP client tool timeouts (mcp.md §6)
+const APPROVAL_KEPT_MS = 5 * 60_000;
 const COOKIE = "klein_session";
 const MAX_MESSAGE = 64 * 1024;
 const TYPES: Record<string, string> = {
@@ -123,6 +142,18 @@ export async function startEditorServer(opts: {
   const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
   const gone = new Set<string>(); // keys whose tabs have been told the document is gone
   let port = 0;
+  /** The person's setting, the same for every document; a tab keeps it across daemons and says it on connecting. */
+  let approvals: "ask" | "auto" = "ask";
+  type Request = {
+    id: string;
+    doc: string;
+    key: string;
+    message: string;
+    waiters: ((v: Verdict) => void)[];
+    expiry: ReturnType<typeof setTimeout>;
+  };
+  const requests = new Map<string, Request>(); // on screen, not yet answered
+  const answers = new Map<string, { allow: boolean; expires: number }>(); // given after the caller stopped waiting
 
   const hosts = () => [`${ADDRESS}:${port}`, `localhost:${port}`];
   /** The status to refuse a request with, or 0. Host first: nothing else is looked at for a forged one. */
@@ -296,6 +327,12 @@ export async function startEditorServer(opts: {
     } catch {
       return problem("the file cannot be opened");
     }
+    if (m.type === "revert")
+      return Number.isInteger(m.rev) ? brief(session.revert(PERSON, m.rev as number)) : null;
+    if (m.type === "at") {
+      const then = Number.isInteger(m.rev) ? session.at(m.rev as number) : null;
+      return then && { doc: serialize(then) };
+    }
     if (m.type === "undo") return brief(session.undo(PERSON));
     if (m.type === "redo") return brief(session.redo(PERSON));
     if (!Array.isArray(m.ops)) return problem("ops must be a list");
@@ -309,6 +346,70 @@ export async function startEditorServer(opts: {
     return rest;
   };
 
+  const tell = (key: string, message: unknown) => {
+    const text = JSON.stringify(message);
+    for (const t of tabs.get(key) ?? []) t.ws.send(text);
+  };
+  /** The end of a request, however it ends: off every screen, and whoever still waits is answered. */
+  const settle = (r: Request, verdict: Verdict) => {
+    clearTimeout(r.expiry);
+    requests.delete(r.id);
+    for (const done of r.waiters.splice(0)) done(verdict);
+    tell(r.doc, { type: "approval-done", id: r.id });
+  };
+  const approve = (real: string, ask: Approval, waitMs = APPROVAL_WAIT_MS): Promise<Verdict> => {
+    const key = keyOf(real);
+    if (!(tabs.get(key) ?? []).length || approvals === "auto") return Promise.resolve("none");
+    const late = answers.get(ask.key);
+    answers.delete(ask.key);
+    if (late && late.expires > Date.now()) return Promise.resolve(late.allow ? "allowed" : "denied");
+    // the same request asked again while it is still on screen waits on that one
+    let r = [...requests.values()].find((x) => x.key === ask.key && x.doc === key);
+    if (!r) {
+      const id = randomBytes(16).toString("hex");
+      const message = JSON.stringify({
+        type: "approval",
+        id,
+        agent: ask.actor.id,
+        name: (ask.actor.name ?? ask.actor.id).slice(0, 100),
+        label: ask.label.slice(0, 200),
+        lines: ask.lines.slice(0, 20).map((l) => l.slice(0, 200)),
+      });
+      const made: Request = {
+        id,
+        doc: key,
+        key: ask.key,
+        message,
+        waiters: [],
+        expiry: setTimeout(() => settle(made, "pending"), APPROVAL_KEPT_MS),
+      };
+      made.expiry.unref();
+      r = made;
+      requests.set(id, made);
+      for (const t of tabs.get(key) ?? []) t.ws.send(message);
+    }
+    const request = r;
+    return new Promise<Verdict>((done) => {
+      const timer = setTimeout(() => {
+        request.waiters = request.waiters.filter((w) => w !== answer);
+        done("pending");
+      }, waitMs);
+      const answer = (v: Verdict) => {
+        clearTimeout(timer);
+        done(v);
+      };
+      request.waiters.push(answer);
+    });
+  };
+  /** A tab's answer. Only `allow: true`, for a request about the document this tab shows, is a yes. */
+  const decide = (key: string, m: Record<string, unknown>) => {
+    const r = typeof m.id === "string" ? requests.get(m.id) : undefined;
+    if (!r || r.doc !== key) return;
+    const allow = m.allow === true;
+    if (!r.waiters.length) answers.set(r.key, { allow, expires: Date.now() + APPROVAL_KEPT_MS });
+    settle(r, allow ? "allowed" : "denied");
+  };
+
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => {});
@@ -320,6 +421,8 @@ export async function startEditorServer(opts: {
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tab: Tab = { ws };
       snapshot(key, ws);
+      send(ws, { type: "settings", approvals });
+      for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
       ws.on("error", () => {});
       ws.on("close", () =>
@@ -336,8 +439,14 @@ export async function startEditorServer(opts: {
           return;
         }
         if (m?.type === "resync") snapshot(key, ws);
-        if (Number.isInteger(m?.n) && (m.type === "apply" || m.type === "undo" || m.type === "redo"))
+        if (Number.isInteger(m?.n) && ["apply", "undo", "redo", "revert", "at"].includes(m.type as string))
           return send(ws, { type: "result", n: m.n, result: write(key, m) });
+        if (m?.type === "approve") return decide(key, m);
+        if (m?.type === "approvals" && (m.value === "ask" || m.value === "auto")) {
+          approvals = m.value;
+          for (const k of tabs.keys()) tell(k, { type: "settings", approvals });
+          return;
+        }
         const state = m?.type === "state" ? cleanState(m) : undefined;
         if (!state) return;
         tab.state = state;
@@ -369,8 +478,10 @@ export async function startEditorServer(opts: {
     },
     attached: (real) => tabsOf(real).length > 0,
     state: (real) => tabsOf(real).findLast((t) => t.state)?.state,
+    approve,
     close() {
       clearInterval(poll);
+      for (const r of [...requests.values()]) settle(r, "pending");
       unwatch();
       for (const list of tabs.values()) for (const t of list) t.ws.terminate();
       wss.close();

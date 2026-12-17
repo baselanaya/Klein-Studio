@@ -2,7 +2,7 @@ export type { AssetStore, ImageInfo } from "./assets.ts";
 export { assetStore, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, sniff } from "./assets.ts";
 export type { Daemon, DaemonClient } from "./daemon.ts";
 export { connectDaemon, readDiscovery, runtimeDir, startDaemon } from "./daemon.ts";
-export type { EditorServer, EditorState } from "./editor.ts";
+export type { Approval, EditorServer, EditorState, Verdict } from "./editor.ts";
 export { startEditorServer } from "./editor.ts";
 export type { Conn, Handler } from "./rpc.ts";
 export { checkRoot, exportPath, Refused, resolveInside } from "./sandbox.ts";

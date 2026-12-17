@@ -11,7 +11,7 @@ import {
 import { type IncomingHttpHeaders, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Id, openReplica, type Replica, type ReplicaMessage, serialize } from "@klein/core";
+import { type Id, openReplica, type Replica, serialize } from "@klein/core";
 import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { actors, arbIntent, toOps, tx } from "../../core/test/intents.ts";
@@ -78,7 +78,10 @@ const socket = (path: string, headers: Record<string, string>) =>
   });
 /** A tab: a socket and everything it has been sent, with a replica kept the way the editor keeps one. */
 async function tab(cookie: string, key: string) {
-  const messages: (ReplicaMessage | { type: "gone"; message: string })[] = [];
+  // biome-ignore lint/suspicious/noExplicitAny: everything but answers, read freely
+  const messages: any[] = [];
+  // biome-ignore lint/suspicious/noExplicitAny: settings and approval requests
+  const notes: any[] = [];
   // biome-ignore lint/suspicious/noExplicitAny: answers to what the tab asked, read freely
   const results: any[] = [];
   const replica: Replica = openReplica();
@@ -88,8 +91,9 @@ async function tab(cookie: string, key: string) {
   ws.on("message", (data) => {
     const m = JSON.parse(String(data));
     if (m.type === "result") results.push(m);
-    else messages.push(m);
-    if (m.type !== "gone" && m.type !== "result") expect(replica.apply(m)).toBe("ok");
+    else if (["snapshot", "tx", "gone"].includes(m.type)) messages.push(m);
+    else notes.push(m);
+    if (m.type === "snapshot" || m.type === "tx") expect(replica.apply(m)).toBe("ok");
     for (const wake of waiting.splice(0)) wake();
   });
   await new Promise((done, fail) => ws.on("open", done).on("error", fail));
@@ -99,7 +103,7 @@ async function tab(cookie: string, key: string) {
       await Promise.race([new Promise<void>((r) => waiting.push(r)), new Promise((r) => setTimeout(r, 50))]);
     }
   };
-  await until(() => messages.length > 0);
+  await until(() => messages.some((m) => m.type === "snapshot"));
   /** Sends a request the way the editor does and resolves with the daemon's answer to it. */
   const ask = async (m: Record<string, unknown>) => {
     const n = results.length + 1000;
@@ -107,7 +111,7 @@ async function tab(cookie: string, key: string) {
     await until(() => results.some((r) => r.n === n));
     return results.find((r) => r.n === n).result;
   };
-  return { ws, messages, results, replica, until, ask };
+  return { ws, messages, notes, results, replica, until, ask };
 }
 const me = actors[0];
 const bot = actors[1];
@@ -493,5 +497,103 @@ describe("images, by hash and nothing else", () => {
       "POST",
     );
     expect(big.status).toBe(413);
+  });
+});
+
+describe("a tab reviews agent work", () => {
+  test("revert takes back an agent's transaction as the person, out of order, and keeps later work", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const { session } = workspace.use(file);
+    session.apply(tx(bot, [{ op: "set", id: "n_card" as Id, props: { x: 1, y: 2 } }]));
+    await t.ask({ type: "apply", label: "Move", ops: [{ op: "set", id: "n_card", props: { y: 3 } }] });
+    const r = await t.ask({ type: "revert", rev: 1 });
+    expect(r).toMatchObject({ ok: true, skipped: [{ id: "n_card", prop: "y" }] });
+    expect(session.doc.nodes.get("n_card" as Id)?.props).toEqual({ y: 3 });
+    await t.until(() => t.replica.rev === 3);
+    expect(t.replica.history.at(-1)).toMatchObject({ actor: PERSON, reverts: 1, skipped: [{ prop: "y" }] });
+    expect(await t.ask({ type: "revert", rev: 1 })).toBeNull();
+    expect(await t.ask({ type: "revert", rev: "1" })).toBeNull();
+  });
+
+  test("at answers the document as a revision left it and changes nothing", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const { session } = workspace.use(file);
+    const before = serialize(session.doc);
+    session.apply(setX(9));
+    expect(await t.ask({ type: "at", rev: 0 })).toEqual({ doc: before });
+    expect(await t.ask({ type: "at", rev: 7 })).toBeNull();
+    expect(session.rev).toBe(1);
+  });
+});
+
+describe("approval of a destructive transaction", () => {
+  const ask = (key = "k", waitMs = 150) =>
+    server.approve(
+      file,
+      { actor: bot, label: "Delete page", lines: ["Page Archive, 4 layers"], key },
+      waitMs,
+    );
+  // biome-ignore lint/suspicious/noExplicitAny: messages are read freely
+  const got = (t: { notes: any[] }, type: string) => t.notes.find((m) => m.type === type);
+
+  test("with no tab attached nobody is asked", async () => {
+    expect(await ask()).toBe("none");
+  });
+
+  test("the tab is shown the request; its answer decides", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const allowed = ask();
+    await t.until(() => !!got(t, "approval"));
+    const request = got(t, "approval");
+    expect(request).toMatchObject({ label: "Delete page", lines: ["Page Archive, 4 layers"] });
+    expect(request.agent).toBe(bot.id); // who asks is told by the daemon
+    t.ws.send(JSON.stringify({ type: "approve", id: request.id, allow: true }));
+    expect(await allowed).toBe("allowed");
+    await t.until(() => !!got(t, "approval-done"));
+
+    t.notes.length = 0;
+    const denied = ask("k2");
+    await t.until(() => !!got(t, "approval"));
+    t.ws.send(JSON.stringify({ type: "approve", id: got(t, "approval").id, allow: false }));
+    expect(await denied).toBe("denied");
+  });
+
+  test("anything but a plain yes from a tab is not a yes", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const pending = ask();
+    await t.until(() => !!got(t, "approval"));
+    t.ws.send(JSON.stringify({ type: "approve", id: "not-the-id", allow: true }));
+    t.ws.send(JSON.stringify({ type: "approve", id: got(t, "approval").id, allow: "true" }));
+    expect(await pending).toBe("denied");
+  });
+
+  test("silence is pending; an answer that comes later is kept for the same request, once", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    expect(await ask("k", 60)).toBe("pending");
+    t.ws.send(JSON.stringify({ type: "approve", id: got(t, "approval").id, allow: true }));
+    await t.until(() => !!got(t, "approval-done"));
+    t.notes.length = 0;
+    expect(await ask("k", 60)).toBe("allowed"); // the retry is let through without asking again
+    expect(got(t, "approval")).toBeUndefined();
+    expect(await ask("other", 60)).toBe("pending"); // another request is not
+    expect(await ask("k", 60)).toBe("pending"); // and the same one only once
+  });
+
+  test("the person's setting: auto applies without asking, and is told to every tab", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    expect(got(t, "settings")).toMatchObject({ approvals: "ask" });
+    t.ws.send(JSON.stringify({ type: "approvals", value: "auto" }));
+    await t.until(() => t.notes.filter((m) => m.type === "settings").length === 2);
+    expect(await ask()).toBe("none");
+    t.ws.send(JSON.stringify({ type: "approvals", value: "whatever" }));
+    t.ws.send(JSON.stringify({ type: "approvals", value: "ask" }));
+    await t.until(() => t.notes.filter((m) => m.type === "settings").length === 3);
+    expect(await ask("k", 40)).toBe("pending");
   });
 });

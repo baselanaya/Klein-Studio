@@ -507,6 +507,7 @@ describe("the editor tools", () => {
         selection: ["n_card", "n_gone"],
         viewport: [0, 0, 800, 600],
       }),
+      approve: async () => "none",
     };
     const as = { ...ctx, editor };
     expect(await ok("klein_open_in_editor", { doc }, as)).toEqual({ opened: true, attached: false });
@@ -521,5 +522,116 @@ describe("the editor tools", () => {
     expect(await codes("klein_open_in_editor", { doc: "../x.klein" }, as)).toEqual(["outside-root"]);
     expect(await codes("klein_open_in_editor", { doc: "missing.klein" }, as)).toEqual(["not-found"]);
     expect(shown).toHaveLength(1);
+  });
+});
+
+describe("destructive transactions wait for the person", () => {
+  const addPage = () =>
+    ok("klein_apply", {
+      doc,
+      label: "Add page",
+      ops: [{ op: "create", ref: "$p", kind: "page", name: "Archive", at: { parent: "doc" } }],
+    });
+  /** An editor whose person answers the same way every time, and remembers what was asked. */
+  const withPerson = (answer: "none" | "allowed" | "denied" | "pending") => {
+    const asked: { real: string; label: string; lines: string[]; key: string; actor: Actor }[] = [];
+    const editor: NonNullable<Ctx["editor"]> = {
+      show: async () => ({ opened: false, attached: true }),
+      state: () => undefined,
+      async approve(real, ask) {
+        asked.push({ real, ...ask });
+        return answer;
+      },
+    };
+    return { as: { ...ctx, editor }, asked };
+  };
+  const pages = () => (disk().match(/"kind":"page"/g) ?? []).length;
+
+  test("deleting a page is refused when the person says no, and nothing changes", async () => {
+    const page = (await addPage()).refs.$p;
+    const { as, asked } = withPerson("denied");
+    const before = disk();
+    const r = await callTool(as, "klein_apply", { doc, label: "Tidy up", ops: [{ op: "delete", id: page }] });
+    expect(r).toMatchObject({ problems: [{ code: "approval-denied" }] });
+    expect("problems" in r && r.problems[0]?.message).toMatch(/person.*(refused|said no)/i);
+    expect("problems" in r && r.problems[0]?.hint).not.toBe("");
+    expect(disk()).toBe(before);
+    expect(asked).toMatchObject([
+      { real: join(root, doc), label: "Tidy up", lines: ["Delete page Archive (empty)"] },
+    ]);
+    expect(asked[0]?.actor).toEqual(ctx.actor);
+  });
+
+  test("it is applied when the person allows it, and is pending when they have not answered", async () => {
+    const page = (await addPage()).refs.$p;
+    const ops = [{ op: "delete", id: page }];
+    expect(await codes("klein_apply", { doc, label: "Tidy up", ops }, withPerson("pending").as)).toEqual([
+      "approval-pending",
+    ]);
+    expect(pages()).toBe(2);
+    await ok("klein_apply", { doc, label: "Tidy up", ops }, withPerson("allowed").as);
+    expect(pages()).toBe(1);
+  });
+
+  test("the same ops ask under the same key; other ops under another", async () => {
+    const page = (await addPage()).refs.$p;
+    const { as, asked } = withPerson("pending");
+    const ops = [{ op: "delete", id: page }];
+    await callTool(as, "klein_apply", { doc, label: "a", ops });
+    await callTool(as, "klein_apply", { doc, label: "b", ops });
+    await callTool(as, "klein_apply", {
+      doc,
+      label: "a",
+      ops: [...ops, { op: "set", id: "n_card", props: { x: 1 } }],
+    });
+    expect(asked[0]?.key).toBe(asked[1]?.key);
+    expect(asked[2]?.key).not.toBe(asked[0]?.key);
+  });
+
+  test("nobody is asked about an ordinary delete, a dry run, or a transaction that would fail anyway", async () => {
+    const page = (await addPage()).refs.$p;
+    const { as, asked } = withPerson("denied");
+    await ok("klein_apply", { doc, label: "Dry", dry_run: true, ops: [{ op: "delete", id: page }] }, as);
+    expect(
+      await codes(
+        "klein_apply",
+        {
+          doc,
+          label: "Bad",
+          ops: [
+            { op: "delete", id: page },
+            { op: "delete", id: "n_nope" },
+          ],
+        },
+        as,
+      ),
+    ).toEqual(["unknown-node"]);
+    await ok("klein_apply", { doc, label: "Delete card", ops: [{ op: "delete", id: "n_card" }] }, as);
+    expect(asked).toEqual([]);
+    expect(pages()).toBe(2);
+  });
+
+  test("with no editor, or when the editor asks nobody, it applies", async () => {
+    const page = (await addPage()).refs.$p;
+    await ok("klein_apply", { doc, label: "Tidy up", ops: [{ op: "delete", id: page }] });
+    const again = (await addPage()).refs.$p;
+    await ok(
+      "klein_apply",
+      { doc, label: "Tidy up", ops: [{ op: "delete", id: again }] },
+      withPerson("none").as,
+    );
+    expect(pages()).toBe(1);
+  });
+
+  test("returning the whole document to a revision asks too", async () => {
+    await ok("klein_apply", { doc, label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 5 } }] });
+    const { as, asked } = withPerson("denied");
+    expect(await codes("klein_revert", { doc, to_rev: 0 }, as)).toEqual(["approval-denied"]);
+    expect(asked).toMatchObject([
+      { lines: ["Return the whole document to revision 0, undoing 1 change by anyone"] },
+    ]);
+    expect(disk()).toContain('"x":5');
+    await ok("klein_revert", { doc, steps: 1 }, as); // undoing your own work is not destructive
+    expect(asked).toHaveLength(1);
   });
 });
