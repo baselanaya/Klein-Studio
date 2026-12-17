@@ -1401,7 +1401,7 @@ dialog.k-cmd::backdrop {
   position: relative;
   min-height: 100%;
 }
-.tl-rows {
+.tl-group ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1431,10 +1431,30 @@ dialog.k-cmd::backdrop {
   border-right: 1px solid var(--k-border-subtle);
   background: var(--k-surface-panel);
 }
+/* a layer is named once, on the panel; its properties are the wells under it */
+.tl-row--layer {
+  height: var(--k-size-timeline-ruler);
+  background: var(--k-surface-panel);
+  box-shadow: none;
+  font-weight: 500;
+}
+.tl-group + .tl-group .tl-row--layer {
+  box-shadow: inset 0 1px 0 var(--k-border-subtle);
+}
+.tl-label--prop {
+  padding-left: 28px;
+  color: var(--k-text-secondary);
+}
 .tl-ruler,
 .tl-track {
   position: relative;
   margin: 0 var(--tl-pad);
+}
+/* minor ticks: --minor is one division as a share of the scene, set beside the labels it divides */
+.tl-ruler {
+  background:
+    repeating-linear-gradient(to right, var(--k-canvas-ruler-tick) 0 1px, transparent 1px var(--minor, 100%))
+    left bottom / 100% 4px no-repeat;
 }
 .tl-ruler > span {
   position: absolute;
@@ -1511,7 +1531,10 @@ dialog.k-cmd::backdrop {
   background: var(--k-canvas-block-fill);
   color: var(--k-canvas-block-text);
   font: var(--k-text-caption);
-  font-weight: 600;
+  font-weight: 500;
+  transition:
+    background-color var(--k-duration-fast) var(--k-ease-out),
+    color var(--k-duration-fast) var(--k-ease-out);
   cursor: grab;
   touch-action: none; /* a drag along the track is the block's, not a scroll */
   user-select: none;
@@ -1523,14 +1546,17 @@ dialog.k-cmd::backdrop {
   inset: -3px -1px;
 }
 .tl-block:hover {
-  background: var(--k-time-solid-hover);
+  background: var(--k-canvas-block-fill-hover);
 }
 .tl-block:active {
   cursor: grabbing;
 }
+/* gold is quiet until a block is the one in hand: then it is solid, with ink on it */
 .tl-block.is-selected {
-  border-color: var(--k-canvas-block-selected-stroke);
-  box-shadow: inset 0 0 0 2px var(--k-canvas-block-selected-stroke);
+  border-color: var(--k-time-solid);
+  background: var(--k-time-solid);
+  color: var(--k-time-on-solid);
+  font-weight: 600;
 }
 .tl-block:focus-visible {
   outline: var(--k-focus-ring-width) solid var(--k-focus-ring);

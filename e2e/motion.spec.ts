@@ -130,7 +130,7 @@ test("the timeline lists a row per layer and property, and scrubbing shows the s
   await show(page, agent);
   const timeline = page.getByRole("region", { name: "Timeline" });
   await expect(timeline.getByRole("listitem")).toHaveCount(2);
-  await expect(timeline.getByRole("listitem").nth(0)).toContainText("Title");
+  await expect(timeline.getByRole("group", { name: "Title" }).getByRole("listitem")).toHaveCount(2);
   await expect(timeline.getByRole("listitem").nth(0)).toContainText("opacity");
   await expect(timeline.getByRole("listitem").nth(1)).toContainText("position y");
   await expect(timeline.getByRole("button", { name: /^Fade/ })).toBeVisible();

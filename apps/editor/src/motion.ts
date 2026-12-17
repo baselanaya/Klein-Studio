@@ -51,6 +51,24 @@ export function timelineRows(doc: Doc, scene: Id): Row[] {
     }));
 }
 
+export type Group = { target: Id; name: string; rows: Row[] };
+/** Rows that follow one another on the same layer, as one group: the layer is named once, its properties under it. */
+export function timelineGroups(rows: readonly Row[]): Group[] {
+  const groups: Group[] = [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (last?.target === row.target) last.rows.push(row);
+    else groups.push({ target: row.target, name: row.name, rows: [row] });
+  }
+  return groups;
+}
+
+/** How many unlabelled divisions the ruler draws inside one labelled step, so each is a round amount of time. */
+export const minorTicks = (step: number) => {
+  const lead = Number(step.toExponential().split("e")[0]); // 0.25 → 2.5, 30 → 3
+  return lead === 3 ? 3 : lead === 2 || lead === 6 ? 4 : 5;
+};
+
 /** The nearest instant a frame is drawn at: frame / fps exactly, as the canvas and an export count it. */
 export const snapTime = (t: number, fps: number) => Math.round(t * fps) / fps;
 

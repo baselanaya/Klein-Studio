@@ -9,7 +9,16 @@ import {
   sampleScene,
   tracksOf,
 } from "@klein/core";
-import { recordOps, retime, snapTime, splitLinesOps, staggerOps, timelineRows } from "../src/motion.ts";
+import {
+  minorTicks,
+  recordOps,
+  retime,
+  snapTime,
+  splitLinesOps,
+  staggerOps,
+  timelineGroups,
+  timelineRows,
+} from "../src/motion.ts";
 
 const base = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -83,6 +92,28 @@ test("rows: one per layer and property, layers in the order of the layer list, h
   ]);
   expect(rows[0]).toMatchObject({ target: refs.$title, prop: "y" });
   expect(timelineRows(doc, "p1" as Id)).toEqual([]); // a page has no timeline
+});
+
+test("timelineGroups names a layer once and keeps its properties under it, in order", () => {
+  const row = (target: string, prop: string, name = target) => ({
+    target: target as Id,
+    name,
+    prop,
+    label: prop,
+    blocks: [],
+  });
+  const groups = timelineGroups([row("a", "opacity"), row("a", "y"), row("b", "opacity")]);
+  expect(groups.map((g) => [g.name, g.rows.map((r) => r.prop)])).toEqual([
+    ["a", ["opacity", "y"]],
+    ["b", ["opacity"]],
+  ]);
+  // a track whose layer has gone still has a row to delete its blocks from
+  expect(timelineGroups([row("gone", "x", "")])).toMatchObject([{ name: "", rows: [{ prop: "x" }] }]);
+  expect(timelineGroups([])).toEqual([]);
+});
+
+test("minorTicks divides a ruler step into round amounts", () => {
+  expect([0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 300].map(minorTicks)).toEqual([5, 5, 5, 5, 4, 5, 5, 3, 4, 3]);
 });
 
 test("snapTime lands on the scene's frames", () => {

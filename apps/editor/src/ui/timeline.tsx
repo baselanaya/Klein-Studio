@@ -1,9 +1,9 @@
 import type { Id, Node } from "@klein/core";
 import { Circle, Clapperboard, Pause, Play, Repeat, SkipBack } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient } from "../doc-client.ts";
-import { blockOf, retime, sceneOf, snapTime, timelineRows } from "../motion.ts";
+import { blockOf, minorTicks, retime, sceneOf, snapTime, timelineGroups, timelineRows } from "../motion.ts";
 import { type Store, useUi } from "../store.ts";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -19,7 +19,8 @@ const tickStep = (duration: number) =>
 const DRAG_PX = 3; // design system §7: a drag starts after 3px
 
 /**
- * The scene's time, under the lane: a ruler that is a slider, a row per animated property, and the blocks on it.
+ * The scene's time, under the lane: a ruler that is a slider, a group per animated layer with a row per property,
+ * and the blocks on it.
  * Blocks sit at percentages of the duration, so the sheet needs no measuring to lay out.
  */
 export function Timeline({
@@ -79,7 +80,7 @@ export function Timeline({
   /** The block the arrow keys start from: the one Tab lands on. */
   const [active, setActive] = useState<Id | null>(null);
   const focusNext = useRef<Id | null>(null);
-  const tracks = useRef<HTMLUListElement>(null);
+  const tracks = useRef<HTMLDivElement>(null);
   const drag = useRef<{
     x: number;
     width: number;
@@ -196,7 +197,10 @@ export function Timeline({
         <div className="tl-inner">
           <div className="tl-row tl-row--ruler">
             <span className="tl-label c-3 t-caption">Layer</span>
-            <div className="tl-ruler">
+            <div
+              className="tl-ruler"
+              style={{ "--minor": `${(step / minorTicks(step) / scene.duration) * 100}%` } as CSSProperties}
+            >
               {ticks.map((at) => (
                 <span key={at} aria-hidden="true" style={{ left: `${(at / scene.duration) * 100}%` }}>
                   {seconds(at)}s
@@ -226,108 +230,139 @@ export function Timeline({
               Stagger in from the commands; or ask your agent to animate something.
             </p>
           )}
-          <ul ref={tracks} className="tl-rows">
-            {rows.map((row, r) => (
-              <li key={`${row.target} ${row.prop}`} className="tl-row">
-                <span className="tl-label">
-                  <span className="trunc">{row.name}</span>
-                  <span className="c-3 trunc">{row.label}</span>
-                </span>
-                <div className="tl-track">
-                  {row.blocks.map((block, i) => {
-                    const b = blockOf(block);
-                    const label = nameOf(block, row.label);
-                    /** The block nearest in time on another row. */
-                    const across = (by: number) =>
-                      [...(rows[r + by]?.blocks ?? [])].sort(
-                        (x, y) => Math.abs(blockOf(x).t0 - b.t0) - Math.abs(blockOf(y).t0 - b.t0),
-                      )[0]?.id;
+          <div ref={tracks} className="tl-rows">
+            {timelineGroups(rows).map((group) => (
+              // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; this names a layer's tracks
+              <div
+                key={`${group.target} ${group.rows[0]?.prop}`}
+                className="tl-group"
+                role="group"
+                aria-label={group.name || "Deleted layer"}
+              >
+                <div className="tl-row tl-row--layer">
+                  <span className="tl-label">
+                    <span className="trunc">{group.name || "Deleted layer"}</span>
+                  </span>
+                </div>
+                <ul>
+                  {group.rows.map((row) => {
+                    const r = rows.indexOf(row);
                     return (
-                      <button
-                        key={block.id}
-                        type="button"
-                        data-block={block.id}
-                        className={`tl-block${selected === block.id ? " is-selected" : ""}`}
-                        style={{
-                          left: `${(b.t0 / scene.duration) * 100}%`,
-                          width: `${((b.t1 - b.t0) / scene.duration) * 100}%`,
-                        }}
-                        tabIndex={tabStop === block.id ? 0 : -1}
-                        aria-pressed={selected === block.id}
-                        aria-label={`${label}, ${row.name} ${row.label}, ${spanOf(block)}`}
-                        aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight [ ] Delete"
-                        title={`${label}: ${spanOf(block)}`}
-                        onFocus={() => setActive(block.id)}
-                        onPointerDown={(e) => {
-                          if (e.button !== 0) return;
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                          const end = (e.target as HTMLElement).dataset.end as "start" | "end" | undefined;
-                          drag.current = {
-                            x: e.clientX,
-                            width: e.currentTarget.parentElement?.getBoundingClientRect().width ?? 1,
-                            block,
-                            how: end ?? "move",
-                            moved: false,
-                            gesture: null,
-                          };
-                        }}
-                        onPointerMove={(e) => {
-                          const d = drag.current;
-                          if (!d) return;
-                          const dx = e.clientX - d.x;
-                          if (!d.moved && Math.abs(dx) < DRAG_PX) return;
-                          d.moved = true;
-                          d.gesture ??= client.gesture(d.how === "move" ? "Move block" : "Trim block");
-                          d.gesture.preview(retime(d.block, d.how, (dx / d.width) * scene.duration, scene));
-                        }}
-                        onPointerUp={() => {
-                          const d = drag.current;
-                          drag.current = null;
-                          if (!d?.moved) return; // a click: onClick selects
-                          d.gesture?.commit().then((r) => {
-                            const now = client.doc?.nodes.get(block.id);
-                            told(now ? `${label} now ${spanOf(now)}` : "")(r);
-                          });
-                        }}
-                        onLostPointerCapture={() => {
-                          drag.current?.gesture?.cancel();
-                          drag.current = null;
-                        }}
-                        onClick={() => store.set({ block: block.id, selection: [] })}
-                        onKeyDown={(e) => {
-                          const frame = (e.shiftKey ? 10 : 1) / scene.fps;
-                          const go = (id: Id | undefined) => {
-                            if (id) focusNext.current = id;
-                            if (id) setActive(id);
-                          };
-                          if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
-                            change(block, label, "move", e.key === "ArrowRight" ? frame : -frame);
-                          else if (e.key === "ArrowLeft") go(row.blocks[i - 1]?.id);
-                          else if (e.key === "ArrowRight") go(row.blocks[i + 1]?.id);
-                          else if (e.key === "ArrowUp") go(across(-1));
-                          else if (e.key === "ArrowDown") go(across(1));
-                          else if (e.key === "[") change(block, label, "start", store.get().t - b.t0);
-                          else if (e.key === "]") change(block, label, "end", store.get().t - b.t1);
-                          else if (e.key === "Delete" || e.key === "Backspace") {
-                            go(row.blocks[i + 1]?.id ?? row.blocks[i - 1]?.id ?? across(1) ?? across(-1));
-                            if (selected === block.id) store.set({ block: null });
-                            client
-                              .apply(`Delete block ${label}`, [{ op: "delete", id: block.id }])
-                              .then(told(`Deleted ${label}`));
-                          } else return;
-                          e.preventDefault();
-                        }}
-                      >
-                        <span className="tl-trim" data-end="start" aria-hidden="true" />
-                        <span className="trunc">{label}</span>
-                        <span className="tl-trim" data-end="end" aria-hidden="true" />
-                      </button>
+                      <li key={row.prop} className="tl-row">
+                        <span className="tl-label tl-label--prop">
+                          <span className="trunc">{row.label}</span>
+                        </span>
+                        <div className="tl-track">
+                          {row.blocks.map((block, i) => {
+                            const b = blockOf(block);
+                            const label = nameOf(block, row.label);
+                            /** The block nearest in time on another row. */
+                            const across = (by: number) =>
+                              [...(rows[r + by]?.blocks ?? [])].sort(
+                                (x, y) => Math.abs(blockOf(x).t0 - b.t0) - Math.abs(blockOf(y).t0 - b.t0),
+                              )[0]?.id;
+                            return (
+                              <button
+                                key={block.id}
+                                type="button"
+                                data-block={block.id}
+                                className={`tl-block${selected === block.id ? " is-selected" : ""}`}
+                                style={{
+                                  left: `${(b.t0 / scene.duration) * 100}%`,
+                                  width: `${((b.t1 - b.t0) / scene.duration) * 100}%`,
+                                }}
+                                tabIndex={tabStop === block.id ? 0 : -1}
+                                aria-pressed={selected === block.id}
+                                aria-label={`${label}, ${row.name} ${row.label}, ${spanOf(block)}`}
+                                aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight [ ] Delete"
+                                title={`${label}: ${spanOf(block)}`}
+                                onFocus={() => setActive(block.id)}
+                                onPointerDown={(e) => {
+                                  if (e.button !== 0) return;
+                                  e.currentTarget.setPointerCapture(e.pointerId);
+                                  const end = (e.target as HTMLElement).dataset.end as
+                                    | "start"
+                                    | "end"
+                                    | undefined;
+                                  drag.current = {
+                                    x: e.clientX,
+                                    width: e.currentTarget.parentElement?.getBoundingClientRect().width ?? 1,
+                                    block,
+                                    how: end ?? "move",
+                                    moved: false,
+                                    gesture: null,
+                                  };
+                                }}
+                                onPointerMove={(e) => {
+                                  const d = drag.current;
+                                  if (!d) return;
+                                  const dx = e.clientX - d.x;
+                                  if (!d.moved && Math.abs(dx) < DRAG_PX) return;
+                                  d.moved = true;
+                                  d.gesture ??= client.gesture(
+                                    d.how === "move" ? "Move block" : "Trim block",
+                                  );
+                                  d.gesture.preview(
+                                    retime(d.block, d.how, (dx / d.width) * scene.duration, scene),
+                                  );
+                                }}
+                                onPointerUp={() => {
+                                  const d = drag.current;
+                                  drag.current = null;
+                                  if (!d?.moved) return; // a click: onClick selects
+                                  d.gesture?.commit().then((r) => {
+                                    const now = client.doc?.nodes.get(block.id);
+                                    told(now ? `${label} now ${spanOf(now)}` : "")(r);
+                                  });
+                                }}
+                                onLostPointerCapture={() => {
+                                  drag.current?.gesture?.cancel();
+                                  drag.current = null;
+                                }}
+                                onClick={() => store.set({ block: block.id, selection: [] })}
+                                onKeyDown={(e) => {
+                                  const frame = (e.shiftKey ? 10 : 1) / scene.fps;
+                                  const go = (id: Id | undefined) => {
+                                    if (id) focusNext.current = id;
+                                    if (id) setActive(id);
+                                  };
+                                  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
+                                    change(block, label, "move", e.key === "ArrowRight" ? frame : -frame);
+                                  else if (e.key === "ArrowLeft") go(row.blocks[i - 1]?.id);
+                                  else if (e.key === "ArrowRight") go(row.blocks[i + 1]?.id);
+                                  else if (e.key === "ArrowUp") go(across(-1));
+                                  else if (e.key === "ArrowDown") go(across(1));
+                                  else if (e.key === "[") change(block, label, "start", store.get().t - b.t0);
+                                  else if (e.key === "]") change(block, label, "end", store.get().t - b.t1);
+                                  else if (e.key === "Delete" || e.key === "Backspace") {
+                                    go(
+                                      row.blocks[i + 1]?.id ??
+                                        row.blocks[i - 1]?.id ??
+                                        across(1) ??
+                                        across(-1),
+                                    );
+                                    if (selected === block.id) store.set({ block: null });
+                                    client
+                                      .apply(`Delete block ${label}`, [{ op: "delete", id: block.id }])
+                                      .then(told(`Deleted ${label}`));
+                                  } else return;
+                                  e.preventDefault();
+                                }}
+                              >
+                                <span className="tl-trim" data-end="start" aria-hidden="true" />
+                                <span className="trunc">{label}</span>
+                                <span className="tl-trim" data-end="end" aria-hidden="true" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </li>
                     );
                   })}
-                </div>
-              </li>
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
           <div ref={head} className="tl-playhead" aria-hidden="true" />
         </div>
       </div>
