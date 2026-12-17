@@ -151,6 +151,7 @@ klein_suggest_camera in { doc, scene, target?: id /* a device; default every dev
 - Bloom's threshold is 1 and the composer does not tone map: at 0.82 with Neutral tone mapping in the last pass, a light screen glowed and washed out and the background came out black. A soft shoulder above white feeds the glow instead. The plain path (no glow, no blur) still uses Neutral.
 - The glass front is a weak mirror (specular 0.25, a thin clearcoat): at full strength the key light was a white band across the bezel when face on.
 - Headless Chrome uses ANGLE on desktop GL on the GPU: on Vulkan the headless WebGL context was lost after the first frame (found by the determinism test). CI sets `KLEIN_CHROME_GPU=0` (SwiftShader).
+- A painter whose WebGL context is lost is made again and the stage redrawn; CI's Chrome runs with `--disable-gpu-watchdog`, since SwiftShader's first compile of three's shaders tripped the watchdog and left the first stage of a run empty.
 - The stage canvas keeps its drawing buffer (`preserveDrawingBuffer`): CI's software GL showed an empty stage without it.
 - The stage baseline is a still painted by the visible tab, compared at the editor's tolerance (`look`, 5 pixels): ten runs on the reference machine differed by no pixel, so no looser tolerance was justified.
 - New text's fill is chosen by the editor (`#F5F5F7` on dark, `#111114` on light, by the luminance of the nearest filled ancestor); the core default stays an empty fill list.
