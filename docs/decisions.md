@@ -12,6 +12,7 @@ Answers to the open questions in product.md. These override anything in the othe
 | 6 | Real-time human collaboration at launch? | **No** | Stays v1, as planned. |
 | 7 | Demo hosting | **On the owner's portfolio site** | M10 deploys the editor bundle to a route on portfolio-main; no separate site app needed. |
 | 8 | Device models | **Paid, realistic** | Buy models whose licence allows real-time use in a distributed/web app. Keep them out of the MIT repo: a gitignored `assets/devices/` locally and a separate asset host for the demo. The code keeps a procedural fallback so clones of the repo still work. Licence text is checked before purchase (risks.md). |
+| 9 | Themes (decided after M6) | **One dark-toned theme only** | Light theme, the System/Light/Dark switch and light visual baselines go away. Dark tokens become the only tokens. Plan from docs/design-review-2026-12.md. |
 
 ## S0 verification spike — results (2026-12-17, RTX 4070 Laptop, Chrome stable, Linux)
 
