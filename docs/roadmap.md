@@ -262,7 +262,7 @@ landing page; README with the two-minute recording; docs for the file format and
 `klein doctor`; licence, notices and trademark check ([risks.md](risks.md)); the launch video, made in Klein by an agent.
 
 Acceptance:
-- `npx KLEIN_PKG open` works on a clean Linux, macOS and Windows machine with Node and Chrome.
+- `npx klein-studio open` works on a clean Linux, macOS and Windows machine with Node and Chrome.
 - The demo URL loads to an editable sample in under three seconds on a laptop.
 - Every budget in architecture §11 is measured and reported, met or not.
 - CI is green including nightly evaluations.

@@ -8,7 +8,7 @@ Answers to the open questions in product.md. These override anything in the othe
 | 2 | Licence | **MIT**, public repo | `LICENSE` added. Paid assets (device models, fonts) never go in the repo; see 8. |
 | 3 | Narrowed "Figma replacement" claim | **Accepted** | product.md wording stands: new projects, no `.fig` import at launch. |
 | 4 | Time budget | **Owner + Claude, starting now** | Full roadmap (M0–M10). S0 done 2026-12-17. |
-| 5 | Name | Open: "Klein" is a working name | Choose before M2, when the package is first published. |
+| 5 | Name | **Klein Studio** | npm package `klein-studio` (free on 2026-12-17), CLI command `klein`, file extension `.klein`. Trademark and domain not checked yet. |
 | 6 | Real-time human collaboration at launch? | **No** | Stays v1, as planned. |
 | 7 | Demo hosting | **On the owner's portfolio site** | M10 deploys the editor bundle to a route on portfolio-main; no separate site app needed. |
 | 8 | Device models | **Paid, realistic** | Buy models whose licence allows real-time use in a distributed/web app. Keep them out of the MIT repo: a gitignored `assets/devices/` locally and a separate asset host for the demo. The code keeps a procedural fallback so clones of the repo still work. Licence text is checked before purchase (risks.md). |

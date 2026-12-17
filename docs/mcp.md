@@ -21,16 +21,16 @@ what they document cannot drift apart.
 | **Streamable HTTP on loopback** (v1) | clients that prefer a URL | bearer token issued by the daemon; no OAuth advertised (a Claude Code bug ignores static headers when OAuth is advertised [R-T4]); stateless; accepts the legacy initialize handshake, because some clients fail against servers that accept only the 2026-07-28 revision [R-T2] |
 | Remote hosted endpoint | not planned | would be an OAuth 2.1 resource server [R-C15] |
 
-Setup, with `KLEIN_PKG` standing for the published package name. The unscoped npm name `klein` belongs to an
+Setup, with `klein-studio` standing for the published package name. The unscoped npm name `klein` belongs to an
 unrelated package (checked 2026-12-16), so the name is the owner's choice; the binary is `klein`. Pin a version in
 the config rather than running the latest on every start.
 
 ```bash
-claude mcp add klein -- npx -y KLEIN_PKG@0.1 mcp      # Claude Code [R-T4]
-codex mcp add klein -- npx -y KLEIN_PKG@0.1 mcp       # Codex CLI [R-T5]
+claude mcp add klein -- npx -y klein-studio@0.1 mcp      # Claude Code [R-T4]
+codex mcp add klein -- npx -y klein-studio@0.1 mcp       # Codex CLI [R-T5]
 ```
 ```json
-{ "mcpServers": { "klein": { "command": "npx", "args": ["-y", "KLEIN_PKG@0.1", "mcp"] } } }
+{ "mcpServers": { "klein": { "command": "npx", "args": ["-y", "klein-studio@0.1", "mcp"] } } }
 ```
 (the JSON form is Cursor's `mcp.json` [R-T6])
 
