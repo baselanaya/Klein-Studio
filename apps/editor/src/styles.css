@@ -1179,3 +1179,24 @@ dialog::backdrop {
     scale: 0.96;
   }
 }
+
+/* --- M5: typing on the canvas. The textarea is real and focused, and invisible: the canvas draws its text. */
+.ed-text {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: none;
+  color: transparent;
+  caret-color: transparent;
+  white-space: pre;
+  pointer-events: none;
+}
+.ed-text::selection {
+  background: transparent;
+  color: transparent;
+}

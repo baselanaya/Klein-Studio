@@ -33,6 +33,8 @@ export interface Renderer {
   record(layers: readonly ResolvedLayer[], bounds: Rect): SkPicture;
   /** One line of text in a colour (#RRGGBB or #RRGGBBAA), for an editor's own labels. The caller deletes it. */
   label(run: TextRun, hex: string): Paragraph;
+  /** A text layer's words laid out at the layer's width, for an editor's caret and selection. The caller deletes it. */
+  paragraph(run: TextRun, width: number): Paragraph;
 }
 
 type Deletable = { delete(): void };
@@ -320,5 +322,5 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return p;
   }
 
-  return { text, toPng, draw, record, label };
+  return { text, toPng, draw, record, label, paragraph: (run, width) => paragraph(run, width) };
 }

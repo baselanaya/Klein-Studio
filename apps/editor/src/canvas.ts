@@ -42,8 +42,21 @@ import {
   snapAngle,
 } from "./manip.ts";
 import type { Store } from "./store.ts";
+import { createTextEdit } from "./text-edit.ts";
 import { themeNow } from "./theme.ts";
-import { fit, hit, intersects, pan, toPage, union, type View, visible, zoomAt } from "./view.ts";
+import {
+  apply as applyM,
+  fit,
+  hit,
+  intersects,
+  invert as invertM,
+  pan,
+  toPage,
+  union,
+  type View,
+  visible,
+  zoomAt,
+} from "./view.ts";
 
 /** One layer directly on the page: evaluated and recorded once, replayed every frame it is on screen. */
 type Top = {
@@ -76,10 +89,14 @@ export type Probe = {
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   /** The selection's handles as drawn in the last frame, in CSS pixels from the canvas's top left. */
   handles: { handle: string; x: number; y: number }[];
-  /** The drag in progress: "move", "resize", "rotate", "draw", "marquee", "pan"; or null. */
+  /** The drag in progress: "move", "resize", "rotate", "draw", "marquee", "pan", "text"; or null. */
   drag: string | null;
   /** Milliseconds each preview of a drag took: the dry run, the evaluate and the recording. */
   previews: number[];
+  /** The text caret as drawn in the last frame, in CSS pixels from the canvas's top left; null when no text is edited. */
+  caret: { x: number; y: number; h: number } | null;
+  /** The snap guides drawn in the last frame, in page units. */
+  guides: { axis: "x" | "y"; at: number }[];
   view: View;
   /** Where a layer is on screen, in CSS pixels from the canvas's top left. */
   screenRect(id: string): Rect | undefined;
@@ -97,6 +114,8 @@ export interface CanvasView {
   layerOf(id: Id): ResolvedLayer | undefined;
   /** Stores an image file with the document and puts it on the page, at a screen point or the middle of the view. */
   placeImage(file: File, at?: { clientX: number; clientY: number }): Promise<void>;
+  /** Starts typing into a text layer, where it is on the canvas. False if it is not one. */
+  editText(id: Id, opts?: { all?: boolean; fresh?: boolean }): boolean;
   /** A sentence for the person when something they asked for could not be done. */
   onError: (message: string) => void;
   viewport(): Rect;
@@ -158,6 +177,8 @@ export function createCanvas(
       return drag?.mode ?? null;
     },
     previews: [],
+    caret: null,
+    guides: [],
     get view() {
       return view;
     },
@@ -510,6 +531,51 @@ export function createCanvas(
           stroke,
         );
     }
+    // the text being typed: its selection and its caret, drawn here because the textarea that holds them is invisible
+    probe.caret = null;
+    const typing = typed();
+    if (typing && stroke) {
+      const { layer, paragraph: words, content } = typing;
+      const [from, to] = textEdit.range();
+      const z = view.zoom;
+      const m = layer.transform;
+      textEdit.place(
+        {
+          x: (layer.rect.x - view.x) * z,
+          y: (layer.rect.y - view.y) * z,
+          w: layer.rect.w * z,
+          h: layer.rect.h * z,
+        },
+        typing.run.font,
+        typing.run.size * z,
+        typing.run.lineHeight,
+      );
+      canvas.save();
+      // the layer's own box, turned as it is, in screen pixels
+      canvas.concat([
+        m[0] * z,
+        m[2] * z,
+        (m[4] - view.x) * z,
+        m[1] * z,
+        m[3] * z,
+        (m[5] - view.y) * z,
+        0,
+        0,
+        1,
+      ]);
+      if (to > from) {
+        fill.setColor(color(alpha(c.selectionStroke as Hex, 0.28)));
+        for (const r of words.getRectsForRange(from, to, ck.RectHeightStyle.Max, ck.RectWidthStyle.Tight))
+          canvas.drawRect(r.rect, fill);
+      }
+      const at = caretOf(words, content, to === from ? from : textEdit.range()[1], typing.run, layer.size.w);
+      stroke.setColor(color(c.selectionStroke));
+      stroke.setStrokeWidth(M.selectionStrokeWidth / z);
+      canvas.drawLine(at.x, at.y, at.x, at.y + at.h, stroke);
+      canvas.restore();
+      const top = toScreen(applyM(m, at));
+      probe.caret = { x: top.x, y: top.y, h: at.h * z };
+    }
     if (marquee) {
       const m = ck.LTRBRect(
         Math.min(marquee.x0, marquee.x1),
@@ -657,7 +723,7 @@ export function createCanvas(
   };
   /** A pointer that is down. Screen points are CSS pixels from the canvas's corner; page points are the document's. */
   let drag: {
-    mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw";
+    mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw" | "text";
     /** Where the pointer went down on screen (for a pan: where it last was). */
     x: number;
     y: number;
@@ -679,6 +745,8 @@ export function createCanvas(
     keep: Id[];
     /** Released without moving, on one of several selected layers: select just that one. */
     narrow: Id | null;
+    /** Selecting text: the end of the selection that stays put. */
+    anchor: number;
   } | null = null;
   let space = false;
 
@@ -789,6 +857,7 @@ export function createCanvas(
       gesture: null,
       keep: [],
       narrow: null,
+      anchor: 0,
     };
     // looking back at an earlier revision: the view moves, the document does not
     if (e.button === 1 || space || state.tool === "hand" || state.peek) {
@@ -799,6 +868,15 @@ export function createCanvas(
     }
     if (!doc || !page) return;
     following = false; // the person is working here: the view stays where they put it
+    const at = textAt(p);
+    if (at !== null) {
+      // in the text being typed: the caret goes there, and a drag selects
+      const anchor = e.shiftKey ? textEdit.range()[0] : at;
+      textEdit.setRange(anchor, at);
+      drag = { ...base, mode: "text", anchor };
+      return;
+    }
+    textEdit.stop(); // a press anywhere else ends the typing
     if (state.tool !== "move") {
       if (state.tool !== "image")
         drag = {
@@ -896,6 +974,10 @@ export function createCanvas(
     }
     if (!drag.moved && Math.hypot(s.x - drag.x, s.y - drag.y) < motion.dragThreshold) return;
     drag.moved = true;
+    if (drag.mode === "text") {
+      const q = toPage(view, s.x, s.y);
+      return textEdit.setRange(drag.anchor, textAt(q, true) ?? drag.anchor);
+    }
     drag.shift = e.shiftKey;
     if (drag.mode === "marquee") {
       marquee = { x0: drag.x, y0: drag.y, x1: s.x, y1: s.y };
@@ -966,6 +1048,100 @@ export function createCanvas(
     const id = r.refs?.$new;
     store.set({ tool: "move", ...(r.ok && id ? { selection: [id] } : {}) });
   };
+  /** A new text layer is typed into at once: its placeholder is selected, so the first key replaces it. */
+  const drawnText = (r: { ok: boolean; refs?: Record<string, Id>; message?: string }) => {
+    drawn(r);
+    const id = r.refs?.$new;
+    if (r.ok && id) api.editText(id, { all: true, fresh: true });
+  };
+  const after = (kind: CreateKind) => (kind === "text" ? drawnText : drawn);
+
+  // --- typing ---------------------------------------------------------------------------------------
+  const textEdit = createTextEdit(el.parentElement as HTMLElement, {
+    client,
+    changed: () => invalidate(),
+    said: (r) => said(r),
+    ended: () => el.focus({ preventScroll: true }),
+  });
+  let words: { key: string; paragraph: Paragraph } | null = null;
+  /** The layer being typed into, with its words laid out as the renderer lays them out. Ends the typing if the layer is gone. */
+  const typed = () => {
+    const id = textEdit.id;
+    if (!id) return null;
+    const layer = layerById.get(id);
+    const run = layer?.text;
+    if (!layer || !run) {
+      if (!doc?.nodes.has(id)) textEdit.stop();
+      return null;
+    }
+    const key = JSON.stringify([
+      run.content,
+      run.font,
+      run.size,
+      run.weight,
+      run.align,
+      run.lineHeight,
+      layer.size.w,
+    ]);
+    if (words?.key !== key) {
+      words?.paragraph.delete();
+      words = { key, paragraph: renderer.paragraph(run, layer.size.w) };
+    }
+    return { layer, run, content: run.content, paragraph: words.paragraph };
+  };
+  /** Where the caret stands before character `i`, in the layer's own box. */
+  const caretOf = (p: Paragraph, content: string, i: number, run: { align: string }, width: number) => {
+    const style = [ck.RectHeightStyle.Max, ck.RectWidthStyle.Tight] as const;
+    const before =
+      i > 0 && content[i - 1] !== "\n" ? p.getRectsForRange(i - 1, i, ...style).at(-1) : undefined;
+    if (before)
+      return {
+        x: before.rect[2] as number,
+        y: before.rect[1] as number,
+        h: (before.rect[3] as number) - (before.rect[1] as number),
+      };
+    const next =
+      i < content.length && content[i] !== "\n" ? p.getRectsForRange(i, i + 1, ...style)[0] : undefined;
+    if (next)
+      return {
+        x: next.rect[0] as number,
+        y: next.rect[1] as number,
+        h: (next.rect[3] as number) - (next.rect[1] as number),
+      };
+    // an empty line: where its text would begin
+    const line = p.getLineMetrics().findLast((l) => l.startIndex <= i);
+    const x = run.align === "center" ? width / 2 : run.align === "right" ? width : 0;
+    return line
+      ? { x, y: line.baseline - line.ascent, h: line.ascent + line.descent }
+      : { x, y: 0, h: (typed()?.run.size ?? 16) * (typed()?.run.lineHeight ?? 1.3) };
+  };
+  /** The character position under a page point, if the point is on the text being typed. `far`: wherever the point is. */
+  const textAt = (p: Point, far = false): number | null => {
+    const t = typed();
+    if (!t) return null;
+    const q = applyM(invertM(t.layer.transform), p);
+    const pad = 4 / view.zoom;
+    const inside =
+      q.x >= -pad &&
+      q.x <= Math.max(t.layer.size.w, 8 / view.zoom) + pad &&
+      q.y >= -pad &&
+      q.y <= t.layer.size.h + pad;
+    if (!inside && !far) return null;
+    return t.content ? t.paragraph.getGlyphPositionAtCoordinate(q.x, q.y).pos : 0;
+  };
+  /** A press on the text being typed must not take the focus from the textarea. */
+  const onMouseDown = (e: MouseEvent) => {
+    const s = local(e);
+    if (textEdit.id && textAt(toPage(view, s.x, s.y)) !== null) e.preventDefault();
+  };
+  const onDouble = (e: MouseEvent) => {
+    const s = local(e);
+    const id = store.get().tool === "move" ? hitAt(s)?.id : undefined;
+    if (!id || !api.editText(id)) return;
+    const at = textAt(toPage(view, s.x, s.y));
+    if (at !== null) textEdit.setRange(at, at);
+  };
+
   const cancelDrag = () => {
     drag?.gesture?.cancel();
     drag = null;
@@ -1023,6 +1199,7 @@ export function createCanvas(
       return invalidate();
     }
     invalidate();
+    if (d.mode === "text") return;
     if (d.mode === "marquee") {
       marquee = null;
       return;
@@ -1034,7 +1211,7 @@ export function createCanvas(
           .apply(`Draw ${KIND_NAMES[d.kind].toLowerCase()}`, [
             createOp(d.kind, d.parent, d.start, d.start, newName(d.kind)),
           ])
-          .then(drawn);
+          .then(after(d.kind));
       else if (d.narrow) select([d.narrow]);
       return;
     }
@@ -1043,7 +1220,7 @@ export function createCanvas(
     d.shift = e.shiftKey;
     d.dirty = true;
     applyDrag(d); // where the pointer was let go, not where the last frame saw it
-    d.gesture?.commit().then(d.mode === "draw" ? drawn : said);
+    d.gesture?.commit().then(d.mode === "draw" ? after(d.kind) : said);
   };
 
   async function placeImage(file: File, at?: { clientX: number; clientY: number }) {
@@ -1141,7 +1318,9 @@ export function createCanvas(
           .apply(`Draw ${KIND_NAMES[tool].toLowerCase()}`, [
             createOp(tool, frameAt(middle) ?? { id: page }, at, at, newName(tool)),
           ])
-          .then(drawn);
+          .then(after(tool));
+      } else if (state.selection.length === 1 && api.editText(state.selection[0] as Id, { all: true })) {
+        // Enter on a text layer types into it
       } else {
         // into the selected frame, or onto the page's first layer when nothing is selected
         const inside = childrenOf(d, state.selection[0] ?? page)[0];
@@ -1159,6 +1338,8 @@ export function createCanvas(
   el.addEventListener("pointercancel", onCancel);
   el.addEventListener("lostpointercapture", onCancel);
   el.addEventListener("pointerleave", onLeave);
+  el.addEventListener("mousedown", onMouseDown);
+  el.addEventListener("dblclick", onDouble);
   el.addEventListener("dragover", onDragOver);
   el.addEventListener("drop", onDrop);
   el.addEventListener("keydown", onKey);
@@ -1222,6 +1403,14 @@ export function createCanvas(
       invalidate();
     },
     layerOf: (id) => layerById.get(id),
+    editText(id, opts = {}) {
+      const node = doc?.nodes.get(id);
+      if (node?.kind !== "text" || store.get().peek) return false;
+      select([id]);
+      const content = (node.props as { content?: string }).content ?? "";
+      textEdit.start(id, node.name, content, opts);
+      return true;
+    },
     placeImage,
     onError: () => {},
     viewport: () => visible(view, size.w, size.h),
@@ -1245,6 +1434,10 @@ export function createCanvas(
       el.removeEventListener("pointercancel", onCancel);
       el.removeEventListener("lostpointercapture", onCancel);
       el.removeEventListener("pointerleave", onLeave);
+      el.removeEventListener("mousedown", onMouseDown);
+      el.removeEventListener("dblclick", onDouble);
+      textEdit.destroy();
+      words?.paragraph.delete();
       el.removeEventListener("dragover", onDragOver);
       el.removeEventListener("drop", onDrop);
       el.removeEventListener("keydown", onKey);
