@@ -35,7 +35,9 @@ async function models(m: typeof import("@klein/render/stage")): Promise<Map<stri
 }
 
 /** The tab's stage painter, made on first use. */
-export function stagePainter(renderer: Renderer): Promise<StagePainter> {
+export async function stagePainter(renderer: Renderer): Promise<StagePainter> {
+  // a painter whose context the browser took away (software GL's watchdog, a GPU reset) is made again
+  if (loading && (await loading).lost) loading = undefined;
   loading ??= import("@klein/render/stage").then(async (m) =>
     m.createStagePainter({
       screen: (scene, w, h) => renderer.toRgba(scene, w, h),

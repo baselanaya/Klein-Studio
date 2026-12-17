@@ -3,7 +3,8 @@ import { defineConfig } from "@playwright/test";
 // Real Chrome, not the bundled Chromium: it is what people run, and it is on CI's image already.
 // CI has no GPU, so there Chrome's software WebGL (SwiftShader) draws the canvas; locally the GPU does.
 const gpu = process.env.CI
-  ? ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]
+  ? // the GPU watchdog takes the context away while SwiftShader compiles three's shaders the first time
+    ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-gpu-watchdog"]
   : ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"];
 
 export default defineConfig({

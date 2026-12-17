@@ -25,6 +25,8 @@ export interface StagePainter {
   /** RGBA, rows top first, of what `render` just drew. Call it straight after `render`. */
   pixels(): Uint8Array;
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
+  /** True once the browser has taken the WebGL context away (a GPU reset, a watchdog): make a new painter. */
+  readonly lost: boolean;
   dispose(): void;
 }
 
@@ -54,6 +56,10 @@ export function createStagePainter(opts: {
   models?: ReadonlyMap<string, DeviceAsset>;
 }): StagePainter {
   const canvas = opts.canvas ?? document.createElement("canvas");
+  let lost = false;
+  canvas.addEventListener("webglcontextlost", () => {
+    lost = true;
+  });
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -266,6 +272,9 @@ export function createStagePainter(opts: {
   return {
     canvas,
     render,
+    get lost() {
+      return lost;
+    },
     pixels() {
       const gl = renderer.getContext();
       const { w, h } = size;

@@ -455,11 +455,18 @@ export function createCanvas(
     if (!doc || !page || !surface) return null;
     const stage = stageAt(doc, page, time, env);
     if (!stage) return null;
+    if (painter?.lost) {
+      painter = null;
+      painterLoading = false;
+      stageDrawn = null;
+    }
     if (!painter) {
       if (!painterLoading) {
         painterLoading = true;
         stagePainter(renderer).then((p) => {
           painter = p;
+          // drawn again, with a new painter, if the browser takes the context away
+          p.canvas.addEventListener("webglcontextlost", () => invalidate());
           invalidate();
         });
       }

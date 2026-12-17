@@ -39,7 +39,10 @@ test("editing the button's colour on the page changes the phone's screen, with n
   const agent = await klein.agent("claude-code");
   const ids = await stageScene(agent);
   await showStage(page, agent);
-  await expect.poll(async () => near(await sceneMiddle(page), [0x2b, 0x50, 0xe0])).toBe(true);
+  // software GL compiles three's shaders slowly the first time
+  await expect
+    .poll(async () => near(await sceneMiddle(page), [0x2b, 0x50, 0xe0]), { timeout: 30_000 })
+    .toBe(true);
   const before = await page.evaluate(() => window.__klein.stage.renders);
   await agent.apply(doc, "Button goes rose", [
     { op: "set", id: ids.$button, props: { fills: solid("#E0306A") } },
@@ -51,6 +54,7 @@ test("editing the button's colour on the page changes the phone's screen, with n
 test("with the camera selected and Record on, two drags at two times are a two-shot camera move", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   const agent = await klein.agent("claude-code");
   const ids = await stageScene(agent);
   await showStage(page, agent);
