@@ -57,6 +57,7 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   text: [],
 };
 
+export const KINDS = Object.keys(PROPS) as [Kind, ...Kind[]];
 export const isId = (s: string): s is Id => /^[a-z][a-z0-9_]{0,31}$/.test(s);
 export const isTempRef = (s: string): s is TempRef => /^\$[A-Za-z][A-Za-z0-9_]*$/.test(s);
 

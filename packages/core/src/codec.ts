@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { childrenOf } from "./index-derived.ts";
 import { isOrder, orderBetween } from "./order.ts";
-import { CHILD_KINDS, isId, PROPS, pathOf, validateProps } from "./schema.ts";
-import type { Doc, Id, Kind, Node, Problem, ProblemCode } from "./types.ts";
+import { CHILD_KINDS, isId, KINDS, pathOf, validateProps } from "./schema.ts";
+import type { Doc, Id, Node, Problem, ProblemCode } from "./types.ts";
 
 export const FORMAT_VERSION = 1;
 
@@ -14,7 +14,7 @@ const isRecord = (v: unknown): v is Raw => typeof v === "object" && v !== null &
 
 const NodeShape = z.strictObject({
   id: z.string().refine(isId, "expected an id: a lowercase letter, then up to 31 of a-z, 0-9 and _"),
-  kind: z.enum(Object.keys(PROPS) as [Kind, ...Kind[]]),
+  kind: z.enum(KINDS),
   name: z.string(),
   parent: z.string().nullable(),
   order: z.string().refine(isOrder, "not a valid order key"),

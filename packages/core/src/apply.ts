@@ -1,0 +1,300 @@
+import { z } from "zod";
+import { childrenOf } from "./index-derived.ts";
+import { orderBetween } from "./order.ts";
+import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
+import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
+
+/** Where a node goes. `after: null` is first, `before: null` or neither is last; `after` wins if both are given. */
+export type Place = { parent: Id | TempRef; after?: Id | TempRef | null; before?: Id | TempRef | null };
+export type Op =
+  | { op: "create"; ref?: TempRef; kind: Kind; name?: string; at: Place; props?: Record<string, unknown> }
+  | { op: "set"; id: Id | TempRef; props: Record<string, unknown> } // a null value resets to the default
+  | { op: "move"; id: Id | TempRef; at: Place }
+  | { op: "delete"; id: Id | TempRef };
+
+/** An op with refs replaced by ids and placements by order keys. In `set`, a null value means "absent". */
+export type ResolvedOp =
+  | {
+      op: "create";
+      id: Id;
+      kind: Kind;
+      name: string;
+      parent: Id;
+      order: string;
+      props: Record<string, unknown>;
+    }
+  | { op: "set"; id: Id; prop: string; value: unknown }
+  | { op: "move"; id: Id; parent: Id; order: string }
+  | { op: "delete"; id: Id };
+
+/** In a `set` change, null stands for "absent" (the default). */
+export type Change =
+  | { id: Id; change: "created" | "deleted" | "moved" }
+  | { id: Id; change: "set"; prop: string; before: unknown; after: unknown };
+
+const at = z.strictObject({
+  parent: z.string(),
+  after: z.string().nullish(),
+  before: z.string().nullish(),
+});
+const props = z.record(z.string(), z.unknown());
+const OpShape = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("create"),
+    ref: z.string().optional(),
+    kind: z.enum(KINDS),
+    name: z.string().optional(),
+    at,
+    props: props.optional(),
+  }),
+  z.strictObject({ op: z.literal("set"), id: z.string(), props }),
+  z.strictObject({ op: z.literal("move"), id: z.string(), at }),
+  z.strictObject({ op: z.literal("delete"), id: z.string() }),
+]);
+
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (k) =>
+        Object.hasOwn(b, k) &&
+        deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+    )
+  );
+}
+
+type Nodes = Map<Id, Node>;
+
+// shortcut: builds a child index of the whole table on each call; keep one for the working table when
+// batches on large documents get slow.
+export const kids = (nodes: ReadonlyMap<Id, Node>, parent: Id): readonly Node[] =>
+  childrenOf({ version: 0, root: parent, nodes }, parent);
+
+/** True if `a` is `b` or an ancestor of `b`. */
+const contains = (nodes: Nodes, a: Id, b: Id): boolean => {
+  for (let n = nodes.get(b); n; n = n.parent === null ? undefined : nodes.get(n.parent))
+    if (n.id === a) return true;
+  return false;
+};
+
+/** Why a node may not be deleted, if it may not. */
+export function protectedReason(nodes: ReadonlyMap<Id, Node>, node: Node): string | undefined {
+  if (node.parent === null) return "the document node cannot be deleted";
+  if (node.kind !== "page") return;
+  for (const other of nodes.values()) if (other.kind === "page" && other !== node) return;
+  return "a document keeps at least one page";
+}
+
+export type Step = { inverse: ResolvedOp[]; changes: Change[] };
+
+/**
+ * Applies one resolved op to a mutable node table, following the convergence rules of architecture §4.2:
+ * an op that has nothing to act on, would make a cycle, or changes nothing is a no-op and returns null.
+ * It does not re-check kinds or property values; resolved ops come from validated ops.
+ */
+export function step(nodes: Nodes, op: ResolvedOp): Step | null {
+  const { id } = op;
+  if (op.op === "create") {
+    if (nodes.has(id) || !nodes.has(op.parent)) return null;
+    const { op: _, ...node } = op;
+    nodes.set(id, node);
+    return { inverse: [{ op: "delete", id }], changes: [{ id, change: "created" }] };
+  }
+  const node = nodes.get(id);
+  if (!node) return null;
+  if (op.op === "set") {
+    const before = Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : null;
+    if (deepEqual(before, op.value)) return null;
+    const entries = Object.entries(node.props).filter(([k]) => k !== op.prop);
+    if (op.value !== null) entries.push([op.prop, op.value]);
+    nodes.set(id, { ...node, props: Object.fromEntries(entries) });
+    return {
+      inverse: [{ op: "set", id, prop: op.prop, value: before }],
+      changes: [{ id, change: "set", prop: op.prop, before, after: op.value }],
+    };
+  }
+  if (node.parent === null) return null; // the root is never moved or deleted
+  if (op.op === "move") {
+    if (!nodes.has(op.parent) || contains(nodes, id, op.parent)) return null;
+    if (node.parent === op.parent && node.order === op.order) return null;
+    nodes.set(id, { ...node, parent: op.parent, order: op.order });
+    return {
+      inverse: [{ op: "move", id, parent: node.parent, order: node.order }],
+      changes: [{ id, change: "moved" }],
+    };
+  }
+  const before: Doc = { version: 0, root: id, nodes }; // indexed on first use, before anything is removed
+  const removed: Node[] = [];
+  const stack = [node];
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    removed.push(n);
+    for (const child of childrenOf(before, n.id).toReversed()) stack.push(child);
+  }
+  for (const n of removed) nodes.delete(n.id);
+  return {
+    inverse: removed.map((n) => ({ ...n, op: "create", parent: n.parent as Id, props: { ...n.props } })),
+    changes: removed.map((n) => ({ id: n.id, change: "deleted" })),
+  };
+}
+
+/** Replays resolved ops on a document. Used for redo, undo and (later) relayed changes. */
+export function applyResolved(doc: Doc, ops: readonly ResolvedOp[]): Doc {
+  const nodes = new Map(doc.nodes);
+  let touched = false;
+  for (const op of ops) if (step(nodes, op)) touched = true;
+  return touched ? { ...doc, nodes } : doc;
+}
+
+/**
+ * Validates and applies a batch. All ops are checked, so every problem is reported; if there is any, nothing is
+ * applied. `mint` must return a new id on each call.
+ */
+export function applyBatch(
+  doc: Doc,
+  ops: readonly Op[],
+  mint: () => Id,
+):
+  | {
+      ok: true;
+      doc: Doc;
+      refs: Record<TempRef, Id>;
+      changes: Change[];
+      forward: ResolvedOp[];
+      inverse: ResolvedOp[];
+    }
+  | { ok: false; problems: Problem[] } {
+  const nodes = new Map(doc.nodes);
+  const refs = new Map<string, Id>();
+  const failedRefs = new Set<string>();
+  const problems: Problem[] = [];
+  const forward: ResolvedOp[] = [];
+  const steps: Step[] = [];
+
+  for (const [opIndex, op] of ops.entries()) {
+    const start = problems.length;
+    const bad = (code: ProblemCode, path: string, message: string) =>
+      problems.push({ opIndex, code, path, message });
+    const shape = OpShape.safeParse(op);
+    if (!shape.success) {
+      for (const issue of shape.error.issues) bad("bad-value", pathOf(issue.path) || "op", issue.message);
+      continue;
+    }
+
+    /** The node a name stands for. Reports a problem if there is none, unless the op that would have made it failed. */
+    let dependsOnFailure = false;
+    const resolve = (name: string, path: string): Node | undefined => {
+      if (failedRefs.has(name)) {
+        dependsOnFailure = true;
+        return;
+      }
+      const id = name.startsWith("$") ? refs.get(name) : (name as Id);
+      const node = id === undefined ? undefined : nodes.get(id);
+      if (!node)
+        bad(
+          "unknown-node",
+          path,
+          name.startsWith("$")
+            ? `no earlier op in this batch creates ${name}`
+            : `node "${name}" does not exist`,
+        );
+      return node;
+    };
+    const place = (parent: Node, to: Place): string | undefined => {
+      const siblings = kids(nodes, parent.id);
+      if (to.after === null) return orderBetween(null, siblings[0]?.order ?? null);
+      const side = to.after !== undefined ? "after" : "before";
+      const name = to[side];
+      if (name == null) return orderBetween(siblings.at(-1)?.order ?? null, null);
+      const sibling = resolve(name, `at.${side}`);
+      if (!sibling) return;
+      if (sibling.parent !== parent.id) {
+        bad("bad-value", `at.${side}`, `"${name}" is not a child of "${to.parent}"`);
+        return;
+      }
+      // siblings with equal order keys cannot be split, so step over the whole tie
+      return side === "after"
+        ? orderBetween(sibling.order, siblings.find((n) => n.order > sibling.order)?.order ?? null)
+        : orderBetween(siblings.findLast((n) => n.order < sibling.order)?.order ?? null, sibling.order);
+    };
+    const checkProps = (kind: Kind, values: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(values)) {
+        if (value === null && Object.hasOwn(PROPS[kind].shape, key)) continue; // reset to default
+        const r = validateProps(kind, Object.fromEntries([[key, value]]));
+        if (!r.ok) for (const issue of r.issues) bad(issue.code, `props.${issue.path}`, issue.message);
+      }
+    };
+    const failed = () => problems.length > start || dependsOnFailure;
+    const run = (resolved: ResolvedOp) => {
+      const done = step(nodes, resolved);
+      if (!done) return;
+      forward.push(resolved);
+      steps.push(done);
+    };
+
+    if (op.op === "create") {
+      if (op.ref !== undefined) {
+        if (!isTempRef(op.ref)) bad("bad-value", "ref", 'a ref is "$", a letter, then letters, digits or _');
+        else if (refs.has(op.ref) || failedRefs.has(op.ref))
+          bad("duplicate-ref", "ref", `${op.ref} is already used in this batch`);
+      }
+      const parent = resolve(op.at.parent, "at.parent");
+      if (parent && !CHILD_KINDS[parent.kind].includes(op.kind))
+        bad("bad-parent", "at.parent", `a ${op.kind} cannot be inside a ${parent.kind}`);
+      checkProps(op.kind, op.props ?? {});
+      const order = parent && !failed() ? place(parent, op.at) : undefined;
+      if (!parent || order === undefined || failed()) {
+        if (op.ref !== undefined) failedRefs.add(op.ref);
+        continue;
+      }
+      let id = mint();
+      while (nodes.has(id)) id = mint();
+      if (op.ref !== undefined) refs.set(op.ref, id);
+      const set = Object.entries(op.props ?? {}).filter(([, value]) => value !== null);
+      run({
+        op: "create",
+        id,
+        kind: op.kind,
+        name: op.name ?? op.kind,
+        parent: parent.id,
+        order,
+        props: Object.fromEntries(set),
+      });
+    } else if (op.op === "set") {
+      const node = resolve(op.id, "id");
+      if (node) checkProps(node.kind, op.props);
+      if (!node || failed()) continue;
+      for (const [prop, value] of Object.entries(op.props)) run({ op: "set", id: node.id, prop, value });
+    } else if (op.op === "move") {
+      const node = resolve(op.id, "id");
+      const parent = resolve(op.at.parent, "at.parent");
+      if (!node || !parent) continue;
+      if (node.parent === null) bad("protected", "id", "the document node cannot be moved");
+      else if (!CHILD_KINDS[parent.kind].includes(node.kind))
+        bad("bad-parent", "at.parent", `a ${node.kind} cannot be inside a ${parent.kind}`);
+      else if (contains(nodes, node.id, parent.id))
+        bad("cycle", "at.parent", `"${op.at.parent}" is "${op.id}" or inside it`);
+      const order = failed() ? undefined : place(parent, op.at);
+      if (order !== undefined && !failed()) run({ op: "move", id: node.id, parent: parent.id, order });
+    } else {
+      const node = resolve(op.id, "id");
+      if (!node) continue;
+      const why = protectedReason(nodes, node);
+      if (why) bad("protected", "id", why);
+      else run({ op: "delete", id: node.id });
+    }
+  }
+
+  if (problems.length) return { ok: false, problems };
+  return {
+    ok: true,
+    doc: forward.length ? { ...doc, nodes } : doc,
+    refs: Object.fromEntries(refs),
+    changes: steps.flatMap((s) => s.changes),
+    forward,
+    inverse: steps.toReversed().flatMap((s) => s.inverse),
+  };
+}
