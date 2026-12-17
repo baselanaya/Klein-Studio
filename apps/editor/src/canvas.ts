@@ -94,6 +94,8 @@ export type Probe = {
   drag: string | null;
   /** Milliseconds each preview of a drag took: the dry run, the evaluate and the recording. */
   previews: number[];
+  /** False from when the view moves until it has stood still long enough for its pixels to be kept. */
+  settled: boolean;
   /** The text caret as drawn in the last frame, in CSS pixels from the canvas's top left; null when no text is edited. */
   caret: { x: number; y: number; h: number } | null;
   /** The snap guides drawn in the last frame, in page units. */
@@ -182,6 +184,7 @@ export function createCanvas(
       return drag?.mode ?? null;
     },
     previews: [],
+    settled: true,
     caret: null,
     guides: [],
     distances: [],
@@ -327,20 +330,24 @@ export function createCanvas(
     canvas.scale(dpr * view.zoom, dpr * view.zoom);
     canvas.translate(-view.x, -view.y);
     const seen = visible(view, size.w, size.h);
-    const zooming = performance.now() < zoomingUntil;
+    const inMotion = performance.now() < movingUntil;
     let drawn = 0;
     const shown: Top[] = [];
     for (const id of order) {
       const top = tops.get(id);
       if (!top || !intersects(top.bounds, seen)) continue;
-      // mid-zoom every glyph and curve would be rasterised again at each new scale; stretched pixels cost nothing
-      if (zooming && top.image) {
-        const { pixels } = top.image;
+      // While the view moves, the pixels kept when it last stood still are drawn in place of the picture.
+      // Mid-zoom every glyph and curve would be rasterised again at each new scale. Mid-pan the scale is the
+      // same, but with the whole of a big page in view replaying every layer takes most of a frame (5,000
+      // layers: about 9 ms to replay and up to 7 to flush), and a pan through that view dropped frames.
+      if (inMotion && top.image) {
+        const { pixels, scale } = top.image;
+        const same = scale === view.zoom * dpr;
         canvas.drawImageRectOptions(
           pixels,
           ck.XYWHRect(0, 0, pixels.width(), pixels.height()),
-          ck.XYWHRect(top.bounds.x, top.bounds.y, top.bounds.w, top.bounds.h),
-          ck.FilterMode.Linear,
+          ck.XYWHRect(top.bounds.x, top.bounds.y, pixels.width() / scale, pixels.height() / scale),
+          same ? ck.FilterMode.Nearest : ck.FilterMode.Linear, // at their own scale the pixels are not resampled
           ck.MipmapMode.None,
           null,
         );
@@ -653,8 +660,8 @@ export function createCanvas(
     });
   }
   const setView = (next: View) => {
-    if (next.zoom !== view.zoom) {
-      zoomingUntil = performance.now() + SETTLE_MS;
+    if (next.zoom !== view.zoom || next.x !== view.x || next.y !== view.y) {
+      movingUntil = performance.now() + SETTLE_MS;
       settleSoon();
     }
     view = next;
@@ -666,7 +673,7 @@ export function createCanvas(
   // --- zooming -----------------------------------------------------------------------------------------
   const SETTLE_MS = 120;
   const MAX_IMAGE_SIDE = 2048;
-  let zoomingUntil = 0;
+  let movingUntil = 0;
   let settleTimer = 0;
   const dropImage = (top: Top) => {
     top.image?.pixels.delete();
@@ -702,9 +709,11 @@ export function createCanvas(
       top.image = { pixels: off.makeImageSnapshot(), scale };
       off.delete();
     }
+    probe.settled = true;
     invalidate();
   }
   const settleSoon = () => {
+    probe.settled = false;
     clearTimeout(settleTimer);
     settleTimer = window.setTimeout(settle, SETTLE_MS + 10);
   };
@@ -760,9 +769,14 @@ export function createCanvas(
     following = false;
     const p = local(e);
     // a pinch arrives as a wheel with ctrlKey; its small deltas want a steeper curve than a mouse wheel's
-    if (e.ctrlKey || e.metaKey)
-      setView(zoomAt(view, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.01)), p.x, p.y));
-    else setView(pan(view, -e.deltaX, -e.deltaY));
+    const next =
+      e.ctrlKey || e.metaKey
+        ? zoomAt(view, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.01)), p.x, p.y)
+        : pan(view, -e.deltaX, -e.deltaY);
+    // a wheel that changes nothing (a pinch held against the zoom limit) paints nothing: each of those frames
+    // would replay the whole page for the same picture
+    if (next.zoom === view.zoom && next.x === view.x && next.y === view.y) return;
+    setView(next);
   };
   /** A pointer that is down. Screen points are CSS pixels from the canvas's corner; page points are the document's. */
   let drag: {
@@ -885,6 +899,14 @@ export function createCanvas(
     return layer ? { id: layer.source, transform: layer.transform } : undefined;
   };
   const whole = (p: Point): Point => ({ x: Math.round(p.x), y: Math.round(p.y) });
+  /**
+   * The handle or turn zone of the selection under a screen point. The turn zone reaches outside the selection,
+   * where at a low zoom the name of the next frame is: a name under the pointer is what is meant, not the turn.
+   */
+  const grabAt = (quad: Quad, s: Point) => {
+    const grab = pickHandle(quad, toPage(view, s.x, s.y), view.zoom);
+    return grab?.rotate && hitAt(s)?.label ? undefined : grab;
+  };
 
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
@@ -943,7 +965,7 @@ export function createCanvas(
     }
     const chosen = itemsOf(state.selection, true);
     const quad = selectionQuad(chosen);
-    const grab = quad && pickHandle(quad, p, view.zoom);
+    const grab = quad && grabAt(quad, s);
     const sized = chosen.filter((i) => i.kind !== "group"); // a group has no size of its own to set
     if (grab && (grab.rotate || sized.length)) {
       drag = {
@@ -997,7 +1019,7 @@ export function createCanvas(
     else if (tool !== "move") cursor = "crosshair";
     else {
       const quad = selectionQuad(itemsOf(selection, true));
-      const grab = quad && pickHandle(quad, toPage(view, s.x, s.y), view.zoom);
+      const grab = quad && grabAt(quad, s);
       // shortcut: the resize cursors are not turned with a turned layer; draw our own when that confuses
       if (grab) cursor = grab.rotate ? "grab" : CURSORS[grab.handle];
       else over = hitAt(s)?.id ?? null;

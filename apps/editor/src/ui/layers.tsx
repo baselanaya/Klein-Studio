@@ -32,6 +32,8 @@ const ICONS: Partial<Record<Kind, LucideIcon>> = {
 };
 
 /** The pages, and the layers of the page shown, as an ARIA tree with one tab stop. */
+/** How near, in pixels, a dragged row must come to the list's top or bottom edge for the list to scroll. */
+const EDGE = 28;
 export function Layers(props: {
   client: DocClient;
   store: Store;
@@ -73,6 +75,8 @@ export function Layers(props: {
   const [drop, setDrop] = useState<(Drop & { y: number; level: number }) | null>(null);
   const [landed, setLanded] = useState<readonly Id[]>([]);
   const pull = useRef<{ ids: Id[]; x: number; y: number; moved: boolean } | null>(null);
+  /** While a dragged row is near the top or bottom edge: how fast the list scrolls, and the frame that does it. */
+  const edge = useRef({ speed: 0, frame: 0 });
   const dropRef = useRef(drop);
   dropRef.current = drop;
   const nameOf = (id: Id | null | undefined) => (id && doc?.nodes.get(id)?.name) || "layer";
@@ -189,9 +193,22 @@ export function Layers(props: {
             // taken on the press would take the click and the double click away from the row too
             if (!p.moved) e.currentTarget.setPointerCapture(e.pointerId);
             p.moved = true;
-            // shortcut: the list does not scroll while a row is dragged; scroll near the edges when lists get long
             const els = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-id]")];
             const box = e.currentTarget.getBoundingClientRect();
+            // near the top or the bottom edge the list scrolls, faster the nearer; it goes on while the pointer rests there
+            // shortcut: the drop line is found again only when the pointer next moves, not on every scrolled frame
+            const [above, below] = [box.top + EDGE - e.clientY, e.clientY - (box.bottom - EDGE)];
+            edge.current.speed = above > 0 ? -above / 3 : below > 0 ? below / 3 : 0;
+            if (edge.current.speed && !edge.current.frame) {
+              const el = e.currentTarget;
+              const step = () => {
+                edge.current.frame = 0;
+                if (!pull.current?.moved || !edge.current.speed) return;
+                el.scrollTop += edge.current.speed;
+                edge.current.frame = requestAnimationFrame(step);
+              };
+              edge.current.frame = requestAnimationFrame(step);
+            }
             const over = Math.max(
               0,
               els.findLastIndex((el) => el.getBoundingClientRect().top <= e.clientY),

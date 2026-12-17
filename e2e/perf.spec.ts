@@ -17,6 +17,9 @@ test("pan and zoom on 5,000 nodes", async ({ page }) => {
   await page.goto(await agent.open("grid-5000.klein"));
   await page.waitForFunction(ready, undefined, { timeout: 30_000 });
   const load = Date.now() - started;
+  // A person cannot begin to pan in the tenth of a second after the page appears; a script can, and then it
+  // measures the editor before it has kept the pixels it pans with. Begin where a person begins.
+  await page.waitForFunction(() => window.__klein.settled);
 
   /** Drives the canvas with one wheel event per frame, as a trackpad does, and times every frame. */
   const drive = (kind: "pan" | "zoom" | "zoomed-in pan") =>
@@ -69,6 +72,8 @@ test("pan and zoom on 5,000 nodes", async ({ page }) => {
       frame_ms: frame,
       fps_median: Math.round(1000 / frame.median),
       over_20ms: r.frames.filter((f) => f > 20).length,
+      // which frames were late, and how late: a cluster at the start is warming up, a scatter is load
+      late: r.frames.flatMap((f, i) => (f > 20 ? `${i}:${Math.round(f)}` : [])).join(" "),
       paint_ms: stats(r.paints),
       pictures_drawn: { min: Math.min(...r.drawn), max: Math.max(...r.drawn), of: probe.pictures },
     };
@@ -108,6 +113,9 @@ test("pan and zoom on 5,000 nodes", async ({ page }) => {
 // more often than the screen refreshes; each frame previews the drag (a dry run of its ops, an evaluate, one picture recorded again)
 // and paints. A frame over 18.2 ms is a frame below 55 fps.
 test("dragging on 5,000 nodes", async ({ page }) => {
+  // CI draws in software and holds no number to a budget, but the drag still has to reach 240 previewed frames
+  // there: 40 to 53 s on the runs that passed, over the usual 60 s on two that did not. Time is not what CI checks.
+  if (process.env.CI) test.setTimeout(180_000);
   const agent = await klein.agent();
   await page.goto(await agent.open("grid-5000.klein"));
   await page.waitForFunction(ready, undefined, { timeout: 30_000 });

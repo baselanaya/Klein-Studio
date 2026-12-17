@@ -100,6 +100,7 @@ export type Probe = {
   handles: { handle: string; x: number; y: number }[];
   drag: string | null;
   previews: number[];
+  settled: boolean;
   caret: { x: number; y: number; h: number } | null;
   guides: { axis: "x" | "y"; at: number }[];
   distances: number[];

@@ -278,3 +278,69 @@ test("the command palette runs what the keyboard and the panels do", async ({ pa
   await expect(palette).toBeHidden();
   expect(await labels()).toEqual(["Three boxes", "Align left"]);
 });
+
+test("a frame's name can be pressed where it lies in the turn zone of the selected frame beside it", async ({
+  page,
+}) => {
+  const frame = (name: string, x: number) => ({
+    op: "create",
+    kind: "frame",
+    name,
+    at: { parent: "p1" },
+    props: { x, y: 0, w: 300, h: 300, fills: [{ kind: "solid", color: "#FFFFFF" }] },
+  });
+  await agent.apply(doc, "Two frames", [frame("Alpha", 0), frame("Bravo", 320)]);
+  await expect(page.getByRole("treeitem", { name: "Bravo" })).toBeVisible();
+  // four screen pixels apart, as two frames are when the page is zoomed far out
+  const zoom = (await at(page, "Alpha")).zoom;
+  const bravo = nodes().find((n) => n.name === "Bravo")?.id;
+  await agent.apply(doc, "Closer", [{ op: "set", id: bravo, props: { x: 300 + 4 / zoom } }]);
+  const corner = async (name: string) => {
+    const id = await page.getByRole("treeitem", { name }).getAttribute("data-id");
+    const box = await page.locator("canvas").boundingBox();
+    const r = await page.evaluate((id) => window.__klein.screenRect(id as string), id);
+    if (!box || !r) throw new Error(`${name} is not on the canvas`);
+    return { x: box.x + r.x + 8, y: box.y + r.y - 10 }; // on its name, above its top left corner
+  };
+  await expect
+    .poll(async () => (await corner("Bravo")).x - (await corner("Alpha")).x)
+    .toBeCloseTo((300 + 4 / zoom) * (await at(page, "Alpha")).zoom, 0);
+  const a = await corner("Alpha");
+  await page.mouse.click(a.x, a.y);
+  await expect(page.getByRole("treeitem", { name: "Alpha" })).toHaveAttribute("aria-selected", "true");
+  await page.waitForFunction(() => window.__klein.handles.length > 0);
+
+  const b = await corner("Bravo"); // 12 px from Alpha's top right corner: inside its turn zone
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.down();
+  expect(await page.evaluate(() => window.__klein.drag)).toBe("move");
+  await page.mouse.up();
+  await expect(page.getByRole("treeitem", { name: "Bravo" })).toHaveAttribute("aria-selected", "true");
+  expect(await labels()).toEqual(["Two frames", "Closer"]); // nothing was turned
+});
+
+test("dragging a layer row to the edge of a long list scrolls the list", async ({ page }) => {
+  await agent.apply(
+    doc,
+    "Forty rows",
+    Array.from({ length: 40 }, (_, i) => rect(`Row ${String(i + 1).padStart(2, "0")}`, 0, i * 30, 100, 20)),
+  );
+  const tree = page.getByRole("tree", { name: "Layers" });
+  await expect(tree.getByRole("treeitem")).toHaveCount(40);
+  const box = await tree.boundingBox();
+  const first = await tree.getByRole("treeitem").first().boundingBox();
+  if (!box || !first) throw new Error("no tree");
+  expect(await tree.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await page.mouse.move(first.x + 40, first.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 40, first.y + 60, { steps: 4 });
+  await page.mouse.move(first.x + 40, box.y + box.height - 6, { steps: 6 });
+  // held still at the bottom edge, the list keeps coming
+  await expect.poll(() => tree.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  await page.mouse.move(first.x + 40, box.y + box.height - 60, { steps: 3 });
+  const held = await tree.evaluate((el) => el.scrollTop);
+  await page.waitForTimeout(150);
+  expect(await tree.evaluate((el) => el.scrollTop)).toBe(held); // away from the edge it stops
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+});
