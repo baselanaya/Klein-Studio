@@ -60,9 +60,23 @@ From [`scripts/demo-m6.ts`](scripts/demo-m6.ts) ([recording](docs/demo/m6-motion
 [dragging a block](docs/demo/m6-3-block-drag.png), [a block's properties](docs/demo/m6-4-block-properties.png),
 [recording a pose](docs/demo/m6-5-record.png), [an agent's stagger](docs/demo/m6-6-agent-stagger.png)).
 
-Status: milestones M0 to M6 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
-daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion). The 3D stage comes
-next (M7).
+Since M7 a scene can hold a 3D stage: a phone, tablet or laptop drawn by Klein whose screen is a frame from
+the pages, live, and a camera that moves with blocks like anything else. Change a button on the page and the
+phone shows it at once. Select the camera and drag on the scene to turn it; with Record on each drag is a shot.
+An agent asks `klein_suggest_camera` for framing, and `klein_render_image` paints a stage even with the editor
+closed: the daemon starts a headless Chrome for it. Bought device models can replace Klein's own
+([docs/devices.md](docs/devices.md)).
+
+![The second shot of a two-shot camera move, painted by the daemon with the editor closed](docs/demo/m7-7-still-second-shot.png)
+
+From [`scripts/demo-m7.ts`](scripts/demo-m7.ts) ([recording](docs/demo/m7-stage.webm),
+[the page](docs/demo/m7-1-page.png), [the stage](docs/demo/m7-2-stage.png),
+[recoloured live](docs/demo/m7-3-recoloured.png), [the camera](docs/demo/m7-4-camera.png),
+[after the move](docs/demo/m7-5-second-shot.png), [first shot, headless](docs/demo/m7-6-still-first-shot.png)).
+
+Status: milestones M0 to M7 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
+daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion, the 3D stage). Video
+export comes next (M8).
 Nothing is published to npm yet.
 
 ## Try it

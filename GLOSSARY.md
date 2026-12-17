@@ -24,6 +24,8 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Stagger** | The same entrance on several layers, each starting a little after the one before. | |
 | **Stage** | The 3D space of a scene, holding devices and one camera. | Scene |
 | **Device** | A 3D object on a stage that shows a frame on its screen. | Mockup |
+| **Camera** | The one point of view of a stage: where it is, what it looks at, how wide it sees. Moves with blocks like any property. | Viewport |
+| **Render tab** | The daemon's own headless browser tab that paints 3D stills when no visible tab of the person's can. Never counted as the person's. | Editor tab |
 | **Op** | One primitive edit: create, set, move or delete. | |
 | **Transaction** | An ordered batch of ops by one actor, applied wholly or not at all, undone as one step. | Batch (informal synonym) |
 | **Actor** | Who made a transaction: a person or an agent. | |

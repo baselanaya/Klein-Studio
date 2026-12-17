@@ -428,6 +428,14 @@ separate overlay, so an agent's still and an exported frame are the same picture
   renderer is still labelled experimental [R-T17]. Device bodies are procedural geometry. A device screen is the 2D
   painter's output for that frame, uploaded as a texture when the frame's resolved layers change. Depth of field and
   bloom come from the `postprocessing` package. Loaded lazily on first use.
+
+As built (M7): three.js 0.187.0, pinned, in `packages/render/src/stage/` and fetched by the editor only when a
+stage is first shown (its own 686 kB chunk, 173 kB gzipped). Depth of field and glow are three's own
+`BokehPass` and `UnrealBloomPass`, not `postprocessing`: they ship with three, so no second dependency. Tone
+mapping is Neutral on the plain path; with effects on, nothing up to white is changed (a screen and the
+background come out as designed) and a soft shoulder above white feeds the glow. A device's screen is memoised
+per document and frame, so time moving without the frame changing uploads nothing. Bought models load from a
+manifest ([devices.md](devices.md)); without one every device is procedural.
 - **Rejected:** Canvas 2D (text and rasterisation differ per OS, no Node parity); PixiJS (sprite-oriented, weaker
   text and vector quality, WebGPU "still maturing"); DOM/SVG rendering (Penpot is leaving it [R-P3]); one WebGPU
   renderer for everything (not available everywhere yet).
@@ -506,6 +514,17 @@ for frame in 0..N:  scene = evaluate(doc, sceneId, frame / fps, env)
   stills render in headless Chrome driven by the daemon (`puppeteer-core` against
   the installed browser), loading the same bundle in render mode. If no Chromium-class browser is installed these
   two capabilities fail with an instruction; everything else works. 2D stills never need a browser.
+
+  As built (M7), for 3D stills: no puppeteer. The daemon asks a visible tab of the document first (10 s); else it
+  starts Chrome itself (`KLEIN_CHROME`, else Chrome or Chromium on PATH) with `--headless=new
+  --remote-debugging-pipe`: no port is opened, and when the daemon dies the pipe closes and Chrome exits. Each
+  browser has a private temporary profile, removed when it stops; it stops after two idle minutes and with the
+  daemon. It signs in like any tab, with a one-time code, and loads `/?doc=…&render=1`. The daemon sends
+  `{type: "render", id, target, t, maxSide}` over the tab's socket; the tab paints with the same painter as the
+  canvas and POSTs the PNG to `/rendered/<id>` (session cookie, Host and Origin checked; PNG only; at most the
+  image limit; the id is random and good once). Render tabs are never `attached` and never asked to approve.
+  On the GPU it uses ANGLE on desktop GL (on Vulkan the headless context was lost after one frame);
+  `KLEIN_CHROME_GPU=0` uses software GL, as CI does. Sizes follow `MAX_STILL_SIDE`.
 - **Stills:** PNG through the 2D painter. **Code:** `codegen` walks the document (not the resolved scene) so that
   auto-layout becomes flex classes and variables become CSS variables.
 - Exports are jobs with progress and cancellation.

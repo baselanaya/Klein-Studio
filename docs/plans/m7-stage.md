@@ -73,8 +73,8 @@ export function resolveStage(source: Doc, sampled: Doc, scene: Id, env: Env): Re
 export function suggestCamera(stage: ResolvedStage, target: Id | null, view: View, fill: number): { position: Vec3; lookAt: Vec3; fov: number };
 ```
 
-- [ ] Tests (red first): a scene with a stage evaluates to a `ResolvedStage` with the camera's sampled values at `t` (a block on `position` moves it); a device's `screen` is the frame's `ResolvedScene` and is the same object at two times when the frame is on a page; a deleted or non-frame `screen` gives `screen: null`; `screen: "$card"` resolves in one batch and naming a rect is `bad-value`; stage kinds draw no 2D layer; phone 15 cm tall whatever the aspect, a laptop's screen 30 cm wide; `suggestCamera` "front" puts the device's centre on the axis at a distance where its height is `fill` of the frame, hero views are 30° off, "top-down" is finite; camera at its lookAt gives finite numbers.
-- [ ] Implement; `npm run check`; commit `feat(core): stage, camera and device kinds; resolved stage; camera maths`.
+- [x] Tests (red first): a scene with a stage evaluates to a `ResolvedStage` with the camera's sampled values at `t` (a block on `position` moves it); a device's `screen` is the frame's `ResolvedScene` and is the same object at two times when the frame is on a page; a deleted or non-frame `screen` gives `screen: null`; `screen: "$card"` resolves in one batch and naming a rect is `bad-value`; stage kinds draw no 2D layer; phone 15 cm tall whatever the aspect, a laptop's screen 30 cm wide; `suggestCamera` "front" puts the device's centre on the axis at a distance where its height is `fill` of the frame, hero views are 30° off, "top-down" is finite; camera at its lookAt gives finite numbers.
+- [x] Implement; `npm run check`; commit `feat(core): stage, camera and device kinds; resolved stage; camera maths`.
 
 ### Task 2: The three.js painter and procedural devices
 
@@ -100,9 +100,9 @@ export function checkManifest(json: unknown): { ok: true; devices: Record<string
 export async function loadDeviceAsset(entry: ManifestEntry, url: string): Promise<DeviceModelAsset>;
 ```
 
-- [ ] Unit tests (red first, Node, no GL): `buildDevice` for each model has a mesh named `screen` whose bounding box matches `deviceSize(...).screen` to 0.1 cm and whose UVs span 0..1; finishes differ in material colour; `checkManifest` refuses a missing `screen` name, a `uv` outside 0..1, a file name with a slash; `loadDeviceAsset` finds the named screen mesh in a hand-made glTF fixture and gives it the screen material.
-- [ ] Painter: PMREM of `RoomEnvironment` per environment, a key light with PCF soft shadow on a `ShadowMaterial` floor at `floor`, ACES tone mapping, `BokehPass` when `aperture > 0`, `UnrealBloomPass` when `bloom > 0`; the screen is a `MeshBasicMaterial` texture (not tone-mapped) re-uploaded only when the screen's `ResolvedScene` object changes.
-- [ ] Commit `feat(render): three.js stage painter and procedural devices`.
+- [x] Unit tests (red first, Node, no GL): `buildDevice` for each model has a mesh named `screen` whose bounding box matches `deviceSize(...).screen` to 0.1 cm and whose UVs span 0..1; finishes differ in material colour; `checkManifest` refuses a missing `screen` name, a `uv` outside 0..1, a file name with a slash; `loadDeviceAsset` finds the named screen mesh in a hand-made glTF fixture and gives it the screen material.
+- [x] Painter: PMREM of `RoomEnvironment` per environment, a key light with PCF soft shadow on a `ShadowMaterial` floor at `floor`, ACES tone mapping, `BokehPass` when `aperture > 0`, `UnrealBloomPass` when `bloom > 0`; the screen is a `MeshBasicMaterial` texture (not tone-mapped) re-uploaded only when the screen's `ResolvedScene` object changes.
+- [x] Commit `feat(render): three.js stage painter and procedural devices`.
 
 ### Task 3: Editor — the stage on the canvas, camera from the viewport, fold-ins
 
@@ -112,9 +112,9 @@ export async function loadDeviceAsset(entry: ManifestEntry, url: string): Promis
 - With the camera selected, a drag on the scene orbits the camera about `lookAt`, Shift+drag pans both, Alt+drag dollies; one gesture, one undo step; with Record on, the recording client turns it into a pose (camera blocks), so two poses are a two-shot move.
 - Inspector: Stage (environment, floor shadow, bloom), Camera (position, look at, field of view, focus, aperture), Device (model, finish, screen frame, position, rotation).
 - Fold-ins: new text gets `fills: [{kind:"solid", color: "#F4F4F5"}]` (text.primary of the dark theme) from the text tool; the core default stays `#000000` so existing files do not change. The font select truncates with an ellipsis instead of wrapping.
-- [ ] Unit tests (red first): `recordOps` turns a `set` of `position: [..]` at 1 s into a block; orbit maths (`orbit(pos, lookAt, dx, dy)` keeps the distance, clamps pitch to ±85°).
-- [ ] e2e (red first, `e2e/stage.spec.ts`): an agent builds scene + stage + camera + phone on a page frame; the canvas probe reports a stage drawn; changing a button's colour on the page changes the pixels at the phone's screen in the editor and in a still (texture update); a camera drag with Record on writes blocks; the text tool's new text is light; the font select's text is one line (its height equals a single-line select's).
-- [ ] Commit `feat(editor): the stage on the canvas; camera from the viewport`.
+- [x] Unit tests (red first): `recordOps` turns a `set` of `position: [..]` at 1 s into a block; orbit maths (`orbit(pos, lookAt, dx, dy)` keeps the distance, clamps pitch to ±85°).
+- [x] e2e (red first, `e2e/stage.spec.ts`): an agent builds scene + stage + camera + phone on a page frame; the canvas probe reports a stage drawn; changing a button's colour on the page changes the pixels at the phone's screen in the editor and in a still (texture update); a camera drag with Record on writes blocks; the text tool's new text is light; the font select's text is one line (its height equals a single-line select's).
+- [x] Commit `feat(editor): the stage on the canvas; camera from the viewport`.
 
 ### Task 4: Daemon — stills of a stage from a tab or headless Chrome; klein_suggest_camera
 
@@ -133,16 +133,30 @@ klein_suggest_camera in { doc, scene, target?: id /* a device; default every dev
 ```
 
 - Path: a visible person tab of the document (10 s), else a render tab, started on demand (20 s first time). Render tabs are not "attached" for `klein_get_editor_state` and are never asked for approval. Chrome binary: `KLEIN_CHROME`, else the first of `google-chrome-stable`, `google-chrome`, `chromium`, `chromium-browser` on PATH. GPU flags per S0 unless `KLEIN_CHROME_GPU=0`.
-- [ ] Tests (red first): POST `/rendered/<id>` without a cookie, from another Origin, with an unknown or used id, or over 32 MiB is refused; a render tab is not `attached`; `headlessChrome` with a binary that does not exist rejects with a message naming `KLEIN_CHROME`; `stop` leaves no process; `klein_suggest_camera` answers finite numbers and refuses a non-device target; tool definitions stay under 5,000 tokens.
-- [ ] e2e: `klein_render_image` of a stage scene with no tab open, then with the editor open and its tab hidden (headless both times), then with it visible (the tab): each a PNG of the scene's size whose screen region shows the frame's colour; two renders at the same `t` are byte-identical; afterwards no Chrome started by the daemon is left once it stops. CI runs it with software GL (`KLEIN_CHROME_GPU=0`).
-- [ ] Commit `feat(host): stills of a stage from a tab or headless Chrome; klein_suggest_camera`.
+- [x] Tests (red first): POST `/rendered/<id>` without a cookie, from another Origin, with an unknown or used id, or over 32 MiB is refused; a render tab is not `attached`; `headlessChrome` with a binary that does not exist rejects with a message naming `KLEIN_CHROME`; `stop` leaves no process; `klein_suggest_camera` answers finite numbers and refuses a non-device target; tool definitions stay under 5,000 tokens.
+- [x] e2e: `klein_render_image` of a stage scene with no tab open, then with the editor open and its tab hidden (headless both times), then with it visible (the tab): each a PNG of the scene's size whose screen region shows the frame's colour; two renders at the same `t` are byte-identical; afterwards no Chrome started by the daemon is left once it stops. CI runs it with software GL (`KLEIN_CHROME_GPU=0`).
+- [x] Commit `feat(host): stills of a stage from a tab or headless Chrome; klein_suggest_camera`.
 
 ### Task 5: Acceptance, performance, demo, docs
 
-- [ ] Stage visual baseline (local GPU only, like the other baselines) with a 3D tolerance justified by measured run-to-run difference.
-- [ ] Perf: a two-shot camera move on a phone played at 1920 × 1080 in real Chrome on the GPU; median, p95, frames over budget. Not measured while another heavy program runs.
-- [ ] `scripts/demo-m7.ts` → `docs/demo/m7-*.png`, `m7-stage.webm`; look at each at full size.
-- [ ] `docs/devices.md`; README, GLOSSARY, architecture §4.1/§5/§9, mcp.md "As built in M7"; Deviations below.
+- [x] Stage visual baseline (local GPU only, like the other baselines) with a 3D tolerance justified by measured run-to-run difference.
+- [x] Perf: a two-shot camera move on a phone played at 1920 × 1080 in real Chrome on the GPU; median, p95, frames over budget. Not measured while another heavy program runs.
+- [x] `scripts/demo-m7.ts` → `docs/demo/m7-*.png`, `m7-stage.webm`; look at each at full size.
+- [x] `docs/devices.md`; README, GLOSSARY, architecture §4.1/§5/§9, mcp.md "As built in M7"; Deviations below.
+
+## Deviations
+
+- `ResolvedDevice` carries `position` and `rotation` (cm, degrees, XYZ order), not a matrix: the painter and `suggestCamera` both want them, and three builds its own matrix.
+- One stage per scene and its first camera are used; more are allowed by the schema and ignored. `klein_suggest_camera` frames one device or all of them.
+- Bloom's threshold is 1 and the composer does not tone map: at 0.82 with Neutral tone mapping in the last pass, a light screen glowed and washed out and the background came out black. A soft shoulder above white feeds the glow instead. The plain path (no glow, no blur) still uses Neutral.
+- The glass front is a weak mirror (specular 0.25, a thin clearcoat): at full strength the key light was a white band across the bezel when face on.
+- Headless Chrome uses ANGLE on desktop GL on the GPU: on Vulkan the headless WebGL context was lost after the first frame (found by the determinism test). CI sets `KLEIN_CHROME_GPU=0` (SwiftShader).
+- The stage canvas keeps its drawing buffer (`preserveDrawingBuffer`): CI's software GL showed an empty stage without it.
+- The stage baseline is a still painted by the visible tab, compared at the editor's tolerance (`look`, 5 pixels): ten runs on the reference machine differed by no pixel, so no looser tolerance was justified.
+- New text's fill is chosen by the editor (`#F5F5F7` on dark, `#111114` on light, by the luminance of the nearest filled ancestor); the core default stays an empty fill list.
+- The font row gives the family two thirds of its width and the select truncates with an ellipsis.
+- The stage is not drawn in the filmstrip (it is 2D, painted in Node) and is not in video export (M8).
+- Test-first lapses: the painter, devices and glTF loader were written before their unit tests; the texture-update and camera-drag e2e tests passed on their first run because the code already existed.
 
 ## Left out on purpose
 
