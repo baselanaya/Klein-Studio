@@ -183,6 +183,8 @@ test("the settings screen's body is rebuilt by hand, step by step", async ({ pag
   await click((await where("Light")).x, (await where("Light")).y, true);
   await wrap();
   await field("Gap", 12);
+  steps++; // the two sides differ here, so the four fields are asked for
+  await panel.getByRole("button", { name: "Padding per side" }).click();
   await field("Padding left", 12);
   await field("Padding right", 16);
   await field("Height", 52);

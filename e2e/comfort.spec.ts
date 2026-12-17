@@ -169,6 +169,13 @@ test("auto layout in the panel: direction, gap, padding, alignment; a layer is f
   await expect.poll(frame).toMatchObject({ layout: "column" });
   await panel.getByLabel("Gap").fill("16");
   await panel.getByLabel("Gap").press("Enter");
+  // padding is two fields, one per axis, until one side is asked for
+  await panel.getByLabel("Padding horizontal").fill("8");
+  await panel.getByLabel("Padding horizontal").press("Enter");
+  await expect.poll(frame).toMatchObject({ padding: [0, 8, 0, 8] });
+  await panel.getByRole("button", { name: "Padding per side" }).click();
+  await panel.getByLabel("Padding right").fill("0");
+  await panel.getByLabel("Padding right").press("Enter");
   await panel.getByLabel("Padding left").fill("24");
   await panel.getByLabel("Padding left").press("Enter");
   await expect.poll(frame).toMatchObject({ gap: 16, padding: [0, 0, 0, 24] });

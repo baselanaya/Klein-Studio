@@ -83,7 +83,7 @@ export function Palette(props: { open: boolean; actions: readonly Action[]; onCl
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-activedescendant={active ? `${id}-${active.id}` : undefined}
-          placeholder="What do you want to do?"
+          placeholder="Search commands…"
           autoComplete="off"
           spellCheck={false}
           value={query}

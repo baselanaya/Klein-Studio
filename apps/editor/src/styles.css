@@ -796,6 +796,17 @@ body {
   list-style: none;
   margin: 0 0 0 6px;
 }
+/* The row scrolls with no scrollbar, so its ends fade: a chip is never cut mid-word without a sign of more. The
+   padding is the fade's width, so a chip at rest at either end is clear of it. */
+.ed-lane .chips {
+  padding-inline: 16px;
+  margin-left: 0;
+  mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
+/* the chip's menu is open: its tooltip would sit on it */
+.k-chip[data-state="open"] + .k-tip {
+  display: none;
+}
 .ed-lane .chips > li {
   display: flex;
   align-items: center;
@@ -836,19 +847,150 @@ body {
 .k-scrub.is-scrubbing {
   border-color: var(--k-focus-ring);
 }
+/* A select is the browser's own, so its keys, its typeahead and its name come with it. Everywhere it loses the
+   system arrow for ours; where the customisable select exists (appearance: base-select) its list is a Klein menu
+   too, and elsewhere the list is the system's, dark because the page's color-scheme is. */
 .k-select {
+  position: relative;
   padding: 0;
 }
 .k-select select {
+  appearance: none;
   width: 100%;
   height: 100%;
   min-width: 0;
-  padding: 0 2px 0 4px;
+  padding: 0 22px 0 6px;
   border: 0;
+  border-radius: inherit;
   outline: 0;
   background: none;
   color: inherit;
   font: inherit;
+}
+/* Lucide's chevron-down at 12px, in the tertiary text colour */
+.k-select::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 12px;
+  height: 12px;
+  translate: 0 -50%;
+  background: var(--k-text-tertiary);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  pointer-events: none;
+}
+.k-select:hover::after {
+  background: var(--k-text-secondary);
+}
+@supports (appearance: base-select) {
+  .k-select select,
+  .k-select select::picker(select) {
+    appearance: base-select;
+  }
+  .k-select select {
+    display: flex;
+    align-items: center;
+    min-block-size: 0;
+  }
+  .k-select select::picker-icon {
+    display: none;
+  }
+  .k-select select::picker(select) {
+    min-width: anchor-size(width);
+    margin: 4px 0;
+    padding: 4px;
+    border: 0;
+    border-radius: var(--k-radius-lg);
+    background: var(--k-surface-overlay);
+    box-shadow: var(--k-shadow-md);
+    color: var(--k-text-primary);
+    font: var(--k-text-body);
+    letter-spacing: var(--k-text-body-tracking);
+  }
+  .k-select option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: var(--k-radius-sm);
+    outline: 0;
+  }
+  .k-select option:hover,
+  .k-select option:focus-visible {
+    background: var(--k-state-hover);
+  }
+  .k-select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--k-text-secondary);
+  }
+}
+
+/* Tooltips: the browser's hint popover, shown by interest in the button that names it (ui/tip.tsx). The first
+   waits; while one is up, and for a moment after, the next comes at once. */
+/* biome-ignore-start lint/correctness/noUnknownProperty: interest invokers are newer than the linter */
+/* biome-ignore-start lint/correctness/noUnknownPseudoClass: as above */
+[interestfor] {
+  interest-delay-start: var(--k-tooltip-delay);
+  interest-delay-end: var(--k-tooltip-skip-delay);
+}
+.ed:has(:interest-source) [interestfor] {
+  interest-delay-start: 0s;
+}
+/* biome-ignore-end lint/correctness/noUnknownPseudoClass: as above */
+/* biome-ignore-end lint/correctness/noUnknownProperty: as above */
+.k-tip {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--k-radius-md);
+  background: var(--k-surface-inverse);
+  box-shadow: var(--k-shadow-sm);
+  color: var(--k-text-inverse);
+  font: var(--k-text-caption);
+  letter-spacing: var(--k-text-caption-tracking);
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    opacity var(--k-duration-fast) var(--k-ease-out),
+    overlay var(--k-duration-fast) allow-discrete,
+    display var(--k-duration-fast) allow-discrete;
+}
+.k-tip:popover-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 1;
+}
+@starting-style {
+  .k-tip:popover-open {
+    opacity: 0;
+  }
+}
+.k-tip .keys {
+  display: inline-flex;
+  gap: 2px;
+}
+.k-tip .k-kbd {
+  border-color: color-mix(in oklab, var(--k-text-inverse) 24%, transparent);
+  background: none;
+  color: inherit;
+}
+/* Without anchor positioning a hint would sit in the middle of the window, so it is only placed where it can be
+   anchored; the UA's centring is left alone otherwise. */
+@supports (position-area: block-end) {
+  .k-tip {
+    inset: auto;
+    margin: 6px;
+    position-area: block-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
 }
 .k-textarea {
   width: 100%;
@@ -925,6 +1067,10 @@ button.k-swatch:focus-visible {
 .k-seg button[aria-checked="true"] {
   background: var(--k-surface-thumb);
   color: var(--k-text-primary);
+}
+.k-row--pad {
+  grid-template-columns: 1fr 1fr 24px;
+  gap: 8px 4px;
 }
 .k-row--fill {
   grid-template-columns: 1fr 56px 24px;

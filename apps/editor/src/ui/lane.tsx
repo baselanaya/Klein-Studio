@@ -3,11 +3,12 @@ import { agentTint, springs } from "@klein/tokens";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, Undo2 } from "lucide-react";
 import { AnimatePresence, type MotionStyle, motion, useReducedMotion } from "motion/react";
-import { type CSSProperties, useEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { DocClient } from "../doc-client.ts";
 import { propLabel } from "../labels.ts";
-import { agents, type Chip, chips } from "../model.ts";
+import { agents, type Chip, chips, collapsed } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
+import { Tip, tip } from "./tip.tsx";
 
 /**
  * The custom properties the design system's agent components read, for agent number `index`. They point at the
@@ -38,6 +39,18 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
   const list = chips(client.history, accepted);
   const scroller = useRef<HTMLUListElement>(null);
   const count = list.length;
+  // accepted chips are the person's now: past a few, the oldest fold away until asked for
+  const [unfolded, setUnfolded] = useState(false);
+  const lane = useRef<HTMLElement>(null);
+  const foldable = collapsed(list);
+  // a chip never folds away under the pointer or the keyboard: the fold catches up once the lane is left
+  const [settled, setSettled] = useState(foldable);
+  const settle = () => {
+    if (!lane.current?.matches(":focus-within, :hover")) setSettled(foldable);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when what could fold changes
+  useEffect(settle, [foldable]);
+  const folded = Math.min(settled, foldable);
   // keep the newest chip in view
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a chip is added
   useEffect(() => {
@@ -74,7 +87,13 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
   const nameOf = (id: Id) => client.doc?.nodes.get(id)?.name ?? "a deleted layer";
 
   return (
-    <section className="ed-lane" aria-label="Agent lane">
+    <section
+      ref={lane}
+      className="ed-lane"
+      aria-label="Agent lane"
+      onPointerLeave={settle}
+      onBlur={() => requestAnimationFrame(settle)} // after focus has landed somewhere
+    >
       {who.length === 0 ? (
         <span className="c-3">No agent has changed this document. Changes appear here, one chip each.</span>
       ) : (
@@ -93,8 +112,20 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
             </span>
           </span>
           <ul className="chips" ref={scroller}>
+            {folded > 0 && (
+              <li>
+                <button
+                  type="button"
+                  className="k-chip k-chip--accepted"
+                  aria-expanded={unfolded}
+                  onClick={() => setUnfolded(!unfolded)}
+                >
+                  {unfolded ? "Show fewer" : `+${folded} accepted`}
+                </button>
+              </li>
+            )}
             <AnimatePresence initial={false}>
-              {list.map((c) => {
+              {list.slice(unfolded ? 0 : folded).map((c) => {
                 return (
                   <motion.li
                     key={c.rev}
@@ -121,6 +152,7 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
                           className={`k-chip k-chip--${c.state}${peek?.rev === c.rev ? " is-current" : ""}`}
                           data-rev={c.rev}
                           aria-keyshortcuts="Enter Backspace B"
+                          {...(c.count > 1 ? tip(`tip-chip-${c.rev}`) : {})}
                           onPointerEnter={() => point(c)}
                           onPointerLeave={() => point(null)}
                           onFocus={() => point(c)}
@@ -202,6 +234,7 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
                         </Menu.Content>
                       </Menu.Portal>
                     </Menu.Root>
+                    {c.count > 1 && <Tip id={`tip-chip-${c.rev}`}>{c.count} layers</Tip>}
                   </motion.li>
                 );
               })}

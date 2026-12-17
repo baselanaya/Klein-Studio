@@ -100,6 +100,8 @@
   --k-duration-fast: 100ms;
   --k-duration-base: 160ms;
   --k-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --k-tooltip-delay: 500ms;
+  --k-tooltip-skip-delay: 300ms;
   --k-press-scale: 0.97;
   --k-motion-scale: 1;
   --k-icon-size: 16px;

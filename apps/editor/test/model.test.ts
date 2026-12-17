@@ -12,6 +12,7 @@ import {
 import {
   agents,
   chips,
+  collapsed,
   dropTarget,
   keyMove,
   monogram,
@@ -101,6 +102,23 @@ test("one chip per agent transaction, oldest first, marked where the agent chang
 
 test("a layer is marked with the agent that changed it last, until a person changes it", () => {
   expect(Object.fromEntries(touchedBy(history))).toEqual({ n_card: 0, n_home: 1 }); // n_title is the person's again
+  // accepting a change makes what it touched the person's: rose marks only what still waits
+  const rev = history.findLast((h) => h.ids.includes("n_card" as Id))?.rev as number;
+  expect(Object.fromEntries(touchedBy(history, new Set([rev])))).toEqual({ n_home: 1 });
+});
+
+test("old accepted chips fold into one, and a chip that waits is never folded", () => {
+  const list = (states: string) =>
+    chips(
+      [...states].map((_, i) => entry(i + 1, cc, `c${i}`)),
+      new Set([...states].flatMap((s, i) => (s === "a" ? [i + 1] : []))),
+    );
+  expect(collapsed(list("aaaaaaaa"))).toBe(2); // eight accepted: the newest six stay
+  expect(collapsed(list("aaaaaa"))).toBe(0);
+  expect(collapsed(list("apaaaaaaaa"))).toBe(0); // one before a waiting chip is not worth folding
+  expect(collapsed(list("aaapaaaaaaaa"))).toBe(3); // up to the one that waits, no further
+  expect(collapsed(list("pppppppppp"))).toBe(0);
+  expect(collapsed([])).toBe(0);
 });
 
 test("rows are the page's layers in order, with what a tree needs to say about each", () => {

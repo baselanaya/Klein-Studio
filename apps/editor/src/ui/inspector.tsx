@@ -22,18 +22,23 @@ import {
   CornerUpRight,
   type LucideIcon,
   Minus,
+  MoveHorizontal,
+  MoveVertical,
   Plus,
   Scan,
+  SquareDashed,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type ActionContext, actions as actionsOf } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import { parseColor } from "../color.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
 import { blockOf, sceneOf, snapTime, trackLabel } from "../motion.ts";
+import { axisOf, withAxis } from "../padding.ts";
 import { type Store, useUi } from "../store.ts";
 import { Swatch } from "./picker.tsx";
 import { Scrub } from "./scrub.tsx";
+import { Tip, tip } from "./tip.tsx";
 
 /** What "Curve" starts as: the editor's own ease-out. */
 const EASE_OUT = [0.2, 0, 0, 1];
@@ -154,6 +159,8 @@ export function Inspector({
       live.current = null;
     };
   }, [key]);
+  /** Whether padding shows its four sides. Null: not asked, so it follows the padding itself. */
+  const [perSide, setPerSide] = useState<boolean | null>(null);
   const told = (r: Edit) => setProblem(r.ok ? "" : (r.message ?? "That could not be changed"));
   const edit = <T,>(label: string, ops: (v: T) => Op[]) => ({
     onPreview: (v: T) => {
@@ -435,11 +442,12 @@ export function Inspector({
             type="button"
             className="k-iconbtn k-iconbtn--sm"
             aria-label={`Add ${lower}`}
-            title={`Add ${lower}`}
+            {...tip(`tip-add-${lower}`)}
             onClick={() => write(`Add ${lower}`).onCommit([...(list ?? []), NEW_PAINT])}
           >
             <Plus className="i" aria-hidden="true" />
           </button>
+          <Tip id={`tip-add-${lower}`}>Add {lower}</Tip>
         </div>
         {list === null && <p className="c-3">Mixed. Add one to replace them all.</p>}
         {list?.map((p, i) => {
@@ -486,11 +494,15 @@ export function Inspector({
                 type="button"
                 className="k-iconbtn k-iconbtn--sm"
                 aria-label={`Remove ${lower}${nth}`}
-                title={`Remove ${lower}`}
+                {...tip(`tip-remove-${lower}-${i}`)}
                 onClick={() => write(`Remove ${lower}`).onCommit(list.filter((_, j) => j !== i))}
               >
                 <Minus className="i" aria-hidden="true" />
               </button>
+              <Tip id={`tip-remove-${lower}-${i}`}>
+                Remove {lower}
+                {nth}
+              </Tip>
             </div>
           );
         })}
@@ -524,6 +536,30 @@ export function Inspector({
       />
     );
   };
+  /** Both sides of an axis in one field: what most padding is. Typing in it writes the two sides. */
+  const padAxis = (label: string, axis: "x" | "y", grip: ReactNode) => (
+    <Scrub
+      label={label}
+      grip={grip}
+      value={shared((node) => axisOf(read(node).padding as number[], axis))}
+      min={0}
+      {...edit("Set padding", (v: number) =>
+        nodes.map((node) => ({
+          op: "set" as const,
+          id: node.id,
+          props: { padding: withAxis(read(node).padding as number[], axis, v) },
+        })),
+      )}
+    />
+  );
+  // the four sides show when the person asks for them, and until then whenever two sides of an axis differ
+  const uneven =
+    has("layout") &&
+    nodes.some((node) => {
+      const p = read(node).padding as number[];
+      return axisOf(p, "x") === null || axisOf(p, "y") === null;
+    });
+  const sides = perSide ?? uneven;
   /** In an auto-layout frame a layer may fill what is left; a frame that lays out, or a text, may hug what it holds. */
   const inLayout = nodes.every((node) => {
     const parent = node.parent ? doc?.nodes.get(node.parent) : undefined;
@@ -590,17 +626,21 @@ export function Inspector({
               const action = actions.find((a) => a.id === id);
               return (
                 action && (
-                  <button
-                    key={id}
-                    type="button"
-                    className="k-iconbtn k-iconbtn--sm"
-                    aria-label={action.title}
-                    title={`${action.title}${action.keys ? ` (${action.keys.replaceAll("+", " ")})` : ""}`}
-                    disabled={!action.enabled}
-                    onClick={action.run}
-                  >
-                    <Icon className="i" aria-hidden="true" />
-                  </button>
+                  <Fragment key={id}>
+                    <button
+                      type="button"
+                      className="k-iconbtn k-iconbtn--sm"
+                      aria-label={action.title}
+                      {...tip(`tip-${id}`)}
+                      disabled={!action.enabled}
+                      onClick={action.run}
+                    >
+                      <Icon className="i" aria-hidden="true" />
+                    </button>
+                    <Tip id={`tip-${id}`} keys={action.keys}>
+                      {action.title}
+                    </Tip>
+                  </Fragment>
                 )
               );
             })}
@@ -652,13 +692,35 @@ export function Inspector({
                 <span className="c-2">Gap</span>
                 {number("Gap", "gap", undefined, { min: 0 })}
               </div>
-              <div className="k-row">
-                {pad("Padding top", 0, "T")}
-                {pad("Padding right", 1, "R")}
-              </div>
-              <div className="k-row">
-                {pad("Padding bottom", 2, "B")}
-                {pad("Padding left", 3, "L")}
+              <div className="k-row k-row--pad">
+                {sides ? (
+                  <>
+                    {pad("Padding top", 0, "T")}
+                    {pad("Padding right", 1, "R")}
+                  </>
+                ) : (
+                  <>
+                    {padAxis("Padding horizontal", "x", <MoveHorizontal className="i i--sm" />)}
+                    {padAxis("Padding vertical", "y", <MoveVertical className="i i--sm" />)}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="k-iconbtn k-iconbtn--sm"
+                  aria-label="Padding per side"
+                  aria-pressed={sides}
+                  {...tip("tip-pad-sides")}
+                  onClick={() => setPerSide(!sides)}
+                >
+                  <SquareDashed className="i" aria-hidden="true" />
+                </button>
+                <Tip id="tip-pad-sides">Padding per side</Tip>
+                {sides && (
+                  <>
+                    {pad("Padding bottom", 2, "B")}
+                    {pad("Padding left", 3, "L")}
+                  </>
+                )}
               </div>
               <div className="k-row k-row--one">
                 <span className="c-2">Distribute</span>
@@ -753,7 +815,7 @@ export function Inspector({
               type="button"
               className="k-iconbtn k-iconbtn--sm"
               aria-label="Add shadow"
-              title="Add shadow"
+              {...tip("tip-add-shadow")}
               onClick={() =>
                 edit("Add shadow", (next: Shadow[]) => set("shadows", next)).onCommit([
                   ...(shadows ?? []),
@@ -763,6 +825,7 @@ export function Inspector({
             >
               <Plus className="i" aria-hidden="true" />
             </button>
+            <Tip id="tip-add-shadow">Add shadow</Tip>
           </div>
           {shadows === null && <p className="c-3">Mixed. Add one to replace them all.</p>}
           {shadows?.map((s, i) => {
@@ -795,7 +858,7 @@ export function Inspector({
                   type="button"
                   className="k-iconbtn k-iconbtn--sm"
                   aria-label={`Remove shadow${nth}`}
-                  title="Remove shadow"
+                  {...tip(`tip-remove-shadow-${i}`)}
                   onClick={() =>
                     edit("Remove shadow", (next: Shadow[]) => set("shadows", next)).onCommit(
                       shadows.filter((_, j) => j !== i),
@@ -804,6 +867,7 @@ export function Inspector({
                 >
                   <Minus className="i" aria-hidden="true" />
                 </button>
+                <Tip id={`tip-remove-shadow-${i}`}>Remove shadow{nth}</Tip>
               </div>
             );
           })}

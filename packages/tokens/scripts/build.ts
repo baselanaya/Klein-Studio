@@ -207,6 +207,8 @@ const staticDecls: string[] = [
   decl("duration-fast", `${t.motion.durationFast}ms`),
   decl("duration-base", `${t.motion.durationBase}ms`),
   decl("ease-out", t.motion.easeOut),
+  decl("tooltip-delay", `${t.motion.tooltipDelay}ms`),
+  decl("tooltip-skip-delay", `${t.motion.tooltipSkipDelay}ms`),
   decl("press-scale", t.motion.pressScale),
   decl("motion-scale", 1),
   decl("icon-size", px(t.icon.size)),

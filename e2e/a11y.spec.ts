@@ -44,3 +44,28 @@ test("no accessibility violations", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Fill colour" })).toHaveCSS("opacity", "1"); // it has faded in
   expect(await found(page)).toEqual([]);
 });
+
+test("a tooltip names a tool and its key, and no browser tooltip is left", async ({ page }) => {
+  const agent = await klein.agent("claude-code");
+  await page.goto(await agent.open("hello.klein"));
+  await page.waitForFunction(ready);
+  // the shortcut is for the eye: the button's own name and aria-keyshortcuts say it to a screen reader
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await expect(undo).toHaveAttribute("aria-keyshortcuts", "Control+Z");
+  await page.getByRole("button", { name: "Commands", exact: true }).hover();
+  const hint = page.locator("#tip-commands");
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText("CommandsCtrlK");
+  expect(await found(page)).toEqual([]);
+  // it hangs under its button, not in the middle of the window
+  const [b, h] = [
+    await page.getByRole("button", { name: "Commands", exact: true }).boundingBox(),
+    await hint.boundingBox(),
+  ];
+  if (!b || !h) throw new Error("no tooltip");
+  expect(h.y).toBeGreaterThanOrEqual(b.y + b.height);
+  expect(Math.abs(h.x + h.width / 2 - (b.x + b.width / 2))).toBeLessThan(40);
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeHidden();
+  expect(await page.locator("[title]").count()).toBe(0);
+});

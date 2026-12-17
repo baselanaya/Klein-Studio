@@ -1,10 +1,11 @@
 import type { Id, Node } from "@klein/core";
 import { Circle, Clapperboard, Pause, Play, Repeat, SkipBack } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient } from "../doc-client.ts";
 import { blockOf, minorTicks, retime, sceneOf, snapTime, timelineGroups, timelineRows } from "../motion.ts";
 import { type Store, useUi } from "../store.ts";
+import { Tip, tip } from "./tip.tsx";
 
 const two = (n: number) => String(n).padStart(2, "0");
 /** 75.5 → "01:15.50". */
@@ -149,31 +150,36 @@ export function Timeline({
           type="button"
           className="k-iconbtn"
           aria-label="Go to start"
-          title="Go to start"
+          {...tip("tip-start")}
           onClick={() => seek(0)}
         >
           <SkipBack className="i" aria-hidden="true" />
         </button>
+        <Tip id="tip-start">Go to start</Tip>
         <button
           type="button"
           className="k-iconbtn"
           aria-label={playing ? "Pause" : "Play"}
           aria-keyshortcuts="Space"
-          title={playing ? "Pause (Space)" : "Play (Space)"}
+          {...tip("tip-play")}
           onClick={() => store.set({ playing: !playing })}
         >
           {playing ? <Pause className="i" aria-hidden="true" /> : <Play className="i" aria-hidden="true" />}
         </button>
+        <Tip id="tip-play" keys="Space">
+          {playing ? "Pause" : "Play"}
+        </Tip>
         <button
           type="button"
           className="k-iconbtn"
           aria-label="Loop"
           aria-pressed={loop}
-          title="Loop"
+          {...tip("tip-loop")}
           onClick={() => store.set({ loop: !loop })}
         >
           <Repeat className="i" aria-hidden="true" />
         </button>
+        <Tip id="tip-loop">Loop</Tip>
         {/* a timer: read when asked for, not announced on every frame */}
         <span ref={clock} className="tl-time" role="timer" aria-label="Time">
           {timecode(t)}
@@ -184,11 +190,12 @@ export function Timeline({
           className="k-iconbtn tl-record"
           aria-label="Record"
           aria-pressed={recording}
-          title="Record: changes become poses at the playhead"
+          {...tip("tip-record")}
           onClick={() => store.set({ recording: !recording })}
         >
           <Circle className="i" aria-hidden="true" />
         </button>
+        <Tip id="tip-record">Record</Tip>
         {/* said in words as well: the button's colour is not the only sign that changes land elsewhere */}
         <span className="tl-time trunc grow">{recording && "Changes become poses at the playhead"}</span>
         <span className="c-3 mono">{scene.fps} fps</span>
@@ -262,97 +269,103 @@ export function Timeline({
                                 (x, y) => Math.abs(blockOf(x).t0 - b.t0) - Math.abs(blockOf(y).t0 - b.t0),
                               )[0]?.id;
                             return (
-                              <button
-                                key={block.id}
-                                type="button"
-                                data-block={block.id}
-                                className={`tl-block${selected === block.id ? " is-selected" : ""}`}
-                                style={{
-                                  left: `${(b.t0 / scene.duration) * 100}%`,
-                                  width: `${((b.t1 - b.t0) / scene.duration) * 100}%`,
-                                }}
-                                tabIndex={tabStop === block.id ? 0 : -1}
-                                aria-pressed={selected === block.id}
-                                aria-label={`${label}, ${row.name} ${row.label}, ${spanOf(block)}`}
-                                aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight [ ] Delete"
-                                title={`${label}: ${spanOf(block)}`}
-                                onFocus={() => setActive(block.id)}
-                                onPointerDown={(e) => {
-                                  if (e.button !== 0) return;
-                                  e.currentTarget.setPointerCapture(e.pointerId);
-                                  const end = (e.target as HTMLElement).dataset.end as
-                                    | "start"
-                                    | "end"
-                                    | undefined;
-                                  drag.current = {
-                                    x: e.clientX,
-                                    width: e.currentTarget.parentElement?.getBoundingClientRect().width ?? 1,
-                                    block,
-                                    how: end ?? "move",
-                                    moved: false,
-                                    gesture: null,
-                                  };
-                                }}
-                                onPointerMove={(e) => {
-                                  const d = drag.current;
-                                  if (!d) return;
-                                  const dx = e.clientX - d.x;
-                                  if (!d.moved && Math.abs(dx) < DRAG_PX) return;
-                                  d.moved = true;
-                                  d.gesture ??= client.gesture(
-                                    d.how === "move" ? "Move block" : "Trim block",
-                                  );
-                                  d.gesture.preview(
-                                    retime(d.block, d.how, (dx / d.width) * scene.duration, scene),
-                                  );
-                                }}
-                                onPointerUp={() => {
-                                  const d = drag.current;
-                                  drag.current = null;
-                                  if (!d?.moved) return; // a click: onClick selects
-                                  d.gesture?.commit().then((r) => {
-                                    const now = client.doc?.nodes.get(block.id);
-                                    told(now ? `${label} now ${spanOf(now)}` : "")(r);
-                                  });
-                                }}
-                                onLostPointerCapture={() => {
-                                  drag.current?.gesture?.cancel();
-                                  drag.current = null;
-                                }}
-                                onClick={() => store.set({ block: block.id, selection: [] })}
-                                onKeyDown={(e) => {
-                                  const frame = (e.shiftKey ? 10 : 1) / scene.fps;
-                                  const go = (id: Id | undefined) => {
-                                    if (id) focusNext.current = id;
-                                    if (id) setActive(id);
-                                  };
-                                  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
-                                    change(block, label, "move", e.key === "ArrowRight" ? frame : -frame);
-                                  else if (e.key === "ArrowLeft") go(row.blocks[i - 1]?.id);
-                                  else if (e.key === "ArrowRight") go(row.blocks[i + 1]?.id);
-                                  else if (e.key === "ArrowUp") go(across(-1));
-                                  else if (e.key === "ArrowDown") go(across(1));
-                                  else if (e.key === "[") change(block, label, "start", store.get().t - b.t0);
-                                  else if (e.key === "]") change(block, label, "end", store.get().t - b.t1);
-                                  else if (e.key === "Delete" || e.key === "Backspace") {
-                                    go(
-                                      row.blocks[i + 1]?.id ??
-                                        row.blocks[i - 1]?.id ??
-                                        across(1) ??
-                                        across(-1),
+                              <Fragment key={block.id}>
+                                <button
+                                  type="button"
+                                  data-block={block.id}
+                                  className={`tl-block${selected === block.id ? " is-selected" : ""}`}
+                                  style={{
+                                    left: `${(b.t0 / scene.duration) * 100}%`,
+                                    width: `${((b.t1 - b.t0) / scene.duration) * 100}%`,
+                                  }}
+                                  tabIndex={tabStop === block.id ? 0 : -1}
+                                  aria-pressed={selected === block.id}
+                                  aria-label={`${label}, ${row.name} ${row.label}, ${spanOf(block)}`}
+                                  aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight [ ] Delete"
+                                  {...tip(`tip-block-${block.id}`)}
+                                  onFocus={() => setActive(block.id)}
+                                  onPointerDown={(e) => {
+                                    if (e.button !== 0) return;
+                                    e.currentTarget.setPointerCapture(e.pointerId);
+                                    const end = (e.target as HTMLElement).dataset.end as
+                                      | "start"
+                                      | "end"
+                                      | undefined;
+                                    drag.current = {
+                                      x: e.clientX,
+                                      width:
+                                        e.currentTarget.parentElement?.getBoundingClientRect().width ?? 1,
+                                      block,
+                                      how: end ?? "move",
+                                      moved: false,
+                                      gesture: null,
+                                    };
+                                  }}
+                                  onPointerMove={(e) => {
+                                    const d = drag.current;
+                                    if (!d) return;
+                                    const dx = e.clientX - d.x;
+                                    if (!d.moved && Math.abs(dx) < DRAG_PX) return;
+                                    d.moved = true;
+                                    d.gesture ??= client.gesture(
+                                      d.how === "move" ? "Move block" : "Trim block",
                                     );
-                                    if (selected === block.id) store.set({ block: null });
-                                    client
-                                      .apply(`Delete block ${label}`, [{ op: "delete", id: block.id }])
-                                      .then(told(`Deleted ${label}`));
-                                  } else return;
-                                  e.preventDefault();
-                                }}
-                              >
-                                <span className="tl-trim" data-end="start" aria-hidden="true" />
-                                <span className="trunc">{label}</span>
-                                <span className="tl-trim" data-end="end" aria-hidden="true" />
-                              </button>
+                                    d.gesture.preview(
+                                      retime(d.block, d.how, (dx / d.width) * scene.duration, scene),
+                                    );
+                                  }}
+                                  onPointerUp={() => {
+                                    const d = drag.current;
+                                    drag.current = null;
+                                    if (!d?.moved) return; // a click: onClick selects
+                                    d.gesture?.commit().then((r) => {
+                                      const now = client.doc?.nodes.get(block.id);
+                                      told(now ? `${label} now ${spanOf(now)}` : "")(r);
+                                    });
+                                  }}
+                                  onLostPointerCapture={() => {
+                                    drag.current?.gesture?.cancel();
+                                    drag.current = null;
+                                  }}
+                                  onClick={() => store.set({ block: block.id, selection: [] })}
+                                  onKeyDown={(e) => {
+                                    const frame = (e.shiftKey ? 10 : 1) / scene.fps;
+                                    const go = (id: Id | undefined) => {
+                                      if (id) focusNext.current = id;
+                                      if (id) setActive(id);
+                                    };
+                                    if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
+                                      change(block, label, "move", e.key === "ArrowRight" ? frame : -frame);
+                                    else if (e.key === "ArrowLeft") go(row.blocks[i - 1]?.id);
+                                    else if (e.key === "ArrowRight") go(row.blocks[i + 1]?.id);
+                                    else if (e.key === "ArrowUp") go(across(-1));
+                                    else if (e.key === "ArrowDown") go(across(1));
+                                    else if (e.key === "[")
+                                      change(block, label, "start", store.get().t - b.t0);
+                                    else if (e.key === "]") change(block, label, "end", store.get().t - b.t1);
+                                    else if (e.key === "Delete" || e.key === "Backspace") {
+                                      go(
+                                        row.blocks[i + 1]?.id ??
+                                          row.blocks[i - 1]?.id ??
+                                          across(1) ??
+                                          across(-1),
+                                      );
+                                      if (selected === block.id) store.set({ block: null });
+                                      client
+                                        .apply(`Delete block ${label}`, [{ op: "delete", id: block.id }])
+                                        .then(told(`Deleted ${label}`));
+                                    } else return;
+                                    e.preventDefault();
+                                  }}
+                                >
+                                  <span className="tl-trim" data-end="start" aria-hidden="true" />
+                                  <span className="trunc">{label}</span>
+                                  <span className="tl-trim" data-end="end" aria-hidden="true" />
+                                </button>
+                                <Tip id={`tip-block-${block.id}`}>
+                                  {label}: {spanOf(block)}
+                                </Tip>
+                              </Fragment>
                             );
                           })}
                         </div>

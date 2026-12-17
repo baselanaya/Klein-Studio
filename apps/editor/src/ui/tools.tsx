@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef } from "react";
 import { type Store, type Tool, useUi } from "../store.ts";
+import { Tip, tip } from "./tip.tsx";
 
 /** Chrome 146+ moves focus between a toolbar's buttons itself (`focusgroup`); elsewhere the arrows do it here. */
 const native = typeof HTMLElement !== "undefined" && "focusGroup" in HTMLElement.prototype;
@@ -74,13 +75,16 @@ export function Tools({ store, onImage }: { store: Store; onImage(file: File): v
             aria-pressed={id === "image" ? undefined : tool === id}
             aria-label={label}
             aria-keyshortcuts={key}
-            title={`${label} (${key})`}
+            {...tip(`tip-tool-${id}`)}
             // without focusgroup, one tab stop: the pressed tool
             tabIndex={native || tool === id || (tool === "image" && id === "move") ? 0 : -1}
             onClick={() => store.set({ tool: id })}
           >
             <Icon className="i" aria-hidden="true" />
           </button>
+          <Tip id={`tip-tool-${id}`} keys={key}>
+            {label}
+          </Tip>
         </span>
       ))}
       <input

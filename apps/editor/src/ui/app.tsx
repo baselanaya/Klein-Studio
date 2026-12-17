@@ -17,6 +17,7 @@ import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
 import { Timeline } from "./timeline.tsx";
+import { Tip, tip } from "./tip.tsx";
 import { Tools } from "./tools.tsx";
 
 /** A page that has nothing to show yet, or cannot go on: one title, one sentence on what to do. */
@@ -59,6 +60,7 @@ export function App(props: {
   const page = useUi(store, (s) => s.page);
   const zoom = useUi(store, (s) => s.zoom);
   const peek = useUi(store, (s) => s.peek);
+  const accepted = useUi(store, (s) => s.accepted);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvas, setCanvas] = useState<CanvasView | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -239,33 +241,42 @@ export function App(props: {
             className="k-iconbtn"
             aria-label="Undo"
             aria-keyshortcuts="Control+Z"
-            title="Undo (Ctrl Z)"
+            {...tip("tip-undo")}
             disabled={!steps.undo || client.status !== "live"}
             onClick={() => travel("undo")}
           >
             <Undo2 className="i" aria-hidden="true" />
           </button>
+          <Tip id="tip-undo" keys="Ctrl Z">
+            Undo
+          </Tip>
           <button
             type="button"
             className="k-iconbtn"
             aria-label="Redo"
             aria-keyshortcuts="Control+Shift+Z"
-            title="Redo (Ctrl Shift Z)"
+            {...tip("tip-redo")}
             disabled={!steps.redo || client.status !== "live"}
             onClick={() => travel("redo")}
           >
             <Redo2 className="i" aria-hidden="true" />
           </button>
+          <Tip id="tip-redo" keys="Ctrl Shift Z">
+            Redo
+          </Tip>
           <button
             type="button"
             className="k-iconbtn"
             aria-label="Commands"
             aria-keyshortcuts="Control+K"
-            title="Commands (Ctrl K)"
+            {...tip("tip-commands")}
             onClick={() => setPalette(true)}
           >
             <Command className="i" aria-hidden="true" />
           </button>
+          <Tip id="tip-commands" keys="Ctrl K">
+            Commands
+          </Tip>
           <span className="vr" />
           <Menu.Root>
             <Menu.Trigger
@@ -326,7 +337,7 @@ export function App(props: {
         client={client}
         store={store}
         canvas={canvas}
-        touched={touchedBy(client.history)}
+        touched={touchedBy(client.history, accepted)}
         agents={who}
       />
 

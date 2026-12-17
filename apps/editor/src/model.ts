@@ -97,13 +97,29 @@ export function chips(history: readonly HistoryEntry[], accepted: ReadonlySet<nu
   return out;
 }
 
-/** For each layer an agent changed last: which agent. A later change by a person makes the layer theirs again. */
-export function touchedBy(history: readonly HistoryEntry[]): Map<Id, number> {
+/**
+ * How many of the oldest chips fold into one "+N accepted": the accepted ones before the first chip that still
+ * needs the person, never the newest `keep`. Fewer than two is not worth a fold.
+ */
+export function collapsed(list: readonly Chip[], keep = 6): number {
+  let n = 0;
+  while (n < list.length - keep && list[n]?.state === "accepted") n++;
+  return n < 2 ? 0 : n;
+}
+
+/**
+ * For each layer an agent changed last and the person has not yet accepted: which agent. A later change by a
+ * person, or accepting the agent's, makes the layer theirs again.
+ */
+export function touchedBy(
+  history: readonly HistoryEntry[],
+  accepted: ReadonlySet<number> = new Set(),
+): Map<Id, number> {
   const who = new Map(agents(history).map((a) => [a.id, a.index]));
   const touched = new Map<Id, number>();
   for (const h of history)
     for (const id of h.ids) {
-      const agent = h.actor.kind === "agent" ? who.get(h.actor.id) : undefined;
+      const agent = h.actor.kind === "agent" && !accepted.has(h.rev) ? who.get(h.actor.id) : undefined;
       touched.delete(id); // so the map stays in the order of the latest change
       if (agent !== undefined) touched.set(id, agent);
     }

@@ -377,7 +377,6 @@ export function Layers(props: {
                       role="img"
                       style={tintStyle(agent.index)}
                       aria-label={`changed by ${agent.name}`}
-                      title={`Changed by ${agent.name}`}
                     />
                   </span>
                 )}
