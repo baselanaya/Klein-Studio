@@ -3,8 +3,9 @@ import { childrenOf } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
-import { Check, ChevronDown, Redo2, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Command, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { actions, copy, keysOf, paste } from "../actions.ts";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
@@ -15,7 +16,8 @@ import { ApprovalPrompt } from "./approval.tsx";
 import { Inspector } from "./inspector.tsx";
 import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
-import { TOOL_KEYS, Tools } from "./tools.tsx";
+import { Palette } from "./palette.tsx";
+import { Tools } from "./tools.tsx";
 
 /** A page that has nothing to show yet, or cannot go on: one title, one sentence on what to do. */
 export function Stopped({ title, body }: { title: string; body: string }) {
@@ -89,6 +91,12 @@ export function App(props: {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (key === "k" && !e.shiftKey) {
+        e.preventDefault();
+        // not over another dialog: an agent's question is answered first
+        if (!document.querySelector("dialog:modal")) setPalette(true);
+        return;
+      }
       if (key !== "z" && key !== "y") return;
       // a text field undoes its own typing
       if ((e.target as HTMLElement).closest?.("input, textarea, [contenteditable]")) return;
@@ -99,6 +107,7 @@ export function App(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const [theme, setTheme] = useState<ThemeSetting>(readTheme);
+  const [palette, setPalette] = useState(false);
   // the setting pins the page and the canvas; another tab changing it changes this one
   useEffect(() => {
     applyTheme(theme);
@@ -212,6 +221,7 @@ export function App(props: {
           ? "Opening"
           : `Saved to ${client.name}`;
   const zooms = [0.25, 0.5, 1, 2, 4];
+  const ctx = { client: props.client, store, canvas, travel, setTheme, onError: setNotice };
 
   return (
     <div className="ed">
@@ -256,6 +266,16 @@ export function App(props: {
             onClick={() => travel("redo")}
           >
             <Redo2 className="i" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="k-iconbtn"
+            aria-label="Commands"
+            aria-keyshortcuts="Control+K"
+            title="Commands (Ctrl K)"
+            onClick={() => setPalette(true)}
+          >
+            <Command className="i" aria-hidden="true" />
           </button>
           <span className="vr" />
           <Menu.Root>
@@ -344,15 +364,26 @@ export function App(props: {
           tabIndex={0}
           aria-label={`Canvas${pageNode ? `, page ${pageNode.name}` : ""}. Enter selects a layer or types into a text, arrow keys move it, Page Down goes to the next one, Escape leaves. With nothing selected, arrow keys pan.`}
           onKeyDown={(e) => {
-            if (e.ctrlKey || e.metaKey || e.altKey) return;
-            if (e.key === "+" || e.key === "=") canvas?.zoomBy(1.25);
+            if (e.defaultPrevented) return; // the canvas itself took the key
+            const keys = keysOf(e.nativeEvent);
+            const action = actions(ctx).find((a) => !a.elsewhere && a.keys === keys);
+            if (action) {
+              e.preventDefault();
+              if (action.enabled) action.run();
+            } else if (e.ctrlKey || e.metaKey || e.altKey) return;
+            else if (e.key === "+" || e.key === "=") canvas?.zoomBy(1.25);
             else if (e.key === "-") canvas?.zoomBy(0.8);
-            else if (e.key === "!" || (e.shiftKey && e.code === "Digit1")) canvas?.fit();
-            else if (e.key === "0") canvas?.zoomTo(1);
-            else {
-              const tool = TOOL_KEYS[e.key.toLowerCase()];
-              if (tool) store.set({ tool });
-            }
+          }}
+          // the clipboard is the browser's: these arrive from its own keys and menus
+          onCopy={(e) => {
+            const text = copy(ctx);
+            if (!text) return;
+            e.clipboardData.setData("text/plain", text);
+            e.preventDefault();
+          }}
+          onPaste={(e) => {
+            e.preventDefault();
+            paste(ctx, e.clipboardData.getData("text/plain"));
           }}
         />
         {empty && (
@@ -390,7 +421,8 @@ export function App(props: {
         )}
       </main>
 
-      <Inspector client={client} store={store} canvas={canvas} />
+      <Inspector client={client} store={store} canvas={canvas} actions={ctx} />
+      <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(false)} />
       <Lane client={client} store={store} onNotice={setNotice} />
       <ApprovalPrompt client={client} agents={who} />
     </div>

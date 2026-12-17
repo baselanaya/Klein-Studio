@@ -26,10 +26,6 @@ const TOOLS: { id: Tool; label: string; key: string; Icon: LucideIcon; group: nu
   { id: "image", label: "Image", key: "I", Icon: Image, group: 1 },
   { id: "hand", label: "Hand", key: "H", Icon: Hand, group: 2 },
 ];
-export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(
-  TOOLS.map((t) => [t.key.toLowerCase(), t.id]),
-);
-
 /** The image tool is the file chooser: picking a file places it, and the Move tool comes back. */
 export function Tools({ store, onImage }: { store: Store; onImage(file: File): void }) {
   const tool = useUi(store, (s) => s.tool);

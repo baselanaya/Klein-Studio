@@ -117,6 +117,8 @@ export interface CanvasView {
   layerOf(id: Id): ResolvedLayer | undefined;
   /** Stores an image file with the document and puts it on the page, at a screen point or the middle of the view. */
   placeImage(file: File, at?: { clientX: number; clientY: number }): Promise<void>;
+  /** The layers as a drag sees them, where they are on the page. Leaves out what is inside another of them. */
+  items(ids: readonly Id[]): Item[];
   /** Starts typing into a text layer, where it is on the canvas. False if it is not one. */
   editText(id: Id, opts?: { all?: boolean; fresh?: boolean }): boolean;
   /** A sentence for the person when something they asked for could not be done. */
@@ -1545,6 +1547,7 @@ export function createCanvas(
       invalidate();
     },
     layerOf: (id) => layerById.get(id),
+    items: (ids) => itemsOf(ids, true),
     editText(id, opts = {}) {
       const node = doc?.nodes.get(id);
       if (node?.kind !== "text" || store.get().peek) return false;

@@ -9,8 +9,23 @@ import {
   type Shadow,
 } from "@klein/core";
 import { FONTS } from "@klein/render";
-import { CornerUpRight, Minus, Plus, Scan } from "lucide-react";
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
+  CornerUpRight,
+  type LucideIcon,
+  Minus,
+  Plus,
+  Scan,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ActionContext, actions as actionsOf } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import { parseColor } from "../color.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
@@ -30,9 +45,19 @@ const KINDS: Record<Kind, string> = {
   text: "Text",
   group: "Group",
 };
+/** The buttons that line layers up, in the order they are read: across, then down, then spacing. */
+const ARRANGE: readonly (readonly [string, LucideIcon])[] = [
+  ["align-left", AlignStartVertical],
+  ["align-centerX", AlignCenterVertical],
+  ["align-right", AlignEndVertical],
+  ["align-top", AlignStartHorizontal],
+  ["align-centerY", AlignCenterHorizontal],
+  ["align-bottom", AlignEndHorizontal],
+  ["distribute-x", AlignHorizontalSpaceAround],
+  ["distribute-y", AlignVerticalSpaceAround],
+];
 const NEW_PAINT: Paint = { kind: "solid", color: "#D9D9D9" };
 const NEW_SHADOW: Shadow = { x: 0, y: 4, blur: 12, color: "#00000040" };
-const n = (v: number) => String(Math.round(v * 100) / 100);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** The alpha of #RRGGBB or #RRGGBBAA, 0..100. */
 const alphaOf = (hex: string) =>
@@ -95,10 +120,13 @@ export function Inspector({
   client,
   store,
   canvas,
+  actions: ctx,
 }: {
   client: DocClient;
   store: Store;
   canvas: CanvasView | null;
+  /** What the arrange buttons need to find their actions: the same ones the keys and the palette run. */
+  actions: ActionContext;
 }) {
   const selection = useUi(store, (s) => s.selection);
   const doc = client.doc;
@@ -135,6 +163,7 @@ export function Inspector({
     },
   });
 
+  const actions = actionsOf(ctx);
   if (!nodes.length) {
     return (
       <aside className="k-panel ed-right" aria-label="Properties">
@@ -279,6 +308,64 @@ export function Inspector({
     );
   };
 
+  const layout = has("layout") ? prop<"none" | "row" | "column">("layout") : "none";
+  /** One side of the padding; the four are written together. */
+  const pad = (label: string, side: number, grip: string) => {
+    const of = (node: Node) => (read(node).padding as number[])[side] as number;
+    return (
+      <Scrub
+        label={label}
+        grip={grip}
+        value={shared(of)}
+        min={0}
+        {...edit("Set padding", (v: number) =>
+          nodes.map((node) => ({
+            op: "set" as const,
+            id: node.id,
+            props: { padding: (read(node).padding as number[]).map((p, i) => (i === side ? v : p)) },
+          })),
+        )}
+      />
+    );
+  };
+  /** In an auto-layout frame a layer may fill what is left; a frame that lays out, or a text, may hug what it holds. */
+  const inLayout = nodes.every((node) => {
+    const parent = node.parent ? doc?.nodes.get(node.parent) : undefined;
+    return parent?.kind === "frame" && read(parent).layout !== "none";
+  });
+  const hugs = nodes.every(
+    (node) => node.kind === "text" || (node.kind === "frame" && read(node).layout !== "none"),
+  );
+  const sizing = (label: "Width" | "Height", side: "w" | "h") => {
+    const mode = shared((node) => {
+      const v = read(node)[side];
+      return typeof v === "number" ? "fixed" : (v as "hug" | "fill");
+    });
+    return (
+      <label className="k-field k-select">
+        <select
+          // not "Width sizing": a label that contains "Width" would be a second field of that name
+          aria-label={side === "w" ? "Horizontal sizing" : "Vertical sizing"}
+          value={mode ?? ""}
+          onChange={(e) => {
+            const to = e.target.value;
+            const ops: Op[] = nodes.map((node) => ({
+              op: "set",
+              id: node.id,
+              // fixed where it stands now
+              props: { [side]: to === "fixed" ? Math.round(sizeOf(node, side) * 100) / 100 : to },
+            }));
+            client.apply(`Set ${label.toLowerCase()} to ${to}`, ops).then(told);
+          }}
+        >
+          {mode === null && <option value="">Mixed</option>}
+          <option value="fixed">Fixed</option>
+          {(hugs || mode === "hug") && <option value="hug">Hug</option>}
+          {(inLayout || mode === "fill") && <option value="fill">Fill</option>}
+        </select>
+      </label>
+    );
+  };
   const shadows = prop<Shadow[]>("shadows");
   const shadow = edit("Set shadow", (next: Shadow[]) => set("shadows", next));
   const putShadow = (i: number, change: Partial<Shadow>) =>
@@ -305,7 +392,27 @@ export function Inspector({
         </p>
       )}
       {has("x") && (
-        <div className="k-section" style={{ paddingTop: 12 }}>
+        <div className="k-section" style={{ paddingTop: 8 }}>
+          <div className="k-arrange" role="toolbar" aria-label="Arrange">
+            {ARRANGE.map(([id, Icon]) => {
+              const action = actions.find((a) => a.id === id);
+              return (
+                action && (
+                  <button
+                    key={id}
+                    type="button"
+                    className="k-iconbtn k-iconbtn--sm"
+                    aria-label={action.title}
+                    title={`${action.title}${action.keys ? ` (${action.keys.replaceAll("+", " ")})` : ""}`}
+                    disabled={!action.enabled}
+                    onClick={action.run}
+                  >
+                    <Icon className="i" aria-hidden="true" />
+                  </button>
+                )
+              );
+            })}
+          </div>
           <div className="k-row">
             {number("X", "x", "X")}
             {number("Y", "y", "Y")}
@@ -314,6 +421,12 @@ export function Inspector({
             <div className="k-row">
               {number("Width", "w", "W", { min: 0, of: (node) => sizeOf(node, "w") })}
               {number("Height", "h", "H", { min: 0, of: (node) => sizeOf(node, "h") })}
+            </div>
+          )}
+          {has("w") && (
+            <div className="k-row">
+              {sizing("Width", "w")}
+              {sizing("Height", "h")}
             </div>
           )}
           <div className="k-row">
@@ -326,18 +439,64 @@ export function Inspector({
           </div>
         </div>
       )}
-      {only?.kind === "frame" && read(only).layout !== "none" && (
-        // shortcut: read-only; the controls for auto layout are M5's
+      {has("layout") && (
         <div className="k-section">
-          <div className="k-section-head">Layout</div>
-          <dl className="props">
-            <dt>Direction</dt>
-            <dd className="mono">{String(read(only).layout)}</dd>
-            <dt>Gap</dt>
-            <dd className="mono">{n(Number(read(only).gap))}</dd>
-            <dt>Padding</dt>
-            <dd className="mono">{(read(only).padding as number[]).map(n).join(" ")}</dd>
-          </dl>
+          <div className="k-section-head">Auto layout</div>
+          <div className="k-row k-row--one">
+            <Seg
+              label="Layout"
+              options={[
+                ["none", "None"],
+                ["row", "Row"],
+                ["column", "Column"],
+              ]}
+              value={layout}
+              onChange={(v) => edit("Set layout", () => set("layout", v)).onCommit(undefined)}
+            />
+          </div>
+          {layout !== "none" && (
+            <>
+              <div className="k-row k-row--label">
+                <span className="c-2">Gap</span>
+                {number("Gap", "gap", undefined, { min: 0 })}
+              </div>
+              <div className="k-row">
+                {pad("Padding top", 0, "T")}
+                {pad("Padding right", 1, "R")}
+              </div>
+              <div className="k-row">
+                {pad("Padding bottom", 2, "B")}
+                {pad("Padding left", 3, "L")}
+              </div>
+              <div className="k-row k-row--one">
+                <span className="c-2">Distribute</span>
+                <Seg
+                  label="Distribute children"
+                  options={[
+                    ["start", "Start"],
+                    ["center", "Center"],
+                    ["end", "End"],
+                    ["space-between", "Between"],
+                  ]}
+                  value={prop<"start" | "center" | "end" | "space-between">("mainAlign")}
+                  onChange={(v) => edit("Set distribution", () => set("mainAlign", v)).onCommit(undefined)}
+                />
+              </div>
+              <div className="k-row k-row--one">
+                <span className="c-2">Align</span>
+                <Seg
+                  label="Align children"
+                  options={[
+                    ["start", "Start"],
+                    ["center", "Center"],
+                    ["end", "End"],
+                  ]}
+                  value={prop<"start" | "center" | "end">("crossAlign")}
+                  onChange={(v) => edit("Set alignment", () => set("crossAlign", v)).onCommit(undefined)}
+                />
+              </div>
+            </>
+          )}
         </div>
       )}
       {has("content") && (

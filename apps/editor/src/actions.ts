@@ -1,0 +1,348 @@
+import { childrenOf, type Id, type Op, type Place } from "@klein/core";
+import type { CanvasView } from "./canvas.ts";
+import { copyData, pasteOps } from "./clipboard.ts";
+import type { DocClient, Edit } from "./doc-client.ts";
+import { type Align, alignOps, distributeOps, duplicateOps, outermost, wrapOps } from "./manip.ts";
+import { chips } from "./model.ts";
+import type { Store, Tool } from "./store.ts";
+import type { ThemeSetting } from "./theme.ts";
+
+/**
+ * Everything the person can ask for by name: the command palette lists these, the canvas runs them from their
+ * keys, and the panels' buttons call the same ones. One list, so the three never disagree.
+ */
+export type Action = {
+  id: string;
+  title: string;
+  group: "Edit" | "Arrange" | "Tools" | "View" | "Review";
+  /** As shown and as matched: "Ctrl+D", "Shift+A", "Alt+W", "V". Ctrl also means Cmd. */
+  keys?: string;
+  /** The key is listened for somewhere else (the canvas, the window): it is shown here, not run from here. */
+  elsewhere?: true;
+  enabled: boolean;
+  run(): void;
+};
+export type ActionContext = {
+  client: DocClient;
+  store: Store;
+  canvas: CanvasView | null;
+  travel(way: "undo" | "redo"): void;
+  setTheme(theme: ThemeSetting): void;
+  onError(message: string): void;
+};
+
+const TOOLS: readonly (readonly [Tool, string, string])[] = [
+  ["move", "Move", "V"],
+  ["frame", "Frame", "F"],
+  ["rect", "Rectangle", "R"],
+  ["ellipse", "Ellipse", "O"],
+  ["line", "Line", "L"],
+  ["text", "Text", "T"],
+  ["image", "Image", "I"],
+  ["hand", "Hand", "H"],
+];
+const ALIGN: readonly (readonly [Align, string, string])[] = [
+  ["left", "Align left", "Alt+A"],
+  ["centerX", "Align horizontal centres", "Alt+H"],
+  ["right", "Align right", "Alt+D"],
+  ["top", "Align top", "Alt+W"],
+  ["centerY", "Align vertical centres", "Alt+V"],
+  ["bottom", "Align bottom", "Alt+S"],
+];
+
+/** The key a keydown means, in the form `Action.keys` uses. Letters by where they are on the keyboard, so Alt and Shift do not change them. */
+export function keysOf(e: {
+  key: string;
+  code: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): string {
+  const key = e.code.startsWith("Key")
+    ? e.code.slice(3)
+    : e.code.startsWith("Digit")
+      ? e.code.slice(5)
+      : e.key.length === 1
+        ? e.key.toUpperCase()
+        : e.key;
+  return `${e.ctrlKey || e.metaKey ? "Ctrl+" : ""}${e.altKey ? "Alt+" : ""}${e.shiftKey ? "Shift+" : ""}${key}`;
+}
+
+/** Where pasted layers go: into the one selected frame, else beside the selection, else onto the page. */
+function pastePlace(ctx: ActionContext): Place | null {
+  const { doc } = ctx.client;
+  const { selection, page } = ctx.store.get();
+  if (!doc || !page) return null;
+  const first = selection.length === 1 ? doc.nodes.get(selection[0] as Id) : undefined;
+  if (first?.kind === "frame") return { parent: first.id };
+  const beside = selection[0] ? doc.nodes.get(selection[0]) : undefined;
+  return { parent: beside?.parent ?? page };
+}
+
+/** Clipboard text arriving at the canvas: Klein's own layers, or words that become a text layer. */
+export function paste(ctx: ActionContext, text: string): void {
+  const at = pastePlace(ctx);
+  const { doc } = ctx.client;
+  if (!at || !doc || !text || ctx.store.get().peek) return;
+  const layers = pasteOps(text, at);
+  if (layers) {
+    const name = layers.refs.length === 1 ? (layers.ops[0] as { name?: string }).name : undefined;
+    run(ctx, `Paste ${name ?? `${layers.refs.length} layers`}`, layers.ops, layers.refs);
+    return;
+  }
+  const view = ctx.canvas?.viewport();
+  const onPage = at.parent === ctx.store.get().page && view;
+  const words = text.slice(0, 20_000);
+  run(
+    ctx,
+    "Paste text",
+    [
+      {
+        op: "create",
+        ref: "$new",
+        kind: "text",
+        name: words.trim().split("\n")[0]?.slice(0, 32) || "Text",
+        at,
+        props: {
+          content: words,
+          ...(onPage ? { x: Math.round(view.x + view.w / 2), y: Math.round(view.y + view.h / 2) } : {}),
+        },
+      },
+    ],
+    ["$new"],
+  );
+}
+
+/** The selection as clipboard text, or "" when there is none. */
+export const copy = (ctx: ActionContext): string => {
+  const { doc } = ctx.client;
+  const { selection } = ctx.store.get();
+  return doc && selection.length ? copyData(doc, selection) : "";
+};
+
+/** One change by the person; what it made, by these refs, becomes the selection. */
+function run(ctx: ActionContext, label: string, ops: Op[], select: readonly string[] = []): void {
+  if (!ops.length) return;
+  ctx.client.apply(label, ops).then((r: Edit) => {
+    if (!r.ok) return ctx.onError(r.message ?? "That could not be done");
+    const made = select.flatMap((ref) => r.refs?.[ref] ?? []);
+    if (made.length) ctx.store.set({ selection: made, tool: "move" });
+  });
+}
+
+export function actions(ctx: ActionContext): Action[] {
+  const { client, store, canvas } = ctx;
+  const { doc } = client;
+  const state = store.get();
+  const live = client.status === "live" && !state.peek && !!doc;
+  const chosen = doc ? outermost(doc, state.selection) : [];
+  const nodes = chosen.flatMap((id) => doc?.nodes.get(id) ?? []);
+  const name = nodes.length === 1 ? (nodes[0]?.name ?? "layer") : `${nodes.length} layers`;
+  const some = live && nodes.length > 0;
+  const parent = nodes[0]?.parent ?? null;
+  const siblings = nodes.every((n) => n.parent === parent);
+  const items = () => canvas?.items(chosen) ?? [];
+  const frame =
+    parent && doc?.nodes.get(parent)?.kind === "frame" ? canvas?.layerOf(parent)?.rect : undefined;
+  const waiting = chips(client.history, state.accepted).filter((c) => c.state === "applied");
+  const frameName = () => {
+    let most = 0;
+    for (const n of doc?.nodes.values() ?? []) {
+      const m = /^Frame (\d+)$/.exec(n.name);
+      if (m) most = Math.max(most, Number(m[1]));
+    }
+    return `Frame ${most + 1}`;
+  };
+
+  return [
+    {
+      id: "undo",
+      title: "Undo",
+      group: "Edit",
+      keys: "Ctrl+Z",
+      elsewhere: true,
+      enabled: live,
+      run: () => ctx.travel("undo"),
+    },
+    {
+      id: "redo",
+      title: "Redo",
+      group: "Edit",
+      keys: "Ctrl+Shift+Z",
+      elsewhere: true,
+      enabled: live,
+      run: () => ctx.travel("redo"),
+    },
+    {
+      id: "duplicate",
+      title: "Duplicate",
+      group: "Edit",
+      keys: "Ctrl+D",
+      enabled: some,
+      run: () => {
+        const d = duplicateOps(nodes.flatMap((n) => (n.parent ? { id: n.id, parent: n.parent } : [])));
+        run(ctx, `Duplicate ${name}`, d.ops, d.refs);
+      },
+    },
+    {
+      id: "cut",
+      title: "Cut",
+      group: "Edit",
+      keys: "Ctrl+X",
+      enabled: some,
+      // browsers send no cut event where nothing can be typed, so this one writes the clipboard itself;
+      // nothing is deleted unless the copy got there
+      run: () =>
+        navigator.clipboard.writeText(copy(ctx)).then(
+          () =>
+            run(
+              ctx,
+              `Cut ${name}`,
+              nodes.map((n) => ({ op: "delete", id: n.id })),
+            ),
+          () => ctx.onError("The browser did not let Klein use the clipboard, so nothing was cut"),
+        ),
+    },
+    {
+      id: "delete",
+      title: "Delete",
+      group: "Edit",
+      keys: "Delete",
+      elsewhere: true,
+      enabled: some,
+      run: () =>
+        run(
+          ctx,
+          `Delete ${name}`,
+          nodes.map((n) => ({ op: "delete", id: n.id })),
+        ),
+    },
+    {
+      id: "select-all",
+      title: "Select all on this page",
+      group: "Edit",
+      keys: "Ctrl+A",
+      elsewhere: true,
+      enabled: !!doc && !!state.page,
+      run: () => doc && state.page && store.set({ selection: childrenOf(doc, state.page).map((n) => n.id) }),
+    },
+    {
+      id: "edit-text",
+      title: "Edit text",
+      group: "Edit",
+      keys: "Enter",
+      elsewhere: true,
+      enabled: live && nodes.length === 1 && nodes[0]?.kind === "text",
+      run: () => nodes[0] && canvas?.editText(nodes[0].id, { all: true }),
+    },
+    ...ALIGN.map(
+      ([how, title, keys]): Action => ({
+        id: `align-${how}`,
+        title,
+        group: "Arrange",
+        keys,
+        // several line up with each other; one lines up with the frame it is in
+        enabled: some && (nodes.length > 1 || !!frame),
+        run: () => run(ctx, title, alignOps(items(), how, frame)),
+      }),
+    ),
+    ...(["x", "y"] as const).map(
+      (axis): Action => ({
+        id: `distribute-${axis}`,
+        title: axis === "x" ? "Distribute horizontally" : "Distribute vertically",
+        group: "Arrange",
+        keys: axis === "x" ? "Alt+Shift+H" : "Alt+Shift+V",
+        enabled: live && nodes.length > 2,
+        run: () =>
+          run(
+            ctx,
+            axis === "x" ? "Distribute horizontally" : "Distribute vertically",
+            distributeOps(items(), axis),
+          ),
+      }),
+    ),
+    {
+      id: "wrap",
+      title: "Add auto layout",
+      group: "Arrange",
+      keys: "Shift+A",
+      enabled: some && siblings && !!parent,
+      run: () => {
+        const first = parent && doc ? childrenOf(doc, parent).find((n) => chosen.includes(n.id)) : undefined;
+        if (!parent || !first) return;
+        run(ctx, "Add auto layout", wrapOps(items(), { parent, before: first.id }, frameName()), ["$new"]);
+      },
+    },
+    ...TOOLS.map(
+      ([tool, title, keys]): Action => ({
+        id: `tool-${tool}`,
+        title: `${title} tool`,
+        group: "Tools",
+        keys,
+        enabled: !state.peek,
+        run: () => store.set({ tool }),
+      }),
+    ),
+    {
+      id: "zoom-fit",
+      title: "Zoom to fit",
+      group: "View",
+      keys: "Shift+1",
+      enabled: !!canvas,
+      run: () => canvas?.fit(),
+    },
+    {
+      id: "zoom-100",
+      title: "Zoom to 100%",
+      group: "View",
+      keys: "0",
+      enabled: !!canvas,
+      run: () => canvas?.zoomTo(1),
+    },
+    {
+      id: "zoom-in",
+      title: "Zoom in",
+      group: "View",
+      keys: "+",
+      elsewhere: true,
+      enabled: !!canvas,
+      run: () => canvas?.zoomBy(1.25),
+    },
+    {
+      id: "zoom-out",
+      title: "Zoom out",
+      group: "View",
+      keys: "-",
+      elsewhere: true,
+      enabled: !!canvas,
+      run: () => canvas?.zoomBy(0.8),
+    },
+    ...(["system", "light", "dark"] as const).map(
+      (theme): Action => ({
+        id: `theme-${theme}`,
+        title: theme === "system" ? "Theme: match the system" : `Theme: ${theme}`,
+        group: "View",
+        enabled: true,
+        run: () => ctx.setTheme(theme),
+      }),
+    ),
+    {
+      id: "accept-all",
+      title: "Accept all agent changes",
+      group: "Review",
+      enabled: waiting.length > 0,
+      run: () => store.set({ accepted: new Set([...state.accepted, ...waiting.map((c) => c.rev)]) }),
+    },
+    {
+      id: "approvals",
+      title:
+        client.approvals === "ask"
+          ? "Stop asking before destructive changes"
+          : "Ask before destructive changes",
+      group: "Review",
+      enabled: client.status === "live",
+      run: () => client.setApprovals(client.approvals === "ask" ? "auto" : "ask"),
+    },
+  ];
+}

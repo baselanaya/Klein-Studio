@@ -1,7 +1,10 @@
 import type { Id, Mat2D, Op } from "@klein/core";
 import * as fc from "fast-check";
 import {
+  alignOps,
   createOp,
+  distributeOps,
+  duplicateOps,
   type Handle,
   handles,
   type Item,
@@ -11,6 +14,7 @@ import {
   resizeOps,
   rotateOps,
   snapAngle,
+  wrapOps,
 } from "../src/manip.ts";
 import { apply } from "../src/view.ts";
 
@@ -237,4 +241,78 @@ test("a small layer keeps its corners and its middle: no handle covers it, and i
   expect(pickHandle(small, { x: 8, y: 8 }, 1)).toBeUndefined(); // inside, away from the corner itself
   expect(pickHandle(small, { x: 2, y: 2 }, 1)).toEqual({ handle: "nw", rotate: false });
   expect(pickHandle(small, { x: 36, y: 24 }, 1)).toEqual({ handle: "se", rotate: false }); // outside, the full target
+});
+
+describe("align, distribute, duplicate, wrap", () => {
+  const xy = (ops: Op[]) =>
+    Object.fromEntries(ops.map((o) => [(o as { id: string }).id, (o as { props: unknown }).props]));
+
+  test("several layers align to the box around them; one that is already there is left out", () => {
+    const items = [item("a", 10, 10, 40, 20), item("b", 100, 50, 20, 60), item("c", 30, 200, 100, 10)];
+    expect(xy(alignOps(items, "left"))).toEqual({ b: { x: 10, y: 50 }, c: { x: 10, y: 200 } });
+    expect(xy(alignOps(items, "right"))).toEqual({ a: { x: 90, y: 10 }, b: { x: 110, y: 50 } });
+    expect(xy(alignOps(items, "centerX"))).toEqual({
+      a: { x: 50, y: 10 },
+      b: { x: 60, y: 50 },
+      c: { x: 20, y: 200 },
+    });
+    expect(xy(alignOps(items, "top"))).toEqual({ b: { x: 100, y: 10 }, c: { x: 30, y: 10 } });
+    expect(xy(alignOps(items, "bottom"))).toEqual({ a: { x: 10, y: 190 }, b: { x: 100, y: 150 } });
+    expect(xy(alignOps(items, "centerY"))).toEqual({
+      a: { x: 10, y: 100 },
+      b: { x: 100, y: 80 },
+      c: { x: 30, y: 105 },
+    });
+  });
+
+  test("one layer aligns to its frame", () => {
+    const frame = { x: 0, y: 0, w: 400, h: 300 };
+    expect(xy(alignOps([item("a", 10, 10, 40, 20)], "centerX", frame))).toEqual({ a: { x: 180, y: 10 } });
+    expect(xy(alignOps([item("a", 10, 10, 40, 20)], "bottom", frame))).toEqual({ a: { x: 10, y: 280 } });
+    expect(alignOps([item("a", 10, 10, 40, 20)], "left")).toEqual([]); // nothing to align to
+  });
+
+  test("distribute makes the gaps equal and leaves the outer two where they are", () => {
+    // widths 20, 40, 20 across 0..200: gaps of 60
+    const items = [item("c", 180, 0, 20, 10), item("a", 0, 0, 20, 10), item("b", 30, 5, 40, 10)];
+    expect(xy(distributeOps(items, "x"))).toEqual({ b: { x: 80, y: 5 } });
+    expect(distributeOps(items.slice(0, 2), "x")).toEqual([]); // two layers have one gap
+    const column = [item("a", 0, 0, 10, 10), item("b", 0, 12, 10, 10), item("c", 0, 90, 10, 10)];
+    expect(xy(distributeOps(column, "y"))).toEqual({ b: { x: 0, y: 45 } });
+  });
+
+  test("duplicate copies each layer to just above itself, and says which refs to select", () => {
+    expect(
+      duplicateOps([
+        { id: "a" as Id, parent: "f" as Id },
+        { id: "b" as Id, parent: "p" as Id },
+      ]),
+    ).toEqual({
+      ops: [
+        { op: "copy", id: "a", ref: "$copy0", at: { parent: "f", after: "a" } },
+        { op: "copy", id: "b", ref: "$copy1", at: { parent: "p", after: "b" } },
+      ],
+      refs: ["$copy0", "$copy1"],
+    });
+  });
+
+  test("wrap puts the layers in a hugging auto-layout frame, in the order they stand, with the gap they had", () => {
+    const row = [item("b", 70, 20, 40, 20), item("a", 10, 20, 50, 20)];
+    expect(wrapOps(row, { parent: "p" as Id, before: "a" as Id }, "Frame 1")).toEqual([
+      {
+        op: "create",
+        ref: "$new",
+        kind: "frame",
+        name: "Frame 1",
+        at: { parent: "p", before: "a" },
+        props: { x: 10, y: 20, w: "hug", h: "hug", layout: "row", gap: 10, crossAlign: "center" },
+      },
+      { op: "move", id: "a", at: { parent: "$new" } },
+      { op: "move", id: "b", at: { parent: "$new" } },
+    ]);
+    const column = [item("a", 10, 20, 50, 20), item("b", 10, 48, 50, 20), item("c", 10, 76, 50, 20)];
+    const ops = wrapOps(column, { parent: "p" as Id }, "Frame 1");
+    expect((ops[0] as { props: unknown }).props).toMatchObject({ layout: "column", gap: 8, x: 10, y: 20 });
+    expect(ops.slice(1).map((o) => (o as { id: string }).id)).toEqual(["a", "b", "c"]);
+  });
 });

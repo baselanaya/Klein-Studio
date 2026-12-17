@@ -1200,3 +1200,119 @@ dialog::backdrop {
   background: transparent;
   color: transparent;
 }
+
+/* --- M5: arranging, the command palette --------------------------------------------------------------- */
+.k-arrange {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 -4px 8px;
+}
+dialog.k-cmd {
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(420px, calc(100vh - 96px));
+  margin: 72px auto auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k-radius-xl);
+  background: var(--k-surface-overlay);
+  box-shadow: var(--k-shadow-lg);
+  color: var(--k-text-primary);
+  overflow: hidden;
+}
+dialog.k-cmd[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.k-cmd::backdrop {
+  background: none; /* a tool over the work, not a question: the canvas stays in view */
+}
+.k-cmd-input {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--k-border-subtle);
+  font: var(--k-text-label);
+}
+.k-cmd-input .i {
+  color: var(--k-text-tertiary);
+}
+.k-cmd-input input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  caret-color: var(--k-user-mark);
+}
+.k-cmd-input input::placeholder {
+  color: var(--k-text-tertiary);
+}
+.k-cmd-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.k-cmd-list:empty {
+  display: none;
+}
+.k-cmd-group {
+  padding: 8px 8px 4px;
+  color: var(--k-text-secondary);
+  font: var(--k-text-caption);
+}
+.k-cmd-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--k-radius-md);
+  font: var(--k-text-label);
+  cursor: default;
+}
+.k-cmd-item.is-active {
+  background: var(--k-state-hover);
+}
+.k-cmd-item .short {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.k-cmd-none {
+  display: block;
+  padding: 20px 14px;
+  color: var(--k-text-secondary);
+  font: var(--k-text-label);
+}
+.k-cmd-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  height: 32px;
+  padding: 0 14px;
+  border-top: 1px solid var(--k-border-subtle);
+  color: var(--k-text-secondary);
+  font: var(--k-text-caption);
+}
+.k-cmd-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.k-cmd[open] {
+    animation: k-dialog-in 0.16s ease-out;
+  }
+}
+.k-cmd-foot .k-kbd {
+  color: inherit;
+}

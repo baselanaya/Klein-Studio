@@ -10,8 +10,10 @@ import {
   type Kind,
   type Mat2D,
   type Op,
+  type Place,
   type Rect,
   type ResolvedLayer,
+  type TempRef,
 } from "@klein/core";
 import { canvasMetrics as M } from "@klein/tokens";
 import { apply, invert, union } from "./view.ts";
@@ -301,4 +303,98 @@ export function createOp(
     props.fills = [{ kind: "solid", color: FILL[kind] }];
   }
   return { op: "create", ref: "$new", kind, name, at: { parent: parent.id }, props: { ...props, ...more } };
+}
+
+export type Align = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
+/**
+ * Lines layers up: several along the box around them all, one along `within` (its frame). A layer that is
+ * already there gets no op.
+ */
+export function alignOps(items: readonly Item[], how: Align, within?: Rect): Op[] {
+  const to = items.length > 1 ? union(items.map((i) => i.rect)) : within;
+  if (!to) return [];
+  return items.flatMap((it) => {
+    const r = it.rect;
+    const dx =
+      how === "left"
+        ? to.x - r.x
+        : how === "right"
+          ? to.x + to.w - r.x - r.w
+          : how === "centerX"
+            ? to.x + to.w / 2 - r.x - r.w / 2
+            : 0;
+    const dy =
+      how === "top"
+        ? to.y - r.y
+        : how === "bottom"
+          ? to.y + to.h - r.y - r.h
+          : how === "centerY"
+            ? to.y + to.h / 2 - r.y - r.h / 2
+            : 0;
+    return Math.abs(dx) < 0.005 && Math.abs(dy) < 0.005 ? [] : moveOps([it], dx, dy);
+  });
+}
+
+/** Makes the gaps between three or more layers equal along one axis. The first and the last stay where they are. */
+export function distributeOps(items: readonly Item[], axis: "x" | "y"): Op[] {
+  if (items.length < 3) return [];
+  const [lo, len] = axis === "x" ? (["x", "w"] as const) : (["y", "h"] as const);
+  const sorted = [...items].sort((a, b) => a.rect[lo] - b.rect[lo]);
+  const [first, last] = [sorted[0] as Item, sorted.at(-1) as Item];
+  const taken = sorted.reduce((sum, it) => sum + it.rect[len], 0);
+  const gap = (last.rect[lo] + last.rect[len] - first.rect[lo] - taken) / (sorted.length - 1);
+  let at = first.rect[lo];
+  return sorted.flatMap((it) => {
+    const d = at - it.rect[lo];
+    at += it.rect[len] + gap;
+    return Math.abs(d) < 0.005 ? [] : moveOps([it], axis === "x" ? d : 0, axis === "y" ? d : 0);
+  });
+}
+
+/** A copy of each layer, just above it in the same parent. `refs` name the copies, to select them. */
+export function duplicateOps(of: readonly { id: Id; parent: Id }[]): { ops: Op[]; refs: TempRef[] } {
+  const refs = of.map((_, i) => `$copy${i}` as TempRef);
+  return {
+    ops: of.map((n, i) => ({
+      op: "copy",
+      id: n.id,
+      ref: refs[i] as TempRef,
+      at: { parent: n.parent, after: n.id },
+    })),
+    refs,
+  };
+}
+
+/**
+ * Wraps layers in a frame that lays them out: a row if they stand side by side, a column if they are stacked, in
+ * the order they stand, with the smallest gap they had. The frame hugs them, so nothing moves on the page.
+ * The layers must share a parent that is not turned; `x` and `y` are theirs, in that parent.
+ */
+export function wrapOps(items: readonly Item[], at: Place, name: string): Op[] {
+  if (!items.length) return [];
+  const spread = (lo: "x" | "y") =>
+    Math.max(...items.map((i) => i[lo])) - Math.min(...items.map((i) => i[lo]));
+  const row = spread("x") >= spread("y");
+  const [lo, len] = row ? (["x", "w"] as const) : (["y", "h"] as const);
+  const sorted = [...items].sort((a, b) => a[lo] - b[lo]);
+  const gaps = sorted.slice(1).map((it, i) => it[lo] - (sorted[i] as Item)[lo] - (sorted[i] as Item)[len]);
+  return [
+    {
+      op: "create",
+      ref: "$new" as TempRef,
+      kind: "frame",
+      name,
+      at,
+      props: {
+        x: round(Math.min(...items.map((i) => i.x))),
+        y: round(Math.min(...items.map((i) => i.y))),
+        w: "hug",
+        h: "hug",
+        layout: row ? "row" : "column",
+        gap: round(Math.max(0, gaps.length ? Math.min(...gaps) : 0)),
+        crossAlign: "center",
+      },
+    },
+    ...sorted.map((it): Op => ({ op: "move", id: it.id, at: { parent: "$new" as TempRef } })),
+  ];
 }

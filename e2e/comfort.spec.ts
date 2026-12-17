@@ -1,6 +1,7 @@
 // Designing by hand is comfortable (roadmap M5): snapping and guides, alignment, copies, the command palette.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { type Klein, painted, startKlein } from "./harness.ts";
 
@@ -85,4 +86,195 @@ test("a moved layer snaps to its neighbour's edge and shows the guide; Ctrl move
   await page.mouse.up();
   await page.keyboard.up("Control");
   await expect.poll(() => props("Bravo").y).toBe(104);
+});
+
+const labels = async () =>
+  ((await agent.call("klein_get_history", { doc })).entries as { label: string }[])
+    .map((e) => e.label)
+    .toReversed();
+const three = () =>
+  agent.apply(doc, "Three boxes", [
+    rect("Alpha", 100, 100, 50, 50),
+    rect("Bravo", 200, 130, 50, 50),
+    rect("Charlie", 400, 110, 50, 50),
+  ]);
+const axe = async (page: Page, include: string) =>
+  (await new AxeBuilder({ page }).include(include).analyze()).violations.map(
+    (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join("; ")})`,
+  );
+
+test("align, distribute, wrap in auto layout and duplicate: each is one change", async ({ page }) => {
+  await three();
+  await expect(page.getByRole("treeitem", { name: "Charlie" })).toBeVisible();
+  const panel = page.getByRole("complementary", { name: "Properties" });
+  await page.locator("canvas").press("Control+a");
+  await panel.getByRole("button", { name: "Align top" }).click();
+  await expect.poll(() => ["Alpha", "Bravo", "Charlie"].map((n) => props(n).y)).toEqual([100, 100, 100]);
+  await panel.getByRole("button", { name: "Distribute horizontally" }).click();
+  await expect.poll(() => props("Bravo").x).toBe(250); // 100 between each
+  expect(props("Alpha").x).toBe(100);
+  expect(props("Charlie").x).toBe(400);
+
+  await page.locator("canvas").press("Shift+A");
+  await expect
+    .poll(() => nodes().find((n) => n.kind === "frame")?.props)
+    .toMatchObject({
+      x: 100,
+      y: 100,
+      w: "hug",
+      h: "hug",
+      layout: "row",
+      gap: 100,
+    });
+  const frame = nodes().find((n) => n.kind === "frame");
+  expect(
+    nodes()
+      .filter((n) => n.parent === frame?.id)
+      .map((n) => n.name),
+  ).toEqual(["Alpha", "Bravo", "Charlie"]);
+  await expect(page.getByRole("treeitem", { name: "Frame 1" })).toHaveAttribute("aria-selected", "true");
+
+  await page.locator("canvas").press("Control+d");
+  await expect.poll(() => nodes().filter((n) => n.kind === "frame").length).toBe(2);
+  expect(nodes().filter((n) => n.name === "Bravo").length).toBe(2);
+  expect(await labels()).toEqual([
+    "Three boxes",
+    "Align top",
+    "Distribute horizontally",
+    "Add auto layout",
+    "Duplicate Frame 1",
+  ]);
+});
+
+test("auto layout in the panel: direction, gap, padding, alignment; a layer is fixed, hugs or fills", async ({
+  page,
+}) => {
+  await agent.apply(doc, "A frame", [
+    {
+      op: "create",
+      ref: "$f",
+      kind: "frame",
+      name: "Row",
+      at: { parent: "p1" },
+      props: { x: 100, y: 100, w: 300, h: 200 },
+    },
+    rect("Alpha", 0, 0, 50, 50, "$f"),
+    rect("Bravo", 100, 0, 50, 50, "$f"),
+  ]);
+  const panel = page.getByRole("complementary", { name: "Properties" });
+  await page.getByRole("treeitem", { name: "Row" }).press("Space");
+  const frame = () => nodes().find((n) => n.name === "Row")?.props ?? {};
+
+  await panel.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "Column" }).click();
+  await expect.poll(frame).toMatchObject({ layout: "column" });
+  await panel.getByLabel("Gap").fill("16");
+  await panel.getByLabel("Gap").press("Enter");
+  await panel.getByLabel("Padding left").fill("24");
+  await panel.getByLabel("Padding left").press("Enter");
+  await expect.poll(frame).toMatchObject({ gap: 16, padding: [0, 0, 0, 24] });
+  await panel
+    .getByRole("radiogroup", { name: "Align children" })
+    .getByRole("radio", { name: "Center" })
+    .click();
+  await panel
+    .getByRole("radiogroup", { name: "Distribute children" })
+    .getByRole("radio", { name: "Between" })
+    .click();
+  await expect.poll(frame).toMatchObject({ crossAlign: "center", mainAlign: "space-between" });
+
+  // the frame hugs what is in it: 50 wide and 24 of padding
+  await panel.getByLabel("Horizontal sizing").selectOption("hug");
+  await expect.poll(frame).toMatchObject({ w: "hug" });
+  await expect(panel.getByLabel("Width", { exact: true })).toHaveValue("74");
+  await panel.getByLabel("Horizontal sizing").selectOption("fixed");
+  await expect.poll(frame).toMatchObject({ w: 74 }); // fixed where it stood
+  expect(await axe(page, ".ed-right")).toEqual([]);
+
+  // a layer in it fills the width that is left
+  await page.getByRole("treeitem", { name: "Row" }).press("ArrowRight");
+  await page.getByRole("treeitem", { name: "Alpha" }).press("Space");
+  await panel.getByLabel("Horizontal sizing").selectOption("fill");
+  await expect.poll(() => props("Alpha").w).toBe("fill");
+  expect(await axe(page, ".ed-right")).toEqual([]);
+});
+
+test("copy, cut and paste go through the system clipboard, children and all", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await agent.apply(doc, "A frame", [
+    {
+      op: "create",
+      ref: "$f",
+      kind: "frame",
+      name: "Row",
+      at: { parent: "p1" },
+      props: { x: 100, y: 100, w: 300, h: 200 },
+    },
+    rect("Alpha", 10, 10, 50, 50, "$f"),
+  ]);
+  await page.getByRole("treeitem", { name: "Row" }).press("Space");
+  const canvas = page.locator("canvas");
+  await canvas.press("Control+c");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('"klein":"clip"');
+  await canvas.press("Escape"); // nothing selected: the copy goes on the page
+  await canvas.press("Control+v");
+  await expect.poll(() => nodes().filter((n) => n.name === "Row").length).toBe(2);
+  expect(nodes().filter((n) => n.name === "Alpha").length).toBe(2);
+  // what was pasted is selected; cut takes it away again and keeps it on the clipboard
+  await expect(page.getByRole("treeitem", { selected: true })).toHaveText(/Row/);
+  await canvas.press("Control+x");
+  await expect.poll(() => nodes().filter((n) => n.name === "Row").length).toBe(1);
+  await canvas.press("Control+v");
+  await expect.poll(() => nodes().filter((n) => n.name === "Row").length).toBe(2);
+  expect(await labels()).toEqual(["A frame", "Paste Row", "Cut Row", "Paste Row"]);
+
+  // words from anywhere else become a text layer
+  await page.evaluate(() => navigator.clipboard.writeText("Account settings"));
+  await canvas.press("Escape");
+  await canvas.press("Control+v");
+  await expect.poll(() => nodes().find((n) => n.kind === "text")?.props.content).toBe("Account settings");
+});
+
+test("the command palette runs what the keyboard and the panels do", async ({ page }) => {
+  await three();
+  await expect(page.getByRole("treeitem", { name: "Charlie" })).toBeVisible();
+  const canvas = page.locator("canvas");
+  await canvas.press("Control+a");
+  await canvas.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const input = palette.getByRole("combobox");
+  await expect(input).toBeFocused();
+  await expect(palette).toHaveCSS("opacity", "1"); // it has faded in
+  expect(await axe(page, "dialog")).toEqual([]);
+
+  await input.fill("ali le");
+  const options = palette.getByRole("option");
+  await expect(options).toHaveText([/Align left/]);
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(palette).toBeHidden();
+  await expect.poll(() => ["Alpha", "Bravo", "Charlie"].map((n) => props(n).x)).toEqual([100, 100, 100]);
+  await expect(canvas).toBeFocused(); // back where the person was
+
+  // arrows move through the list; a tool is a command too
+  await canvas.press("Control+k");
+  await input.fill("tool");
+  await page.keyboard.press("ArrowDown");
+  const active = await input.getAttribute("aria-activedescendant");
+  await expect(palette.locator(`#${active}`)).toHaveAttribute("aria-selected", "true");
+  await expect(palette.locator(`#${active}`)).toContainText("Frame");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("toolbar").getByRole("button", { name: /Frame/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // nothing found says so; Escape closes and changes nothing
+  await canvas.press("Control+k");
+  await input.fill("zzzz");
+  await expect(palette.getByRole("status")).toHaveText("No command matches “zzzz”");
+  await expect(palette).toHaveCSS("opacity", "1"); // it has faded in
+  expect(await axe(page, "dialog")).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(palette).toBeHidden();
+  expect(await labels()).toEqual(["Three boxes", "Align left"]);
 });

@@ -65,3 +65,62 @@ for (const scheme of ["light", "dark"] as const)
     await expect(picker).toHaveCSS("opacity", "1");
     await expect(picker).toHaveScreenshot(`picker-${scheme}.png`, look);
   });
+
+// M5: the lane with a reverted and an accepted chip, the approval prompt, the command palette, auto layout.
+for (const scheme of ["light", "dark"] as const)
+  test(`review and comfort look as they did, ${scheme}`, async ({ page }) => {
+    test.skip(!!process.env.CI, "baselines are from a machine with a GPU");
+    await page.emulateMedia({ colorScheme: scheme });
+    const agent = await klein.agent("claude-code");
+    const doc = "hello.klein";
+    await page.goto(await agent.open(doc));
+    await page.waitForFunction(ready);
+    const look = { maxDiffPixelRatio: 0.02 };
+    await agent.apply(doc, "Restyle card", [{ op: "set", id: "n_card", props: { x: 300, radius: 20 } }]);
+    await agent.apply(doc, "Add badge", [
+      { op: "create", kind: "rect", name: "Badge", at: { parent: "n_home" }, props: { w: 40, h: 20 } },
+    ]);
+    await agent.apply(doc, "Tighten gap", [{ op: "set", id: "n_home", props: { gap: 8 } }]);
+    const lane = page.getByLabel("Agent lane");
+    // the person moves the card, then takes the agent's restyle back: x is kept
+    await page.getByRole("treeitem", { name: "Home" }).press("ArrowRight");
+    await page.getByRole("treeitem", { name: "Card" }).press("Space");
+    await page.locator("canvas").press("ArrowRight");
+    await lane.getByRole("button", { name: /Restyle card/ }).press("Backspace");
+    await expect(lane.getByRole("button", { name: /Restyle card/ })).toHaveAccessibleName(/reverted, kept 1/);
+    await lane.getByRole("button", { name: /Add badge/ }).press("Enter");
+    await page.mouse.move(700, 300);
+    await page.locator("canvas").focus();
+    await expect(page.locator(".ed-notice")).toBeHidden({ timeout: 10_000 });
+    await page.waitForTimeout(400); // the chips have settled
+    await expect(lane).toHaveScreenshot(`lane-review-${scheme}.png`, look);
+    await lane.getByRole("button", { name: /Restyle card/ }).click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toHaveCSS("opacity", "1");
+    await expect(menu).toHaveScreenshot(`lane-kept-${scheme}.png`, look);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("treeitem", { name: "Home" }).press("Space");
+    await expect(page.getByRole("complementary", { name: "Properties" })).toHaveScreenshot(
+      `auto-layout-${scheme}.png`,
+      look,
+    );
+
+    await page.locator("canvas").press("Control+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await palette.getByRole("combobox").fill("zoom");
+    await expect(palette).toHaveCSS("opacity", "1");
+    await expect(palette).toHaveScreenshot(`palette-${scheme}.png`, look);
+    await page.keyboard.press("Escape");
+
+    const made = await agent.apply(doc, "Add archive", [
+      { op: "create", ref: "$p", kind: "page", name: "Archive", at: { parent: "doc" } },
+      { op: "create", kind: "rect", name: "Old", at: { parent: "$p" } },
+    ]);
+    const asked = agent.apply(doc, "Tidy up", [{ op: "delete", id: made.refs.$p }]).catch(() => null);
+    const prompt = page.getByRole("dialog", { name: /Allow/ });
+    await expect(prompt).toHaveCSS("opacity", "1");
+    await expect(prompt).toHaveScreenshot(`approval-${scheme}.png`, look);
+    await prompt.getByRole("button", { name: "Deny" }).click();
+    await asked;
+  });
