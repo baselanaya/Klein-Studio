@@ -32,6 +32,7 @@ export type ProblemCode =
   | "duplicate-ref"
   | "stale-rev"
   | "protected"
+  | "limit"
   | "bad-file";
 
 /** `opIndex` is -1 for problems that do not belong to one op (file problems, stale-rev). */

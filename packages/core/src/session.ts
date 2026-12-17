@@ -87,21 +87,25 @@ function revert(doc: Doc, entry: Entry) {
         continue;
       }
       const why =
-        op.op === "move"
-          ? now.parent !== wrote.parent || now.order !== wrote.order
-            ? "it has been moved since"
-            : !nodes.has(op.parent)
-              ? "its former parent no longer exists"
-              : contains(nodes, id, op.parent)
-                ? "moving it back would put it inside itself"
-                : undefined
-          : op.op === "delete"
-            ? !deepEqual(now, wrote)
-              ? "it has been changed since it was created"
-              : kids(nodes, id).length
-                ? "it has children that were added since"
-                : protectedReason(nodes, now)
-            : undefined;
+        op.op === "rename"
+          ? now.name !== wrote.name
+            ? "it has been renamed since"
+            : undefined
+          : op.op === "move"
+            ? now.parent !== wrote.parent || now.order !== wrote.order
+              ? "it has been moved since"
+              : !nodes.has(op.parent)
+                ? "its former parent no longer exists"
+                : contains(nodes, id, op.parent)
+                  ? "moving it back would put it inside itself"
+                  : undefined
+            : op.op === "delete"
+              ? !deepEqual(now, wrote)
+                ? "it has been changed since it was created"
+                : kids(nodes, id).length
+                  ? "it has children that were added since"
+                  : protectedReason(nodes, now)
+              : undefined;
       if (why) {
         skip(id, why);
         continue;

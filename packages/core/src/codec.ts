@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { childrenOf } from "./index-derived.ts";
+import { limitProblem, MAX_NODES } from "./limits.ts";
 import { isOrder, orderBetween } from "./order.ts";
 import { CHILD_KINDS, isId, KINDS, pathOf, validateProps } from "./schema.ts";
 import type { Doc, Id, Node, Problem, ProblemCode } from "./types.ts";
@@ -44,6 +45,10 @@ export function parse(json: unknown): { ok: true; doc: Doc } | { ok: false; prob
   let file: Raw = json;
   for (const migrate of migrations.slice(version - 1)) file = migrate(file);
   if (!Array.isArray(file.nodes)) return fail("nodes", '"nodes" must be an array');
+  if (file.nodes.length > MAX_NODES) {
+    bad("nodes", `a document holds at most ${MAX_NODES} nodes; this file has ${file.nodes.length}`, "limit");
+    return { ok: false, problems };
+  }
 
   const nodes = new Map<Id, Node>();
   const indexOf = new Map<Id, number>();
@@ -85,6 +90,8 @@ export function parse(json: unknown): { ok: true; doc: Doc } | { ok: false; prob
     if (up === node) bad(path, `"${id}" is its own ancestor`, "cycle");
   }
 
+  const over = problems.length ? undefined : limitProblem(nodes);
+  if (over) bad("nodes", over, "limit");
   if (problems.length || !root) return { ok: false, problems };
   return { ok: true, doc: { version: FORMAT_VERSION, root: root.id, nodes } };
 }

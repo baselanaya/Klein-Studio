@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { childrenOf } from "./index-derived.ts";
+import { limitProblem } from "./limits.ts";
 import { orderBetween } from "./order.ts";
 import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
 import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
@@ -8,7 +9,8 @@ import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types
 export type Place = { parent: Id | TempRef; after?: Id | TempRef | null; before?: Id | TempRef | null };
 export type Op =
   | { op: "create"; ref?: TempRef; kind: Kind; name?: string; at: Place; props?: Record<string, unknown> }
-  | { op: "set"; id: Id | TempRef; props: Record<string, unknown> } // a null value resets to the default
+  // a null value resets to the default; `name` renames; at least one of the two
+  | { op: "set"; id: Id | TempRef; name?: string; props?: Record<string, unknown> }
   | { op: "copy"; id: Id | TempRef; ref?: TempRef; at: Place } // duplicates a subtree; lowers to creates
   | { op: "move"; id: Id | TempRef; at: Place }
   | { op: "delete"; id: Id | TempRef };
@@ -25,12 +27,14 @@ export type ResolvedOp =
       props: Record<string, unknown>;
     }
   | { op: "set"; id: Id; prop: string; value: unknown }
+  | { op: "rename"; id: Id; name: string }
   | { op: "move"; id: Id; parent: Id; order: string }
   | { op: "delete"; id: Id };
 
 /** In a `set` change, null stands for "absent" (the default). */
 export type Change =
   | { id: Id; change: "created" | "deleted" | "moved" }
+  | { id: Id; change: "renamed"; before: string; after: string }
   | { id: Id; change: "set"; prop: string; before: unknown; after: unknown };
 
 const at = z.strictObject({
@@ -39,16 +43,17 @@ const at = z.strictObject({
   before: z.string().nullish(),
 });
 const props = z.record(z.string(), z.unknown());
+const name = z.string().max(200);
 const OpShape = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("create"),
     ref: z.string().optional(),
     kind: z.enum(KINDS),
-    name: z.string().optional(),
+    name: name.optional(),
     at,
     props: props.optional(),
   }),
-  z.strictObject({ op: z.literal("set"), id: z.string(), props }),
+  z.strictObject({ op: z.literal("set"), id: z.string(), name: name.optional(), props: props.optional() }),
   z.strictObject({ op: z.literal("copy"), id: z.string(), ref: z.string().optional(), at }),
   z.strictObject({ op: z.literal("move"), id: z.string(), at }),
   z.strictObject({ op: z.literal("delete"), id: z.string() }),
@@ -117,6 +122,14 @@ export function step(nodes: Nodes, op: ResolvedOp): Step | null {
     return {
       inverse: [{ op: "set", id, prop: op.prop, value: before }],
       changes: [{ id, change: "set", prop: op.prop, before, after: op.value }],
+    };
+  }
+  if (op.op === "rename") {
+    if (node.name === op.name) return null;
+    nodes.set(id, { ...node, name: op.name });
+    return {
+      inverse: [{ op: "rename", id, name: node.name }],
+      changes: [{ id, change: "renamed", before: node.name, after: op.name }],
     };
   }
   if (node.parent === null) return null; // the root is never moved or deleted
@@ -302,9 +315,12 @@ export function applyBatch(
       }
     } else if (op.op === "set") {
       const node = resolve(op.id, "id");
-      if (node) checkProps(node.kind, op.props);
+      if (op.name === undefined && !op.props) bad("bad-value", "op", "set needs a name, props, or both");
+      if (node) checkProps(node.kind, op.props ?? {});
       if (!node || failed()) continue;
-      for (const [prop, value] of Object.entries(op.props)) run({ op: "set", id: node.id, prop, value });
+      if (op.name !== undefined) run({ op: "rename", id: node.id, name: op.name });
+      for (const [prop, value] of Object.entries(op.props ?? {}))
+        run({ op: "set", id: node.id, prop, value });
     } else if (op.op === "move") {
       const node = resolve(op.id, "id");
       const parent = resolve(op.at.parent, "at.parent");
@@ -325,6 +341,8 @@ export function applyBatch(
     }
   }
 
+  const over = problems.length ? undefined : limitProblem(nodes);
+  if (over) problems.push({ opIndex: -1, code: "limit", path: "ops", message: over });
   if (problems.length) return { ok: false, problems };
   return {
     ok: true,
