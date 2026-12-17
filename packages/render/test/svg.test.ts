@@ -45,6 +45,7 @@ test("a standalone document of the scene's size", () => {
   expect(out).toContain('<g transform="matrix(1 0 0 1 5 6)" opacity="0.5">');
   expect(out).toContain('<rect width="40" height="20" rx="8" fill="#FF0000"/>');
   expect(svg([layer()])).toBe(svg([layer()]));
+  expect(svg([layer({ style: { fills: [] } })])).not.toContain("<g"); // a layer with nothing to paint with is left out
 });
 
 test("shapes, strokes and see-through colours", () => {

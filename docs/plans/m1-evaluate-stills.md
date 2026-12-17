@@ -277,3 +277,22 @@ klein check <file> [--node <id>]                                       every pag
 ## Golden stills across platforms
 
 CanvasKit's CPU rasteriser, its font shaping and its PNG encoder all run inside one WebAssembly module, and the fonts are files in the repository, so the bytes do not depend on the OS, the GPU or installed fonts. The goldens are generated on the dev machine (Linux x64). Linux CI is the reference: if CI ever disagrees, the failed job uploads the `.actual.png` files, the cause is found (a dependency bump is the expected one, since `canvaskit-wasm` is pinned exactly), and the goldens are regenerated in the same commit as the bump. The comparison is never loosened to a tolerance.
+
+## Deviations
+
+Recorded while implementing (2026-12-17). Each is the smallest change that kept the plan's intent.
+
+1. **`crossAlign` has no `stretch`.** In flexbox `stretch` only moves children whose cross size is `auto`, which here would be the ones that say `hug`. A child stretches by being `fill` on the cross axis; one way to say it.
+2. **Layout runs one Yoga tree per auto-layout frame, not one per outermost frame.** The hug property test found that Yoga clamps a nested hug container to the space available (CSS `fit-content`), so a hug frame inside a too-small fixed frame ended up smaller than its children. Each child is now a leaf that reports its own size, and `hug` always means the full content size, as in Figma. Hug text is therefore one line per paragraph; it wraps with a fixed or `fill` width. Sizes are memoised per node and decided size inside one `layout` call.
+3. **A node is laid out in its place.** `layout` (and so `evaluate`, `render`, `check`) lays out the whole top-level tree that holds the target, so `--node` on a `fill` child gives the size it has in the design.
+4. **`AnyProps` and `propsOf`** (in `schema.ts`) give evaluate typed props derived from the property table, in place of the per-kind generics the M0 plan left out. `PROPS` itself stays loosely typed for `validateProps`.
+5. **An image's `asset` has no default.** `""` is not a hash, and a default must be a valid value; absent means no image. `schema.test.ts` names it as the one property without a default.
+6. **`ResolvedLayer` differs from the architecture sketch:** `clips` is a list of rounded boxes with their own transforms (a single scene-space `Rect` cannot say "inside a rotated, rounded card"), `size` is the local box, `rect` is the bounds in scene space, and `addr` is a plain `Id` until instances exist. `ResolvedScene.stage` is always `null`.
+7. **Lint has `missing-asset` as well.** Not in the roadmap's list; it is what makes a refused or absent asset visible, since the painter just draws nothing.
+8. **`Renderer` has no `dispose`.** The host keeps one renderer per assets folder for the life of the process (decoded images are named by content). Per-call Skia objects are deleted after each still.
+9. **Skia gives each text line a whole number of pixels** (`round(size × lineHeight)`), so a measured height is `lines × 21` at 16 px and 1.3, not `lines × 20.8`. Tests pin that.
+10. **CLI.** `klein render` takes `-o` or `--out`; `--scale` must be more than 0 and at most 4 (exit 2 otherwise). `klein check` exits 1 when there is any issue. `main` is now async.
+11. **Fixtures.** Each still fixture's frame has id `main`. The photo asset is a small drawn picture (8.8 kB PNG), made once with CanvasKit; `packages/host/test/images/` holds 32×20 JPEG and WebP files (ImageMagick) for the signature tests.
+12. **Not done, and not in this plan:** `rename` (M2, with the MCP tools); a `klein` command that imports an image into the asset store (`assetStore().add` exists and is tested; the MCP tool in M2 is its first caller); stroke alignment other than centre; text as outlines or embedded fonts in SVG; mipmapped image sampling; memoising `evaluate` per top-level frame (architecture §6) — a 301-node frame evaluates in 3.4 ms with the fake measurer, inside the 4 ms budget but not by much.
+
+Measured on the dev machine: first still in a process 92 ms (CanvasKit, fonts and the render), later stills 28 ms (`card.klein`); `klein render` end to end 0.26 s.

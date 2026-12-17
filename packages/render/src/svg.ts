@@ -140,6 +140,7 @@ export function toSvg(
               ` fill="none"${paintAttrs("stroke", stroke, l)} stroke-width="${n(l.style.strokeWidth)}"`,
             ),
           );
+    if (!inner.length) return ""; // nothing to paint with
     const filter = filterOf(l);
     const drawn =
       `<g transform="${matrix(l.transform)}"${l.opacity < 1 ? ` opacity="${n(l.opacity)}"` : ""}${filter ? ` filter="url(#${filter})"` : ""}>` +
@@ -155,6 +156,6 @@ export function toSvg(
     : `<rect width="${n(w)}" height="${n(h)}"${colour("fill", scene.background)}/>`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w)}" height="${n(h)}" viewBox="0 0 ${n(w)} ${n(h)}">\n` +
-    `${defs.length ? `<defs>${defs.join("\n")}</defs>\n` : ""}${background}${body.join("\n")}\n</svg>\n`
+    `${defs.length ? `<defs>${defs.join("\n")}</defs>\n` : ""}${background}${body.filter(Boolean).join("\n")}\n</svg>\n`
   );
 }
