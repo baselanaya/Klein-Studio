@@ -1,0 +1,15 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Gradients","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Stills","parent":"doc","order":"a0","props":{}}
+,{"id":"main","kind":"frame","name":"Gradients","parent":"p1","order":"a0","props":{"clip":true,"fills":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#001A5C"},{"at":0.55,"color":"#002FA7"},{"at":1,"color":"#EC6694"}],"to":[1,1]}],"h":300,"w":400}}
+,{"id":"glow","kind":"ellipse","name":"Glow","parent":"main","order":"a0","props":{"blur":60,"fills":[{"color":"#F58FB2B3","kind":"solid"}],"h":260,"w":260,"x":190,"y":-60}}
+,{"id":"sun","kind":"ellipse","name":"Sun","parent":"main","order":"a1","props":{"fills":[{"center":[0.35,0.35],"kind":"radial","radius":0.75,"stops":[{"at":0,"color":"#FFF3C4"},{"at":0.5,"color":"#FFD166"},{"at":1,"color":"#F58F3A"}]}],"h":110,"w":110,"x":250,"y":30}}
+,{"id":"ring","kind":"ellipse","name":"Ring","parent":"main","order":"a2","props":{"h":90,"strokeWidth":8,"strokes":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#FFFFFF"},{"at":1,"color":"#FFFFFF00"}],"to":[1,1]}],"w":90,"x":30,"y":30}}
+,{"id":"glass","kind":"frame","name":"Card","parent":"main","order":"a3","props":{"fills":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#FFFFFF"},{"at":1,"color":"#EEF2FF"}],"to":[0,1]}],"gap":6,"h":120,"layout":"column","mainAlign":"center","padding":[20,24,20,24],"radius":20,"shadows":[{"blur":4,"color":"#00000033","x":0,"y":2},{"blur":40,"color":"#00000066","x":0,"y":18}],"w":340,"x":30,"y":150}}
+,{"id":"word","kind":"text","name":"Klein Studio","parent":"glass","order":"a0","props":{"content":"Klein Studio","fills":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#002FA7"},{"at":1,"color":"#E0447C"}],"to":[1,0]}],"lineHeight":1.1,"size":34,"weight":800}}
+,{"id":"line","kind":"text","name":"Gradients, shadows, blur","parent":"glass","order":"a1","props":{"content":"Gradients, shadows, blur and opacity","fills":[{"color":"#565C68","kind":"solid"}],"size":14}}
+,{"id":"veil","kind":"rect","name":"Veil","parent":"main","order":"a4","props":{"fills":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#00000000"},{"at":1,"color":"#000000"}],"to":[0,1]}],"h":50,"opacity":0.35,"w":400,"x":0,"y":250}}
+,{"id":"chip1","kind":"rect","name":"Chip","parent":"main","order":"a5","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"h":44,"opacity":0.5,"radius":12,"w":44,"x":140,"y":50}}
+,{"id":"chip2","kind":"rect","name":"Chip","parent":"main","order":"a6","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"h":44,"opacity":0.5,"radius":12,"w":44,"x":164,"y":74}}
+]}

@@ -1,0 +1,19 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Shapes","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Stills","parent":"doc","order":"a0","props":{}}
+,{"id":"main","kind":"frame","name":"Shapes","parent":"p1","order":"a0","props":{"clip":true,"fills":[{"color":"#14161A","kind":"solid"}],"h":300,"w":400}}
+,{"id":"ring","kind":"ellipse","name":"Ring","parent":"main","order":"a0","props":{"h":120,"strokeWidth":10,"strokes":[{"color":"#5B7CFF","kind":"solid"}],"w":120,"x":30,"y":30}}
+,{"id":"dot","kind":"ellipse","name":"Dot","parent":"main","order":"a1","props":{"fills":[{"color":"#EC6694","kind":"solid"}],"h":40,"w":40,"x":70,"y":70}}
+,{"id":"tile","kind":"rect","name":"Tile","parent":"main","order":"a2","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"h":110,"radius":22,"rotation":15,"w":110,"x":200,"y":36}}
+,{"id":"tile2","kind":"rect","name":"Tile outline","parent":"main","order":"a3","props":{"h":110,"radius":22,"rotation":-10,"strokeWidth":3,"strokes":[{"color":"#FBB8CF","kind":"solid"}],"w":110,"x":250,"y":60}}
+,{"id":"star","kind":"path","name":"Star","parent":"main","order":"a4","props":{"d":"M60 0 L74.1 40.6 L117.1 41.5 L82.8 67.4 L95.3 108.5 L60 84 L24.7 108.5 L37.2 67.4 L2.9 41.5 L45.9 40.6 Z","fills":[{"color":"#FFD166","kind":"solid"}],"h":110,"strokeWidth":0,"strokes":[{"color":"#14161A","kind":"solid"}],"w":120,"x":40,"y":170}}
+,{"id":"wave","kind":"path","name":"Wave","parent":"main","order":"a5","props":{"d":"M0 30 C25 0 50 0 75 30 S125 60 150 30 S190 0 200 30","h":60,"strokeWidth":4,"strokes":[{"color":"#8AA2FF","kind":"solid"}],"w":200,"x":180,"y":200}}
+,{"id":"rule","kind":"line","name":"Rule","parent":"main","order":"a6","props":{"strokeWidth":2,"strokes":[{"color":"#565C68","kind":"solid"}],"w":200,"x":180,"y":280}}
+,{"id":"tick","kind":"line","name":"Tick","parent":"main","order":"a7","props":{"rotation":-45,"strokeWidth":2,"strokes":[{"color":"#FFFFFF","kind":"solid"}],"w":70,"x":150,"y":150}}
+,{"id":"bars","kind":"group","name":"Bars","parent":"main","order":"a8","props":{"rotation":0,"x":330,"y":190}}
+,{"id":"bar1","kind":"rect","name":"Bar","parent":"bars","order":"a0","props":{"fills":[{"color":"#3358F0","kind":"solid"}],"h":30,"radius":3,"w":12,"x":0,"y":40}}
+,{"id":"bar2","kind":"rect","name":"Bar","parent":"bars","order":"a1","props":{"fills":[{"color":"#5B7CFF","kind":"solid"}],"h":50,"radius":3,"w":12,"x":18,"y":20}}
+,{"id":"bar3","kind":"rect","name":"Bar","parent":"bars","order":"a2","props":{"fills":[{"color":"#8AA2FF","kind":"solid"}],"h":70,"radius":3,"w":12,"x":36,"y":0}}
+,{"id":"edge","kind":"ellipse","name":"Cut by the frame","parent":"main","order":"a9","props":{"fills":[{"color":"#002FA7","kind":"solid"}],"h":120,"opacity":0.9,"w":120,"x":340,"y":-40}}
+]}

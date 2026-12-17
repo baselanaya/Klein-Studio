@@ -1,0 +1,8 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Overflow","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Screens","parent":"doc","order":"a0","props":{}}
+,{"id":"n_home","kind":"frame","name":"Home","parent":"p1","order":"a0","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"gap":12,"h":844,"layout":"column","padding":[24,24,24,24],"w":390}}
+,{"id":"n_title","kind":"text","name":"Title","parent":"n_home","order":"a0","props":{"content":"A headline that was never given a width to wrap in","size":28,"weight":700}}
+,{"id":"n_body","kind":"text","name":"Body","parent":"n_home","order":"a1","props":{"content":"This paragraph fills the frame, so it wraps and stays inside.","w":"fill"}}
+]}

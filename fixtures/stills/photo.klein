@@ -1,0 +1,17 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Photo","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Stills","parent":"doc","order":"a0","props":{}}
+,{"id":"main","kind":"frame","name":"Post","parent":"p1","order":"a0","props":{"fills":[{"color":"#EEF0F3","kind":"solid"}],"gap":14,"h":"hug","layout":"column","padding":[16,16,20,16],"w":360}}
+,{"id":"card","kind":"frame","name":"Card","parent":"main","order":"a0","props":{"clip":true,"fills":[{"color":"#FFFFFF","kind":"solid"}],"h":"hug","layout":"column","radius":20,"shadows":[{"blur":24,"color":"#1B1D2326","x":0,"y":8}],"w":"fill"}}
+,{"id":"hero","kind":"image","name":"Hero","parent":"card","order":"a0","props":{"asset":"74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb","fit":"cover","h":180,"w":"fill"}}
+,{"id":"meta","kind":"frame","name":"Meta","parent":"card","order":"a1","props":{"crossAlign":"center","gap":12,"h":"hug","layout":"row","padding":[14,16,16,16],"w":"fill"}}
+,{"id":"avatar","kind":"ellipse","name":"Avatar","parent":"meta","order":"a0","props":{"fills":[{"asset":"74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb","fit":"cover","kind":"image"}],"h":44,"strokeWidth":2,"strokes":[{"color":"#FFFFFF","kind":"solid"}],"w":44}}
+,{"id":"who","kind":"frame","name":"Who","parent":"meta","order":"a1","props":{"gap":2,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"name","kind":"text","name":"Dusk over the ridge","parent":"who","order":"a0","props":{"content":"Dusk over the ridge","fills":[{"color":"#14161A","kind":"solid"}],"size":16,"weight":600}}
+,{"id":"by","kind":"text","name":"An image asset, stored b","parent":"who","order":"a1","props":{"content":"An image asset, stored by its hash","fills":[{"color":"#747B88","kind":"solid"}],"size":13}}
+,{"id":"strip","kind":"frame","name":"Fits","parent":"main","order":"a1","props":{"gap":10,"h":84,"layout":"row","w":"fill"}}
+,{"id":"fit_cover","kind":"image","name":"cover","parent":"strip","order":"a0","props":{"asset":"74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb","fit":"cover","h":"fill","radius":12,"w":"fill"}}
+,{"id":"fit_contain","kind":"image","name":"contain","parent":"strip","order":"a1","props":{"asset":"74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb","fills":[{"color":"#14161A","kind":"solid"}],"fit":"contain","h":"fill","radius":12,"w":"fill"}}
+,{"id":"fit_stretch","kind":"image","name":"stretch","parent":"strip","order":"a2","props":{"asset":"74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb","fit":"stretch","h":"fill","radius":12,"w":"fill"}}
+]}

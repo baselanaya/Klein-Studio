@@ -147,3 +147,64 @@ test("new creates a valid file and does not overwrite", () => {
   expect(run(["new", "My App.klein"]).status).toBe(0);
   expect(read("My App.klein")).toContain('"name":"My App"');
 });
+
+const exists = (name: string) => readdirSync(dir).includes(name);
+const pngSize = (name: string) => {
+  const b = readFileSync(join(dir, name));
+  return [b.readUInt32BE(16), b.readUInt32BE(20)];
+};
+
+test("render writes a PNG or an SVG of a node", () => {
+  const r = run(["render", "hello.klein", "--node", "n_home", "-o", "out.png"]);
+  expect([r.status, r.stderr, r.stdout]).toEqual([0, "", ""]);
+  expect(pngSize("out.png")).toEqual([390, 844]);
+  expect(run(["render", "hello.klein", "--node", "n_home", "-o", "x2.png", "--scale", "2"]).status).toBe(0);
+  expect(pngSize("x2.png")).toEqual([780, 1688]);
+  expect(run(["render", "hello.klein", "--node", "n_title", "--out", "title.svg"]).status).toBe(0);
+  expect(read("title.svg")).toMatch(/^<svg .*<tspan[^>]*>Hello<\/tspan>/s);
+  expect(run(["render", "stills/photo.klein", "--node", "main", "-o", "photo.svg"]).status).toBe(0);
+  expect(read("photo.svg")).toContain("data:image/png;base64,"); // assets are found beside the file
+});
+
+test("render refuses what it cannot draw with one line and writes nothing", () => {
+  write("big.klein", read("hello.klein").replace('"w":390', '"w":9000'));
+  const cases: [string[], RegExp][] = [
+    [["hello.klein", "--node", "nope"], /^--node: unknown-node: /],
+    [["hello.klein", "--node", "doc"], /^klein render: cannot evaluate "doc"/],
+    [["big.klein", "--node", "n_home", "--scale", "2"], /^klein render: the still would be 18000 x 1688/],
+  ];
+  for (const [args, message] of cases) {
+    const r = run(["render", ...args, "-o", "no.png"]);
+    expect([r.status, r.stdout], args.join(" ")).toEqual([1, ""]);
+    expect(r.stderr).toMatch(message);
+    expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
+    noStack(r);
+  }
+  run(["new", "empty.klein"]);
+  expect(run(["render", "empty.klein", "--node", "p1", "-o", "no.png"]).stderr).toMatch(/nothing to draw/);
+  expect(exists("no.png")).toBe(false);
+  for (const args of [
+    ["render", "hello.klein", "-o", "no.png"],
+    ["render", "hello.klein", "--node", "n_home"],
+    ["render", "hello.klein", "--node", "n_home", "-o", "no.gif"],
+    ["render", "hello.klein", "--node", "n_home", "-o", "no.png", "--scale", "0"],
+    ["render", "hello.klein", "--node", "n_home", "-o", "no.png", "--scale", "big"],
+  ])
+    expect(run(args).status, args.join(" ")).toBe(2);
+  expect(exists("no.png")).toBe(false);
+});
+
+test("check reports a text node that overflows its parent", () => {
+  const r = run(["check", "overflow.klein"]);
+  expect(r.status).toBe(1);
+  expect(r.stdout.trimEnd().split("\n")).toEqual([
+    expect.stringMatching(/^n_title: overflow: reaches \d+(\.\d)?px outside its frame "Home"$/),
+  ]);
+  expect(r.stderr).toBe("");
+  expect(run(["check", "overflow.klein", "--node", "n_title"]).status).toBe(0); // alone, it has no frame to overflow
+  const clean = run(["check", "stills/card.klein"]);
+  expect([clean.status, clean.stdout, clean.stderr]).toEqual([0, "", ""]);
+  const unknown = run(["check", "hello.klein", "--node", "nope"]);
+  expect(unknown.status).toBe(1);
+  expect(unknown.stderr).toMatch(/^--node: unknown-node: /);
+});

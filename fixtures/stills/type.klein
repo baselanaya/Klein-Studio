@@ -1,0 +1,35 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Type","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Stills","parent":"doc","order":"a0","props":{}}
+,{"id":"main","kind":"frame","name":"Type","parent":"p1","order":"a0","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"gap":18,"h":"hug","layout":"column","padding":[28,28,28,28],"w":420}}
+,{"id":"display","kind":"text","name":"Hanken Grotesk","parent":"main","order":"a0","props":{"content":"Hanken Grotesk","fills":[{"color":"#14161A","kind":"solid"}],"lineHeight":1.05,"size":44,"weight":800}}
+,{"id":"ws","kind":"frame","name":"Weights","parent":"main","order":"a1","props":{"gap":2,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"w100","kind":"frame","name":"Weight 100","parent":"ws","order":"a0","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"w100_s","kind":"text","name":"Sphinx of black quartz","parent":"w100","order":"a0","props":{"content":"Sphinx of black quartz","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":100}}
+,{"id":"w100_n","kind":"text","name":"100","parent":"w100","order":"a1","props":{"content":"100","fills":[{"color":"#7F8693","kind":"solid"}],"font":"Commit Mono","size":12}}
+,{"id":"w300","kind":"frame","name":"Weight 300","parent":"ws","order":"a1","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"w300_s","kind":"text","name":"Sphinx of black quartz","parent":"w300","order":"a0","props":{"content":"Sphinx of black quartz","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":300}}
+,{"id":"w300_n","kind":"text","name":"300","parent":"w300","order":"a1","props":{"content":"300","fills":[{"color":"#7F8693","kind":"solid"}],"font":"Commit Mono","size":12}}
+,{"id":"w400","kind":"frame","name":"Weight 400","parent":"ws","order":"a2","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"w400_s","kind":"text","name":"Sphinx of black quartz","parent":"w400","order":"a0","props":{"content":"Sphinx of black quartz","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":400}}
+,{"id":"w400_n","kind":"text","name":"400","parent":"w400","order":"a1","props":{"content":"400","fills":[{"color":"#7F8693","kind":"solid"}],"font":"Commit Mono","size":12}}
+,{"id":"w500","kind":"frame","name":"Weight 500","parent":"ws","order":"a3","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"w500_s","kind":"text","name":"Sphinx of black quartz","parent":"w500","order":"a0","props":{"content":"Sphinx of black quartz","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":500}}
+,{"id":"w500_n","kind":"text","name":"500","parent":"w500","order":"a1","props":{"content":"500","fills":[{"color":"#7F8693","kind":"solid"}],"font":"Commit Mono","size":12}}
+,{"id":"w700","kind":"frame","name":"Weight 700","parent":"ws","order":"a4","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"w700_s","kind":"text","name":"Sphinx of black quartz","parent":"w700","order":"a0","props":{"content":"Sphinx of black quartz","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":700}}
+,{"id":"w700_n","kind":"text","name":"700","parent":"w700","order":"a1","props":{"content":"700","fills":[{"color":"#7F8693","kind":"solid"}],"font":"Commit Mono","size":12}}
+,{"id":"w900","kind":"frame","name":"Weight 900","parent":"ws","order":"a5","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"w900_s","kind":"text","name":"Sphinx of black quartz","parent":"w900","order":"a0","props":{"content":"Sphinx of black quartz","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":900}}
+,{"id":"w900_n","kind":"text","name":"900","parent":"w900","order":"a1","props":{"content":"900","fills":[{"color":"#7F8693","kind":"solid"}],"font":"Commit Mono","size":12}}
+,{"id":"rule","kind":"rect","name":"Rule","parent":"main","order":"a2","props":{"fills":[{"color":"#E4E7EC","kind":"solid"}],"h":1,"w":"fill"}}
+,{"id":"left","kind":"text","name":"Klein lays text out with","parent":"main","order":"a3","props":{"content":"Klein lays text out with the fonts it ships, so a still is the same on every machine.","fills":[{"color":"#424753","kind":"solid"}],"lineHeight":1.5,"size":15,"w":"fill"}}
+,{"id":"center","kind":"text","name":"Klein lays text out with","parent":"main","order":"a4","props":{"align":"center","content":"Klein lays text out with the fonts it ships, so a still is the same on every machine.","fills":[{"color":"#424753","kind":"solid"}],"lineHeight":1.5,"size":15,"w":"fill"}}
+,{"id":"right","kind":"text","name":"Klein lays text out with","parent":"main","order":"a5","props":{"align":"right","content":"Klein lays text out with the fonts it ships, so a still is the same on every machine.","fills":[{"color":"#424753","kind":"solid"}],"lineHeight":1.5,"size":15,"w":240}}
+,{"id":"code","kind":"frame","name":"Code","parent":"main","order":"a6","props":{"fills":[{"color":"#14161A","kind":"solid"}],"gap":4,"h":"hug","layout":"column","padding":[14,16,14,16],"radius":10,"w":"fill"}}
+,{"id":"c1","kind":"text","name":"klein render app.klein \\","parent":"code","order":"a0","props":{"content":"klein render app.klein \\","fills":[{"color":"#D8DCE3","kind":"solid"}],"font":"Commit Mono","size":13}}
+,{"id":"c2","kind":"text","name":"  --node main -o out.png","parent":"code","order":"a1","props":{"content":"  --node main -o out.png","fills":[{"color":"#8AA2FF","kind":"solid"}],"font":"Commit Mono","size":13,"weight":700}}
+,{"id":"c3","kind":"text","name":"0123456789  il1I  O0o  {","parent":"code","order":"a2","props":{"content":"0123456789  il1I  O0o  {}[]()","fills":[{"color":"#7F8693","kind":"solid"}],"font":"Commit Mono","size":13}}
+,{"id":"accents","kind":"text","name":"Zażółć gęślą jaźń — “Ærø","parent":"main","order":"a7","props":{"content":"Zażółć gęślą jaźń — “Ærøskøbing”, façade, naïve","fills":[{"color":"#14161A","kind":"solid"}],"size":15,"w":"fill"}}
+]}

@@ -107,6 +107,8 @@ Acceptance:
 
 Tests: golden stills; layout unit tests; property: hug frames contain their children; `evaluate` determinism.
 
+The task-level plan is in [plans/m1-evaluate-stills.md](plans/m1-evaluate-stills.md).
+
 ### M2. Daemon and MCP server (8 days) — first demo
 
 **Goal:** an agent designs a screen in a `.klein` file and checks its own work, with no editor, and two agent
