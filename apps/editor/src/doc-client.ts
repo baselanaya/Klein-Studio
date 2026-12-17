@@ -6,6 +6,7 @@ import {
   type Op,
   openReplica,
   openSession,
+  parse,
   type ReplicaMessage,
   type Session,
   type TxResult,
@@ -30,6 +31,8 @@ export type Edit = {
   /** Why not, when it did not. */
   message?: string;
 };
+/** A destructive change an agent wants to make, waiting for the person's answer. */
+export type ApprovalRequest = { id: string; agent: string; name: string; label: string; lines: string[] };
 /** A drag in progress: previews are shown here and sent nowhere; commit is one transaction. */
 export interface ClientGesture {
   /** Shows the document as these ops would make it. False if they cannot be applied; the last good preview stays. */
@@ -73,9 +76,28 @@ export interface DocClient {
   redo(): Promise<Edit | null>;
   /** True while a gesture is on screen: previewing, or committed and not yet answered. */
   readonly busy: boolean;
+  /** Takes back one past transaction, as the person. Null: it cannot be taken back any more. */
+  revert(rev: number): Promise<Edit | null>;
+  /** The document as a revision left it. Null: not remembered, or no answer. */
+  at(rev: number): Promise<Doc | null>;
+  /** Whether a destructive change by an agent waits for the person. */
+  readonly approvals: "ask" | "auto";
+  setApprovals(value: "ask" | "auto"): void;
+  /** What agents are waiting to be allowed, oldest first. */
+  readonly requests: readonly ApprovalRequest[];
+  answer(id: string, allow: boolean): void;
 }
 
 type Wire = TxResult | UndoResult | null;
+const APPROVALS = "klein-approvals";
+const docOf = (text: unknown): Doc | null => {
+  try {
+    const r = parse(JSON.parse(String(text)));
+    return r.ok ? r.doc : null;
+  } catch {
+    return null;
+  }
+};
 const editOf = (r: Wire): Edit | null =>
   r === null
     ? null
@@ -197,7 +219,13 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
   // what the tab has asked the daemon to do and not heard back about
   const waiting = new Map<number, (r: Wire | undefined) => void>();
   let asked = 0;
-  const ask = (m: Record<string, unknown>): Promise<Wire | undefined> =>
+  let approvals: "ask" | "auto" = "ask";
+  let requests: ApprovalRequest[] = [];
+  const say = (m: unknown) => {
+    if (open) socket?.send(JSON.stringify(m));
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: the daemon's answers are read by whoever asked
+  const ask = (m: Record<string, unknown>): Promise<any> =>
     new Promise((done) => {
       if (!open || !socket) return done(undefined);
       const n = ++asked;
@@ -226,11 +254,16 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
       open = true;
       wait = 500;
       if (lastState) ws.send(lastState);
+      // the setting is the person's: this browser keeps it and tells each daemon it meets
+      if (globalThis.localStorage?.getItem(APPROVALS) === "auto") say({ type: "approvals", value: "auto" });
     };
     ws.onmessage = (e) => {
       let m:
         | (ReplicaMessage & { name?: unknown })
         | { type: "gone"; message: string }
+        | { type: "settings"; approvals: "ask" | "auto" }
+        | ({ type: "approval" } & ApprovalRequest)
+        | { type: "approval-done"; id: string }
         | { type: "result"; n: number; result: Wire };
       try {
         m = JSON.parse(String(e.data));
@@ -241,6 +274,19 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
         const done = waiting.get(m.n);
         waiting.delete(m.n);
         return done?.(m.result);
+      }
+      if (m.type === "settings") {
+        approvals = m.approvals === "auto" ? "auto" : "ask";
+        return tell();
+      }
+      if (m.type === "approval") {
+        const { type: _, ...request } = m;
+        requests = [...requests.filter((r) => r.id !== m.id), request];
+        return tell();
+      }
+      if (m.type === "approval-done") {
+        requests = requests.filter((r) => r.id !== m.id);
+        return tell();
       }
       if (m.type === "gone") {
         status = "gone";
@@ -261,6 +307,7 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
       open = false;
       for (const done of waiting.values()) done(undefined); // whether they were applied is not known: say no
       waiting.clear();
+      requests = []; // the daemon sends again whatever still waits
       if (closed) return;
       status = "offline";
       tell();
@@ -284,6 +331,28 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
     gesture: over.gesture,
     undo: () => travel("undo"),
     redo: () => travel("redo"),
+    async revert(rev) {
+      const r = await ask({ type: "revert", rev });
+      return r === undefined ? LOST : editOf(r);
+    },
+    at: async (rev) => docOf((await ask({ type: "at", rev }))?.doc),
+    get approvals() {
+      return approvals;
+    },
+    setApprovals(value) {
+      approvals = value;
+      globalThis.localStorage?.setItem(APPROVALS, value);
+      say({ type: "approvals", value });
+      tell();
+    },
+    get requests() {
+      return requests;
+    },
+    answer(id, allow) {
+      requests = requests.filter((r) => r.id !== id);
+      say({ type: "approve", id, allow });
+      tell();
+    },
     get rev() {
       return replica.rev;
     },
@@ -344,6 +413,12 @@ export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Se
     gesture: over.gesture,
     undo: async () => editOf(session.undo(PERSON)),
     redo: async () => editOf(session.redo(PERSON)),
+    revert: async (rev) => editOf(session.revert(PERSON, rev)),
+    at: async (rev) => session.at(rev),
+    approvals: "auto", // nobody else is here to ask
+    setApprovals() {},
+    requests: [],
+    answer() {},
     get rev() {
       return session.rev;
     },

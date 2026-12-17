@@ -9,6 +9,7 @@ import {
   type Mat2D,
   type Op,
   type Place,
+  type Skipped,
 } from "@klein/core";
 import { apply, invert } from "./view.ts";
 
@@ -20,7 +21,7 @@ export function monogram(name: string): string {
   return (second ? `${first[0]}${second[0]}` : first.slice(0, 2)).toUpperCase();
 }
 /** "claude-code" as people write it: Claude Code. */
-const displayName = (name: string) =>
+export const displayName = (name: string) =>
   name
     .split(/[^A-Za-z0-9]+/)
     .filter(Boolean)
@@ -60,15 +61,26 @@ export type Chip = {
   name: string;
   /** The first chip of a run by one agent: the lane shows the monogram here. */
   first: boolean;
+  /** Applied: in the document, waiting for the person. Accepted: theirs now. Reverted: taken back. */
+  state: "applied" | "accepted" | "reverted";
+  /** What taking it back left alone, because something else wrote there since. */
+  kept: readonly Skipped[];
 };
 /** One chip per transaction an agent made, oldest first. What a person did is theirs and is not in the lane. */
-export function chips(history: readonly HistoryEntry[]): Chip[] {
+export function chips(history: readonly HistoryEntry[], accepted: ReadonlySet<number> = new Set()): Chip[] {
   const who = new Map(agents(history).map((a) => [a.id, a]));
+  // the latest word on each revision: taken back (and what that kept), or put back again
+  const back = new Map<number, readonly Skipped[] | null>();
+  for (const h of history) {
+    if (h.reverts !== undefined) back.set(h.reverts, h.skipped ?? []);
+    if (h.unreverts !== undefined) back.set(h.unreverts, null);
+  }
   const out: Chip[] = [];
   for (const h of history) {
     const a = who.get(h.actor.id);
     if (h.actor.kind !== "agent" || !a) continue;
     const before = out.at(-1);
+    const kept = back.get(h.rev);
     out.push({
       rev: h.rev,
       label: h.label,
@@ -78,6 +90,8 @@ export function chips(history: readonly HistoryEntry[]): Chip[] {
       mono: a.mono,
       name: a.name,
       first: before?.agent !== a.index,
+      state: kept ? "reverted" : accepted.has(h.rev) ? "accepted" : "applied",
+      kept: kept ?? [],
     });
   }
   return out;

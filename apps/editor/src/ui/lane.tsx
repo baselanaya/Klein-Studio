@@ -1,9 +1,12 @@
+import type { Id } from "@klein/core";
 import { agentTint, springs } from "@klein/tokens";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { Check, Undo2 } from "lucide-react";
 import { AnimatePresence, type MotionStyle, motion, useReducedMotion } from "motion/react";
 import { type CSSProperties, useEffect, useRef } from "react";
 import type { DocClient } from "../doc-client.ts";
-import { agents, chips } from "../model.ts";
-import type { Store } from "../store.ts";
+import { agents, type Chip, chips } from "../model.ts";
+import { type Store, useUi } from "../store.ts";
 
 /**
  * The custom properties the design system's agent components read, for agent number `index`. They point at the
@@ -21,11 +24,17 @@ export function tintStyle(index: number): CSSProperties {
   } as CSSProperties;
 }
 
-/** What agents did, one chip per transaction, newest at the right. Pointing at a chip shows what it touched. */
-export function Lane({ client, store }: { client: DocClient; store: Store }) {
+/**
+ * What agents did, one chip per transaction, newest at the right, and the person's review of it: a chip is
+ * accepted (Enter), reverted (Backspace) or looked behind (B) from the keyboard or from its menu.
+ */
+export function Lane(props: { client: DocClient; store: Store; onNotice(message: string): void }) {
+  const { client, store } = props;
   const still = useReducedMotion();
+  const accepted = useUi(store, (s) => s.accepted);
+  const peek = useUi(store, (s) => s.peek);
   const who = agents(client.history);
-  const list = chips(client.history);
+  const list = chips(client.history, accepted);
   const scroller = useRef<HTMLUListElement>(null);
   const count = list.length;
   // keep the newest chip in view
@@ -34,12 +43,34 @@ export function Lane({ client, store }: { client: DocClient; store: Store }) {
     const el = scroller.current;
     if (el) el.scrollLeft = el.scrollWidth;
   }, [count]);
-  const point = (c: (typeof list)[number] | null) =>
+  const point = (c: Chip | null) =>
     store.set(
       c
         ? { hoverChip: c.rev, hoverFlash: { rev: c.rev, ids: c.ids, agent: c.agent, label: c.label } }
         : { hoverChip: null },
     );
+  const select = (ids: readonly Id[]) =>
+    store.set({ selection: ids.filter((id) => client.doc?.nodes.has(id)) });
+  const accept = (revs: readonly number[]) => store.set({ accepted: new Set([...accepted, ...revs]) });
+  const revert = async (c: Chip) => {
+    if (peek) store.set({ peek: null });
+    const r = await client.revert(c.rev);
+    if (!r) props.onNotice(`“${c.label}” cannot be taken back any more`);
+    else if (!r.ok) props.onNotice(r.message ?? "That could not be reverted");
+    else if (r.skipped)
+      props.onNotice(
+        `Reverted “${c.label}”. ${r.skipped} ${r.skipped === 1 ? "change" : "changes"} made since ${r.skipped === 1 ? "was" : "were"} kept`,
+      );
+  };
+  /** Shows the document as it was before this chip's transaction, or the live one again. */
+  const before = async (c: Chip) => {
+    if (peek?.rev === c.rev) return store.set({ peek: null });
+    const doc = await client.at(c.rev - 1);
+    if (doc) store.set({ peek: { rev: c.rev, label: c.label, doc } });
+    else props.onNotice("Klein no longer remembers the document that far back");
+  };
+  const waiting = list.filter((c) => c.state === "applied");
+  const nameOf = (id: Id) => client.doc?.nodes.get(id)?.name ?? "a deleted layer";
 
   return (
     <section className="ed-lane" aria-label="Agent lane">
@@ -62,45 +93,128 @@ export function Lane({ client, store }: { client: DocClient; store: Store }) {
           </span>
           <ul className="chips" ref={scroller}>
             <AnimatePresence initial={false}>
-              {list.map((c) => (
-                <motion.li
-                  key={c.rev}
-                  style={tintStyle(c.agent) as MotionStyle}
-                  // a chip grows from the lane's baseline; under reduced motion it only fades in
-                  initial={still ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={
-                    still
-                      ? { duration: 0.12 }
-                      : {
-                          type: "spring",
-                          stiffness: springs.popover.stiffness,
-                          damping: springs.popover.damping,
-                          mass: 1,
-                        }
-                  }
-                >
-                  {c.first && who.length > 1 && <span className="k-agent-mono">{c.mono}</span>}
-                  <button
-                    type="button"
-                    className="k-chip k-chip--applied"
-                    data-rev={c.rev}
-                    aria-label={`${c.name}: ${c.label}, ${c.count} ${c.count === 1 ? "layer" : "layers"}`}
-                    onPointerEnter={() => point(c)}
-                    onPointerLeave={() => point(null)}
-                    onFocus={() => point(c)}
-                    onBlur={() => point(null)}
-                    onClick={() =>
-                      store.set({ selection: [...c.ids].filter((id) => client.doc?.nodes.has(id)) })
+              {list.map((c) => {
+                return (
+                  <motion.li
+                    key={c.rev}
+                    style={tintStyle(c.agent) as MotionStyle}
+                    // a chip grows from the lane's baseline; under reduced motion it only fades in
+                    initial={still ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={
+                      still
+                        ? { duration: 0.12 }
+                        : {
+                            type: "spring",
+                            stiffness: springs.popover.stiffness,
+                            damping: springs.popover.damping,
+                            mass: 1,
+                          }
                     }
                   >
-                    {c.label}
-                    {c.count > 1 && <span className="n">{c.count}</span>}
-                  </button>
-                </motion.li>
-              ))}
+                    {c.first && who.length > 1 && <span className="k-agent-mono">{c.mono}</span>}
+                    <Menu.Root>
+                      <Menu.Trigger asChild>
+                        <button
+                          type="button"
+                          className={`k-chip k-chip--${c.state}${peek?.rev === c.rev ? " is-current" : ""}`}
+                          data-rev={c.rev}
+                          aria-keyshortcuts="Enter Backspace B"
+                          onPointerEnter={() => point(c)}
+                          onPointerLeave={() => point(null)}
+                          onFocus={() => point(c)}
+                          onBlur={() => point(null)}
+                          onKeyDown={(e) => {
+                            if (e.ctrlKey || e.metaKey || e.altKey) return;
+                            const key = e.key.toLowerCase();
+                            if (key === "b") before(c);
+                            else if (c.state === "reverted") return;
+                            else if (e.key === "Enter") accept([c.rev]);
+                            else if (e.key === "Backspace" || e.key === "Delete") revert(c);
+                            else return;
+                            e.preventDefault(); // the key did its work: the menu stays shut
+                          }}
+                        >
+                          {c.state === "accepted" && <Check className="i i--sm" aria-hidden="true" />}
+                          {c.state === "reverted" && <Undo2 className="i i--sm" aria-hidden="true" />}
+                          {/* the name a screen reader hears: agent, action, size, state; what is visible is part of it */}
+                          <span className="sr-only">{c.name}: </span>
+                          <span className="what">{c.label}</span>
+                          {c.count > 1 && (
+                            <span className="n" aria-hidden="true">
+                              {c.count}
+                            </span>
+                          )}
+                          <span className="sr-only">
+                            , {c.count} {c.count === 1 ? "layer" : "layers"}, {c.state}
+                            {c.kept.length > 0 && ", "}
+                          </span>
+                          {c.kept.length > 0 && <span className="kept">kept {c.kept.length}</span>}
+                        </button>
+                      </Menu.Trigger>
+                      <Menu.Portal>
+                        <Menu.Content className="k-menu" align="start" side="top" sideOffset={6}>
+                          <Menu.Item className="k-menu-item" onSelect={() => select(c.ids)}>
+                            Select what it changed
+                          </Menu.Item>
+                          <Menu.CheckboxItem
+                            className="k-menu-item"
+                            checked={peek?.rev === c.rev}
+                            onCheckedChange={() => before(c)}
+                          >
+                            Show the document before it<span className="mono">B</span>
+                          </Menu.CheckboxItem>
+                          {c.state !== "reverted" && (
+                            <>
+                              <Menu.Separator className="k-menu-sep" />
+                              {c.state === "applied" && (
+                                <Menu.Item className="k-menu-item" onSelect={() => accept([c.rev])}>
+                                  Accept<span className="mono">Enter</span>
+                                </Menu.Item>
+                              )}
+                              <Menu.Item className="k-menu-item" onSelect={() => revert(c)}>
+                                Revert<span className="mono">Backspace</span>
+                              </Menu.Item>
+                            </>
+                          )}
+                          {c.kept.length > 0 && (
+                            <Menu.Group>
+                              <Menu.Separator className="k-menu-sep" />
+                              <Menu.Label className="k-menu-label">
+                                Kept, because it was changed after this
+                              </Menu.Label>
+                              {c.kept.map((k) => (
+                                <Menu.Item
+                                  key={`${k.id}/${k.prop ?? ""}`}
+                                  className="k-menu-item k-menu-item--note"
+                                  onSelect={() => select([k.id])}
+                                >
+                                  <span>
+                                    {nameOf(k.id)}
+                                    {k.prop ? ` · ${k.prop}` : ""}
+                                  </span>
+                                  <span className="c-3">{k.reason}</span>
+                                </Menu.Item>
+                              ))}
+                            </Menu.Group>
+                          )}
+                        </Menu.Content>
+                      </Menu.Portal>
+                    </Menu.Root>
+                  </motion.li>
+                );
+              })}
             </AnimatePresence>
           </ul>
+          {waiting.length > 0 && (
+            <button
+              type="button"
+              className="k-btn k-btn--primary k-btn--sm lane-accept"
+              onClick={() => accept(waiting.map((c) => c.rev))}
+            >
+              Accept all
+            </button>
+          )}
         </>
       )}
     </section>

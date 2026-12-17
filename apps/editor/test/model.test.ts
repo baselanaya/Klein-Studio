@@ -68,8 +68,21 @@ test("one chip per agent transaction, oldest first, marked where the agent chang
       name: "Claude Code",
       first: true,
       ids: ["n_card", "n_title"],
+      state: "applied",
+      kept: [],
     },
-    { rev: 3, label: "Tighten", count: 1, agent: 1, mono: "CO", name: "Codex", first: true, ids: ["n_home"] },
+    {
+      rev: 3,
+      label: "Tighten",
+      count: 1,
+      agent: 1,
+      mono: "CO",
+      name: "Codex",
+      first: true,
+      ids: ["n_home"],
+      state: "applied",
+      kept: [],
+    },
     {
       rev: 4,
       label: "Set fill",
@@ -79,6 +92,8 @@ test("one chip per agent transaction, oldest first, marked where the agent chang
       name: "Claude Code",
       first: true,
       ids: ["n_card"],
+      state: "applied",
+      kept: [],
     },
   ]);
   expect(chips([entry(1, cc, "a"), entry(2, cc, "b")]).map((c) => c.first)).toEqual([true, false]);
@@ -282,4 +297,31 @@ describe("moving layers in the tree", () => {
     const moved = session.apply({ actor: me, label: "move", ops }, { dryRun: true });
     expect(moved.ok && moved.preview && childrenOf(moved.preview, B).map((x) => x.id)).toEqual([r1]);
   });
+});
+
+test("a chip is applied until the person accepts it or its transaction is taken back; taking back can be undone", () => {
+  const me = { kind: "user" as const, id: "editor" };
+  const kept = [{ id: "n_card" as Id, prop: "x", reason: "it has been changed since" }];
+  const list = [
+    entry(1, cc, "a"),
+    entry(2, cc, "b"),
+    { ...entry(3, me, "Revert: a"), reverts: 1, skipped: kept },
+  ];
+  const states = (h: typeof list, accepted: number[] = []) =>
+    chips(h, new Set(accepted)).map((c) => [c.rev, c.state, c.kept.length]);
+  expect(states(list)).toEqual([
+    [1, "reverted", 1],
+    [2, "applied", 0],
+  ]);
+  expect(states(list, [1, 2])).toEqual([
+    [1, "reverted", 1], // taken back wins over accepted
+    [2, "accepted", 0],
+  ]);
+  expect(states([...list, { ...entry(4, me, "Undo: Revert: a"), unreverts: 1 }])).toEqual([
+    [1, "applied", 0],
+    [2, "applied", 0],
+  ]);
+  // an agent's own undo is a chip too, and marks the chip it took back
+  const undone = chips([entry(1, cc, "a"), { ...entry(2, cc, "Undo: a"), reverts: 1 }]);
+  expect(undone.map((c) => c.state)).toEqual(["reverted", "applied"]);
 });

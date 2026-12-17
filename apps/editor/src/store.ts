@@ -1,4 +1,4 @@
-import type { Id } from "@klein/core";
+import type { Doc, Id } from "@klein/core";
 import { useSyncExternalStore } from "react";
 
 export type Tool = "move" | "frame" | "rect" | "ellipse" | "line" | "text" | "image" | "hand";
@@ -12,6 +12,14 @@ export type UiState = {
   /** The lane chip under the pointer or with focus (its revision), and what it touched. */
   hoverChip: number | null;
   hoverFlash?: { rev: number; ids: readonly Id[]; agent: number; label: string };
+  /**
+   * The lane chips the person has accepted, by revision.
+   * shortcut: kept in this tab only, so a reload or a second tab shows them as applied again; keep it in the
+   * daemon beside the history when review state has to be shared.
+   */
+  accepted: ReadonlySet<number>;
+  /** Looking back: the document as it was before a transaction, shown in place of the live one. Read-only. */
+  peek: { rev: number; label: string; doc: Doc } | null;
 };
 export type Store = {
   get(): UiState;
@@ -28,6 +36,8 @@ export function createStore(): Store {
     tool: "move",
     zoom: 1,
     hoverChip: null,
+    accepted: new Set(),
+    peek: null,
   };
   const listeners = new Set<() => void>();
   return {

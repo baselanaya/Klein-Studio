@@ -11,6 +11,7 @@ import type { DocChange, DocClient } from "../doc-client.ts";
 import { agents, touchedBy, undoable } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 import { applyTheme, readTheme, systemTheme, type ThemeSetting } from "../theme.ts";
+import { ApprovalPrompt } from "./approval.tsx";
 import { Inspector } from "./inspector.tsx";
 import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
@@ -55,6 +56,7 @@ export function App(props: {
   const doc = client.doc;
   const page = useUi(store, (s) => s.page);
   const zoom = useUi(store, (s) => s.zoom);
+  const peek = useUi(store, (s) => s.peek);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvas, setCanvas] = useState<CanvasView | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -139,8 +141,11 @@ export function App(props: {
     });
     view.onError = (message) => setNotice(message);
     let shown: Id | null = null;
+    let peeked: unknown;
     const sync = (change: DocChange) => {
-      const d = props.client.doc;
+      // looking back at an earlier revision replaces the live document on the canvas, and nothing else
+      const peek = store.get().peek?.doc;
+      const d = peek ?? props.client.doc;
       if (!d) return;
       const pages = childrenOf(d, d.root);
       let current = store.get().page;
@@ -152,8 +157,9 @@ export function App(props: {
       // an agent working on another page takes the view there only if nothing is shown yet
       const touched =
         change.tx || change.ids ? [...(change.tx?.ids ?? []), ...(change.ids ?? [])] : undefined;
-      view.setDoc(d, current, shown === current ? touched : undefined);
+      view.setDoc(d, current, shown === current && peeked === peek ? touched : undefined);
       shown = current;
+      peeked = peek;
       const live = store.get().selection.filter((id) => d.nodes.has(id));
       if (live.length !== store.get().selection.length) store.set({ selection: live });
       if (change.tx?.actor.kind === "agent") {
@@ -163,7 +169,7 @@ export function App(props: {
     };
     const offClient = props.client.subscribe(sync);
     const offStore = store.subscribe(() => {
-      if (store.get().page !== shown) sync({});
+      if (store.get().page !== shown || store.get().peek?.doc !== peeked) sync({});
       later();
     });
     document.addEventListener("visibilitychange", report);
@@ -296,6 +302,17 @@ export function App(props: {
                     </Menu.RadioItem>
                   ))}
                 </Menu.RadioGroup>
+                <Menu.Separator className="k-menu-sep" />
+                <Menu.CheckboxItem
+                  className="k-menu-item"
+                  checked={client.approvals === "ask"}
+                  onCheckedChange={(on) => props.client.setApprovals(on ? "ask" : "auto")}
+                >
+                  Ask before destructive changes
+                  <Menu.ItemIndicator style={{ marginLeft: "auto" }}>
+                    <Check className="i" aria-hidden="true" />
+                  </Menu.ItemIndicator>
+                </Menu.CheckboxItem>
               </Menu.Content>
             </Menu.Portal>
           </Menu.Root>
@@ -353,6 +370,18 @@ export function App(props: {
             </p>
           </div>
         )}
+        {peek && (
+          <output className="ed-peek">
+            The document before “{peek.label}”. Nothing can be changed here.
+            <button
+              type="button"
+              className="k-btn k-btn--link k-btn--sm"
+              onClick={() => store.set({ peek: null })}
+            >
+              Back to now
+            </button>
+          </output>
+        )}
         {notice && client.status === "live" && (
           <div className="ed-notice" role="alert">
             {notice}
@@ -368,7 +397,8 @@ export function App(props: {
       </main>
 
       <Inspector client={client} store={store} canvas={canvas} />
-      <Lane client={client} store={store} />
+      <Lane client={client} store={store} onNotice={setNotice} />
+      <ApprovalPrompt client={client} agents={who} />
     </div>
   );
 }

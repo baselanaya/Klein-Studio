@@ -790,7 +790,8 @@ export function createCanvas(
       keep: [],
       narrow: null,
     };
-    if (e.button === 1 || space || state.tool === "hand") {
+    // looking back at an earlier revision: the view moves, the document does not
+    if (e.button === 1 || space || state.tool === "hand" || state.peek) {
       following = false;
       el.style.cursor = "grabbing";
       drag = { ...base, mode: "pan" };
@@ -1090,7 +1091,10 @@ export function createCanvas(
     const arrow = ARROWS[e.key];
     const step = e.shiftKey ? 10 : 1;
     const name = nameOf(chosen);
-    if (e.key === "Escape") {
+    if (state.peek && !(arrow && !state.selection.length)) {
+      if (e.key !== "Escape" && e.key.toLowerCase() !== "b") return;
+      store.set({ peek: null });
+    } else if (e.key === "Escape") {
       if (drag) cancelDrag();
       else if (state.tool !== "move") store.set({ tool: "move" });
       else if (state.selection.length) {
