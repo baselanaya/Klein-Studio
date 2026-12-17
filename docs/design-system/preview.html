@@ -63,11 +63,11 @@ p { margin: 0; }
 .k-iconbtn[aria-pressed="true"], .k-iconbtn.is-selected { background: var(--k-user-tint); color: var(--k-user-text); }
 
 /* Field, scrub field, select */
-.k-field { display: flex; align-items: center; gap: 4px; height: 24px; min-width: 0; padding: 0 6px; border: 1px solid var(--k-border-control); border-radius: var(--k-radius-sm); background: var(--k-surface-raised); }
+.k-field { display: flex; align-items: center; gap: 4px; height: 24px; min-width: 0; padding: 0 6px; border: 1px solid var(--k-border-field); border-radius: var(--k-radius-sm); background: var(--k-surface-raised); }
 .k-field--md { height: 28px; padding: 0 8px; border-radius: var(--k-radius-md); }
 .k-field input { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; }
 .k-field input::placeholder { color: var(--k-text-tertiary); opacity: 1; }
-.k-field:hover, .k-field.is-hover { border-color: var(--k-text-secondary); }
+.k-field:hover, .k-field.is-hover { border-color: var(--k-border-field-hover); }
 .k-field:focus-within, .k-field.is-focus { border-color: var(--k-focus-ring); outline: var(--k-focus-ring-width) solid var(--k-focus-ring); outline-offset: -1px; }
 .k-field.is-invalid { border-color: var(--k-danger-solid); }
 .k-field.is-disabled { opacity: 0.4; }
@@ -89,9 +89,9 @@ p { margin: 0; }
 
 /* Segmented control */
 .k-seg { display: inline-flex; padding: 2px; border-radius: var(--k-radius-md); background: var(--k-surface-sunken); }
-.k-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: 1; height: 20px; padding: 0 8px; border: 0; border-radius: var(--k-radius-sm); background: none; color: var(--k-text-secondary); font: var(--k-text-body); font-weight: 500; }
+.k-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: 1; height: 20px; padding: 0 8px; border: 0; border-radius: var(--k-radius-sm); background: none; color: var(--k-text-tertiary); font: var(--k-text-body); font-weight: 500; }
 .k-seg button:hover { color: var(--k-text-primary); }
-.k-seg button[aria-checked="true"] { background: var(--k-surface-raised); color: var(--k-text-primary); box-shadow: 0 0 0 1px var(--k-border-control); }
+.k-seg button[aria-checked="true"] { background: var(--k-surface-thumb); color: var(--k-text-primary); }
 .k-seg--md button { height: 24px; padding: 0 10px; }
 
 /* Toggle, checkbox, slider */
@@ -177,6 +177,8 @@ p { margin: 0; }
 .k-tree-row.is-hidden > .i:not(.chev) { color: inherit; }
 .k-tree-row.is-drop { box-shadow: inset 0 -2px 0 var(--k-user-mark); }
 .k-tree-row .tail { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--k-text-tertiary); }
+/* tertiary is not measured on a hovered or selected row: there it steps up to secondary */
+:is(.k-menu-item:hover, .k-menu-item.is-hover, .k-tree-row:hover, .k-tree-row.is-hover, .k-tree-row[aria-selected="true"], .k-cmd-item.is-active, .k-chip:hover) :is(.c-3, .short, .mono, .tail, .chev) { color: var(--k-text-secondary); }
 .k-tree-row .kf { color: var(--k-time-mark); }
 .dot-agent { width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: var(--k-agent-mark); }
 .kf { width: 10px; height: 10px; flex: none; fill: currentColor; stroke: none; }
@@ -207,8 +209,8 @@ p { margin: 0; }
 .tl-label .i { color: var(--k-text-secondary); }
 .tl-track { position: relative; height: 28px; background: var(--k-surface-sunken); box-shadow: inset 0 -1px 0 var(--k-surface-panel); }
 .tl-block { position: absolute; top: 4px; height: 20px; display: flex; align-items: center; padding: 0 6px; border: 1px solid var(--k-canvas-block-border); border-radius: var(--k-radius-sm); background: var(--k-canvas-block-fill); color: var(--k-canvas-block-text); font: var(--k-text-caption); font-weight: 600; white-space: nowrap; overflow: hidden; }
-.tl-block:hover, .tl-block.is-hover { background: var(--k-time-solid-hover); }
-.tl-block.is-selected { box-shadow: inset 0 0 0 2px var(--k-canvas-block-selected-stroke); border-color: var(--k-canvas-block-selected-stroke); }
+.tl-block:hover, .tl-block.is-hover { background: var(--k-canvas-block-fill-hover); }
+.tl-block.is-selected { border-color: var(--k-time-solid); background: var(--k-time-solid); color: var(--k-time-on-solid); }
 .tl-block.is-pending { background: var(--k-time-tint); color: var(--k-time-text); border: 1px dashed var(--k-agent-mark); }
 .tl-block.is-muted { background: var(--k-time-tint); color: var(--k-time-text); border-color: transparent; }
 .tl-kf { position: absolute; top: 9px; width: 10px; height: 10px; margin-left: -5px; fill: currentColor; color: var(--k-canvas-keyframe-fill); }
@@ -227,7 +229,8 @@ p { margin: 0; }
 /* ============================ Page ============================ */
 .doc-head { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 24px; }
 .doc-head h1 { margin: 0; font: var(--k-text-title); letter-spacing: var(--k-text-title-tracking); }
-.brand { width: 10px; height: 14px; background: var(--k-user-solid); }
+.brand { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--k-radius-sm); background: var(--k-brand-tile); box-shadow: inset 0 0 0 1px var(--k-border-default); }
+.brand::before { content: ''; width: 6px; height: 9px; border-radius: 1px; background: var(--k-brand-on-tile); }
 .wrap { padding: 0 24px 24px; }
 .try { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 24px; padding: 20px 24px; border-radius: var(--k-radius-xl); background: var(--k-surface-panel); }
 .try h2, .col h2 { margin: 0 0 4px; font: var(--k-text-heading); letter-spacing: var(--k-text-heading-tracking); }
@@ -854,7 +857,7 @@ function tokenSections() {
   const scheme = T.colors;
   const sw = (name, v) => `<div class="sw"><i style="--c:${css(v)}"></i><div class="trunc"><b class="trunc">${name}</b><span>${v}</span></div></div>`;
   const group = (title, obj) => `<div class="group-name">${title}</div><div class="sw-grid">${Object.entries(obj).map(([k, v]) => sw(k, v)).join('')}</div>`;
-  const titles = { surface: 'Surface', border: 'Border', text: 'Text', state: 'State', user: 'You: ultramarine', agent: 'Agents: rose', time: 'Time: gold', danger: 'Danger', warning: 'Warning', success: 'Success', focus: 'Focus' };
+  const titles = { brand: 'Brand: International Klein Blue', surface: 'Surface', border: 'Border', text: 'Text', state: 'State', user: 'You: ultramarine', agent: 'Agents: rose', time: 'Time: gold', danger: 'Danger', warning: 'Warning', success: 'Success', focus: 'Focus' };
   const semantic = Object.entries(titles).map(([k, title]) => group(title, scheme[k])).join('')
     + scheme.agentTints.map((a) => group(`Agent tint: ${a.name}`, { mark: a.mark, onMark: a.onMark, text: a.text, tint: a.tint })).join('');
   const ramps = Object.entries({ ...T.primitives, ...T.primitives.agent }).filter(([k, v]) => typeof v === 'object' && k !== 'agent')

@@ -261,7 +261,7 @@ monochromes and at the Klein bottle, a surface with one side: design and motion 
 | Graphite | `#23262D` | Dark panels |
 | Chalk | `#F6F7F9` | Light surfaces |
 
-Chrome is neutral and quiet so the user's design carries the colour. Light and dark themes follow the system.
+Chrome is neutral and quiet so the user's design carries the colour. There is one dark theme (decisions.md, 9).
 
 **Type.** Interface: Hanken Grotesk. Numeric fields and code: Commit Mono with tabular figures. Display (site and
 empty states only): Bricolage Grotesque. All three are SIL Open Font License; confirm before shipping (risks R7).

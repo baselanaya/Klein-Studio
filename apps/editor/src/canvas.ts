@@ -505,6 +505,9 @@ export function createCanvas(
       const hex = selected.has(top.id) ? t.user.text : c.frameLabel;
       return label(top.name.length > 40 ? `${top.name.slice(0, 39)}…` : top.name, hex);
     };
+    // a hairline round the scene and each frame: dark artwork on the dark pasteboard still has an edge
+    if (scene && !playing) outline(onScreen({ x: 0, y: 0, w: scene.w, h: scene.h }), c.frameEdge, 1);
+    for (const top of shown) if (top.frame) outline(onScreen(top.rect), c.frameEdge, 1);
     labelRects = [];
     for (const top of shown) {
       const p = frameLabel(top);

@@ -338,7 +338,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     if (!surface) throw new Error(`cannot make a ${width} x ${height} surface`);
     try {
       const canvas = surface.getCanvas();
-      canvas.clear(color("#E7E8EAFF"));
+      canvas.clear(color("#121316FF")); // the editor's pasteboard: the sheet is read beside it
       frames.forEach((frame, i) => {
         const x = pad + (i % cols) * (w + gap);
         const y = pad + Math.floor(i / cols) * (h + band + gap);
@@ -357,7 +357,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
           align: "left" as const,
           lineHeight: 1.3,
         };
-        const text = label(run, "#14161A");
+        const text = label(run, "#B3B7BF");
         canvas.drawParagraph(text, x, y + h + 4);
         text.delete();
       });

@@ -41,6 +41,13 @@ test("the editor looks as it did", async ({ page }) => {
   await page.goto(await agent.open("card.klein"));
   await page.waitForFunction(ready);
   const look = { maxDiffPixelRatio: 0.02 };
+  // the pictures are of the real typography, not of a fallback that happened to be installed
+  // (document.fonts.check is no proof: it answers true for a family that has no face at all)
+  await page.evaluate(() => document.fonts.ready);
+  const loaded = await page.evaluate(() =>
+    [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replaceAll('"', "")),
+  );
+  expect(loaded).toEqual(expect.arrayContaining(["Hanken Grotesk", "Commit Mono"]));
   await page.getByRole("treeitem").first().press("ArrowRight");
   await page.getByRole("treeitem", { name: "Pro card" }).press("Space");
   await expect(page.getByRole("treeitem", { name: "Pro card" })).toHaveAttribute("aria-selected", "true");

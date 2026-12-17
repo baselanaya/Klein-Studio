@@ -48,7 +48,6 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
   const settle = () => {
     if (!lane.current?.matches(":focus-within, :hover")) setSettled(foldable);
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when what could fold changes
   useEffect(settle, [foldable]);
   const folded = Math.min(settled, foldable);
   // keep the newest chip in view

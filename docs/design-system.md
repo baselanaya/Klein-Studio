@@ -8,11 +8,10 @@ is the reference for milestone M3 onward.
 | Source of truth (typed, zero dependencies) | `packages/tokens/src/index.ts` |
 | Generated CSS custom properties | `packages/tokens/dist/tokens.css` (`--k-*`) |
 | Contrast report (generated) | [design-system/contrast.md](design-system/contrast.md) |
-| Every token and component state, both themes, and the editor mock | [design-system/preview.html](design-system/preview.html) |
+| Every token and component state, and the editor mock | [design-system/preview.html](design-system/preview.html) |
 | Screenshots | `design-system/screenshots/` |
 
-Rebuild with `node packages/tokens/scripts/build.ts`. The build fails if a token does not resolve, if light and
-dark differ in shape, or if any pair in the contrast contract is below its ratio. `--check` also fails when the
+Rebuild with `node packages/tokens/scripts/build.ts`. The build fails if a token does not resolve or if any pair in the contrast contract is below its ratio. `--check` also fails when the
 generated files are stale; run it in CI.
 
 If this document and `packages/tokens` disagree, the tokens are right and this document has a bug.
@@ -45,37 +44,42 @@ If this document and `packages/tokens` disagree, the tokens are right and this d
 The identity is unchanged: the three role colours, the three neutrals and the three typefaces are the brief's.
 These refinements were needed to make it work at editor density and pass WCAG 2.2 AA.
 
+Klein has **one dark theme** (docs/decisions.md, 9; plan in design-review-2026-12.md). The light scheme, the
+theme switch and `data-theme` are gone, and the rows below describe the dark values only.
+
 | Change | Why |
 |---|---|
-| **Gold has three jobs, three shades.** `#C9A227` stays as the block fill in both themes. On light surfaces, lines and marks (playhead, keyframes) use gold 600 `#A07E12`, and gold text uses gold 700 `#7A5F0A`. | `#C9A227` on Chalk is 2.3:1, below the 3:1 a line needs and far below 4.5:1 for text. In dark, `#C9A227` passes as a mark and gold 300 `#DFC458` is the text shade. |
-| **Rose `#E0447C` is a mark, not a text colour.** Chip labels and agent names use rose 700 `#A21F50` (light) and rose 300 `#F58FB2` (dark). | Rose on Chalk is 3.7:1: fine for a dot, an outline or a chip edge, not for 12px text. |
-| **Text on rose and gold is Ink, not white.** | White on rose is 4.0:1. Ink on rose is 4.6:1 and on gold 7.5:1. |
-| **Dark-theme ultramarine `#5B7CFF` carries Ink text**, and ultramarine text on dark panels is `#8AA2FF`. | White on `#5B7CFF` is 3.6:1; `#5B7CFF` as text on Graphite is 4.2:1. |
-| **Dark primary button gets lighter on hover and press** (`#8AA2FF`, `#BCCBFF`); light gets darker. | Each theme moves away from its surface, so the state reads as "more". |
-| **Selection strokes on the canvas have a 1px halo** (white at 70% in light, Ink at 70% in dark). | `#002FA7` disappears on dark artwork, and the artwork is not themed. The halo keeps the brief's colour and makes it survive any content. |
+| **Gold has three jobs, three treatments.** `#C9A227` is the playhead, keyframes and a block's edge; gold 300 `#DFC458` is gold as text; a block at rest is gold at 24% over its track and only the selected block is solid gold with Ink on it. | Five solid gold blocks were the brightest area of the screen and beat the artwork. As a tint, gold still says "time" and the selected block is unmistakable. |
+| **Rose `#E0447C` is a mark, not a text colour.** Chip labels and agent names use rose 300 `#F58FB2`. | Rose is 4.1:1 on a panel: fine for a dot, an outline or a chip edge, not for 12px text. |
+| **Text on rose and gold is Ink, not white.** | White on rose is 4.0:1. Ink on rose is 4.7:1 and on gold 7.7:1. |
+| **Ultramarine is split by job.** Lines, handles and the focus ring are `#5B7CFF`; ultramarine text is `#8AA2FF`; the primary button is `#3358F0` with a white label; International Klein Blue `#002FA7` itself appears only as a fill behind white, on the brand tile. | `#002FA7` is 1.4:1 on a panel, so it cannot be a line or a mark, and a `#5B7CFF` button with dark text read as a pastel, close to disabled. White on `#3358F0` is 5.5:1; white on IKB is 10.7:1. |
+| **The primary button gets darker on hover and press** (`#2848D8`, `#1A3FD0`). | The label is white, so contrast rises with each state (7.0:1, then more). |
+| **Selection strokes on the canvas have a 1px halo** (Ink at 70%). | The stroke would disappear on artwork of its own colour, and the artwork is not themed. The halo makes it survive any content. |
 | **Guides, snapping and distance readouts are ultramarine too**, told apart from selection by form, not hue. | The usual red or magenta guide would collide with rose. Aligning is something you do, so it takes your colour. |
-| **A selected timeline block shows an ultramarine 700 inset ring** in both themes. | Selecting is yours; the ring is measured against gold, where `#002FA7` is 4.4:1 and `#5B7CFF` is 1.5:1. |
+| **A selected timeline block is solid gold**; blocks at rest are a tint. | Selecting makes the one block in hand the brightest thing in the timeline. The focus ring stays ultramarine, outside the block, where it is measured against the track. |
 | **Accepted chips turn neutral.** | Once you accept a change it is part of your document. Rose marks only what is still the agent's. |
 | **Agent tints stay inside the rose–magenta arc** (rose, fuchsia, mulberry, orchid) and repeat after four. | "Pink means agent" must hold for every agent. Identity comes from the two-letter monogram, not the tint. |
 | **Status colours are vermilion, orange and green.** | Red is pushed toward orange so it cannot be read as rose; warning is orange, not yellow, so it cannot be read as gold. Each always comes with an icon and text. |
 | **Body tracking is +0.005em and captions +0.01em**, not zero. | Hanken Grotesk sets tight at 11–12px. Display sizes stay tight (−0.015 to −0.03em) as the brief asks. |
-| **Three neutral steps were added between the brief's** (sunken, raised, canvas). | An editor needs wells, fields and a pasteboard. Chalk is the light panel, Graphite the dark panel, Ink the dark pasteboard and the text. |
+| **The neutrals are nearly achromatic**, with a trace of the ultramarine hue, in a ladder of canvas, sunken, panel, raised, overlay and thumb. | Chrome that is visibly blue biases how people judge their own colours. Each step is 1.14:1 to 1.24:1 from the next, so depth comes from the ladder and hairlines, not shadows. |
 
 ## 3. Colour
 
 Tokens are three layers: **primitives** (ramps; never used by a component), **semantic tokens** (what a component
-asks for; one shape, two themes) and **canvas tokens** (semantic tokens for what CanvasKit draws).
+asks for) and **canvas tokens** (semantic tokens for what CanvasKit draws).
 
 ### 3.1 Primitives
 
 | Ramp | Steps | Anchors |
 |---|---|---|
-| `neutral` | 25, 50, 100, 150, 200, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900, 950 | 50 = Chalk `#F6F7F9`, 850 = Graphite `#23262D`, 950 = Ink `#14161A`. Tinted about 2% toward ultramarine. |
-| `ultramarine` | 50 to 900 | 700 = `#002FA7`, 400 = `#5B7CFF` |
-| `rose` | 50 to 900 | 500 = `#E0447C` |
-| `gold` | 50 to 900 | 500 = `#C9A227` |
-| `red`, `orange`, `green` | 300, 400, 600, 700 | status only |
-| `agent.fuchsia`, `agent.mulberry`, `agent.orchid` | 300, 400, 600, 700 | extra agent tints |
+| `neutral` | 100, 350, 400, 500, 600, 700, 750, 800, 850, 900, 950 | 950 = pasteboard `#121316`, 850 = panel `#1E2024`, 100 = primary text `#ECEEF1`. Nearly achromatic, hue 225. |
+| `ultramarine` | 300, 400, 500, 550, 600, 700 | 700 = International Klein Blue `#002FA7`, 500 = primary button `#3358F0`, 400 = `#5B7CFF` |
+| `rose` | 300 to 600 | 500 = `#E0447C` |
+| `gold` | 300 to 600 | 500 = `#C9A227` |
+| `red`, `orange`, `green` | 300, 400 | status only |
+| `agent.fuchsia`, `agent.mulberry`, `agent.orchid` | 300, 400 | extra agent tints |
+
+Steps only the light theme used were removed with it.
 
 Hex values are in `primitives` in the source and drawn in the preview. The build checks that every semantic colour
 is a primitive, optionally with opacity.
@@ -87,109 +91,121 @@ CSS name = `--k-` + the path in kebab case: `surface.panel` is `--k-surface-pane
 
 **Surfaces**
 
-| Token | Light | Dark |
-|---|---|---|
-| `surface.canvas` | neutral 150 `#E4E7EC` | neutral 950 `#14161A` |
-| `surface.panel` | neutral 50 `#F6F7F9` | neutral 850 `#23262D` |
-| `surface.sunken` | neutral 100 `#EEF0F3` | neutral 900 `#1B1D23` |
-| `surface.raised` | white `#FFFFFF` | neutral 800 `#2B2E36` |
-| `surface.overlay` | white `#FFFFFF` | neutral 800 `#2B2E36` |
-| `surface.inverse` | neutral 950 `#14161A` | neutral 100 `#EEF0F3` |
-| `surface.scrim` | neutral 950 @ 40% `#14161A` | black @ 55% `#000000` |
+| Token | Value |
+|---|---|
+| `surface.canvas` | neutral 950 `#121316` |
+| `surface.panel` | neutral 850 `#1E2024` |
+| `surface.sunken` | neutral 900 `#18191D` |
+| `surface.raised` | neutral 800 `#282A30` |
+| `surface.overlay` | neutral 750 `#2E3037` |
+| `surface.thumb` | neutral 700 `#383B43` |
+| `surface.inverse` | neutral 100 `#ECEEF1` |
+| `surface.scrim` | black @ 60% `#000000` |
 
 **Borders**
 
-| Token | Light | Dark |
-|---|---|---|
-| `border.subtle` | neutral 150 `#E4E7EC` | neutral 750 `#343842` |
-| `border.default` | neutral 200 `#D8DCE3` | neutral 700 `#424753` |
-| `border.control` | neutral 450 `#7F8693` | neutral 500 `#747B88` |
+| Token | Value |
+|---|---|
+| `border.subtle` | white @ 8% `#FFFFFF` |
+| `border.default` | white @ 14% `#FFFFFF` |
+| `border.field` | white @ 10% `#FFFFFF` |
+| `border.fieldHover` | white @ 20% `#FFFFFF` |
+| `border.control` | neutral 500 `#787D88` |
 
 **Text**
 
-| Token | Light | Dark |
-|---|---|---|
-| `text.primary` | neutral 950 `#14161A` | neutral 100 `#EEF0F3` |
-| `text.secondary` | neutral 650 `#4A505C` | neutral 350 `#B0B6C1` |
-| `text.tertiary` | neutral 550 `#636A77` | neutral 400 `#A3A9B5` |
-| `text.disabled` | neutral 400 `#A3A9B5` | neutral 600 `#565C68` |
-| `text.inverse` | neutral 50 `#F6F7F9` | neutral 950 `#14161A` |
+| Token | Value |
+|---|---|
+| `text.primary` | neutral 100 `#ECEEF1` |
+| `text.secondary` | neutral 350 `#B3B7BF` |
+| `text.tertiary` | neutral 400 `#9DA2AC` |
+| `text.disabled` | neutral 600 `#5C616B` |
+| `text.inverse` | neutral 950 `#121316` |
 
 **States**
 
-| Token | Light | Dark |
-|---|---|---|
-| `state.hover` | neutral 950 @ 6% `#14161A` | white @ 7% `#FFFFFF` |
-| `state.pressed` | neutral 950 @ 10% `#14161A` | white @ 12% `#FFFFFF` |
-| `state.selectedInactive` | neutral 950 @ 8% `#14161A` | white @ 10% `#FFFFFF` |
+| Token | Value |
+|---|---|
+| `state.hover` | white @ 7% `#FFFFFF` |
+| `state.pressed` | white @ 12% `#FFFFFF` |
+| `state.selectedInactive` | white @ 10% `#FFFFFF` |
+
+**Brand**
+
+| Token | Value |
+|---|---|
+| `brand.tile` | ultramarine 700 `#002FA7` |
+| `brand.onTile` | white `#FFFFFF` |
+
+International Klein Blue itself, only ever as a fill behind white: the 20px tile in the top bar and the favicon.
 
 **You (ultramarine)**
 
-| Token | Light | Dark |
-|---|---|---|
-| `user.solid` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `user.solidHover` | ultramarine 800 `#002480` | ultramarine 300 `#8AA2FF` |
-| `user.solidPressed` | ultramarine 900 `#001A5C` | ultramarine 200 `#BCCBFF` |
-| `user.onSolid` | white `#FFFFFF` | neutral 950 `#14161A` |
-| `user.text` | ultramarine 700 `#002FA7` | ultramarine 300 `#8AA2FF` |
-| `user.mark` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `user.tint` | ultramarine 700 @ 10% `#002FA7` | ultramarine 400 @ 20% `#5B7CFF` |
-| `user.tintStrong` | ultramarine 700 @ 18% `#002FA7` | ultramarine 400 @ 32% `#5B7CFF` |
+| Token | Value |
+|---|---|
+| `user.solid` | ultramarine 500 `#3358F0` |
+| `user.solidHover` | ultramarine 550 `#2848D8` |
+| `user.solidPressed` | ultramarine 600 `#1A3FD0` |
+| `user.onSolid` | white `#FFFFFF` |
+| `user.text` | ultramarine 300 `#8AA2FF` |
+| `user.mark` | ultramarine 400 `#5B7CFF` |
+| `user.tint` | ultramarine 400 @ 20% `#5B7CFF` |
+| `user.tintStrong` | ultramarine 400 @ 32% `#5B7CFF` |
 
 **Agents (rose)**
 
-| Token | Light | Dark |
-|---|---|---|
-| `agent.solid` | rose 500 `#E0447C` | rose 500 `#E0447C` |
-| `agent.solidHover` | rose 600 `#C42D65` | rose 400 `#EC6694` |
-| `agent.solidPressed` | rose 700 `#A21F50` | rose 600 `#C42D65` |
-| `agent.onSolid` | neutral 950 `#14161A` | neutral 950 `#14161A` |
-| `agent.text` | rose 700 `#A21F50` | rose 300 `#F58FB2` |
-| `agent.mark` | rose 500 `#E0447C` | rose 500 `#E0447C` |
-| `agent.tint` | rose 500 @ 10% `#E0447C` | rose 500 @ 18% `#E0447C` |
-| `agent.tintStrong` | rose 500 @ 18% `#E0447C` | rose 500 @ 30% `#E0447C` |
+| Token | Value |
+|---|---|
+| `agent.solid` | rose 500 `#E0447C` |
+| `agent.solidHover` | rose 400 `#EC6694` |
+| `agent.solidPressed` | rose 600 `#C42D65` |
+| `agent.onSolid` | neutral 950 `#121316` |
+| `agent.text` | rose 300 `#F58FB2` |
+| `agent.mark` | rose 500 `#E0447C` |
+| `agent.tint` | rose 500 @ 18% `#E0447C` |
+| `agent.tintStrong` | rose 500 @ 30% `#E0447C` |
 
 **Time (gold)**
 
-| Token | Light | Dark |
-|---|---|---|
-| `time.solid` | gold 500 `#C9A227` | gold 500 `#C9A227` |
-| `time.solidHover` | gold 400 `#D4B23A` | gold 400 `#D4B23A` |
-| `time.solidPressed` | gold 600 `#A07E12` | gold 600 `#A07E12` |
-| `time.onSolid` | neutral 950 `#14161A` | neutral 950 `#14161A` |
-| `time.text` | gold 700 `#7A5F0A` | gold 300 `#DFC458` |
-| `time.mark` | gold 600 `#A07E12` | gold 500 `#C9A227` |
-| `time.tint` | gold 500 @ 16% `#C9A227` | gold 500 @ 16% `#C9A227` |
-| `time.tintStrong` | gold 500 @ 28% `#C9A227` | gold 500 @ 28% `#C9A227` |
+| Token | Value |
+|---|---|
+| `time.solid` | gold 500 `#C9A227` |
+| `time.solidHover` | gold 400 `#D4B23A` |
+| `time.solidPressed` | gold 600 `#A07E12` |
+| `time.onSolid` | neutral 950 `#121316` |
+| `time.text` | gold 300 `#DFC458` |
+| `time.mark` | gold 500 `#C9A227` |
+| `time.tint` | gold 500 @ 16% `#C9A227` |
+| `time.tintStrong` | gold 500 @ 28% `#C9A227` |
 
 **Danger**
 
-| Token | Light | Dark |
-|---|---|---|
-| `danger.solid` | red 600 `#C4291C` | red 400 `#F0604C` |
-| `danger.onSolid` | white `#FFFFFF` | neutral 950 `#14161A` |
-| `danger.text` | red 700 `#A82015` | red 300 `#FF8A75` |
-| `danger.tint` | red 600 @ 10% `#C4291C` | red 400 @ 16% `#F0604C` |
+| Token | Value |
+|---|---|
+| `danger.solid` | red 400 `#F0604C` |
+| `danger.onSolid` | neutral 950 `#121316` |
+| `danger.text` | red 300 `#FF8A75` |
+| `danger.tint` | red 400 @ 16% `#F0604C` |
 
 **Warning**
 
-| Token | Light | Dark |
-|---|---|---|
-| `warning.solid` | orange 600 `#B4530A` | orange 400 `#E58A3A` |
-| `warning.onSolid` | white `#FFFFFF` | neutral 950 `#14161A` |
-| `warning.text` | orange 700 `#94440A` | orange 300 `#F5A35C` |
-| `warning.tint` | orange 600 @ 10% `#B4530A` | orange 400 @ 16% `#E58A3A` |
+| Token | Value |
+|---|---|
+| `warning.solid` | orange 400 `#E58A3A` |
+| `warning.onSolid` | neutral 950 `#121316` |
+| `warning.text` | orange 300 `#F5A35C` |
+| `warning.tint` | orange 400 @ 16% `#E58A3A` |
 
 **Success**
 
-| Token | Light | Dark |
-|---|---|---|
-| `success.solid` | green 600 `#1B7F4B` | green 400 `#3FB67C` |
-| `success.onSolid` | white `#FFFFFF` | neutral 950 `#14161A` |
-| `success.text` | green 700 `#17713F` | green 300 `#5ACB95` |
-| `success.tint` | green 600 @ 10% `#1B7F4B` | green 400 @ 16% `#3FB67C` |
+| Token | Value |
+|---|---|
+| `success.solid` | green 400 `#3FB67C` |
+| `success.onSolid` | neutral 950 `#121316` |
+| `success.text` | green 300 `#5ACB95` |
+| `success.tint` | green 400 @ 16% `#3FB67C` |
 
-`focus.ring` is `user.solid` in each theme.
+`focus.ring` is `user.mark` (`#5B7CFF`).
 
 **Elevation.** There are four levels and they are expressed by surface first, shadow second:
 
@@ -198,10 +214,10 @@ CSS name = `--k-` + the path in kebab case: `surface.panel` is `--k-surface-pane
 | −1 | `surface.sunken` | none | Timeline tracks, segmented trough, code |
 | 0 | `surface.panel` | none | Panels, top bar, lane, timeline sheet; separated by `border.subtle` |
 | 1 | `surface.raised` | none | Fields and resting secondary buttons |
-| 2 | `surface.overlay` | `shadow.md` | Popovers, menus, toasts, the floating toolbar |
+| 2 | `surface.overlay` | `shadow.md` | Popovers, menus, toasts, the floating toolbar; a field inside one is `surface.sunken` |
 | 3 | `surface.overlay` | `shadow.lg` over `surface.scrim` | Dialogs, command palette |
 
-In dark, overlays are one step lighter than panels and carry a 1px light hairline inside the shadow; the shadow
+Overlays are one step lighter than fields and carry a 1px light hairline inside the shadow; the shadow
 only grounds them.
 
 **Role colours.** Each role has the same eight slots:
@@ -222,7 +238,7 @@ only grounds them.
 | Pressed | `state.pressed`, plus `scale(0.97)` on buttons, applied on pointer-down with no transition. |
 | Selected | `user.tint` behind the row or the tool; text stays `text.primary`. `user.tintStrong` on hover. |
 | Selected, panel not focused | `state.selectedInactive`. The selection stays visible, the colour says focus is elsewhere. |
-| Disabled | 40% opacity on the control. `text.disabled` for disabled menu items and hidden layers. Not focusable, no hover. |
+| Disabled | 40% opacity on a button; a disabled icon button is `text.disabled`, so it reads as off, not broken. `text.disabled` for disabled menu items and hidden layers. Not focusable, no hover. |
 | Focus | See §10. |
 | Invalid | `danger.solid` border, plus an icon and a message in `danger.text` that says how to fix it. |
 
@@ -232,14 +248,14 @@ always with an icon and words. There is no "info" colour; information is neutral
 
 ### 3.3 Agent tints
 
-| Agent | Tint | Mark light / dark | Text light / dark |
+| Agent | Tint | Mark | Text |
 |---|---|---|---|
-| 1 | rose | `#E0447C` / `#E0447C` | `#A21F50` / `#F58FB2` |
-| 2 | fuchsia | `#B93A9E` / `#D45CBB` | `#8F2478` / `#E58AD3` |
-| 3 | mulberry | `#96285A` / `#E77FA3` | `#7A1F49` / `#F2A0BC` |
-| 4 | orchid | `#A64FCF` / `#BE7BE6` | `#7D34A3` / `#CFA0F0` |
+| 1 | rose | `#E0447C` | `#F58FB2` |
+| 2 | fuchsia | `#D45CBB` | `#E58AD3` |
+| 3 | mulberry | `#E77FA3` | `#F2A0BC` |
+| 4 | orchid | `#BE7BE6` | `#CFA0F0` |
 
-`agentTint(index, theme)` returns `{ name, mark, onMark, text, tint }`. Agent 1 is Rose itself. The fifth agent
+`agentTint(index)` returns `{ name, mark, onMark, text, tint }`. Agent 1 is Rose itself. The fifth agent
 gets rose again: with five agents connected, colour has stopped helping, so every chip, canvas label and lane
 header also shows the agent's two-letter monogram (CC, CX, GM), and the lane groups chips by agent. Tints are
 predefined rather than computed so that each one is checked by the contrast contract.
@@ -249,42 +265,43 @@ predefined rather than computed so that each one is checked by the contrast cont
 Everything here is drawn by CanvasKit in the overlay pass, above the document. Import from `@klein/tokens`:
 
 ```ts
-import { themes, canvasMetrics } from '@klein/tokens';
-const c = themes[theme].canvas;      // '#RRGGBB' or '#RRGGBBAA'
+import { colors, canvasMetrics } from '@klein/tokens';
+const c = colors.canvas;             // '#RRGGBB' or '#RRGGBBAA'
 paint.setColor(CanvasKit.parseColorString(c.selectionStroke));
 paint.setStrokeWidth(canvasMetrics.selectionStrokeWidth * devicePixelRatio);
 ```
 
-| Token | Light | Dark |
-|---|---|---|
-| `canvas.selectionStroke` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `canvas.selectionHalo` | white @ 70% `#FFFFFF` | neutral 950 @ 70% `#14161A` |
-| `canvas.handleFill` | white `#FFFFFF` | white `#FFFFFF` |
-| `canvas.handleStroke` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `canvas.marqueeFill` | ultramarine 700 @ 8% `#002FA7` | ultramarine 400 @ 14% `#5B7CFF` |
-| `canvas.marqueeStroke` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `canvas.guideSnap` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `canvas.guideRuler` | ultramarine 700 @ 55% `#002FA7` | ultramarine 400 @ 55% `#5B7CFF` |
-| `canvas.measureFill` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `canvas.measureText` | white `#FFFFFF` | neutral 950 `#14161A` |
-| `canvas.agentEditStroke` | rose 500 `#E0447C` | rose 500 `#E0447C` |
-| `canvas.agentEditFill` | rose 500 @ 8% `#E0447C` | rose 500 @ 10% `#E0447C` |
-| `canvas.agentEditLabelFill` | rose 500 `#E0447C` | rose 500 `#E0447C` |
-| `canvas.agentEditLabelText` | neutral 950 `#14161A` | neutral 950 `#14161A` |
-| `canvas.frameLabel` | neutral 650 `#4A505C` | neutral 350 `#B0B6C1` |
-| `canvas.playhead` | gold 600 `#A07E12` | gold 500 `#C9A227` |
-| `canvas.keyframeFill` | gold 600 `#A07E12` | gold 500 `#C9A227` |
-| `canvas.keyframeSelected` | ultramarine 700 `#002FA7` | ultramarine 400 `#5B7CFF` |
-| `canvas.blockFill` | gold 500 `#C9A227` | gold 500 `#C9A227` |
-| `canvas.blockBorder` | gold 600 `#A07E12` | gold 300 `#DFC458` |
-| `canvas.blockText` | neutral 950 `#14161A` | neutral 950 `#14161A` |
-| `canvas.blockSelectedStroke` | ultramarine 700 `#002FA7` | ultramarine 700 `#002FA7` |
-| `canvas.animatedMark` | gold 600 `#A07E12` | gold 500 `#C9A227` |
-| `canvas.checkerA` | white `#FFFFFF` | neutral 800 `#2B2E36` |
-| `canvas.checkerB` | neutral 150 `#E4E7EC` | neutral 850 `#23262D` |
-| `canvas.pixelGrid` | neutral 950 @ 10% `#14161A` | white @ 10% `#FFFFFF` |
-| `canvas.rulerText` | neutral 550 `#636A77` | neutral 400 `#A3A9B5` |
-| `canvas.rulerTick` | neutral 300 `#C2C7D0` | neutral 650 `#4A505C` |
+| Token | Value |
+|---|---|
+| `canvas.selectionStroke` | ultramarine 400 `#5B7CFF` |
+| `canvas.selectionHalo` | neutral 950 @ 70% `#121316` |
+| `canvas.handleFill` | white `#FFFFFF` |
+| `canvas.handleStroke` | ultramarine 400 `#5B7CFF` |
+| `canvas.marqueeFill` | ultramarine 400 @ 14% `#5B7CFF` |
+| `canvas.marqueeStroke` | ultramarine 400 `#5B7CFF` |
+| `canvas.guideSnap` | ultramarine 400 `#5B7CFF` |
+| `canvas.guideRuler` | ultramarine 400 @ 55% `#5B7CFF` |
+| `canvas.measureFill` | ultramarine 400 `#5B7CFF` |
+| `canvas.measureText` | neutral 950 `#121316` |
+| `canvas.agentEditStroke` | rose 500 `#E0447C` |
+| `canvas.agentEditFill` | rose 500 @ 10% `#E0447C` |
+| `canvas.agentEditLabelFill` | rose 500 `#E0447C` |
+| `canvas.agentEditLabelText` | neutral 950 `#121316` |
+| `canvas.frameLabel` | neutral 350 `#B3B7BF` |
+| `canvas.frameEdge` | white @ 14% `#FFFFFF` |
+| `canvas.playhead` | gold 500 `#C9A227` |
+| `canvas.keyframeFill` | gold 500 `#C9A227` |
+| `canvas.keyframeSelected` | ultramarine 400 `#5B7CFF` |
+| `canvas.blockFill` | gold 500 @ 24% `#C9A227` |
+| `canvas.blockFillHover` | gold 500 @ 40% `#C9A227` |
+| `canvas.blockBorder` | gold 500 `#C9A227` |
+| `canvas.blockText` | gold 300 `#DFC458` |
+| `canvas.animatedMark` | gold 500 `#C9A227` |
+| `canvas.checkerA` | neutral 800 `#282A30` |
+| `canvas.checkerB` | neutral 850 `#1E2024` |
+| `canvas.pixelGrid` | white @ 10% `#FFFFFF` |
+| `canvas.rulerText` | neutral 400 `#9DA2AC` |
+| `canvas.rulerTick` | white @ 20% `#FFFFFF` |
 
 | Element | Drawing rule |
 |---|---|
@@ -297,9 +314,10 @@ paint.setStrokeWidth(canvasMetrics.selectionStrokeWidth * devicePixelRatio);
 | Distance and size readouts | 16px-high label, radius 3, `measureFill` with `measureText` in `numeric`. Size sits 8px below the selection; a distance sits on its measuring line. |
 | Agent edit | 1.5px `agentEditStroke` and an `agentEditFill` wash on each node an agent's transaction touched, with a label (monogram and verb) beside the frame label. Holds 600ms, fades over 900ms. Hovering a lane chip brings it back for as long as the pointer stays. The agent's tint replaces rose for agents 2 to 4. |
 | Frame label | `caption` in `frameLabel`, 6px above the frame; `user.text` when selected. |
+| Frame and scene edge | 1px `frameEdge` round a scene and each top-level frame, so dark artwork has an edge on the dark pasteboard. Not drawn while a scene plays. |
 | Playhead | 1px `playhead` line with an 11×14 head in the ruler. |
 | Keyframe | 10px diamond in `keyframeFill`; `keyframeSelected` when selected (yours, so ultramarine). |
-| Block | 20px high, radius 4, `blockFill` with a 1px `blockBorder` and `blockText` in `caption` 600. Selected: 2px inset `blockSelectedStroke`. Muted: `time.tint` fill, `time.text` label. Pending from an agent: `time.tint` fill with a 1px dashed agent-mark edge. |
+| Block | 20px high, radius 4. At rest: `blockFill` (gold at 24%) with a 1px `blockBorder` and `blockText` in `caption` 500. Hover: `blockFillHover`. Selected: `time.solid` with `time.onSolid`, 600. |
 | Animated-property mark | The same 10px diamond in `animatedMark`, at the right edge of the field or layer row; the field's value turns `time.text`. |
 | Transparency checkerboard | 8px squares, `checkerA` and `checkerB`. |
 | Pixel grid | 1px `pixelGrid` lines at 800% zoom and above. |
@@ -387,11 +405,11 @@ up: outer = inner + the padding between them (menu 8 = item 4 + padding 4; toolb
 |---|---|---|
 | `border.subtle` | Hairlines between regions and sections | decorative, no requirement |
 | `border.default` | Around overlays' inner parts, resting secondary buttons, keycaps, separators | decorative: the label identifies the control |
-| `border.control` | The boundary of a field, select, checkbox, slider track, toggle track and the selected segment | 3:1 on every surface |
+| `border.field`, `border.fieldHover` | The resting and hovered edge of a field, select and textarea | below 3:1 on purpose: see "Quiet fields" |
+| `border.control` | The boundary of a checkbox, slider track and toggle track; fields under `prefers-contrast: more` | 3:1 on every surface |
 
 **Shadows.** Neutral, never tinted. `sm`: thumbs and small raised parts. `md`: popovers, menus, toasts, toolbar.
-`lg`: dialogs and the command palette. `md` and `lg` include a 1px ring (dark ink at 8% in light, white at 9% in
-dark) so the edge holds on any background. In forced-colours mode shadows vanish, so overlays also carry a real
+`lg`: dialogs and the command palette. `md` and `lg` include a 1px ring (white at 9%) so the edge holds on any background. In forced-colours mode shadows vanish, so overlays also carry a real
 1px border there.
 
 **Layers.** Overlays use the browser's top layer (`popover`, `<dialog>`) or Radix portals; these values order what
@@ -480,10 +498,10 @@ the agent-edit wash appears and disappears without the fade; the playhead still 
 
 ## 9. Themes and preferences
 
-- Light and dark follow the system. `data-theme="light"` or `"dark"` on any element pins a theme for that subtree
-  and wins over the system; the root keeps `color-scheme: light dark` so native controls and scrollbars follow.
-  The setting has three values: System, Light, Dark.
-- `prefers-contrast: more`: hairlines become `border.control`, tertiary text becomes secondary.
+- One dark theme. The root sets `color-scheme: dark`, so scrollbars, select lists and other native surfaces are
+  dark too and never flash white. There is no theme setting.
+- `prefers-contrast: more`: hairlines and field edges become `border.control` (3:1), tertiary text becomes
+  secondary. With no light theme this is the escape hatch for bright rooms and projectors; keep it working.
 - `prefers-reduced-transparency`: the scrim becomes opaque `surface.canvas`. The system uses no blur, so there is
   nothing else to change.
 - `forced-colors: active`: selection, pressed tools and the selected segment get a 2px `Highlight` outline;
@@ -500,7 +518,7 @@ Tab cycles siblings, Enter goes into a frame, Escape goes out.
 
 ## 11. Components
 
-Sizes are in px. "States" lists what must be designed and tested; the preview shows each one in both themes.
+Sizes are in px. "States" lists what must be designed and tested; the preview shows each one.
 Radix primitives supply behaviour and ARIA where named.
 
 ### Button
@@ -521,10 +539,17 @@ Radix primitives supply behaviour and ARIA where named.
 
 ### Text input
 - **Anatomy.** Optional leading icon, input, optional trailing unit or action. `surface.raised`, 1px
-  `border.control`. 24 high with radius `sm` in the inspector, 28 with radius `md` elsewhere. Padding 6 / 8.
+  `border.field`. 24 high with radius `sm` in the inspector, 28 with radius `md` elsewhere. Padding 6 / 8.
 - **States.** Empty (placeholder in `text.tertiary`, ending with an ellipsis), filled, hover (border
-  `text.secondary`), focus, invalid (danger border, icon and a message below that says the fix), disabled.
+  `border.fieldHover`), focus, invalid (danger border, icon and a message below that says the fix), disabled.
 - Validation is inline and immediate. Paste is never blocked.
+- **Quiet fields.** A resting field is identified by its fill, its leading label or icon and its value, not by
+  its edge: `border.field` is about 1.4:1 and the fill is 1.14:1 against the panel. This is a deliberate
+  departure from the 3:1 of WCAG 1.4.11 for the resting boundary, the same one Figma and Linear make, because
+  twenty 3:1 rectangles made the inspector the loudest thing on screen. What keeps it honest: focus is a 2px
+  3:1 ring; an invalid field has a `danger.solid` edge; under `prefers-contrast: more` the edge is
+  `border.control` again; and the measured ratios are printed under "Deliberate departures" in
+  [contrast.md](design-system/contrast.md) rather than left out of it.
 
 ### Numeric scrub field
 - **Anatomy.** Grip (a one-letter label or 12px icon in `text.tertiary`), value in `numeric`, optional unit,
@@ -547,14 +572,15 @@ Radix primitives supply behaviour and ARIA where named.
 - The swatch is a button named with the colour's value ("Fill, #10362F, 100%").
 
 ### Select
-- **Anatomy.** A field with the value left and a chevrons icon right. Opens a menu aligned so the current item
-  sits over the trigger. Radix Select.
+- **Anatomy.** A field with the value left and a 12px chevron in `text.tertiary` right. It is the browser's own
+  `<select>`: with `appearance: base-select` its list is a Klein menu (`surface.overlay`, rows 28 high, a check
+  on the current one); where that is not supported the list is the system's, dark through `color-scheme`.
 - **States.** Rest, hover, focus, open, disabled, mixed.
 
 ### Segmented control
 - **Anatomy.** A `surface.sunken` trough, radius `md`, padding 2; segments 20 high (24 in bars), radius `sm`. The
-  selected segment is `surface.raised` with a 1px `border.control` ring and `text.primary`; the others are
-  `text.secondary`. The thumb moves with `springs.snap`.
+  selected segment is `surface.thumb` with `text.primary` and no ring (a ring is how a field looks); the others
+  are `text.tertiary`. The thumb moves with `springs.snap`.
 - For 2 to 4 exclusive options that fit in words or icons. `role="radiogroup"`; arrow keys move and select.
 
 ### Toggle
@@ -577,8 +603,10 @@ Radix primitives supply behaviour and ARIA where named.
 ### Tooltip
 - **Anatomy.** `surface.inverse`, `text.inverse`, `caption`, padding 4×8, radius `sm`, optional keycap. No arrow.
   8px from its trigger.
-- Names the control and shows its shortcut; never holds information that exists nowhere else. Opens on hover
-  after 500ms and on keyboard focus at once; Escape closes it.
+- Names the control and shows its shortcut; never holds information that exists nowhere else. It is a
+  `popover="hint"` shown by `interestfor` on its button (`ui/tip.tsx`): after 500ms the first time, at once
+  while another is showing or within 300ms of one; Escape closes it. There is no `title` attribute anywhere.
+  The keycaps are hidden from assistive technology, which gets the shortcut from `aria-keyshortcuts`.
 
 ### Popover
 - **Anatomy.** `surface.overlay`, radius `lg`, `shadow.md`, padding 12. Optional `bodyStrong` title.
@@ -656,8 +684,9 @@ Radix primitives supply behaviour and ARIA where named.
 ### Timeline: track, block, playhead
 - **Anatomy.** A sheet under the lane. Header 36: scene name, transport, timecode (`time.text`, mono), frame rate,
   snap, zoom. Below it a 248 label column (it lines up with the layers panel) and the time area: ruler 24 high
-  with `numeric` labels, tracks 28 high on `surface.sunken` with a 1px gap between them.
-- **Block.** See the canvas table. Rest, hover (`time.solidHover`), selected (ultramarine inset ring, trim handles
+  with `numeric` labels and minor ticks. Tracks are grouped by layer: a 24 row on the panel names the layer
+  once, and under it one 28 track on `surface.sunken` per animated property, its label indented.
+- **Block.** See the canvas table. Rest (gold tint), hover (stronger tint), selected (solid gold, trim handles
   at both ends with a 24 target), dragging, muted, pending from an agent (dashed agent edge until accepted).
 - **Playhead.** 1px gold line across ruler and tracks with an 11×14 head. Drag the head or click the ruler to
   scrub, 1:1. It never animates on its own except during playback.
@@ -684,6 +713,10 @@ The signature component. One chip is one transaction.
 | At the scrub position | 1px solid edge in the agent's mark | The document is shown as of this transaction |
 | Focus | The standard ultramarine ring | Focus is yours |
 
+- **At volume.** The strip scrolls without a scrollbar, so both ends fade. Past six chips, the accepted ones
+  before the first chip that still waits fold into one "+N accepted" chip (`collapsed` in `model.ts`); it
+  unfolds on press, and nothing folds while the pointer or focus is in the lane. A layer row keeps its rose
+  dot only while the change that touched it waits: rose is for what is still the agent's.
 - **Behaviour.** Click selects what the chip touched. Dragging along the strip scrubs the document through its
   history, 1:1. Each applied chip can be accepted or reverted (Enter, Backspace, or its menu); "Accept all" is the
   lane's one primary button. Reverting many at once is the one place the lane asks for confirmation.
@@ -722,25 +755,28 @@ The signature component. One chip is one transaction.
 ## 13. Contrast
 
 Computed by the build, not by hand: [design-system/contrast.md](design-system/contrast.md) lists every pair with
-its ratio. The contract is `contrastPairs` in the tokens: 105 pairs per theme covering every text level on every
+its ratio. The contract is `contrastPairs` in the tokens: 110 pairs covering every text level on every
 surface, text on hover, pressed and selected rows, each role's text, mark and on-solid colours, each agent tint,
 the three status colours, focus rings, control boundaries and the canvas overlay.
 
-- **Light:** 105 of 105 pass. Tightest: tertiary text on a hovered row, 4.51 against 4.5.
-- **Dark:** 105 of 105 pass. Tightest: the agent-edit label (Ink on rose), 4.56 against 4.5.
+110 of 110 pass. Tightest: a block's label on its hovered tint, 4.60 against 4.5.
+
+On hovered and selected rows tertiary text steps up to secondary: tertiary would be about 4.1:1 on a hovered
+menu item and on `user.tintStrong`. The contract measures secondary there, and one rule in `styles.css` applies
+it.
 
 Failures found while building the system, and their fixes:
 
 | Failed | Ratio | Fix |
 |---|---:|---|
-| Dark tertiary text on a hovered menu item | 4.20 | neutral 400 lightened from `#9BA1AD` to `#A3A9B5` |
-| Dark primary button label when pressed (`#3358F0`) | 3.27 | pressed goes lighter (`#BCCBFF`) instead of darker |
-| Dark selected-block ring (`#8AA2FF`) against gold | 1.00 | ring is ultramarine 700 in both themes |
-| Monogram on the darker agent tints in light (Ink on mulberry) | about 2.4 | each tint has its own `onMark`: white in light, Ink in dark |
+| Tertiary text on a hovered menu item | about 4.1 | tertiary becomes secondary on hovered and selected rows |
+| Selected-block ring (`#8AA2FF`) against solid gold | 1.00 | the selected block is solid gold; unselected blocks are a tint |
 | Gold, rose and `#5B7CFF` as text or lines (see §2) | 2.3 to 4.2 | separate `text` and `mark` shades per role |
+| White on a `#5B7CFF` button | 3.6 | the primary button is `#3358F0` (5.5) |
 
 Not covered by the contract, by design: disabled controls (exempt under WCAG 1.4.3), decorative hairlines
-(`border.subtle`, `border.default`), and canvas overlays against the user's own artwork, which the halo and the
+(`border.subtle`, `border.default`), the resting field edge (measured and reported, not enforced: see "Quiet
+fields"), and canvas overlays against the user's own artwork, which the halo and the
 solid readout labels handle.
 
 ## 14. Using the tokens
@@ -748,7 +784,7 @@ solid readout labels handle.
 - **CSS / Tailwind.** Import `@klein/tokens/tokens.css` once. Map Tailwind's theme to the variables
   (`colors.surface.panel: 'var(--k-surface-panel)'`, `spacing`, `borderRadius`, `fontFamily`) so utilities cannot
   name a colour that is not a token. Do not use primitives or raw hex in components.
-- **TypeScript.** `import { themes, canvasMetrics, springs, agentTint } from '@klein/tokens'` for CanvasKit, Motion
+- **TypeScript.** `import { colors, canvasMetrics, springs, agentTint } from '@klein/tokens'` for CanvasKit, Motion
   and anything computed.
-- **Visual regression.** M4's Playwright run should screenshot `preview.html` in both themes; it covers every
+- **Visual regression.** M4's Playwright run should screenshot `preview.html`; it covers every
   component state without needing the app.
