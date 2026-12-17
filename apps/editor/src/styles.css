@@ -775,3 +775,245 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Properties: scrub fields, swatches, segmented control (docs/design-system/preview.html) */
+.k-scrub input {
+  font-family: var(--k-font-mono);
+  font-size: 11px;
+}
+.k-scrub-grip {
+  flex: none;
+  min-width: 12px;
+  color: var(--k-text-tertiary);
+  font: var(--k-text-caption);
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+}
+.k-scrub-unit {
+  color: var(--k-text-tertiary);
+  font: var(--k-text-caption);
+}
+.k-scrub.is-scrubbing {
+  border-color: var(--k-focus-ring);
+}
+.k-select {
+  padding: 0;
+}
+.k-select select {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 2px 0 4px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.k-textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: 4px 6px;
+  border: 1px solid var(--k-border-control);
+  border-radius: var(--k-radius-sm);
+  background: var(--k-surface-raised);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+  field-sizing: content;
+  max-height: 160px;
+}
+.k-textarea:hover {
+  border-color: var(--k-text-secondary);
+}
+.k-textarea:focus-visible {
+  border-color: var(--k-focus-ring);
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: -1px;
+}
+.k-swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--c, #000);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k-text-primary) 22%, transparent);
+  forced-color-adjust: none;
+}
+.k-swatch--alpha {
+  background:
+    linear-gradient(var(--c) 0 0),
+    repeating-conic-gradient(var(--k-canvas-checker-b) 0 25%, var(--k-canvas-checker-a) 0 50%) 0 0 / 8px 8px;
+}
+button.k-swatch {
+  cursor: pointer;
+}
+button.k-swatch:focus-visible {
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: 2px;
+}
+.k-seg {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--k-radius-md);
+  background: var(--k-surface-sunken);
+}
+.k-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--k-radius-sm);
+  background: none;
+  color: var(--k-text-secondary);
+  font: var(--k-text-body);
+  font-weight: 500;
+}
+.k-seg button:hover {
+  color: var(--k-text-primary);
+}
+.k-seg button[aria-checked="true"] {
+  background: var(--k-surface-raised);
+  color: var(--k-text-primary);
+  box-shadow: 0 0 0 1px var(--k-border-control);
+}
+.k-row--fill {
+  grid-template-columns: 1fr 56px 24px;
+  gap: 4px;
+  align-items: center;
+}
+.k-row--shadow {
+  grid-template-columns: 16px 1fr 1fr 1fr 24px;
+  gap: 4px;
+  align-items: center;
+}
+.c-danger {
+  color: var(--k-danger-text, var(--k-danger-solid));
+}
+
+/* The colour picker: the browser's popover, placed beside the swatch that opened it. */
+.k-picker {
+  width: 224px;
+  padding: 8px;
+  border: 1px solid var(--k-border-default);
+  border-radius: var(--k-radius-lg);
+  background: var(--k-surface-overlay);
+  color: var(--k-text-primary);
+  box-shadow: var(--k-shadow-lg, var(--k-shadow-md));
+  /* it grows from the swatch: scale and fade in, and out the same way */
+  opacity: 0;
+  scale: 0.96;
+  transform-origin: top right;
+  transition:
+    opacity var(--k-spring-popover-duration) var(--k-spring-popover),
+    scale var(--k-spring-popover-duration) var(--k-spring-popover),
+    overlay var(--k-spring-popover-duration) allow-discrete,
+    display var(--k-spring-popover-duration) allow-discrete;
+}
+.k-picker:popover-open {
+  display: grid;
+  gap: 8px;
+  opacity: 1;
+  scale: 1;
+}
+@starting-style {
+  .k-picker:popover-open {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+/* Without anchor positioning the popover stays where the browser puts it: the middle of the window. */
+@supports (position-area: left) {
+  .k-picker {
+    inset: auto;
+    margin: 0 12px 0 0;
+    position-area: left span-bottom;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-picker,
+  .k-picker:popover-open {
+    scale: 1;
+    transition-duration: 120ms;
+  }
+  @starting-style {
+    .k-picker:popover-open {
+      scale: 1;
+    }
+  }
+}
+.k-picker-area {
+  position: relative;
+  height: 140px;
+  border-radius: var(--k-radius-md);
+  background:
+    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue) 100% 50%));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k-text-primary) 16%, transparent);
+  cursor: crosshair;
+  touch-action: none;
+  forced-color-adjust: none;
+}
+.k-picker-area:focus-visible {
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: 2px;
+}
+.k-picker-thumb {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+  pointer-events: none;
+}
+input.k-range {
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  margin: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k-text-primary) 16%, transparent);
+  forced-color-adjust: none;
+}
+input.k-range--hue {
+  background: linear-gradient(to right in hsl longer hue, hsl(0 100% 50%), hsl(360 100% 50%));
+}
+input.k-range--alpha {
+  background:
+    linear-gradient(to right, transparent, var(--c)),
+    repeating-conic-gradient(var(--k-canvas-checker-b) 0 25%, var(--k-canvas-checker-a) 0 50%) 0 0 / 8px 8px;
+}
+input.k-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+}
+input.k-range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+}
+input.k-range:focus-visible {
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: 2px;
+}

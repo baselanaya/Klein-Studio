@@ -465,7 +465,7 @@ export function createCanvas(
       // while it is being moved the handles would only hide what is being lined up
       if (drag?.mode !== "move" && stroke) {
         const half = M.handleSize / 2;
-        for (const h of handlesOf(box)) {
+        for (const h of handlesOf(box, view.zoom)) {
           const q = toScreen(h);
           probe.handles.push({ handle: h.handle, x: q.x, y: q.y });
           const r = ck.RRectXY(

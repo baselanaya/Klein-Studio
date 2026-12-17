@@ -228,3 +228,13 @@ test("handles are found within their 24 px target at any zoom; just outside a co
   // the zone to turn is outside the box only: inside, near a corner, the pointer moves the layer
   expect(pickHandle(quad, { x: 180, y: 80 }, 1)).toBeUndefined();
 });
+
+test("a small layer keeps its corners and its middle: no handle covers it, and it can still be moved", () => {
+  const small = quadOf(item("a", 0, 0, 30, 20));
+  expect(handles(small, 1).map((h) => h.handle)).toEqual(["nw", "ne", "se", "sw"]);
+  expect(handles(small, 1.2).map((h) => h.handle)).toEqual(["nw", "n", "ne", "se", "s", "sw"]); // 36 x 24 on screen
+  expect(pickHandle(small, { x: 15, y: 10 }, 1)).toBeUndefined(); // the middle moves it
+  expect(pickHandle(small, { x: 8, y: 8 }, 1)).toBeUndefined(); // inside, away from the corner itself
+  expect(pickHandle(small, { x: 2, y: 2 }, 1)).toEqual({ handle: "nw", rotate: false });
+  expect(pickHandle(small, { x: 36, y: 24 }, 1)).toEqual({ handle: "se", rotate: false }); // outside, the full target
+});

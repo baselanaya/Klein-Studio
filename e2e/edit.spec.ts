@@ -113,7 +113,10 @@ test("draw a frame and three layers in it, move one, resize it: each drag is one
   const one = named("blank.klein", "Rectangle 1");
   expect([one.parent, one.props]).toMatchObject([frame.id, { x: 40, y: 40, w: 100, h: 60 }]);
   expect(named("blank.klein", "Rectangle 3").props).toMatchObject({ x: 280, y: 40 });
-  await expect(page.getByRole("button", { name: "Move" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Move", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
   // move: the layer goes exactly as far as the pointer
   const r = await where(page, "Rectangle 1");
@@ -236,4 +239,86 @@ test("an image is stored with the document by its hash and drawn on the canvas",
   await expect
     .poll(async () => (await patch(at.cx, at.cy)).equals(await patch(at.x - 30, at.y - 30)))
     .toBe(false);
+});
+
+test("properties: type a size, step it, drag a grip, pick a colour; each is one change", async ({ page }) => {
+  await open(page, "blank.klein");
+  await tool(page, "r");
+  await drag(page, [300, 200], [400, 260]);
+  await expect(page.getByRole("treeitem", { name: "Rectangle 1" })).toHaveAttribute("aria-selected", "true");
+  const props = () => named("blank.klein", "Rectangle 1").props;
+  const count = async () => (await history("blank.klein")).length;
+  const panel = page.getByRole("complementary", { name: "Properties" });
+
+  const width = panel.getByLabel("Width");
+  await expect(width).toHaveValue("100");
+  await width.fill("200");
+  await width.press("Enter");
+  await expect.poll(props).toMatchObject({ x: 300, y: 200, w: 200, h: 60 });
+  expect(await count()).toBe(2);
+  await width.press("ArrowUp"); // at once: a held key does not wait for the daemon
+  await expect.poll(props).toMatchObject({ w: 201 });
+  await width.press("Shift+ArrowUp");
+  await expect.poll(props).toMatchObject({ w: 211 });
+  await width.fill("211+9");
+  await width.press("Enter");
+  await expect.poll(props).toMatchObject({ w: 220 });
+  await width.fill("wide");
+  await width.press("Enter");
+  await expect(width).toHaveAttribute("aria-invalid", "true"); // said, and nothing written
+  await width.press("Escape");
+  await expect(width).toHaveValue("220");
+  expect(await count()).toBe(5);
+
+  // the grip: 30 px is 30 more, shown as it goes and written once
+  const grip = panel
+    .locator("label", { has: page.getByLabel("X", { exact: true }) })
+    .locator(".k-scrub-grip");
+  const g = await grip.boundingBox();
+  if (!g) throw new Error("no grip");
+  const [gx, gy] = [g.x + g.width / 2, g.y + g.height / 2];
+  await page.mouse.move(gx, gy);
+  await page.mouse.down();
+  await page.mouse.move(gx + 30, gy, { steps: 6 });
+  await expect(panel.getByLabel("X", { exact: true })).toHaveValue("330");
+  expect(props().x).toBe(300); // still a preview
+  await page.mouse.up();
+  await expect.poll(props).toMatchObject({ x: 330 });
+  expect(await count()).toBe(6);
+  await page.mouse.move(gx, gy);
+  await page.mouse.down();
+  await page.mouse.move(gx + 20, gy, { steps: 4 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(panel.getByLabel("X", { exact: true })).toHaveValue("330");
+  expect(await count()).toBe(6);
+
+  // the colour picker opens from the swatch, and gives the focus back when it closes
+  const swatch = panel.getByRole("button", { name: "Fill colour" });
+  await swatch.click();
+  const picker = page.getByRole("dialog", { name: "Fill colour" });
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("slider", { name: "Saturation and brightness" })).toBeFocused();
+  await picker.getByLabel("Hex").fill("10362f");
+  await picker.getByLabel("Hex").press("Enter");
+  await expect.poll(props).toMatchObject({ fills: [{ kind: "solid", color: "#10362F" }] });
+  await picker.getByLabel("Hue").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => (props().fills as { color: string }[])[0]?.color).not.toBe("#10362F");
+  expect(await count()).toBe(8);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(swatch).toBeFocused();
+
+  // nothing in the panel is nameless
+  const nameless = await panel
+    .locator("input, select, textarea, button")
+    .evaluateAll(
+      (els) => els.filter((el) => !el.getAttribute("aria-label") && !el.textContent?.trim()).length,
+    );
+  expect(nameless).toBe(0);
+
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect.poll(props).toMatchObject({ x: 330, w: 220, fills: [{ kind: "solid", color: "#D9D9D9" }] });
 });

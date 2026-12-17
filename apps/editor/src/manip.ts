@@ -106,8 +106,13 @@ export const selectionQuad = (items: readonly Item[]): Quad | undefined =>
       : undefined;
 
 const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-export function handles([nw, ne, se, sw]: Quad): { handle: Handle; x: number; y: number }[] {
-  return [
+/** The handles of a selection. A side shorter than 32 px on screen has no handle in its middle: it would cover the layer. */
+export function handles(
+  [nw, ne, se, sw]: Quad,
+  zoom = Number.POSITIVE_INFINITY,
+): { handle: Handle; x: number; y: number }[] {
+  const long = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y) * zoom >= 32;
+  const all: { handle: Handle; x: number; y: number }[] = [
     { handle: "nw", ...nw },
     { handle: "n", ...mid(nw, ne) },
     { handle: "ne", ...ne },
@@ -117,6 +122,9 @@ export function handles([nw, ne, se, sw]: Quad): { handle: Handle; x: number; y:
     { handle: "sw", ...sw },
     { handle: "w", ...mid(sw, nw) },
   ];
+  return all.filter(
+    (h) => h.handle.length === 2 || (h.handle === "n" || h.handle === "s" ? long(nw, ne) : long(ne, se)),
+  );
 }
 const inQuad = ([a, b, c, d]: Quad, p: Point): boolean => {
   const side = (u: Point, v: Point) => (v.x - u.x) * (p.y - u.y) - (v.y - u.y) * (p.x - u.x);
@@ -132,13 +140,16 @@ export function pickHandle(
   p: Point,
   zoom: number,
 ): { handle: Handle; rotate: boolean } | undefined {
-  const reach = (M.handleSize / 2 + M.handleHitSlop) / zoom;
-  const near = handles(quad)
+  // inside the selection only the handle itself counts, so a small layer can still be moved by its middle
+  const reach = (M.handleSize / 2 + (inQuad(quad, p) ? 1 : M.handleHitSlop)) / zoom;
+  const near = handles(quad, zoom)
     .map((h) => ({ ...h, d: Math.hypot(h.x - p.x, h.y - p.y), corner: h.handle.length === 2 }))
     .sort((a, b) => Number(b.corner) - Number(a.corner) || a.d - b.d); // corners first: on a small box they win
   const on = near.find((h) => h.d <= reach);
   if (on) return { handle: on.handle, rotate: false };
-  const beside = near.find((h) => h.corner && h.d <= reach + M.rotateZone / zoom);
+  const beside = near.find(
+    (h) => h.corner && h.d <= (M.handleSize / 2 + M.handleHitSlop + M.rotateZone) / zoom,
+  );
   return beside && !inQuad(quad, p) ? { handle: beside.handle, rotate: true } : undefined;
 }
 

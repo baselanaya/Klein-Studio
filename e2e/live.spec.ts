@@ -38,7 +38,7 @@ test("the editor shows the document: top bar, layers as a tree, canvas, an empty
   await expect(home).toHaveAttribute("aria-level", "1");
   await expect(home).toHaveAttribute("aria-expanded", "false");
   await expect(
-    page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: "Move" }),
+    page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: "Move", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Agent lane")).toContainText("No agent has changed this document");
   expect(await page.evaluate(() => window.__klein.gl)).toMatch(/^webgl: /);
@@ -145,7 +145,7 @@ test("everything works from the keyboard", async ({ page }) => {
   await expect(item("Home")).toHaveAttribute("aria-expanded", "false");
   // the tree is one tab stop: Tab leaves it for the tools
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Move" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Move", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("button", { name: "Frame" })).toBeFocused();
   await page.keyboard.press("End");
