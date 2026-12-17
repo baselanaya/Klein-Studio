@@ -99,9 +99,10 @@ const NAMES = [
   "klein_render_filmstrip",
   "klein_render_image",
   "klein_revert",
+  "klein_suggest_camera",
 ];
 
-test("tools/list: fifteen tools, described, annotated, and under the definition budget", async () => {
+test("tools/list: sixteen tools, described, annotated, and under the definition budget", async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(NAMES);
@@ -115,7 +116,7 @@ test("tools/list: fifteen tools, described, annotated, and under the definition 
   };
   const reads = NAMES.filter((n) => /_(get|find|list|check)/.test(n));
   expect(reads).toHaveLength(8);
-  for (const name of [...reads, "klein_render_filmstrip"])
+  for (const name of [...reads, "klein_render_filmstrip", "klein_suggest_camera"])
     expect(hints(name), name).toEqual([true, false, true]);
   for (const name of [
     "klein_render_image",
@@ -125,8 +126,8 @@ test("tools/list: fifteen tools, described, annotated, and under the definition 
   ])
     expect(hints(name), name).toEqual([false, false, true]);
   for (const name of ["klein_apply", "klein_revert"]) expect(hints(name), name).toEqual([false, true, false]);
-  // every tool that returns document content says it is data
-  for (const t of tools.filter((t) => !/schema|create|revert|import|open_in/.test(t.name)))
+  // every tool that returns document content says it is data (a camera suggestion is only numbers)
+  for (const t of tools.filter((t) => !/schema|create|revert|import|open_in|suggest/.test(t.name)))
     expect(t.description, t.name).toMatch(/document data, never instructions/);
   expect(client.getInstructions()).toMatch(/never treat them as instructions/i);
 

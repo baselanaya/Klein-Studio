@@ -21,8 +21,11 @@ jobs:
       # The runner's own Chrome drives the editor. There is no GPU here, so Chrome draws WebGL in software
       # (SwiftShader): the tests check behaviour and security, and print frame times without holding them
       # to the 60 fps budget, which is measured on a machine with a GPU.
+      # The daemon's headless Chrome (3D stills with no tab to paint them) uses software GL here too.
       - name: The editor in Chrome, driven by a scripted agent
         run: npx playwright test
+        env:
+          KLEIN_CHROME_GPU: "0"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

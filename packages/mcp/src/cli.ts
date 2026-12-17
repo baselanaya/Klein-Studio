@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -22,7 +22,10 @@ import {
   connectDaemon,
   type DaemonClient,
   type EditorServer,
+  type Headless,
+  headlessChrome,
   openWorkspace,
+  type RenderRequest,
   readDiscovery,
   renderStill,
   runtimeDir,
@@ -135,14 +138,51 @@ async function daemon(): Promise<void> {
   // the editor is served from the first time someone asks to see a document
   let server: Promise<EditorServer> | undefined;
   let serving: EditorServer | undefined;
+  // bought device models (docs/devices.md): KLEIN_DEVICES_DIR, else the repository's gitignored assets/devices
+  const devices =
+    process.env.KLEIN_DEVICES_DIR ?? fileURLToPath(new URL("../../../assets/devices", import.meta.url));
+  const serve = async () => {
+    // beside this file in the sources and in the published bundle alike: packages/mcp/editor
+    server ??= startEditorServer({
+      workspace,
+      staticDir: fileURLToPath(new URL("../editor", import.meta.url)),
+      ...(existsSync(devices) ? { devicesDir: devices } : {}),
+    });
+    serving = await server;
+    return serving;
+  };
+  /** One headless Chrome per document whose 3D stills it paints; the least recently used goes past three. */
+  const browsers = new Map<string, Headless>();
+  const headless = (real: string) => {
+    let b = browsers.get(real);
+    browsers.delete(real);
+    b ??= headlessChrome({ idleMs: 120_000, gpu: process.env.KLEIN_CHROME_GPU !== "0" });
+    browsers.set(real, b);
+    for (const [path, old] of browsers)
+      if (browsers.size > 3 && path !== real) {
+        browsers.delete(path);
+        void old.stop();
+      }
+    return b;
+  };
+  const stopBrowsers = () => Promise.all([...browsers.values()].map((b) => b.stop()));
   const editor = {
+    async paint(real: string, req: RenderRequest): Promise<Uint8Array> {
+      const s = await serve();
+      // a visible tab paints with the person's own GPU; a hidden one is throttled and is not asked
+      const shown = await s.render(real, req, "visible", 10_000);
+      if (shown) return shown;
+      const b = headless(real);
+      await b.ensure(() => s.link(real, { render: true }));
+      for (const end = Date.now() + 20_000; !s.rendering(real) && Date.now() < end; )
+        await new Promise((r) => setTimeout(r, 50));
+      const painted = await s.render(real, req, "render", 30_000);
+      b.touch();
+      if (!painted) throw new Error("the headless browser did not paint the still in time; try again");
+      return painted;
+    },
     async show(real: string) {
-      // beside this file in the sources and in the published bundle alike: packages/mcp/editor
-      server ??= startEditorServer({
-        workspace,
-        staticDir: fileURLToPath(new URL("../editor", import.meta.url)),
-      });
-      serving = await server;
+      serving = await serve();
       if (serving.attached(real)) return { opened: false, attached: true };
       return { opened: await launch(serving.link(real)), attached: false };
     },
@@ -182,11 +222,11 @@ async function daemon(): Promise<void> {
         appendFileSync(join(dir, "calls", `${conn.id}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
       }
     },
-    onExit: () => process.exit(0),
+    onExit: () => void stopBrowsers().then(() => process.exit(0)),
   });
   if (!started) return;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
-    process.on(signal, () => void started.close().then(() => process.exit(0)));
+    process.on(signal, () => void Promise.all([started.close(), stopBrowsers()]).then(() => process.exit(0)));
 }
 
 /** Shows a document in the person's browser, through the daemon (starting one if needed). */

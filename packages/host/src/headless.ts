@@ -1,0 +1,151 @@
+/**
+ * The daemon's own headless Chrome, for 3D stills when no visible tab of the document can paint them
+ * (architecture §9). It loads the editor's bundle from the daemon in render mode and talks to the daemon as a
+ * tab does; nothing drives it from outside. Started on demand, stopped when idle and when the daemon stops.
+ *
+ * `--remote-debugging-pipe` opens no port: the pipe is two file descriptors only this process holds, never
+ * written to. Its point is the other end: when the daemon dies, however it dies, the pipe closes and Chrome
+ * exits, so no headless browser outlives the daemon.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+
+/** `KLEIN_CHROME`, else the first Chrome or Chromium on PATH. */
+export function findChrome(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.KLEIN_CHROME) return env.KLEIN_CHROME;
+  const names =
+    process.platform === "darwin"
+      ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+      : process.platform === "win32"
+        ? ["chrome.exe"]
+        : ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"];
+  for (const name of names) {
+    const candidates = name.includes("/")
+      ? [name]
+      : (env.PATH ?? "").split(delimiter).map((d) => join(d, name));
+    for (const c of candidates)
+      try {
+        accessSync(c, constants.X_OK);
+        return c;
+      } catch {
+        // not here
+      }
+  }
+  return undefined;
+}
+
+/** WebGL on the GPU through ANGLE on desktop GL: ANGLE on Vulkan loses the context after the first frame headless. */
+const GPU = ["--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"];
+const SOFTWARE = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+
+export interface Headless {
+  /** Starts the browser on `url()` unless it is already running. Rejects with a plain message if it cannot. */
+  ensure(url: () => string): Promise<void>;
+  /** Holds off the idle stop: call on every use. */
+  touch(): void;
+  stop(): Promise<void>;
+  readonly pid: number | undefined;
+  readonly profile: string | undefined;
+}
+
+export function headlessChrome(opts: {
+  binary?: string | undefined;
+  idleMs?: number;
+  gpu?: boolean;
+}): Headless {
+  let child: ChildProcess | undefined;
+  let profile: string | undefined;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let starting: Promise<void> | undefined;
+
+  const clean = () => {
+    // Chrome's helpers may still be writing as the browser goes: retry, and never throw for a temp folder
+    try {
+      if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // left in the temp folder for the system to clear
+    }
+    profile = undefined;
+    child = undefined;
+  };
+  const touch = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => void stop(), opts.idleMs ?? 120_000);
+    idle.unref();
+  };
+  const stop = async () => {
+    clearTimeout(idle);
+    const c = child;
+    if (!c || c.exitCode !== null) return clean();
+    const gone = new Promise<void>((done) => c.once("exit", () => done()));
+    c.kill("SIGTERM");
+    const late = setTimeout(() => c.kill("SIGKILL"), 2000);
+    await gone;
+    clearTimeout(late);
+    clean();
+  };
+  const start = (url: string) =>
+    new Promise<void>((done, fail) => {
+      const binary = opts.binary ?? findChrome();
+      const refuse = (why: string) =>
+        fail(
+          new Error(
+            `3D needs Chrome or Chromium to paint it, and ${why}. Install Chrome, or set KLEIN_CHROME to the browser's path.`,
+          ),
+        );
+      if (!binary) return refuse("none was found");
+      profile = mkdtempSync(join(tmpdir(), "klein-chrome-"));
+      const made = spawn(
+        binary,
+        [
+          "--headless=new",
+          "--remote-debugging-pipe",
+          `--user-data-dir=${profile}`,
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--disable-extensions",
+          "--disable-sync",
+          "--disable-background-networking",
+          "--disable-component-update",
+          "--disable-default-apps",
+          "--mute-audio",
+          "--window-size=1280,800",
+          ...(opts.gpu === false ? SOFTWARE : GPU),
+          url,
+        ],
+        { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
+      );
+      made.once("error", (e) => {
+        clean();
+        refuse(`${binary} could not be started (${(e as NodeJS.ErrnoException).code ?? e.message})`);
+      });
+      made.once("spawn", () => {
+        child = made;
+        made.once("exit", () => {
+          if (child === made) clean();
+        });
+        done();
+      });
+    });
+
+  return {
+    async ensure(url) {
+      touch();
+      if (child && child.exitCode === null) return;
+      starting ??= start(url()).finally(() => {
+        starting = undefined;
+      });
+      return starting;
+    },
+    touch,
+    stop,
+    get pid() {
+      return child?.pid;
+    },
+    get profile() {
+      return profile;
+    },
+  };
+}

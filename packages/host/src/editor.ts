@@ -27,8 +27,23 @@ export interface EditorServer {
   readonly port: number;
   /** Tabs connected right now. */
   readonly tabs: number;
-  /** A sign-in URL for the document at a real path. It works once, for a minute. */
-  link(real: string): string;
+  /**
+   * A sign-in URL for the document at a real path. It works once, for a minute. `render`: for the daemon's own
+   * headless browser; its tab paints stills and never counts as the person's.
+   */
+  link(real: string, opts?: { render?: boolean }): string;
+  /**
+   * A still painted in a browser tab of the document: a visible tab of the person's, or a render tab. PNG bytes,
+   * or null if there is no such tab or it gave no picture in time. Throws with the tab's own reason if it failed.
+   */
+  render(
+    real: string,
+    req: RenderRequest,
+    from: "visible" | "render",
+    waitMs: number,
+  ): Promise<Uint8Array | null>;
+  /** True if a render tab shows the document. */
+  rendering(real: string): boolean;
   attached(real: string): boolean;
   state(real: string): EditorState | undefined;
   /**
@@ -50,6 +65,8 @@ export type Approval = {
   key: string;
 };
 export type Verdict = "none" | "allowed" | "denied" | "pending";
+/** What a tab is asked to paint: a target at a time, its long edge at most `maxSide`. */
+export type RenderRequest = { target: string; t: number; maxSide: number };
 
 const ADDRESS = "127.0.0.1";
 const APPROVAL_WAIT_MS = 25_000; // inside common MCP client tool timeouts (mcp.md §6)
@@ -103,6 +120,7 @@ const REASONS: Record<number, string> = {
   421: "Refused: this server answers only as 127.0.0.1 or localhost.",
 };
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const keyOf = (real: string) => createHash("sha256").update(real).digest("hex").slice(0, 16);
 
 /** The tab's message, reduced to the fields and sizes we keep. Undefined if it is not a state message. */
@@ -133,12 +151,17 @@ export async function startEditorServer(opts: {
   codeTtlMs?: number;
   /** How often an attached document is compared with its file. */
   pollMs?: number;
+  /** Bought device models, served read-only at /devices/ (docs/devices.md). None if absent. */
+  devicesDir?: string;
 }): Promise<EditorServer> {
   const { workspace } = opts;
-  const codes = new Map<string, { key: string; expires: number }>();
-  const sessions = new Set<string>();
+  const codes = new Map<string, { key: string; expires: number; render: boolean }>();
+  /** Session cookie → whether it belongs to the daemon's own headless browser. */
+  const sessions = new Map<string, { render: boolean }>();
+  /** Stills asked of tabs and not yet posted back: by a random id, used once. */
+  const pictures = new Map<string, { key: string; done: (r: Uint8Array | Error | null) => void }>();
   const docs = new Map<string, string>(); // key → real path
-  type Tab = { ws: WebSocket; state?: EditorState };
+  type Tab = { ws: WebSocket; state?: EditorState; render: boolean };
   const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
   const gone = new Set<string>(); // keys whose tabs have been told the document is gone
   let port = 0;
@@ -166,11 +189,15 @@ export async function startEditorServer(opts: {
     if (req.headers["sec-fetch-site"] === "cross-site" && !(signIn && req.method === "GET")) return 403;
     return 0;
   };
-  const signedIn = (req: IncomingMessage) =>
-    (req.headers.cookie ?? "").split(";").some((part) => {
+  /** The session the request's cookie names, if it is one of ours. */
+  const sessionOf = (req: IncomingMessage) => {
+    for (const part of (req.headers.cookie ?? "").split(";")) {
       const [name, value] = part.trim().split("=");
-      return name === COOKIE && sessions.has(value ?? "");
-    });
+      if (name === COOKIE && sessions.has(value ?? "")) return sessions.get(value ?? "");
+    }
+    return undefined;
+  };
+  const signedIn = (req: IncomingMessage) => sessionOf(req) !== undefined;
 
   const answer = (res: ServerResponse, status: number, headers: Record<string, string> = {}, body = "") =>
     res.writeHead(status, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", ...headers }).end(body);
@@ -231,6 +258,50 @@ export async function startEditorServer(opts: {
     });
   };
 
+  /** A still a tab painted, posted back by the id it was asked with. Only a PNG, only once, only so big. */
+  const rendered = (req: IncomingMessage, res: ServerResponse, id: string) => {
+    if (req.method !== "POST") return refuse(res, 405);
+    if (req.headers.origin === undefined) return refuse(res, 403); // see asset(): a form from elsewhere says nothing
+    const waiting = pictures.get(id);
+    if (!waiting) return refuse(res, 404);
+    if (Number(req.headers["content-length"]) > MAX_IMAGE_BYTES)
+      return res.writeHead(413, { ...HEADERS, Connection: "close" }).end(`${REASONS[413]}\n`);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_IMAGE_BYTES) {
+        res.writeHead(413, { ...HEADERS, Connection: "close" }).end(`${REASONS[413]}\n`);
+        req.destroy();
+      } else chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (res.headersSent) return;
+      const bytes = new Uint8Array(Buffer.concat(chunks));
+      const png = bytes.length > 8 && Buffer.from(bytes.subarray(0, 8)).equals(PNG_SIGNATURE);
+      if (!png || pictures.get(id) !== waiting) return refuse(res, 400);
+      pictures.delete(id);
+      waiting.done(bytes);
+      answer(res, 204);
+    });
+  };
+  /** Bought device models (docs/devices.md): files directly in the devices folder, read-only. */
+  const device = (req: IncomingMessage, res: ServerResponse, name: string) => {
+    if (req.method !== "GET") return refuse(res, 405);
+    const file =
+      opts.devicesDir &&
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(glb|gltf|bin|json|png|jpg|jpeg|webp|ktx2)$/.test(name)
+        ? join(opts.devicesDir, name)
+        : undefined;
+    try {
+      if (!file || !lstatSync(file).isFile()) return refuse(res, 404); // a link is not followed
+    } catch {
+      return refuse(res, 404);
+    }
+    res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+    createReadStream(file).pipe(res);
+  };
+
   const server = createServer((req, res) => {
     const no = refusal(req, false);
     if (no) return refuse(res, no);
@@ -241,14 +312,17 @@ export async function startEditorServer(opts: {
       codes.delete(code); // once, whatever happens next
       if (req.method !== "GET" || !found || found.expires < Date.now()) return refuse(res, 401);
       const session = randomBytes(32).toString("hex");
-      sessions.add(session);
+      sessions.set(session, { render: found.render });
       return answer(res, 303, {
-        Location: `/?doc=${found.key}`,
+        Location: `/?doc=${found.key}${found.render ? "&render=1" : ""}`,
         "Set-Cookie": `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/`,
       });
     }
     if (!signedIn(req)) return refuse(res, 401);
     if (url.pathname.startsWith("/asset/")) return asset(req, res, url.pathname.split("/").slice(2));
+    if (url.pathname.startsWith("/rendered/"))
+      return rendered(req, res, url.pathname.slice("/rendered/".length));
+    if (url.pathname.startsWith("/devices/")) return device(req, res, url.pathname.slice("/devices/".length));
     if (req.method !== "GET") return refuse(res, 405);
     const file = bundled(url.pathname);
     if (!file)
@@ -359,7 +433,7 @@ export async function startEditorServer(opts: {
   };
   const approve = (real: string, ask: Approval, waitMs = APPROVAL_WAIT_MS): Promise<Verdict> => {
     const key = keyOf(real);
-    if (!(tabs.get(key) ?? []).length || approvals === "auto") return Promise.resolve("none");
+    if (!(tabs.get(key) ?? []).some((t) => !t.render) || approvals === "auto") return Promise.resolve("none");
     const late = answers.get(ask.key);
     answers.delete(ask.key);
     if (late && late.expires > Date.now()) return Promise.resolve(late.allow ? "allowed" : "denied");
@@ -386,7 +460,7 @@ export async function startEditorServer(opts: {
       made.expiry.unref();
       r = made;
       requests.set(id, made);
-      for (const t of tabs.get(key) ?? []) t.ws.send(message);
+      for (const t of tabs.get(key) ?? []) if (!t.render) t.ws.send(message);
     }
     const request = r;
     return new Promise<Verdict>((done) => {
@@ -418,8 +492,9 @@ export async function startEditorServer(opts: {
     const no =
       refusal(req, true) || (signedIn(req) ? 0 : 401) || (url.pathname === "/ws" && docs.has(key) ? 0 : 404);
     if (no) return socket.end(`HTTP/1.1 ${no} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    const render = sessionOf(req)?.render === true;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const tab: Tab = { ws };
+      const tab: Tab = { ws, render };
       snapshot(key, ws);
       send(ws, { type: "settings", approvals });
       for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
@@ -442,6 +517,12 @@ export async function startEditorServer(opts: {
         if (Number.isInteger(m?.n) && ["apply", "undo", "redo", "revert", "at"].includes(m.type as string))
           return send(ws, { type: "result", n: m.n, result: write(key, m) });
         if (m?.type === "approve") return decide(key, m);
+        if (m?.type === "render-failed" && typeof m.id === "string") {
+          const waiting = pictures.get(m.id);
+          if (!waiting || waiting.key !== key) return;
+          pictures.delete(m.id);
+          return waiting.done(new Error(String(m.message ?? "the tab could not paint it").slice(0, 300)));
+        }
         if (m?.type === "approvals" && (m.value === "ask" || m.value === "auto")) {
           approvals = m.value;
           for (const k of tabs.keys()) tell(k, { type: "settings", approvals });
@@ -461,27 +542,60 @@ export async function startEditorServer(opts: {
   });
   port = (server.address() as { port: number }).port;
 
-  const tabsOf = (real: string) => tabs.get(keyOf(real)) ?? [];
+  /** The person's tabs of a document: the daemon's own render tab is not one. */
+  const tabsOf = (real: string) => (tabs.get(keyOf(real)) ?? []).filter((t) => !t.render);
   return {
     address: (server.address() as { address: string }).address,
     port,
     get tabs() {
       return [...tabs.values()].reduce((n, list) => n + list.length, 0);
     },
-    link(real) {
+    link(real, how) {
       const now = Date.now();
       for (const [code, c] of codes) if (c.expires < now) codes.delete(code);
       const code = randomBytes(32).toString("hex");
       docs.set(keyOf(real), real);
-      codes.set(code, { key: keyOf(real), expires: now + (opts.codeTtlMs ?? 60_000) });
+      codes.set(code, {
+        key: keyOf(real),
+        expires: now + (opts.codeTtlMs ?? 60_000),
+        render: how?.render === true,
+      });
       return `http://${ADDRESS}:${port}/open?code=${code}`;
     },
     attached: (real) => tabsOf(real).length > 0,
+    rendering: (real) => (tabs.get(keyOf(real)) ?? []).some((t) => t.render),
+    render(real, req, from, waitMs) {
+      const key = keyOf(real);
+      const list = tabs.get(key) ?? [];
+      const tab =
+        from === "render"
+          ? list.findLast((t) => t.render)
+          : list.findLast((t) => !t.render && t.state?.visible === true);
+      if (!tab) return Promise.resolve(null);
+      const id = randomBytes(16).toString("hex");
+      return new Promise((done, fail) => {
+        const timer = setTimeout(() => {
+          pictures.delete(id);
+          done(null);
+        }, waitMs);
+        pictures.set(id, {
+          key,
+          done: (r) => {
+            clearTimeout(timer);
+            if (r instanceof Error) fail(r);
+            else done(r);
+          },
+        });
+        send(tab.ws, { type: "render", id, ...req });
+      });
+    },
     state: (real) => tabsOf(real).findLast((t) => t.state)?.state,
     approve,
     close() {
       clearInterval(poll);
       for (const r of [...requests.values()]) settle(r, "pending");
+      for (const p of pictures.values()) p.done(null);
+      pictures.clear();
       unwatch();
       for (const list of tabs.values()) for (const t of list) t.ws.terminate();
       wss.close();

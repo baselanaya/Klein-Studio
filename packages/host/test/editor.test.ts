@@ -597,3 +597,71 @@ describe("approval of a destructive transaction", () => {
     expect(await ask("k", 40)).toBe("pending");
   });
 });
+
+describe("stills painted in a tab", () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  /** Signs in as the daemon's headless browser would. */
+  async function signInRender(real = file) {
+    const url = new URL(server.link(real, { render: true }));
+    const r = await get(url.pathname + url.search);
+    const cookie = (r.headers["set-cookie"]?.[0] ?? "").split(";")[0] as string;
+    return { r, cookie, key: new URL(r.headers.location ?? "/", origin).searchParams.get("doc") ?? "" };
+  }
+  const post = (id: string, headers: Record<string, string>, body: Uint8Array = PNG) =>
+    get(`/rendered/${id}`, headers, "POST", body);
+  const request = { target: "n_home", t: 0, maxSide: 512 };
+
+  test("a render tab lands in render mode, is not the person's, and is asked for stills", async () => {
+    const { r, cookie, key } = await signInRender();
+    expect(r.headers.location).toBe(`/?doc=${key}&render=1`);
+    const t = await tab(cookie, key);
+    expect(server.attached(file)).toBe(false);
+    expect(server.rendering(file)).toBe(true);
+    const painted = server.render(file, request, "render", 2000);
+    await t.until(() => t.notes.some((m) => m.type === "render"));
+    const asked = t.notes.find((m) => m.type === "render");
+    expect(asked).toMatchObject(request);
+    expect((await post(asked.id, { cookie, origin })).status).toBe(204);
+    expect([...((await painted) ?? [])]).toEqual([...PNG]);
+    // the id was good once
+    expect((await post(asked.id, { cookie, origin })).status).toBe(404);
+  });
+
+  test("a hidden tab is not asked; a visible one is", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    t.ws.send(JSON.stringify({ type: "state", visible: false, selection: [] }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await server.render(file, request, "visible", 200)).toBeNull();
+    t.ws.send(JSON.stringify({ type: "state", visible: true, selection: [] }));
+    await new Promise((r) => setTimeout(r, 50));
+    const painted = server.render(file, request, "visible", 2000);
+    await t.until(() => t.notes.some((m) => m.type === "render"));
+    const asked = t.notes.find((m) => m.type === "render");
+    t.ws.send(JSON.stringify({ type: "render-failed", id: asked.id, message: "no WebGL" }));
+    await expect(painted).rejects.toThrow("no WebGL");
+  });
+
+  test("a picture posted without the cookie, from elsewhere, for an unknown id, or not a PNG is refused", async () => {
+    const { cookie, key } = await signInRender();
+    const t = await tab(cookie, key);
+    const painted = server.render(file, request, "render", 2000);
+    await t.until(() => t.notes.some((m) => m.type === "render"));
+    const { id } = t.notes.find((m) => m.type === "render");
+    expect((await post(id, { origin })).status).toBe(401);
+    expect((await post(id, { cookie })).status).toBe(403);
+    expect((await post(id, { cookie, origin: "http://evil.example" })).status).toBe(403);
+    expect((await post("f".repeat(32), { cookie, origin })).status).toBe(404);
+    expect((await post(id, { cookie, origin }, new Uint8Array([1, 2, 3]))).status).toBe(400);
+    expect((await post(id, { cookie, origin, "content-length": String(64 * 1024 * 1024) }, PNG)).status).toBe(
+      413,
+    );
+    // still good after all that: nothing above used it up
+    expect((await post(id, { cookie, origin })).status).toBe(204);
+    expect(await painted).not.toBeNull();
+  });
+
+  test("a render nobody answers is null when its time is up", async () => {
+    expect(await server.render(file, request, "render", 50)).toBeNull();
+  });
+});

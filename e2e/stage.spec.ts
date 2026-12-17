@@ -1,4 +1,5 @@
 // The stage (roadmap M7): a design frame on a 3D phone, a camera that moves, and stills of it from the daemon.
+import { execSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
 import { type Klein, pixelAt, ready, startKlein } from "./harness.ts";
 import { solid, stageScene } from "./stage-fixture.ts";
@@ -104,12 +105,15 @@ test("new text is readable on the dark pasteboard, and the font field keeps its 
   await page.mouse.click(canvas.x + home.x + home.w + 60, canvas.y + home.y + 40); // on the pasteboard, beside the frame
   await page.keyboard.type("Fresh words");
   await page.mouse.click(canvas.x + home.x + home.w + 400, canvas.y + home.y + 300); // a click outside ends the typing
-  const texts = await agent.call("klein_find_nodes", { doc, where: { kind: "text" } });
-  const ids = texts.matches.map((m: { id: string }) => m.id);
-  const node = (await agent.call("klein_get_nodes", { doc, ids })).nodes.find(
-    (n: { props: { content?: string } }) => n.props.content === "Fresh words",
-  );
-  expect(node.props.fills).toEqual([{ kind: "solid", color: "#F5F5F7" }]);
+  const fresh = async () => {
+    const texts = await agent.call("klein_find_nodes", { doc, where: { kind: "text" } });
+    const ids = texts.matches.map((m: { id: string }) => m.id);
+    return (await agent.call("klein_get_nodes", { doc, ids })).nodes.find(
+      (n: { props: { content?: string } }) => n.props.content === "Fresh words",
+    )?.props.fills;
+  };
+  // the typing is committed when the click ends it: wait for it to reach the daemon
+  await expect.poll(fresh).toEqual([{ kind: "solid", color: "#F5F5F7" }]);
   // the font field is one line high, as the weight beside it
   const panel = page.getByRole("complementary", { name: "Properties" });
   const font = await panel.getByLabel("Font", { exact: true }).boundingBox();
@@ -118,4 +122,68 @@ test("new text is readable on the dark pasteboard, and the font field keeps its 
   expect(
     await panel.getByLabel("Font", { exact: true }).evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
   ).toBe(true);
+});
+
+/** The PNG of klein_render_image, and its size. */
+const still = async (agent: Agent, target: string, t = 0) => {
+  const r = await agent.raw("klein_render_image", { doc, target, t, max_px: 640 });
+  if (r.isError) throw new Error(r.content[0]?.text);
+  const png = Buffer.from(r.content.find((c: { type: string }) => c.type === "image").data, "base64");
+  return { png, width: r.structuredContent.width, height: r.structuredContent.height };
+};
+/** Headless browsers the daemon started: their profiles are klein-chrome-* temp folders. */
+const browsers = () =>
+  execSync("pgrep -f -- '--user-data-dir=.*klein-chrome-' || true", { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .filter(Boolean).length;
+
+test("klein_render_image of a stage works with the editor closed, hidden and visible; the same t is the same picture", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const before = browsers();
+  const agent = await klein.agent("claude-code");
+  const ids = await stageScene(agent);
+  // no editor: the daemon's own headless Chrome paints it
+  const a = await still(agent, ids.$scene);
+  expect([a.width, a.height]).toEqual([640, 360]);
+  expect(near(await pixelAt(a.png, 320, 180), [0x2b, 0x50, 0xe0])).toBe(true);
+  expect(browsers()).toBeGreaterThan(before);
+  expect((await still(agent, ids.$scene)).png.equals(a.png)).toBe(true);
+  // another time is another picture
+  await agent.apply(doc, "Camera move", [
+    {
+      op: "create",
+      kind: "block",
+      at: { parent: ids.$scene },
+      props: { target: ids.$camera, prop: "position", from: [0, 0, 40], to: [-20, 6, 30], t0: 0, t1: 1 },
+    },
+  ]);
+  const moved = await still(agent, ids.$scene, 1);
+  expect(moved.png.equals(a.png)).toBe(false);
+  expect((await still(agent, ids.$scene, 1)).png.equals(moved.png)).toBe(true);
+
+  // the editor open but hidden (a tab behind another): browsers throttle hidden tabs, so it is not asked
+  await showStage(page, agent);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(async () => (await agent.call("klein_get_editor_state", { doc })).visible).toBe(false);
+  const hidden = await still(agent, ids.$scene);
+  expect(hidden.png.equals(a.png)).toBe(true); // the same headless painter, the same picture
+
+  // visible: the person's tab paints it, with the same content
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(async () => (await agent.call("klein_get_editor_state", { doc })).visible).toBe(true);
+  const shown = await still(agent, ids.$scene);
+  expect([shown.width, shown.height]).toEqual([640, 360]);
+  expect(near(await pixelAt(shown.png, 320, 180), [0x2b, 0x50, 0xe0])).toBe(true);
+
+  await klein.stop();
+  await expect.poll(browsers).toBe(before); // the daemon took its browsers with it
 });

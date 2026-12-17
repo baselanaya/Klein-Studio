@@ -202,7 +202,15 @@ function overlay(deps: {
 }
 
 /** A replica kept current by the daemon over a WebSocket. Reconnects by itself. */
-export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): DocClient {
+/** The daemon asks a tab for a still it cannot paint itself (a stage): see host/editor.ts `render`. */
+export type RenderAsk = { id: string; target: string; t: number; maxSide: number };
+export type RenderHook = (ask: RenderAsk, doc: Doc, fail: (message: string) => void) => void;
+
+export function remoteDoc(
+  url: string,
+  Socket: typeof WebSocket = WebSocket,
+  onRender?: RenderHook,
+): DocClient {
   const replica = openReplica();
   const listeners = new Set<(change: DocChange) => void>();
   let status: DocClient["status"] = "connecting";
@@ -265,6 +273,7 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
         | { type: "settings"; approvals: "ask" | "auto" }
         | ({ type: "approval" } & ApprovalRequest)
         | { type: "approval-done"; id: string }
+        | ({ type: "render" } & RenderAsk)
         | { type: "result"; n: number; result: Wire };
       try {
         m = JSON.parse(String(e.data));
@@ -275,6 +284,13 @@ export function remoteDoc(url: string, Socket: typeof WebSocket = WebSocket): Do
         const done = waiting.get(m.n);
         waiting.delete(m.n);
         return done?.(m.result);
+      }
+      if (m.type === "render") {
+        const { id } = m;
+        const fail = (message: string) => say({ type: "render-failed", id, message });
+        // painted from the daemon's document as it is: every transaction before this message has arrived
+        if (!replica.doc || !onRender) return fail("this tab cannot paint: it has no document yet");
+        return onRender(m, replica.doc, fail);
       }
       if (m.type === "settings") {
         approvals = m.approvals === "auto" ? "auto" : "ask";

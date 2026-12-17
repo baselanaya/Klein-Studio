@@ -1,4 +1,5 @@
 import "./styles.css";
+import type { Id } from "@klein/core";
 import { createRenderer } from "@klein/render";
 import mono400 from "@klein/render/fonts/CommitMono-400.otf?url";
 import mono700 from "@klein/render/fonts/CommitMono-700.otf?url";
@@ -7,13 +8,17 @@ import CanvasKitInit from "canvaskit-wasm";
 import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
 import { createAssets } from "./assets.ts";
-import { recording, remoteDoc } from "./doc-client.ts";
+import { type RenderHook, recording, remoteDoc } from "./doc-client.ts";
 import { remember } from "./measure.ts";
+import { stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
 import { App, Stopped } from "./ui/app.tsx";
 
 const root = createRoot(document.getElementById("app") as HTMLElement);
-const key = new URLSearchParams(location.search).get("doc");
+const params = new URLSearchParams(location.search);
+const key = params.get("doc");
+/** The daemon's own headless browser: no interface, only stills (host/headless.ts). */
+const renderMode = params.get("render") === "1";
 
 async function start(doc: string) {
   const bytes = (url: string) => fetch(url).then((r) => r.arrayBuffer());
@@ -29,13 +34,33 @@ async function start(doc: string) {
   const renderer = createRenderer(ck, fonts, assets.bytes);
   const env = { text: remember(renderer.text), assets };
   const store = createStore();
-  const client = recording(
-    remoteDoc(`${location.origin.replace(/^http/, "ws")}/ws?doc=${encodeURIComponent(doc)}`),
-    () => {
-      const s = store.get();
-      return s.recording && !s.playing && s.page ? { scene: s.page, t: s.t } : null;
-    },
+  // a still the daemon asks for: painted here, posted back by its one-time id
+  const onRender: RenderHook = (ask, d, fail) =>
+    stillPng({ renderer, env }, d, ask.target as Id, ask.t, ask.maxSide)
+      .then((png) =>
+        fetch(`/rendered/${ask.id}`, {
+          method: "POST",
+          body: png as BufferSource,
+          headers: { "Content-Type": "image/png" },
+        }),
+      )
+      .then((r) => {
+        if (!r.ok) fail(`the picture was refused (${r.status})`);
+      })
+      .catch((e: unknown) => fail(e instanceof Error ? e.message : "the still could not be painted"));
+  const remote = remoteDoc(
+    `${location.origin.replace(/^http/, "ws")}/ws?doc=${encodeURIComponent(doc)}`,
+    WebSocket,
+    onRender,
   );
+  if (renderMode) {
+    root.render(<Stopped title="Klein render" body="This tab paints stills for the Klein daemon." />);
+    return;
+  }
+  const client = recording(remote, () => {
+    const s = store.get();
+    return s.recording && !s.playing && s.page ? { scene: s.page, t: s.t } : null;
+  });
   root.render(<App client={client} store={store} ck={ck} renderer={renderer} env={env} assets={assets} />);
 }
 

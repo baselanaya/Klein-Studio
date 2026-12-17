@@ -10,3 +10,5 @@ packages/mcp/editor/
 apps/editor/dist/
 test-results/
 playwright-report/
+# bought device models: never committed (docs/devices.md)
+assets/devices/

@@ -170,7 +170,7 @@ describe("recordOps: a change at the playhead becomes a pose there", () => {
     expect(shown(after, refs.$s as Id, refs.$title as Id, "x", 0.5)).toBe(200);
   });
   test("a camera's position, a list of numbers, is posed like a number: two poses are a two-shot move", () => {
-    const { doc, refs, then } = make();
+    const { refs, then } = make();
     const staged = then([
       { op: "create", ref: "$stage", kind: "stage", at: { parent: refs.$s as Id } },
       { op: "create", ref: "$cam", kind: "camera", at: { parent: "$stage" } },

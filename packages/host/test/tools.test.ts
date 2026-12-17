@@ -810,3 +810,83 @@ describe("motion", () => {
     expect(JSON.stringify(r)).toMatch(/duration/);
   });
 });
+
+describe("the stage", () => {
+  const PNG = new Uint8Array(
+    Buffer.from(
+      "89504e470d0a1a0a0000000d4948445200000002000000030806000000000000000000000049454e44ae426082",
+      "hex",
+    ),
+  );
+  const staged = async () => {
+    const r = await ok("klein_apply", {
+      doc,
+      label: "Stage",
+      ops: [
+        { op: "create", ref: "$scene", kind: "scene", at: { parent: "doc" } },
+        { op: "create", ref: "$stage", kind: "stage", at: { parent: "$scene" } },
+        { op: "create", ref: "$cam", kind: "camera", at: { parent: "$stage" } },
+        {
+          op: "create",
+          ref: "$phone",
+          kind: "device",
+          at: { parent: "$stage" },
+          props: { screen: "n_home" },
+        },
+      ],
+    });
+    return r.refs as Record<string, string>;
+  };
+
+  test("klein_suggest_camera frames a device; it refuses what is not a device on the stage", async () => {
+    const refs = await staged();
+    const front = await ok("klein_suggest_camera", {
+      doc,
+      scene: refs.$scene,
+      target: refs.$phone,
+      view: "front",
+    });
+    expect(front.lookAt).toEqual([0, 0, 0]);
+    expect(front.position[2]).toBeGreaterThan(20);
+    expect(front.fov).toBe(30);
+    expect(
+      await codes("klein_suggest_camera", { doc, scene: refs.$scene, target: "n_home", view: "front" }),
+    ).toEqual(["bad-value"]);
+    expect(await codes("klein_suggest_camera", { doc, scene: "p1", view: "front" })).toEqual(["bad-value"]);
+  });
+
+  test("a still of a stage is painted by the editor's browser; without one it is refused plainly", async () => {
+    const refs = await staged();
+    expect(await codes("klein_render_image", { doc, target: refs.$scene })).toEqual(["bad-value"]);
+    const asked: unknown[] = [];
+    const editor: NonNullable<Ctx["editor"]> = {
+      show: async () => ({ opened: false, attached: false }),
+      state: () => undefined,
+      approve: async () => "none",
+      async paint(real, req) {
+        asked.push([real, req]);
+        return PNG;
+      },
+    };
+    const r = await ok(
+      "klein_render_image",
+      { doc, target: refs.$scene, t: 0.5, max_px: 512 },
+      { ...ctx, editor },
+    );
+    expect(asked).toEqual([[join(root, doc), { target: refs.$scene, t: 0.5, maxSide: 512 }]]);
+    expect([r.width, r.height]).toEqual([2, 3]);
+    expect(r.image.mimeType).toBe("image/png");
+    // a page frame is still painted here
+    expect(await ok("klein_render_image", { doc, target: "n_home" }, { ...ctx, editor })).toMatchObject({
+      rev: 1,
+    });
+    expect(asked).toHaveLength(1);
+    expect(
+      await codes(
+        "klein_render_image",
+        { doc, target: refs.$scene, format: "svg", save_as: "a.svg" },
+        { ...ctx, editor },
+      ),
+    ).toEqual(["bad-value"]);
+  });
+});
