@@ -1,0 +1,147 @@
+import type { Paint, ResolvedLayer, ResolvedScene, TextRun } from "@klein/core";
+import { pixel, pngSize, renderer } from "./ck.ts";
+
+const r = renderer();
+const run = (over: Partial<TextRun> = {}): TextRun => ({
+  content: "Hello",
+  font: "Hanken Grotesk",
+  size: 16,
+  weight: 400,
+  align: "left",
+  lineHeight: 1.3,
+  ...over,
+});
+const red: Paint = { kind: "solid", color: "#FF0000FF" };
+const layer = (
+  over: Partial<Omit<ResolvedLayer, "style">> & { style?: Partial<ResolvedLayer["style"]> } = {},
+): ResolvedLayer => ({
+  addr: "a" as ResolvedLayer["addr"],
+  source: "a" as ResolvedLayer["source"],
+  kind: "rect",
+  transform: [1, 0, 0, 1, 0, 0],
+  size: { w: 10, h: 10 },
+  rect: { x: 0, y: 0, w: 10, h: 10 },
+  clips: [],
+  opacity: 1,
+  ...over,
+  style: { fills: [red], strokes: [], strokeWidth: 1, radius: 0, shadows: [], blur: 0, ...over.style },
+});
+const scene = (layers: ResolvedLayer[], w = 10, h = 10): ResolvedScene => ({
+  size: { w, h },
+  t: 0,
+  duration: 0,
+  fps: 0,
+  background: "#00000000",
+  stage: null,
+  layers,
+});
+
+test("measures with the bundled fonts: weight and family change the width", () => {
+  const regular = r.text.measure(run(), null);
+  expect(regular.lines).toHaveLength(1);
+  expect(regular.lines[0]).toMatchObject({ text: "Hello", x: 0 });
+  expect(regular.w).toBeGreaterThan(20);
+  expect(regular.h).toBeCloseTo(16 * 1.3, 0);
+  expect(regular.lines[0]!.baseline).toBeGreaterThan(10);
+  expect(r.text.measure(run({ weight: 900 }), null).w).toBeGreaterThan(regular.w);
+  expect(r.text.measure(run({ weight: 100 }), null).w).toBeLessThan(regular.w);
+  const mono = r.text.measure(run({ font: "Commit Mono", content: "iiiii" }), null);
+  expect(mono.w).toBeCloseTo(r.text.measure(run({ font: "Commit Mono", content: "WWWWW" }), null).w, 3);
+  expect(r.text.families).toEqual(["Hanken Grotesk", "Commit Mono"]);
+});
+
+test("wraps at a width, keeps every character, and aligns", () => {
+  const content = "The quick brown fox jumps over the lazy dog, héllo wörld ✓ done";
+  const m = r.text.measure(run({ content }), 120);
+  expect(m.lines.length).toBeGreaterThan(3);
+  expect(Math.max(...m.lines.map((l) => l.w))).toBeLessThanOrEqual(120);
+  expect(m.lines.map((l) => l.text).join(" ")).toBe(content);
+  expect(m.h).toBe(m.lines.length * 21); // Skia gives each line a whole number of pixels: round(16 x 1.3)
+  const right = r.text.measure(run({ content, align: "right" }), 120);
+  expect(right.lines[0]!.x + right.lines[0]!.w).toBeCloseTo(120, 0);
+  // a hug width, rounded up, lays out as the same single line
+  const natural = r.text.measure(run({ content }), null);
+  expect(natural.lines).toHaveLength(1);
+  expect(r.text.measure(run({ content }), Math.ceil(natural.w)).lines).toHaveLength(1);
+});
+
+test("an unknown family is drawn in the default one; empty text and newlines measure", () => {
+  expect(r.text.measure(run({ font: "Comic Sans" }), null)).toEqual(r.text.measure(run(), null));
+  expect(r.text.measure(run({ content: "" }), null)).toMatchObject({ w: 0 });
+  expect(r.text.measure(run({ content: "a\nb" }), null).lines.map((l) => l.text)).toEqual(["a", "b"]);
+});
+
+test("a rect renders to a PNG of the scene's size, times the scale, the same bytes every time", () => {
+  const s = scene([layer()]);
+  const png = r.toPng(s, 1);
+  expect([...png.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  expect(pngSize(png)).toEqual([10, 10]);
+  expect(pixel(png, 5, 5)).toEqual([255, 0, 0, 255]);
+  expect(pngSize(r.toPng(s, 2))).toEqual([20, 20]);
+  expect(Buffer.from(r.toPng(s, 1)).equals(Buffer.from(png))).toBe(true);
+  expect(() => r.toPng(scene([], 0, 0), 1)).toThrow(/nothing to draw/);
+});
+
+test("transform, clip, opacity, ellipse, stroke and gradient land where they should", () => {
+  const moved = r.toPng(scene([layer({ transform: [1, 0, 0, 1, 10, 0] })], 20, 10), 1);
+  expect([pixel(moved, 5, 5)[3], pixel(moved, 15, 5)[3]]).toEqual([0, 255]);
+  const clipped = r.toPng(
+    scene([layer({ clips: [{ transform: [1, 0, 0, 1, 0, 0], w: 5, h: 10, radius: 0 }] })]),
+    1,
+  );
+  expect([pixel(clipped, 2, 5)[3], pixel(clipped, 8, 5)[3]]).toEqual([255, 0]);
+  const faded = r.toPng(scene([layer({ opacity: 0.5 })]), 1);
+  expect(pixel(faded, 5, 5)[3]).toBeGreaterThan(120);
+  expect(pixel(faded, 5, 5)[3]).toBeLessThan(135);
+  const ellipse = r.toPng(scene([layer({ kind: "ellipse" })]), 1);
+  expect([pixel(ellipse, 0, 0)[3], pixel(ellipse, 5, 5)[3]]).toEqual([0, 255]);
+  const stroked = r.toPng(
+    scene([
+      layer({
+        style: { fills: [], strokes: [{ kind: "solid", color: "#0000FFFF" }], strokeWidth: 2 },
+        transform: [1, 0, 0, 1, 2, 2],
+        size: { w: 6, h: 6 },
+      }),
+    ]),
+    1,
+  );
+  expect([pixel(stroked, 5, 5)[3], pixel(stroked, 2, 5)]).toEqual([0, [0, 0, 255, 255]]);
+  const stops = [
+    { at: 0, color: "#FF0000FF" },
+    { at: 1, color: "#0000FFFF" },
+  ];
+  const linear = r.toPng(
+    scene([layer({ style: { fills: [{ kind: "linear", from: [0, 0], to: [1, 0], stops }] } })]),
+    1,
+  );
+  expect(pixel(linear, 0, 5)[0]).toBeGreaterThan(200);
+  expect(pixel(linear, 9, 5)[2]).toBeGreaterThan(200);
+  const path = r.toPng(scene([layer({ kind: "path", path: "M0 0 L10 0 L0 10 Z" })]), 1);
+  expect([pixel(path, 2, 2)[3], pixel(path, 8, 8)[3]]).toEqual([255, 0]);
+});
+
+test("text and an image fill draw; a missing image draws nothing", () => {
+  const text = layer({
+    kind: "text",
+    size: { w: 60, h: 21 },
+    style: { fills: [{ kind: "solid", color: "#000000FF" }] },
+    text: { ...run(), lines: [] },
+  });
+  const png = r.toPng(scene([text], 60, 21), 1);
+  let ink = 0;
+  for (let x = 0; x < 60; x++) for (let y = 0; y < 21; y++) if (pixel(png, x, y)[3]! > 128) ink++;
+  expect(ink).toBeGreaterThan(40);
+  const picture = r.toPng(scene([layer()]), 1); // a red 10 x 10 PNG, used as the image
+  const withImage = renderer((hash) => (hash === "h" ? picture : null));
+  const filled = (asset: string) =>
+    withImage.toPng(
+      scene(
+        [layer({ size: { w: 20, h: 10 }, style: { fills: [{ kind: "image", asset, fit: "contain" }] } })],
+        20,
+        10,
+      ),
+      1,
+    );
+  expect([pixel(filled("h"), 10, 5), pixel(filled("h"), 2, 5)[3]]).toEqual([[255, 0, 0, 255], 0]); // contained: bars at the sides
+  expect(pixel(filled("gone"), 10, 5)[3]).toBe(0);
+});

@@ -1,0 +1,17 @@
+Fonts bundled with Klein Studio. Each is unmodified and under the SIL Open Font License 1.1;
+the licence texts are beside the fonts. The fonts are not covered by the repository's MIT licence.
+
+HankenGrotesk.ttf         Hanken Grotesk, variable (wght 100-900)
+                          Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
+                          from https://github.com/google/fonts ofl/hankengrotesk/HankenGrotesk[wght].ttf, fetched 2026-12-17
+                          sha256 813b3f8fa0965405669a89b38e51bbefd95eef6b8e20d1cb2d8c10cce062662f
+                          licence: HankenGrotesk-OFL.txt
+
+CommitMono-400.otf        Commit Mono 1.143, Regular (CommitMono-400-Regular.otf)
+CommitMono-700.otf        Commit Mono 1.143, Bold (CommitMono-700-Regular.otf)
+                          Copyright 2023 Commit Mono authors (https://github.com/eigilnikolajsen/commit-mono)
+                          from https://github.com/eigilnikolajsen/commit-mono/releases/tag/v1.143
+                          sha256 a0031e19949b928b6ef749775fbd229adb43f4b96a30175d3098fa1fd92e58ee (400)
+                          sha256 658d3920e788196d6be9c4f444bb7c305acfbe3b247a527be1424af5ddc3ee6d (700)
+                          licence: CommitMono-OFL.txt (the release's license.txt; it carries no copyright line,
+                          the notice above is the one in the font files' name table)

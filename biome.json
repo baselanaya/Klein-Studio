@@ -19,7 +19,7 @@
   },
   "overrides": [
     {
-      "includes": ["packages/core/src/**"],
+      "includes": ["packages/core/src/**", "packages/render/src/**"],
       "linter": {
         "rules": {
           "correctness": {

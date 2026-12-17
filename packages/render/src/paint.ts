@@ -1,0 +1,255 @@
+import type { Clip, Mat2D, Paint, ResolvedLayer, ResolvedScene, TextMeasurer, TextRun } from "@klein/core";
+import type {
+  Canvas,
+  CanvasKit,
+  Image,
+  Paragraph,
+  Path,
+  PathBuilder,
+  Paint as SkPaint,
+} from "canvaskit-wasm";
+import type { FontData } from "./fonts.ts";
+
+/** The bytes of an image asset, or null. The caller has already checked that they are a safe image. */
+export type ImageSource = (hash: string) => Uint8Array | null;
+
+export interface Renderer {
+  readonly text: TextMeasurer;
+  /** Paints a scene on a CPU surface. Throws if the scene has no area. */
+  toPng(scene: ResolvedScene, scale: number): Uint8Array;
+}
+
+type Deletable = { delete(): void };
+const m3 = (m: Mat2D) => [m[0], m[2], m[4], m[1], m[3], m[5], 0, 0, 1];
+const WEIGHTS = [
+  "Thin",
+  "ExtraLight",
+  "Light",
+  "Normal",
+  "Medium",
+  "SemiBold",
+  "Bold",
+  "ExtraBold",
+  "Black",
+] as const;
+
+export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images: ImageSource): Renderer {
+  const provider = ck.TypefaceFontProvider.Make();
+  for (const font of fonts) provider.registerFont(font.data, font.family);
+  const families = [...new Set(fonts.map((f) => f.family))];
+  const fallback = families[0] as string;
+  const decoded = new Map<string, Image>();
+  const clear = new ck.Paint();
+  clear.setColor(ck.TRANSPARENT);
+
+  const color = (hex: string) =>
+    ck.Color4f(
+      ...([1, 3, 5, 7].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as [
+        number,
+        number,
+        number,
+        number,
+      ]),
+    );
+
+  const imageOf = (hash: string): Image | null => {
+    const known = decoded.get(hash);
+    if (known) return known;
+    const bytes = images(hash);
+    const image = bytes ? ck.MakeImageFromEncoded(bytes) : null;
+    if (image) decoded.set(hash, image);
+    return image;
+  };
+
+  /** A laid-out paragraph. The caller deletes it. */
+  const paragraph = (run: TextRun, width: number, fill?: SkPaint): Paragraph => {
+    const textStyle = {
+      fontFamilies: [run.font, fallback],
+      fontSize: run.size,
+      // the weight picks among a family's files; the variation moves a variable font's axis to the exact value
+      fontStyle: { weight: ck.FontWeight[WEIGHTS[Math.round(run.weight / 100) - 1] ?? "Normal"] },
+      fontVariations: [{ axis: "wght", value: run.weight }],
+      heightMultiplier: run.lineHeight,
+      halfLeading: true,
+    };
+    const align = { left: ck.TextAlign.Left, center: ck.TextAlign.Center, right: ck.TextAlign.Right }[
+      run.align
+    ];
+    const builder = ck.ParagraphBuilder.MakeFromFontProvider(
+      new ck.ParagraphStyle({ textStyle, textAlign: align }),
+      provider,
+    );
+    if (fill) builder.pushPaintStyle(new ck.TextStyle(textStyle), fill, clear);
+    builder.addText(run.content);
+    const p = builder.build();
+    builder.delete();
+    p.layout(width);
+    return p;
+  };
+
+  const text: TextMeasurer = {
+    families,
+    measure(run, maxWidth) {
+      let p = paragraph(run, maxWidth ?? 1e7);
+      if (maxWidth === null) {
+        // lay out again at the natural width, so that alignment is within the text's own box
+        const natural = Math.ceil(p.getLongestLine());
+        p.delete();
+        p = paragraph(run, natural);
+      }
+      const lines = p.getLineMetrics().map((l) => ({
+        text: run.content.slice(l.startIndex, l.endExcludingWhitespaces),
+        x: l.left,
+        baseline: l.baseline,
+        w: l.width,
+      }));
+      const size = { w: Math.max(0, ...lines.map((l) => l.w)), h: p.getHeight() };
+      p.delete();
+      return { ...size, lines };
+    },
+  };
+
+  function toPng(scene: ResolvedScene, scale: number): Uint8Array {
+    const width = Math.ceil(scene.size.w * scale);
+    const height = Math.ceil(scene.size.h * scale);
+    if (!(width > 0 && height > 0)) throw new Error("nothing to draw: the target has no area");
+    const surface = ck.MakeSurface(width, height);
+    if (!surface) throw new Error(`cannot make a ${width} x ${height} surface`);
+    const trash: Deletable[] = [surface];
+    const keep = <T extends Deletable>(made: T): T => {
+      trash.push(made);
+      return made;
+    };
+    const pathOf = (build: (b: PathBuilder) => unknown): Path => {
+      const builder = keep(new ck.PathBuilder());
+      build(builder);
+      return keep(builder.detach());
+    };
+    const box = (w: number, h: number, radius: number) => ck.RRectXY(ck.XYWHRect(0, 0, w, h), radius, radius);
+
+    /** A paint that fills with `paint` across a w x h box, or null if there is nothing to fill with. */
+    const paintOf = (paint: Paint, w: number, h: number): SkPaint | null => {
+      const sk = keep(new ck.Paint());
+      sk.setAntiAlias(true);
+      const unit = [w || 1, 0, 0, 0, h || 1, 0, 0, 0, 1]; // gradients are given in the unit box
+      if (paint.kind === "solid") sk.setColor(color(paint.color));
+      else if (paint.kind === "image") {
+        const image = imageOf(paint.asset);
+        if (!image) return null;
+        const sx = w / image.width();
+        const sy = h / image.height();
+        const [kx, ky] =
+          paint.fit === "stretch"
+            ? [sx, sy]
+            : paint.fit === "cover"
+              ? [Math.max(sx, sy), Math.max(sx, sy)]
+              : [Math.min(sx, sy), Math.min(sx, sy)];
+        const tile = paint.fit === "contain" ? ck.TileMode.Decal : ck.TileMode.Clamp;
+        const matrix = [kx, 0, (w - image.width() * kx) / 2, 0, ky, (h - image.height() * ky) / 2, 0, 0, 1];
+        // shortcut: plain linear sampling, which aliases when an image is drawn much smaller than it is; add
+        // mipmaps when large photos in small boxes look rough.
+        sk.setShader(
+          keep(image.makeShaderOptions(tile, tile, ck.FilterMode.Linear, ck.MipmapMode.None, matrix)),
+        );
+      } else {
+        const colors = paint.stops.map((s) => color(s.color));
+        const at = paint.stops.map((s) => s.at);
+        sk.setShader(
+          keep(
+            paint.kind === "linear"
+              ? ck.Shader.MakeLinearGradient(paint.from, paint.to, colors, at, ck.TileMode.Clamp, unit)
+              : ck.Shader.MakeRadialGradient(paint.center, paint.radius, colors, at, ck.TileMode.Clamp, unit),
+          ),
+        );
+      }
+      return sk;
+    };
+
+    const shapeOf = (l: ResolvedLayer): Path | null => {
+      const { w, h } = l.size;
+      if (l.kind === "path") {
+        const path = ck.Path.MakeFromSVGString(l.path ?? "");
+        return path && keep(path);
+      }
+      return pathOf((b) =>
+        l.kind === "ellipse"
+          ? b.addOval(ck.XYWHRect(0, 0, w, h))
+          : l.kind === "line"
+            ? b.moveTo(0, 0).lineTo(w, 0)
+            : b.addRRect(box(w, h, l.style.radius)),
+      );
+    };
+
+    const clipTo = (canvas: Canvas, clip: Clip) =>
+      canvas.clipPath(
+        pathOf((b) => b.addRRect(box(clip.w, clip.h, clip.radius)).transform(m3(clip.transform))),
+        ck.ClipOp.Intersect,
+        true,
+      );
+
+    function draw(canvas: Canvas, l: ResolvedLayer) {
+      const { w, h } = l.size;
+      const { fills, strokes, strokeWidth, shadows, blur } = l.style;
+      const saved = canvas.save();
+      for (const clip of l.clips) clipTo(canvas, clip);
+      canvas.concat(m3(l.transform));
+      if (l.opacity < 1 || blur > 0) {
+        const whole = keep(new ck.Paint());
+        whole.setAlphaf(l.opacity);
+        if (blur > 0)
+          whole.setImageFilter(keep(ck.ImageFilter.MakeBlur(blur / 2, blur / 2, ck.TileMode.Decal, null)));
+        canvas.saveLayer(whole);
+      }
+      if (l.text) {
+        for (const fill of fills) {
+          const sk = paintOf(fill, w, h);
+          if (sk) canvas.drawParagraph(keep(paragraph(l.text, w, sk)), 0, 0);
+        }
+      } else {
+        const shape = shapeOf(l);
+        if (shape) {
+          // shortcut: a shadow is the blurred shape drawn underneath, so it shows through a see-through fill;
+          // cut the shape out of it when translucent cards with shadows are needed.
+          for (const shadow of shadows) {
+            const sk = keep(new ck.Paint());
+            sk.setAntiAlias(true);
+            sk.setColor(color(shadow.color));
+            if (shadow.blur > 0)
+              sk.setMaskFilter(keep(ck.MaskFilter.MakeBlur(ck.BlurStyle.Normal, shadow.blur / 2, true)));
+            canvas.save();
+            canvas.translate(shadow.x, shadow.y);
+            canvas.drawPath(shape, sk);
+            canvas.restore();
+          }
+          for (const fill of fills) {
+            const sk = paintOf(fill, w, h);
+            if (sk) canvas.drawPath(shape, sk);
+          }
+          // shortcut: strokes are centred on the edge; add inside and outside alignment with the editor (M4).
+          for (const stroke of strokeWidth > 0 ? strokes : []) {
+            const sk = paintOf(stroke, w, h);
+            if (!sk) continue;
+            sk.setStyle(ck.PaintStyle.Stroke);
+            sk.setStrokeWidth(strokeWidth);
+            canvas.drawPath(shape, sk);
+          }
+        }
+      }
+      canvas.restoreToCount(saved);
+    }
+
+    try {
+      const canvas = surface.getCanvas();
+      canvas.clear(color(scene.background));
+      canvas.scale(scale, scale);
+      for (const l of scene.layers) draw(canvas, l);
+      const png = keep(surface.makeImageSnapshot()).encodeToBytes();
+      if (!png) throw new Error("PNG encoding failed");
+      return png.slice();
+    } finally {
+      for (const made of trash.reverse()) made.delete();
+    }
+  }
+
+  return { text, toPng };
+}
