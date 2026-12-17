@@ -153,6 +153,46 @@ test("draw a frame and three layers in it, move one, resize it: each drag is one
   await expect(page.getByLabel("Agent lane")).toContainText("No agent has changed this document");
 });
 
+test("undo everything, redo everything, reload: the document comes back the same", async ({ page }) => {
+  await open(page, "blank.klein");
+  await drawCard(page);
+  const r = await where(page, "Rectangle 2");
+  await drag(page, [r.cx, r.cy], [r.cx + 10, r.cy + 90]);
+  const se = await handle(page, "se");
+  await drag(page, [se.x, se.y], [se.x + 30, se.y + 30]);
+  await expect.poll(() => named("blank.klein", "Rectangle 2").props).toMatchObject({ w: 130, h: 90 });
+  const made = text("blank.klein");
+  expect(nodes("blank.klein")).toHaveLength(6);
+
+  const undo = page.getByRole("button", { name: "Undo" });
+  const redo = page.getByRole("button", { name: "Redo" });
+  await expect(redo).toBeDisabled();
+  await canvas(page).focus();
+  // six changes were made (four drawn, one move, one resize): six undos, by key, and no more are offered
+  for (let i = 0; i < 6; i++) {
+    await expect(undo).toBeEnabled();
+    await page.keyboard.press("Control+z");
+    await expect.poll(async () => (await history("blank.klein")).length).toBe(7 + i);
+  }
+  await expect(undo).toBeDisabled();
+  await expect(page.getByRole("tree").getByRole("treeitem")).toHaveCount(0);
+  expect(nodes("blank.klein").map((n) => n.kind)).toEqual(["document", "page"]);
+
+  for (let i = 0; i < 6; i++) {
+    await redo.click();
+    await expect.poll(async () => (await history("blank.klein")).length).toBe(13 + i);
+  }
+  await expect(redo).toBeDisabled();
+  await expect.poll(() => text("blank.klein")).toBe(made);
+  expect((await history("blank.klein")).every((e) => e.actor.name === "You")).toBe(true);
+
+  await page.reload();
+  await page.waitForFunction(painted);
+  await expect(page.getByRole("treeitem", { name: "Frame 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled(); // the daemon kept the steps
+  expect(text("blank.klein")).toBe(made);
+});
+
 test("Escape in the middle of a drag puts everything back and writes nothing", async ({ page }) => {
   await open(page, "blank.klein");
   await drawCard(page);

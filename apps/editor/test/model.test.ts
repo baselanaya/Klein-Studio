@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type Actor, type Doc, type HistoryEntry, type Id, parse } from "@klein/core";
-import { agents, chips, monogram, rows, touchedBy, treeKey } from "../src/model.ts";
+import { agents, chips, monogram, rows, touchedBy, treeKey, undoable } from "../src/model.ts";
 
 const doc = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -113,4 +113,29 @@ test("the tree's keys: up and down move, right opens then enters, left closes th
   expect(treeKey(shut, 0, "ArrowLeft")).toEqual({});
   expect(treeKey(open, 0, "c")).toEqual({ focus: 2 }); // typing a name jumps to it
   expect(treeKey(open, 0, "Tab")).toEqual({});
+});
+
+describe("what the person can undo and redo, read from the history", () => {
+  const you = { kind: "user" as const, id: "editor", name: "You" };
+  const bot = { kind: "agent" as const, id: "a", name: "bot" };
+  const h = (actor: typeof you | typeof bot, label: string, rev: number) => ({
+    rev,
+    actor,
+    label,
+    at: 0,
+    ids: [],
+  });
+  test("counts the person's own steps and nobody else's", () => {
+    expect(undoable([])).toEqual({ undo: 0, redo: 0 });
+    const list = [h(you, "Move A", 1), h(bot, "Recolour", 2), h(you, "Move B", 3)];
+    expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
+    list.push(h(you, "Undo: Move B", 4));
+    expect(undoable(list)).toEqual({ undo: 1, redo: 1 });
+    list.push(h(bot, "Undo: Recolour", 5)); // an agent's undo is not the person's
+    expect(undoable(list)).toEqual({ undo: 1, redo: 1 });
+    list.push(h(you, "Redo: Move B", 6));
+    expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
+    list.push(h(you, "Undo: Move B", 7), h(you, "Draw frame", 8)); // a new change ends what could be redone
+    expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
+  });
 });

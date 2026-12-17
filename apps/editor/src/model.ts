@@ -149,3 +149,28 @@ export function treeKey(
   }
   return {};
 }
+
+/**
+ * How many of the person's own changes can be undone and redone, read from the history: the daemon keeps the
+ * stacks, the tab only needs to know whether the buttons do anything.
+ * shortcut: the history a tab holds is the latest few hundred changes, so a very long session undercounts
+ * (the button greys out early; the daemon still has the steps); send the counts with each result if it matters.
+ */
+export function undoable(history: readonly HistoryEntry[], actor = "editor"): { undo: number; redo: number } {
+  let undo = 0;
+  let redo = 0;
+  for (const h of history) {
+    if (h.actor.id !== actor) continue;
+    if (h.label.startsWith("Undo: ")) {
+      undo = Math.max(0, undo - 1);
+      redo++;
+    } else if (h.label.startsWith("Redo: ")) {
+      undo++;
+      redo = Math.max(0, redo - 1);
+    } else {
+      undo++;
+      redo = 0;
+    }
+  }
+  return { undo, redo };
+}

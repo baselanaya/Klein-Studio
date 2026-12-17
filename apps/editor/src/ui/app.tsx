@@ -3,12 +3,12 @@ import { childrenOf } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
-import { agents, touchedBy } from "../model.ts";
+import { agents, touchedBy, undoable } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 import { applyTheme, readTheme, systemTheme, type ThemeSetting } from "../theme.ts";
 import { Inspector } from "./inspector.tsx";
@@ -65,6 +65,37 @@ export function App(props: {
     const t = setTimeout(() => setNotice(""), 6000);
     return () => clearTimeout(t);
   }, [notice]);
+  /** What an undo or redo just did, for a screen reader: the canvas cannot say it. */
+  const [said, setSaid] = useState("");
+  const steps = undoable(props.client.history);
+  const travel = async (way: "undo" | "redo") => {
+    const before = props.client.history.length;
+    const r = await props.client[way]();
+    if (!r) return setSaid(`Nothing to ${way}`);
+    if (!r.ok) return setNotice(r.message ?? `Could not ${way}`);
+    const label = props.client.history.at(-1)?.label ?? "";
+    const what = props.client.history.length > before ? label.replace(/^(Undo|Redo): /, "") : "";
+    setSaid(`${way === "undo" ? "Undid" : "Redid"} ${what}`.trim());
+    if (r.skipped)
+      setNotice(
+        `${r.skipped} ${r.skipped === 1 ? "change was" : "changes were"} left alone: something else changed since`,
+      );
+  };
+  const travelRef = useRef(travel);
+  travelRef.current = travel;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      // a text field undoes its own typing
+      if ((e.target as HTMLElement).closest?.("input, textarea, [contenteditable]")) return;
+      e.preventDefault();
+      travelRef.current(key === "y" || e.shiftKey ? "redo" : "undo");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [theme, setTheme] = useState<ThemeSetting>(readTheme);
   // the setting pins the page and the canvas; another tab changing it changes this one
   useEffect(() => {
@@ -194,7 +225,33 @@ export function App(props: {
         <span className="c-3 t-caption trunc" role="status">
           {status}
         </span>
+        <span className="sr-only" aria-live="polite">
+          {said}
+        </span>
         <div className="right">
+          <button
+            type="button"
+            className="k-iconbtn"
+            aria-label="Undo"
+            aria-keyshortcuts="Control+Z"
+            title="Undo (Ctrl Z)"
+            disabled={!steps.undo || client.status !== "live"}
+            onClick={() => travel("undo")}
+          >
+            <Undo2 className="i" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="k-iconbtn"
+            aria-label="Redo"
+            aria-keyshortcuts="Control+Shift+Z"
+            title="Redo (Ctrl Shift Z)"
+            disabled={!steps.redo || client.status !== "live"}
+            onClick={() => travel("redo")}
+          >
+            <Redo2 className="i" aria-hidden="true" />
+          </button>
+          <span className="vr" />
           <Menu.Root>
             <Menu.Trigger
               className="k-btn k-btn--ghost k-btn--sm"
