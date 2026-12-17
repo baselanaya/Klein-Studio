@@ -95,3 +95,5 @@ API in the MVP rather than as a paid add-on.
 - Must beat Raylight on purpose, not on feature count. Candidate edges: works on Linux/Windows, open
   document format, local-first, agent API in the free core, frame-exact preview = export.
 - Settled in docs/architecture.md §1 and docs/adr/0001: local web host; desktop shell deferred.
+
+Owner decisions and S0 results: [docs/decisions.md](docs/decisions.md).

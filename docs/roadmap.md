@@ -54,7 +54,8 @@ klein/
 | Ordering | fractional-indexing | small, well-tested; subtle to write by hand |
 | CI | GitHub Actions | free for public repositories |
 
-Not used: Next.js for the editor, Remotion (licence limits and a different rendering model), a CRDT library, Rust.
+Not used: Next.js for the editor, Remotion (licence limits and a different rendering model), a CRDT library.
+Rust: `crates/klein-encode` (NVENC sidecar, M8), per [decisions.md](decisions.md).
 
 ## 3. Milestones
 
@@ -224,7 +225,7 @@ Tests: stage visual regression with tolerance; texture-update test; headless ren
 
 **Goal:** an MP4 that matches the preview.
 
-Scope: frame stepper; WebCodecs + Mediabunny encoder with codec fallback; export dialog with progress and cancel;
+Scope: frame stepper; Rust `klein-encode` sidecar (raw RGBA over a pipe → NVENC, x264 fallback) for local and 4K exports; WebCodecs + Mediabunny encoder for the hosted demo; export dialog with progress and cancel;
 jobs in the daemon; `klein_export_video`, `klein_job`; `klein export video` in the CLI.
 
 Acceptance:

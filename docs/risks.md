@@ -161,3 +161,7 @@ trust this"). Figma's limits and tool list change often.
 
 - Mitigation: nothing in the architecture depends on a competitor fact; they only shape positioning. Re-verify every
   number before it appears on the public site.
+
+## Paid device models in an MIT project
+
+Most store licences forbid redistributing the model file, and a web demo hands the file to every visitor. Mitigation: buy only under a licence that names real-time use in apps or games; serve the files from a separate host, never from the repo; keep the procedural devices as the default so the open-source build is complete without them.
