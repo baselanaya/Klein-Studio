@@ -1,5 +1,5 @@
 /** Where the canvas is looking. Pure maths: screen pixels are CSS pixels from the canvas's top left. */
-import type { Id, Rect, ResolvedLayer } from "@klein/core";
+import type { Id, Mat2D, Rect, ResolvedLayer } from "@klein/core";
 
 /** The page point at the canvas's top left, and how many screen pixels one page unit takes. */
 export type View = { x: number; y: number; zoom: number };
@@ -52,12 +52,31 @@ export const union = (rects: readonly Rect[]): Rect => {
   };
 };
 
+/** x' = a·x + c·y + e, y' = b·x + d·y + f. */
+export const apply = (m: Mat2D, p: { x: number; y: number }) => ({
+  x: m[0] * p.x + m[2] * p.y + m[4],
+  y: m[1] * p.x + m[3] * p.y + m[5],
+});
+export const invert = (m: Mat2D): Mat2D => {
+  const det = m[0] * m[3] - m[1] * m[2] || 1e-12;
+  const [a, b, c, d] = [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
+  return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
+};
+
 /**
- * The topmost layer under a page point.
- * shortcut: tests the layer's bounds, so a click beside a rotated or round layer, or on a part that is clipped
- * away, still picks it; test the shape when direct manipulation needs it (M4).
+ * The topmost layer under a page point: inside the layer's own box, turned as it is, and inside every frame
+ * that clips it. A thin layer (a line) is given `slack` page units either side so it can be picked at all.
+ * shortcut: tests boxes, so the empty corners of an ellipse or a rounded card still pick it; test the shape
+ * when that is in the way.
  */
-export function hit(layers: readonly ResolvedLayer[], x: number, y: number): Id | undefined {
-  const inside = (r: Rect) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
-  return layers.findLast((l) => inside(l.rect))?.source;
+export function hit(layers: readonly ResolvedLayer[], x: number, y: number, slack = 3): Id | undefined {
+  const within = (m: Mat2D, w: number, h: number, pad: number) => {
+    const p = apply(invert(m), { x, y });
+    return p.x >= -pad && p.x < w + pad && p.y >= -pad && p.y < h + pad;
+  };
+  return layers.findLast(
+    (l) =>
+      within(l.transform, l.size.w, l.size.h, l.size.w < 2 * slack || l.size.h < 2 * slack ? slack : 0) &&
+      l.clips.every((c) => within(c.transform, c.w, c.h, 0)),
+  )?.source;
 }

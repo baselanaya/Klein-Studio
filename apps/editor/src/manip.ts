@@ -1,0 +1,293 @@
+/**
+ * What a drag means, as ops. Pure geometry: page points and distances in, `set` and `create` ops out.
+ * A layer's `transform` takes its own box (0, 0, w, h) to the page, so it carries the rotation of the layer
+ * and of everything it is inside; the maths here undoes exactly as much of it as each property needs.
+ */
+import {
+  DEFAULTS,
+  type Doc,
+  type Id,
+  type Kind,
+  type Mat2D,
+  type Op,
+  type Rect,
+  type ResolvedLayer,
+} from "@klein/core";
+import { canvasMetrics as M } from "@klein/tokens";
+import { apply, invert, union } from "./view.ts";
+
+export type Point = { x: number; y: number };
+/** A layer as a drag sees it: where its properties put it, and where that is on the page. */
+export type Item = {
+  id: Id;
+  kind: Kind;
+  x: number;
+  y: number;
+  /** The laid-out size, whatever the properties say (a number, hug or fill). */
+  w: number;
+  h: number;
+  rotation: number;
+  transform: Mat2D;
+  rect: Rect;
+};
+export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+/** The corners of a box on the page: nw, ne, se, sw. */
+export type Quad = readonly [Point, Point, Point, Point];
+export type CreateKind = "frame" | "rect" | "ellipse" | "line" | "text" | "image";
+
+const DIR: Record<Handle, readonly [number, number]> = {
+  nw: [-1, -1],
+  n: [0, -1],
+  ne: [1, -1],
+  e: [1, 0],
+  se: [1, 1],
+  s: [0, 1],
+  sw: [-1, 1],
+  w: [-1, 0],
+};
+const round = (v: number) => Math.round(v * 100) / 100 || 0; // no -0, no 0.30000000000000004 in a file
+const rad = (deg: number) => (deg * Math.PI) / 180;
+const turn = (p: Point, deg: number): Point => {
+  const [c, s] = [Math.cos(rad(deg)), Math.sin(rad(deg))];
+  return { x: c * p.x - s * p.y, y: s * p.x + c * p.y };
+};
+/** The transform's linear part only: for distances, which have no position. */
+const linear = (m: Mat2D): Mat2D => [m[0], m[1], m[2], m[3], 0, 0];
+/** A page distance in the axes of the item's parent: the item's transform without the item's own turn. */
+const inParent = (item: Item, d: Point): Point =>
+  turn(apply(invert(linear(item.transform)), d), item.rotation);
+const centre = (item: Item): Point => apply(item.transform, { x: item.w / 2, y: item.h / 2 });
+const set = (id: Id, props: Record<string, number>): Op => ({ op: "set", id, props });
+
+export function itemOf(doc: Doc, layer: ResolvedLayer): Item | undefined {
+  const node = doc.nodes.get(layer.source);
+  if (!node) return undefined;
+  const p = { ...DEFAULTS[node.kind], ...node.props } as { x?: number; y?: number; rotation?: number };
+  return {
+    id: node.id,
+    kind: node.kind,
+    x: p.x ?? 0,
+    y: p.y ?? 0,
+    w: layer.size.w,
+    h: layer.size.h,
+    rotation: p.rotation ?? 0,
+    transform: layer.transform,
+    rect: layer.rect,
+  };
+}
+/** The ids that are not inside another of the ids: moving a frame and its child must not move the child twice. */
+export function outermost(doc: Doc, ids: readonly Id[]): Id[] {
+  const all = new Set(ids);
+  return ids.filter((id) => {
+    for (let n = doc.nodes.get(id); n?.parent; n = doc.nodes.get(n.parent))
+      if (all.has(n.parent)) return false;
+    return true;
+  });
+}
+
+export const quadOf = (item: Item): Quad => [
+  apply(item.transform, { x: 0, y: 0 }),
+  apply(item.transform, { x: item.w, y: 0 }),
+  apply(item.transform, { x: item.w, y: item.h }),
+  apply(item.transform, { x: 0, y: item.h }),
+];
+export const quadOfRect = (r: Rect): Quad => [
+  { x: r.x, y: r.y },
+  { x: r.x + r.w, y: r.y },
+  { x: r.x + r.w, y: r.y + r.h },
+  { x: r.x, y: r.y + r.h },
+];
+/** One item: its own turned box. Several: the box around them all. */
+export const selectionQuad = (items: readonly Item[]): Quad | undefined =>
+  items.length === 1
+    ? quadOf(items[0] as Item)
+    : items.length
+      ? quadOfRect(union(items.map((i) => i.rect)))
+      : undefined;
+
+const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+export function handles([nw, ne, se, sw]: Quad): { handle: Handle; x: number; y: number }[] {
+  return [
+    { handle: "nw", ...nw },
+    { handle: "n", ...mid(nw, ne) },
+    { handle: "ne", ...ne },
+    { handle: "e", ...mid(ne, se) },
+    { handle: "se", ...se },
+    { handle: "s", ...mid(se, sw) },
+    { handle: "sw", ...sw },
+    { handle: "w", ...mid(sw, nw) },
+  ];
+}
+const inQuad = ([a, b, c, d]: Quad, p: Point): boolean => {
+  const side = (u: Point, v: Point) => (v.x - u.x) * (p.y - u.y) - (v.y - u.y) * (p.x - u.x);
+  const s = [side(a, b), side(b, c), side(c, d), side(d, a)];
+  return s.every((v) => v >= 0) || s.every((v) => v <= 0);
+};
+/**
+ * The handle under a page point, if any. A handle is 8 px with a 24 px target whatever the zoom; just outside
+ * a corner, for 12 px more, the pointer turns the selection instead.
+ */
+export function pickHandle(
+  quad: Quad,
+  p: Point,
+  zoom: number,
+): { handle: Handle; rotate: boolean } | undefined {
+  const reach = (M.handleSize / 2 + M.handleHitSlop) / zoom;
+  const near = handles(quad)
+    .map((h) => ({ ...h, d: Math.hypot(h.x - p.x, h.y - p.y), corner: h.handle.length === 2 }))
+    .sort((a, b) => Number(b.corner) - Number(a.corner) || a.d - b.d); // corners first: on a small box they win
+  const on = near.find((h) => h.d <= reach);
+  if (on) return { handle: on.handle, rotate: false };
+  const beside = near.find((h) => h.corner && h.d <= reach + M.rotateZone / zoom);
+  return beside && !inQuad(quad, p) ? { handle: beside.handle, rotate: true } : undefined;
+}
+
+/** Moves the items by a distance on the page. */
+export const moveOps = (items: readonly Item[], dx: number, dy: number): Op[] =>
+  items.map((it) => {
+    const d = inParent(it, { x: dx, y: dy });
+    return set(it.id, { x: round(it.x + d.x), y: round(it.y + d.y) });
+  });
+
+const least = (kind: Kind, axis: "w" | "h") => (kind === "line" && axis === "h" ? 0 : 1);
+/**
+ * Drags a handle by a distance on the page. The side or corner opposite the handle stays where it is, also
+ * when the layer is turned. `keepRatio` holds the proportions.
+ */
+export function resizeOps(
+  items: readonly Item[],
+  handle: Handle,
+  dx: number,
+  dy: number,
+  keepRatio: boolean,
+): Op[] {
+  const [hx, hy] = DIR[handle];
+  const [ax, ay] = [(1 - hx) / 2, (1 - hy) / 2]; // where the fixed point is in the box, 0..1
+  /** The scale each axis takes, given what the pointer asks for. */
+  const scales = (w: number, h: number, lx: number, ly: number): [number, number] => {
+    let sx = w > 0 ? (w + hx * lx) / w : 1;
+    let sy = h > 0 ? (h + hy * ly) / h : 1;
+    if (keepRatio && w > 0 && h > 0) {
+      const s = hx && hy ? Math.max(sx, sy) : hx ? sx : sy;
+      sx = s;
+      sy = s;
+    }
+    return [sx, sy];
+  };
+  const only = items.length === 1 ? items[0] : undefined;
+  if (only) {
+    const it = only;
+    const local = apply(invert(linear(it.transform)), { x: dx, y: dy });
+    const [sx, sy] = scales(it.w, it.h, local.x, local.y);
+    const grown = keepRatio || hx !== 0;
+    const tall = keepRatio || hy !== 0;
+    const w = grown ? Math.max(least(it.kind, "w"), it.w > 0 ? it.w * sx : hx * local.x) : it.w;
+    const h = tall ? Math.max(least(it.kind, "h"), it.h > 0 ? it.h * sy : hy * local.y) : it.h;
+    // in the parent's axes: the fixed point before, and the centre that keeps it there after
+    const c0 = { x: it.x + it.w / 2, y: it.y + it.h / 2 };
+    const a0 = turn({ x: (ax - 0.5) * it.w, y: (ay - 0.5) * it.h }, it.rotation);
+    const a1 = turn({ x: (ax - 0.5) * w, y: (ay - 0.5) * h }, it.rotation);
+    const c1 = { x: c0.x + a0.x - a1.x, y: c0.y + a0.y - a1.y };
+    return [
+      set(it.id, {
+        x: round(c1.x - w / 2),
+        y: round(c1.y - h / 2),
+        ...(grown ? { w: round(w) } : {}),
+        ...(tall ? { h: round(h) } : {}),
+      }),
+    ];
+  }
+  // several: the box around them is what the handle is on, and each one keeps its place in it
+  const box = union(items.map((i) => i.rect));
+  const [sx, sy] = scales(box.w, box.h, dx, dy).map((s) => Math.max(s, 0.01)) as [number, number];
+  const fixed = { x: box.x + ax * box.w, y: box.y + ay * box.h };
+  // shortcut: a turned layer in a multi-selection is scaled along its own axes, so it keeps its shape but
+  // not exactly its place in the box; scale it as a group transform when groups can carry one.
+  return items.flatMap((it) => {
+    if (it.kind === "group") return [];
+    const c = centre(it);
+    const to = { x: fixed.x + (c.x - fixed.x) * sx, y: fixed.y + (c.y - fixed.y) * sy };
+    const d = inParent(it, { x: to.x - c.x, y: to.y - c.y });
+    const w = Math.max(least(it.kind, "w"), it.w * sx);
+    const h = Math.max(least(it.kind, "h"), it.h * sy);
+    return [
+      set(it.id, {
+        x: round(it.x + d.x + (it.w - w) / 2),
+        y: round(it.y + d.y + (it.h - h) / 2),
+        ...(sx !== 1 ? { w: round(w) } : {}),
+        ...(sy !== 1 ? { h: round(h) } : {}),
+      }),
+    ];
+  });
+}
+
+export const snapAngle = (degrees: number) => Math.round(degrees / 15) * 15 || 0;
+/** A turn as a file holds it: -180 < r <= 180. */
+const normal = (deg: number) => round(deg - 360 * Math.ceil((deg - 180) / 360));
+/** Turns the items clockwise about the centre of the selection. One item turns in place. */
+export function rotateOps(items: readonly Item[], degrees: number): Op[] {
+  const only = items.length === 1;
+  const box = union(items.map((i) => i.rect));
+  const about = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  return items.map((it) => {
+    if (only) return set(it.id, { rotation: normal(it.rotation + degrees) });
+    const c = centre(it);
+    const r = turn({ x: c.x - about.x, y: c.y - about.y }, degrees);
+    const d = inParent(it, { x: about.x + r.x - c.x, y: about.y + r.y - c.y });
+    return set(it.id, {
+      x: round(it.x + d.x),
+      y: round(it.y + d.y),
+      rotation: normal(it.rotation + degrees),
+    });
+  });
+}
+
+const FILL = { frame: "#FFFFFF", rect: "#D9D9D9", ellipse: "#D9D9D9" } as const;
+/**
+ * A new layer from a drag between two page points (in either direction), inside `parent`: a frame, with the
+ * transform of its layer, or the page. A click (no distance) makes one of a usual size at the point.
+ */
+export function createOp(
+  kind: CreateKind,
+  parent: { id: Id; transform?: Mat2D },
+  a: Point,
+  b: Point,
+  name: string,
+  more: Record<string, unknown> = {},
+): Op {
+  const into = parent.transform ? invert(parent.transform) : ([1, 0, 0, 1, 0, 0] as const);
+  const [p, q] = [apply(into, a), apply(into, b)];
+  const dragged = Math.hypot(q.x - p.x, q.y - p.y) >= 3;
+  const box = dragged
+    ? { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(q.x - p.x), h: Math.abs(q.y - p.y) }
+    : { x: p.x, y: p.y, w: 100, h: 100 };
+  let props: Record<string, unknown> = {
+    x: round(box.x),
+    y: round(box.y),
+    w: round(Math.max(1, box.w)),
+    h: round(Math.max(1, box.h)),
+  };
+  if (kind === "line") {
+    // a line lies along the top of its box and turns about the box's centre: from p to q
+    const length = dragged ? Math.hypot(q.x - p.x, q.y - p.y) : 100;
+    const end = dragged ? q : { x: p.x + 100, y: p.y };
+    const angle = (Math.atan2(end.y - p.y, end.x - p.x) * 180) / Math.PI;
+    props = {
+      x: round((p.x + end.x) / 2 - length / 2),
+      y: round((p.y + end.y) / 2),
+      w: round(length),
+      ...(Math.abs(angle) > 0.005 ? { rotation: normal(angle) } : {}),
+    };
+  } else if (kind === "text") {
+    // hug its words unless a width was dragged out
+    props = {
+      x: round(box.x),
+      y: round(box.y),
+      content: "Text",
+      ...(dragged ? { w: round(Math.max(1, box.w)) } : {}),
+    };
+  } else if (kind !== "image") {
+    props.fills = [{ kind: "solid", color: FILL[kind] }];
+  }
+  return { op: "create", ref: "$new", kind, name, at: { parent: parent.id }, props: { ...props, ...more } };
+}

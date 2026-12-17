@@ -35,12 +35,39 @@ test("rectangles meet or they do not", () => {
   expect(intersects(a, { x: -5, y: -5, w: 2, h: 2 })).toBe(false);
 });
 
+const layer = (id: string, x: number, y: number, w: number, h: number, more: Partial<ResolvedLayer> = {}) =>
+  ({
+    source: id as Id,
+    rect: { x, y, w, h },
+    transform: [1, 0, 0, 1, x, y],
+    size: { w, h },
+    clips: [],
+    ...more,
+  }) as ResolvedLayer;
+
 test("a click picks the topmost layer under it", () => {
-  const layer = (id: string, x: number, y: number, w: number, h: number) =>
-    ({ source: id as Id, rect: { x, y, w, h } }) as ResolvedLayer;
   const layers = [layer("frame", 0, 0, 100, 100), layer("a", 10, 10, 20, 20), layer("b", 20, 20, 20, 20)];
   expect(hit(layers, 25, 25)).toBe("b");
   expect(hit(layers, 12, 12)).toBe("a");
   expect(hit(layers, 90, 90)).toBe("frame");
   expect(hit(layers, 200, 200)).toBeUndefined();
+});
+
+test("a click tests the layer's own box, turned as it is, and what clips it", () => {
+  // a 100 x 20 bar turned 45 degrees about (50, 10): its bounds are far bigger than the bar
+  const c = Math.SQRT1_2;
+  const turned = layer("bar", 0, 0, 100, 20, {
+    transform: [c, c, -c, c, 50 - c * 50 + c * 10, 10 - c * 50 - c * 10],
+  });
+  expect(hit([turned], 50, 10)).toBe("bar"); // its centre
+  expect(hit([turned], 80, 40)).toBe("bar"); // along the bar
+  expect(hit([turned], 85, -15)).toBeUndefined(); // in its bounds, not on it
+  const clipped = layer("photo", 0, 0, 100, 100, {
+    clips: [{ transform: [1, 0, 0, 1, 0, 0], w: 50, h: 50, radius: 0 }],
+  });
+  expect(hit([clipped], 25, 25)).toBe("photo");
+  expect(hit([clipped], 75, 75)).toBeUndefined(); // the part the frame cuts away
+  const line = layer("line", 0, 50, 100, 0);
+  expect(hit([line], 50, 52)).toBe("line"); // a hairline can still be picked
+  expect(hit([line], 50, 60)).toBeUndefined();
 });
