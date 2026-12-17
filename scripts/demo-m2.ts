@@ -283,11 +283,11 @@ const first = await call("klein_apply", {
                     mainAlign: "center",
                     crossAlign: "center",
                   },
-                  (a) => text("Initials", a, "BA", 17, 600, t.user.onSolid),
+                  (a) => text("Initials", a, "AR", 17, 600, t.user.onSolid),
                 ),
                 ...node("frame", "Who", p, { w: "fill", h: "hug", layout: "column", gap: 2 }, (w) => [
-                  ...text("Name", w, "Basel Anaya", 17, 600, t.text.primary),
-                  ...text("Email", w, "basel@klein.studio", 13, 400, t.text.secondary),
+                  ...text("Name", w, "Alex Rivera", 17, 600, t.text.primary),
+                  ...text("Email", w, "alex@example.com", 13, 400, t.text.secondary),
                 ]),
                 ...node(
                   "frame",
