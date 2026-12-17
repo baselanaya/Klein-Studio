@@ -1,0 +1,216 @@
+import { randomBytes } from "node:crypto";
+import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { accept, dial, type Handler, type Link, Rejected } from "./rpc.ts";
+
+type Discovery = { port: number; pid: number; version: string; secret: string };
+const discoveryFile = (dir: string) => join(dir, "daemon.json");
+
+/** Where the discovery file and the journals live: a directory only this user can enter. */
+export function runtimeDir(): string {
+  const { KLEIN_RUNTIME_DIR, XDG_RUNTIME_DIR } = process.env;
+  return (
+    KLEIN_RUNTIME_DIR ??
+    (XDG_RUNTIME_DIR
+      ? join(XDG_RUNTIME_DIR, "klein-studio")
+      : join(tmpdir(), `klein-studio-${process.getuid?.() ?? "user"}`))
+  );
+}
+/** Makes the runtime directory if needed and refuses one that someone else made or can enter. */
+function ownDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(dir);
+  const uid = process.getuid?.();
+  if (!stat.isDirectory() || (uid !== undefined && (stat.uid !== uid || stat.mode & 0o077)))
+    throw new Error(`${dir} must be a private directory of yours (mode 0700); it holds the daemon's secret`);
+}
+
+export function readDiscovery(dir: string, file = discoveryFile(dir)): Discovery | undefined {
+  try {
+    const d = JSON.parse(readFileSync(file, "utf8")) as Discovery;
+    return typeof d.port === "number" && typeof d.secret === "string" ? d : undefined;
+  } catch {
+    return;
+  }
+}
+
+export interface Daemon {
+  readonly port: number;
+  readonly connections: number;
+  close(): Promise<void>;
+}
+
+/**
+ * Listens on a random loopback port and publishes it. Resolves null if another daemon already holds the
+ * discovery file: the file is created with `link`, which fails if the name exists, so only one can.
+ */
+export async function startDaemon(opts: {
+  runtimeDir: string;
+  version: string;
+  /** Exit after this long with no connection. */
+  idleMs: number;
+  handler: Handler;
+  /** Called once the daemon has stopped on its own: idle, or asked to by a front end of another version. */
+  onExit?: () => void;
+}): Promise<Daemon | null> {
+  ownDir(opts.runtimeDir);
+  const file = discoveryFile(opts.runtimeDir);
+  const secret = randomBytes(32).toString("hex");
+  const sockets = new Set<Socket>();
+  let connections = 0;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let closing: Promise<void> | undefined;
+
+  const close = () => {
+    closing ??= new Promise<void>((done) => {
+      clearTimeout(idle);
+      if (readDiscovery(opts.runtimeDir)?.secret === secret) rmSync(file, { force: true });
+      for (const s of sockets) s.destroy();
+      server.close(() => done());
+    });
+    return closing;
+  };
+  const exit = () => void close().then(() => opts.onExit?.());
+  const arm = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => (connections === 0 ? exit() : arm()), opts.idleMs);
+    idle.unref();
+  };
+
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+    accept(socket, {
+      secret,
+      version: opts.version,
+      handler: opts.handler,
+      shutdown() {
+        if (connections > 1) return false;
+        setImmediate(exit);
+        return true;
+      },
+      onOpen: () => connections++,
+      onClose() {
+        connections--;
+        arm();
+      },
+    });
+  });
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
+  const port = (server.address() as { port: number }).port;
+
+  // written whole under a private name, then linked: readers never see half a file
+  const own = join(opts.runtimeDir, `daemon.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  const info: Discovery = { port, pid: process.pid, version: opts.version, secret };
+  writeFileSync(own, JSON.stringify(info), { flag: "wx", mode: 0o600 });
+  try {
+    linkSync(own, file);
+  } catch (e) {
+    await new Promise((done) => server.close(done));
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return null;
+    throw e;
+  } finally {
+    rmSync(own, { force: true });
+  }
+  arm();
+  return {
+    port,
+    get connections() {
+      return connections;
+    },
+    close,
+  };
+}
+
+/** Moves a discovery file nobody answers for out of the way, unless it was replaced since `seen` was read. */
+function takeAway(dir: string, seen: Discovery): void {
+  const aside = join(dir, `daemon.${randomBytes(4).toString("hex")}.stale`);
+  try {
+    renameSync(discoveryFile(dir), aside);
+  } catch {
+    return; // already gone
+  }
+  if (readDiscovery(dir, aside)?.secret !== seen.secret)
+    try {
+      linkSync(aside, discoveryFile(dir)); // a new daemon's file: put it back
+    } catch {
+      // shortcut: a third daemon published in between and the one we moved is now unlisted; it serves its
+      // clients and exits when idle. Take a lock around start-up if two daemons are ever seen in practice.
+    }
+  rmSync(aside, { force: true });
+}
+
+export interface DaemonClient {
+  call(method: string, params: unknown): Promise<unknown>;
+  /** Replaces the workspace roots of this connection. */
+  setRoots(roots: readonly string[]): Promise<void>;
+  close(): void;
+}
+
+/**
+ * Finds the daemon, or starts one with `spawn` and waits for it. Reconnects if the daemon goes away (the new
+ * connection is a new actor). Throws if a daemon of another version is busy, or refuses this client.
+ */
+export async function connectDaemon(opts: {
+  runtimeDir: string;
+  version: string;
+  name: string;
+  roots: readonly string[];
+  /** Starts a detached daemon process. Called when there is no discovery file. */
+  spawn: () => void;
+}): Promise<DaemonClient> {
+  let roots = opts.roots;
+  const find = async (): Promise<Link> => {
+    const deadline = Date.now() + 10_000;
+    for (let spawned = false; ; await new Promise((r) => setTimeout(r, 50))) {
+      const info = readDiscovery(opts.runtimeDir);
+      if (info) {
+        let link: Link | undefined;
+        try {
+          link = await dial(info.port, {
+            secret: info.secret,
+            version: opts.version,
+            name: opts.name,
+            roots,
+          });
+        } catch (e) {
+          if (e instanceof Rejected) throw e;
+          takeAway(opts.runtimeDir, info); // a dead daemon, or another program on its old port
+          spawned = false;
+        }
+        if (link?.version === opts.version) return link;
+        if (link) {
+          const answer = (await link.call("shutdown", null).catch(() => null)) as { exiting: boolean } | null;
+          link.close();
+          if (answer && !answer.exiting)
+            throw new Error(
+              `a Klein daemon of version ${link.version} (pid ${info.pid}) is serving other clients, and this is version ${opts.version}. Close the other agent sessions, or stop that process, then try again.`,
+            );
+        }
+      } else if (!spawned) {
+        ownDir(opts.runtimeDir);
+        opts.spawn();
+        spawned = true;
+      }
+      if (Date.now() > deadline) throw new Error("the Klein daemon did not start within 10 seconds");
+    }
+  };
+  let link = await find();
+  const call = async (method: string, params: unknown) => {
+    if (link.closed) link = await find();
+    return link.call(method, params);
+  };
+  return {
+    call,
+    async setRoots(next) {
+      await call("set_roots", next);
+      roots = next;
+    },
+    close: () => link.close(),
+  };
+}

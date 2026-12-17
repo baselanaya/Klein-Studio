@@ -12,14 +12,17 @@ import {
   serialize,
   type Transaction,
 } from "@klein/core";
-import { check, renderStill } from "@klein/host";
+import { check, renderStill, runtimeDir, startDaemon } from "@klein/host";
+import pkg from "../package.json" with { type: "json" };
 
 const USAGE = `usage:
   klein validate <file>
   klein apply <file> <tx.json> [--dry-run]
   klein new <file> [--name <name>]
   klein render <file> --node <id> -o <out.png|out.svg> [--scale <n>]
-  klein check <file> [--node <id>]`;
+  klein check <file> [--node <id>]
+  klein mcp                                the MCP server for agents, on stdio; run it in the project folder
+  klein daemon                             the background process that owns open documents (started by klein mcp)`;
 
 // Exit codes: 0 done, 1 the document or the transaction has problems, 2 usage or I/O error.
 class Failure extends Error {
@@ -55,6 +58,22 @@ function nodeIn(doc: Doc, id: string): Id {
   return id as Id;
 }
 
+/** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
+async function daemon(): Promise<void> {
+  const started = await startDaemon({
+    runtimeDir: runtimeDir(),
+    version: pkg.version,
+    idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
+    handler: async (_conn, method) => {
+      throw new Error(`unknown method ${method}`);
+    },
+    onExit: () => process.exit(0),
+  });
+  if (!started) return;
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.on(signal, () => void started.close().then(() => process.exit(0)));
+}
+
 async function main(argv: string[]): Promise<void> {
   const { positionals, values } = parseArgs({
     args: argv,
@@ -68,8 +87,10 @@ async function main(argv: string[]): Promise<void> {
     },
   });
   const [command, file, txFile, ...rest] = positionals;
-  const expected = { validate: 2, apply: 3, new: 2, render: 2, check: 2 }[command ?? ""];
-  if (!file || positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
+  const expected = { validate: 2, apply: 3, new: 2, render: 2, check: 2, mcp: 1, daemon: 1 }[command ?? ""];
+  if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
+  if (command === "daemon") return daemon();
+  if (!file) throw new Failure(2, USAGE);
 
   if (command === "validate") {
     load(file);

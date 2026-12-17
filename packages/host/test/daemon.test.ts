@@ -1,0 +1,255 @@
+import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, connect as netConnect, type Socket } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { connectDaemon, type Daemon, readDiscovery, startDaemon } from "../src/daemon.ts";
+import type { Handler } from "../src/rpc.ts";
+
+let dir: string;
+let root: string;
+const daemons: Daemon[] = [];
+const closers: (() => void)[] = [];
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "klein-run-"));
+  chmodSync(dir, 0o700);
+  root = realpathSync(mkdtempSync(join(tmpdir(), "klein-root-")));
+});
+afterEach(async () => {
+  for (const close of closers.splice(0)) close();
+  for (const d of daemons.splice(0)) await d.close();
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
+});
+
+const echo: Handler = async (conn, method, params) => ({ conn, method, params });
+const start = async (opts: Partial<Parameters<typeof startDaemon>[0]> = {}) => {
+  const d = await startDaemon({ runtimeDir: dir, version: "1", idleMs: 60_000, handler: echo, ...opts });
+  if (d) daemons.push(d);
+  return d;
+};
+const client = async (opts: Partial<Parameters<typeof connectDaemon>[0]> = {}) => {
+  const c = await connectDaemon({
+    runtimeDir: dir,
+    version: "1",
+    name: "test",
+    roots: [root],
+    spawn: () => {
+      throw new Error("no daemon to connect to");
+    },
+    ...opts,
+  });
+  closers.push(c.close);
+  return c;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const file = () => join(dir, "daemon.json");
+/** A raw connection: sends lines, collects lines. */
+const raw = (port: number) => {
+  const socket = netConnect(port, "127.0.0.1");
+  const got: string[] = [];
+  let closed = false;
+  socket.setEncoding("utf8");
+  socket.on("data", (d: string) => got.push(...d.split("\n").filter(Boolean)));
+  socket.on("close", () => {
+    closed = true;
+  });
+  socket.on("error", () => {});
+  closers.push(() => socket.destroy());
+  return {
+    send: (o: unknown) => socket.write(`${JSON.stringify(o)}\n`),
+    got,
+    isClosed: () => closed,
+    socket,
+  };
+};
+
+test("the discovery file is private, and a second daemon does not take it", async () => {
+  const d = await start();
+  expect(d).not.toBeNull();
+  expect(statSync(file()).mode & 0o777).toBe(0o600);
+  const info = readDiscovery(dir);
+  expect(info).toMatchObject({ port: d?.port, pid: process.pid, version: "1" });
+  expect(info?.secret).toMatch(/^[0-9a-f]{64}$/);
+  const before = readFileSync(file(), "utf8");
+  expect(await start()).toBeNull();
+  expect(readFileSync(file(), "utf8")).toBe(before);
+  await d?.close();
+  expect(existsSync(file())).toBe(false);
+});
+
+test("a runtime directory that others can enter is refused", async () => {
+  chmodSync(dir, 0o755);
+  await expect(start()).rejects.toThrow(/private/);
+});
+
+test("a call round-trips and carries the connection's name and roots", async () => {
+  await start();
+  const c = await client();
+  expect(await c.call("hello", { a: 1 })).toEqual({
+    conn: { id: expect.stringMatching(/^[0-9a-f]{8}$/), name: "test", roots: [root] },
+    method: "hello",
+    params: { a: 1 },
+  });
+  await c.setRoots([]);
+  expect(await c.call("hello", null)).toMatchObject({ conn: { roots: [] } });
+});
+
+test("errors come back with their code", async () => {
+  await start({
+    handler: async () => {
+      throw Object.assign(new Error("no"), { code: "nope" });
+    },
+  });
+  const c = await client();
+  await expect(c.call("x", null)).rejects.toMatchObject({ message: "no", code: "nope" });
+});
+
+test("a client that does not know the secret runs nothing", async () => {
+  let ran = 0;
+  const d = await start({
+    handler: async () => {
+      ran++;
+    },
+  });
+  const secret = readDiscovery(dir)?.secret as string;
+  const c = raw(d?.port as number);
+  const nonce = "ab".repeat(16);
+  c.send({ v: "1", nonce });
+  await sleep(50);
+  const hello = JSON.parse(c.got[0] as string);
+  // the daemon proves itself with a MAC only the secret can make; the secret itself is never on the wire
+  expect(hello.mac).toBe(createHmac("sha256", secret).update(`daemon ${nonce} ${hello.nonce}`).digest("hex"));
+  expect(JSON.stringify(c.got)).not.toContain(secret);
+  // replaying the daemon's own MAC, or a MAC under another secret, is not a proof
+  c.send({ mac: hello.mac, name: "evil", roots: [root] });
+  c.send({ id: 1, method: "hello", params: null });
+  await sleep(50);
+  expect(c.isClosed()).toBe(true);
+  expect(c.got).toHaveLength(1);
+  expect(ran).toBe(0);
+
+  const skip = raw(d?.port as number);
+  skip.send({ id: 1, method: "hello", params: null }); // no handshake at all
+  await sleep(50);
+  expect([skip.isClosed(), ran]).toEqual([true, 0]);
+});
+
+test("a line over 512 kB closes the connection", async () => {
+  const d = await start();
+  const c = raw(d?.port as number);
+  c.socket.write("x".repeat(600_000));
+  await sleep(100);
+  expect(c.isClosed()).toBe(true);
+});
+
+test("a root of the home directory fails the handshake", async () => {
+  await start();
+  await expect(client({ roots: [homedir()] })).rejects.toMatchObject({ code: "bad-root" });
+  const c = await client();
+  await expect(c.setRoots(["/"])).rejects.toMatchObject({ code: "bad-root" });
+});
+
+test("something else on the port learns nothing from the client, and the stale file is replaced", async () => {
+  // a program that is not a daemon now holds the port a stale discovery file names
+  const seen: string[] = [];
+  const sockets: Socket[] = [];
+  const imposter = createServer((s) => {
+    sockets.push(s);
+    s.setEncoding("utf8");
+    s.on("data", (d: string) => {
+      seen.push(d);
+      s.write(`${JSON.stringify({ v: "1", nonce: "cd".repeat(16), mac: "00".repeat(32) })}\n`);
+    });
+    s.on("error", () => {});
+  });
+  await new Promise<void>((r) => imposter.listen(0, "127.0.0.1", r));
+  const port = (imposter.address() as { port: number }).port;
+  const secret = "ef".repeat(32);
+  writeFileSync(file(), JSON.stringify({ port, pid: process.pid, version: "1", secret }), { mode: 0o600 });
+  let spawned = 0;
+  const c = await client({
+    spawn: () => {
+      spawned++;
+      void start();
+    },
+  });
+  expect(spawned).toBe(1);
+  expect(await c.call("hello", 1)).toMatchObject({ params: 1 });
+  expect(seen.length).toBeGreaterThan(0);
+  for (const s of seen) {
+    expect(s).not.toContain(secret);
+    expect(JSON.parse(s)).not.toHaveProperty("mac"); // the client never got as far as proving itself
+  }
+  for (const s of sockets) s.destroy();
+  await new Promise((r) => imposter.close(r));
+});
+
+test("a discovery file left by a dead daemon is replaced", async () => {
+  writeFileSync(file(), JSON.stringify({ port: 9, pid: 2 ** 22 + 1, version: "1", secret: "aa".repeat(32) }));
+  const c = await client({ spawn: () => void start() });
+  expect(await c.call("hello", 1)).toMatchObject({ params: 1 });
+  expect(readDiscovery(dir)?.pid).toBe(process.pid);
+});
+
+test("a daemon of another version is asked to exit if idle, and refused if busy", async () => {
+  let exited = 0;
+  await start({ version: "0", onExit: () => exited++ });
+  const c = await client({ spawn: () => void start() });
+  expect(exited).toBe(1);
+  expect(readDiscovery(dir)?.version).toBe("1");
+  expect(await c.call("hello", 1)).toMatchObject({ params: 1 });
+  // now the other way round: this daemon has a client, so a front end of another version cannot take over
+  await expect(client({ version: "2" })).rejects.toThrow(/version 1 .*pid \d+/);
+  expect(await c.call("hello", 2)).toMatchObject({ params: 2 });
+});
+
+test("the daemon exits when idle, and not while a client is connected", async () => {
+  let exited = 0;
+  await start({ idleMs: 100, onExit: () => exited++ });
+  const c = await client();
+  await sleep(300);
+  expect(exited).toBe(0);
+  c.close();
+  await sleep(300);
+  expect(exited).toBe(1);
+  expect(existsSync(file())).toBe(false);
+});
+
+test("a client reconnects when its daemon has gone", async () => {
+  const first = await start();
+  const c = await client({ spawn: () => void start() });
+  await c.call("hello", 1);
+  await first?.close();
+  await sleep(20);
+  expect(await c.call("hello", 2)).toMatchObject({ params: 2 });
+});
+
+test("klein daemon started twice at once leaves one process", async () => {
+  const cli = resolve("packages/mcp/src/cli.ts");
+  const env = { ...process.env, KLEIN_RUNTIME_DIR: dir, KLEIN_IDLE_MS: "60000" };
+  const procs = [0, 1].map(() => spawn(process.execPath, [cli, "daemon"], { env, stdio: "ignore" }));
+  closers.push(() => {
+    for (const p of procs) p.kill();
+  });
+  const exits = procs.map((p) => new Promise<number | null>((r) => p.on("exit", (code) => r(code))));
+  const first = await Promise.race(exits);
+  expect(first).toBe(0); // the one that lost the discovery file
+  await sleep(300);
+  const alive = procs.filter((p) => p.exitCode === null && p.signalCode === null);
+  expect(alive).toHaveLength(1);
+  expect(readDiscovery(dir)?.pid).toBe(alive[0]?.pid);
+  alive[0]?.kill();
+  await Promise.all(exits);
+  expect(existsSync(file())).toBe(false); // removed on SIGTERM
+});

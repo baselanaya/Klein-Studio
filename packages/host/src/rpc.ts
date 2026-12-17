@@ -1,0 +1,198 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { connect, type Socket } from "node:net";
+import { checkRoot } from "./sandbox.ts";
+
+/**
+ * The loopback RPC between a front end (`klein mcp`) and the daemon: one JSON object per line over TCP.
+ *
+ *   client → { v, nonce }
+ *   daemon → { v, nonce, mac }            mac = HMAC(secret, "daemon <client nonce> <daemon nonce>")
+ *   client → { mac, name, roots }         mac = HMAC(secret, "client <daemon nonce> <client nonce>")
+ *   daemon → { ok, id } | { error }
+ *   then    { id, method, params } → { id, result } | { id, error: { code, message } }
+ *
+ * Each side proves it knows the secret from the discovery file without sending it, and the client checks the
+ * daemon first, so a stale file that points at some other program's port leaks nothing.
+ */
+export type Conn = { id: string; name: string; roots: string[] };
+export type Handler = (conn: Conn, method: string, params: unknown) => Promise<unknown>;
+
+const HANDSHAKE_MS = 5000;
+const MAX_REQUEST = 512_000; // a call is at most 256 kB (mcp.md §6); the rest is slack for JSON escaping
+const MAX_RESPONSE = 64 * 2 ** 20;
+
+const mac = (secret: string, who: "daemon" | "client", first: string, second: string) =>
+  createHmac("sha256", secret).update(`${who} ${first} ${second}`).digest("hex");
+const same = (a: string, b: unknown) =>
+  typeof b === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const isNonce = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+
+/** Calls `onLine` with each parsed line; destroys the socket on a line that is too long or not a JSON object. */
+function lines(socket: Socket, max: number, onLine: (message: Record<string, unknown>) => void) {
+  let buffer = "";
+  socket.setEncoding("utf8");
+  socket.on("data", (chunk: string) => {
+    buffer += chunk;
+    for (let end = buffer.indexOf("\n"); end >= 0 && !socket.destroyed; end = buffer.indexOf("\n")) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      let message: unknown;
+      try {
+        message = line.length > max ? null : JSON.parse(line);
+      } catch {
+        message = null;
+      }
+      if (typeof message !== "object" || message === null) socket.destroy();
+      else onLine(message as Record<string, unknown>);
+    }
+    if (buffer.length > max) socket.destroy();
+  });
+}
+const send = (socket: Socket, message: unknown) => socket.write(`${JSON.stringify(message)}\n`);
+
+/** The daemon's side of one connection. */
+export function accept(
+  socket: Socket,
+  opts: {
+    secret: string;
+    version: string;
+    handler: Handler;
+    /** Asked by a front end of another version: exit if nobody else is connected. Returns whether it will. */
+    shutdown(): boolean;
+    onOpen(): void;
+    onClose(): void;
+  },
+): void {
+  const nonce = randomBytes(16).toString("hex");
+  let clientNonce: string | undefined;
+  let sameVersion = false;
+  let conn: Conn | undefined;
+  const timer = setTimeout(() => socket.destroy(), HANDSHAKE_MS);
+  socket.on("error", () => {});
+  socket.on("close", () => {
+    clearTimeout(timer);
+    if (conn) opts.onClose();
+  });
+  const fail = (id: unknown, e: unknown) =>
+    send(socket, {
+      id,
+      error: { code: (e as { code?: unknown }).code ?? "internal", message: (e as Error).message },
+    });
+
+  lines(socket, MAX_REQUEST, (m) => {
+    if (clientNonce === undefined) {
+      if (!isNonce(m.nonce)) return socket.destroy();
+      clientNonce = m.nonce;
+      sameVersion = m.v === opts.version;
+      send(socket, { v: opts.version, nonce, mac: mac(opts.secret, "daemon", clientNonce, nonce) });
+    } else if (!conn) {
+      if (!same(mac(opts.secret, "client", nonce, clientNonce), m.mac)) return socket.destroy();
+      clearTimeout(timer);
+      try {
+        const roots = (Array.isArray(m.roots) ? m.roots : []).map((r) => checkRoot(String(r)));
+        conn = { id: randomBytes(4).toString("hex"), name: String(m.name ?? "client").slice(0, 64), roots };
+      } catch (e) {
+        send(socket, { error: { code: (e as { code?: unknown }).code, message: (e as Error).message } });
+        return socket.end();
+      }
+      opts.onOpen();
+      send(socket, { ok: true, id: conn.id });
+    } else if (m.method === "shutdown") {
+      send(socket, { id: m.id, result: { exiting: opts.shutdown() } });
+    } else if (!sameVersion) {
+      fail(m.id, new Error(`this daemon is version ${opts.version}`));
+    } else if (m.method === "set_roots") {
+      try {
+        conn.roots = (m.params as unknown[]).map((r) => checkRoot(String(r)));
+        send(socket, { id: m.id, result: null });
+      } catch (e) {
+        fail(m.id, e);
+      }
+    } else {
+      opts.handler(conn, String(m.method), m.params).then(
+        (result) => send(socket, { id: m.id, result: result ?? null }),
+        (e) => fail(m.id, e),
+      );
+    }
+  });
+}
+
+export interface Link {
+  /** The daemon's version. If it is not ours, only `shutdown` is answered. */
+  readonly version: string;
+  readonly closed: boolean;
+  call(method: string, params: unknown): Promise<unknown>;
+  close(): void;
+}
+/** The daemon answered and proved itself, then turned this client down (a root it will not serve, say). */
+export class Rejected extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** The front end's side: connects, checks the daemon, proves itself. Rejects if any of that fails. */
+export function dial(
+  port: number,
+  opts: { secret: string; version: string; name: string; roots: readonly string[] },
+): Promise<Link> {
+  return new Promise((resolve, reject) => {
+    const nonce = randomBytes(16).toString("hex");
+    const socket = connect(port, "127.0.0.1");
+    const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
+    let stage: "hello" | "proof" | "open" = "hello";
+    let version = "";
+    let closed = false;
+    let next = 0;
+    const timer = setTimeout(() => socket.destroy(new Error("the daemon did not answer")), HANDSHAKE_MS);
+    const giveUp = (e: Error) => {
+      reject(e);
+      socket.destroy();
+    };
+    socket.on("connect", () => send(socket, { v: opts.version, nonce }));
+    socket.on("error", (e) => reject(e));
+    socket.on("close", () => {
+      clearTimeout(timer);
+      closed = true;
+      reject(new Error("the connection closed during the handshake"));
+      for (const p of pending.values()) p.reject(new Error("the Klein daemon closed the connection"));
+      pending.clear();
+    });
+    lines(socket, MAX_RESPONSE, (m) => {
+      if (stage === "hello") {
+        // check the daemon before saying anything derived from the secret
+        if (!isNonce(m.nonce) || !same(mac(opts.secret, "daemon", nonce, m.nonce), m.mac))
+          return giveUp(new Error("whatever answered on the daemon's port is not the daemon"));
+        version = String(m.v);
+        stage = "proof";
+        send(socket, { mac: mac(opts.secret, "client", m.nonce, nonce), name: opts.name, roots: opts.roots });
+      } else if (stage === "proof") {
+        clearTimeout(timer);
+        const error = m.error as { code?: string; message?: string } | undefined;
+        if (!m.ok) return giveUp(new Rejected(error?.code ?? "internal", error?.message ?? "refused"));
+        stage = "open";
+        resolve({
+          version,
+          get closed() {
+            return closed;
+          },
+          call: (method, params) =>
+            new Promise((res, rej) => {
+              if (closed) return rej(new Error("the Klein daemon closed the connection"));
+              pending.set(++next, { resolve: res, reject: rej });
+              send(socket, { id: next, method, params });
+            }),
+          close: () => socket.destroy(),
+        });
+      } else {
+        const waiting = pending.get(m.id as number);
+        pending.delete(m.id as number);
+        const error = m.error as { code: string; message: string } | undefined;
+        if (error) waiting?.reject(new Rejected(error.code, error.message));
+        else waiting?.resolve(m.result);
+      }
+    });
+  });
+}

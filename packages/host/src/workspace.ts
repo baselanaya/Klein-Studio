@@ -1,0 +1,185 @@
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import {
+  applyResolved,
+  type Doc,
+  emptyDoc,
+  openSession,
+  parse,
+  type ResolvedOp,
+  type Session,
+  serialize,
+} from "@klein/core";
+import { Refused } from "./sandbox.ts";
+
+export interface OpenDoc {
+  /** The real path of the file. */
+  readonly path: string;
+  readonly session: Session;
+  readonly assetsDir: string;
+}
+/** The documents the daemon has open: one Session per real path, and the only writer of each file. */
+export interface Workspace {
+  /** The live document at a real path: opens it, or reloads it if the file changed underneath. Throws Refused. */
+  use(real: string): OpenDoc;
+  /** Makes a new document file; refuses an existing one. */
+  create(real: string, name: string): OpenDoc;
+  /** The conflict file the last commit on this path had to write, once. */
+  takeConflict(real: string): string | undefined;
+  readonly open: number;
+}
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+export const journalPath = (journalDir: string, real: string) => join(journalDir, `${sha(real)}.jsonl`);
+
+function load(real: string, text: string): Doc {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    throw new Refused("bad-file", `${real} is not JSON (${(e as Error).message})`);
+  }
+  const r = parse(json);
+  if (r.ok) return r.doc;
+  const first = r.problems.slice(0, 5).map((p) => `${p.path}: ${p.message}`);
+  throw new Refused("bad-file", `${real} is not a valid Klein document: ${first.join("; ")}`);
+}
+const read = (real: string): { text: string; hash: string } | undefined => {
+  let text: string;
+  try {
+    text = readFileSync(real, "utf8");
+  } catch {
+    return;
+  }
+  return { text, hash: sha(text) };
+};
+// beside the file, then rename, so a crash never leaves half a document
+// shortcut: no fsync, so a power cut can lose the last save; add it if that is ever reported.
+const write = (real: string, text: string) => {
+  rmSync(`${real}.tmp`, { force: true });
+  writeFileSync(`${real}.tmp`, text, { flag: "wx" }); // exclusive: never through a link left under that name
+  renameSync(`${real}.tmp`, real);
+};
+
+export function openWorkspace(opts: { journalDir: string }): Workspace {
+  mkdirSync(opts.journalDir, { recursive: true, mode: 0o700 });
+  // shortcut: a document stays in memory until the daemon exits; close idle ones if a daemon ever holds many.
+  const entries = new Map<string, { doc: OpenDoc; hash: string }>();
+  const conflicts = new Map<string, string>();
+  /** The last revision each path has had, so a reload never reuses a number an agent may still hold. */
+  const revs = new Map<string, number>();
+
+  const drop = (real: string) => {
+    const entry = entries.get(real);
+    if (entry) revs.set(real, entry.doc.session.rev);
+    entries.delete(real);
+  };
+
+  /** Our document, written beside the file under a name that is not taken. */
+  const writeConflict = (real: string, text: string): string => {
+    const stem = real.replace(/\.klein$/, "");
+    for (let n = 1; ; n++) {
+      const path = `${stem}.conflict${n > 1 ? `-${n}` : ""}.klein`;
+      try {
+        writeFileSync(path, text, { flag: "wx" });
+        return path;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      }
+    }
+  };
+
+  const attach = (real: string, doc: Doc, hash: string): OpenDoc => {
+    const known = revs.get(real);
+    const session = openSession(doc, { rev: known === undefined ? 0 : known + 1 });
+    const entry = { doc: { path: real, session, assetsDir: `${real}.assets` }, hash };
+    entries.set(real, entry);
+    session.subscribe((e) => {
+      if (entries.get(real) !== entry) return; // replaced by a reload: no longer the owner of the file
+      const journal = journalPath(opts.journalDir, real);
+      appendFileSync(journal, `${JSON.stringify({ base: entry.hash, ops: e.ops })}\n`, { mode: 0o600 });
+      const ours = serialize(session.doc);
+      const now = read(real);
+      if (now?.hash === entry.hash) {
+        write(real, ours);
+        entry.hash = sha(ours);
+      } else {
+        // something else changed the file since we read it: it wins, and ours is kept beside it
+        conflicts.set(real, writeConflict(real, ours));
+        drop(real);
+        try {
+          if (now) attach(real, load(real, now.text), now.hash);
+        } catch (err) {
+          if (!(err instanceof Refused)) throw err; // a broken file is reported by the next `use`
+        }
+      }
+      rmSync(journal, { force: true });
+    });
+    return entry.doc;
+  };
+
+  /** Commits a crashed daemon journalled but did not save, if the file is still the one they were made on. */
+  const recover = (real: string, doc: Doc, hash: string): { doc: Doc; hash: string } => {
+    const journal = journalPath(opts.journalDir, real);
+    if (!existsSync(journal)) return { doc, hash };
+    try {
+      const lines = readFileSync(journal, "utf8").split("\n").filter(Boolean);
+      const entries = lines.map((line) => JSON.parse(line) as { base: string; ops: ResolvedOp[] });
+      if (entries[0]?.base !== hash) return { doc, hash };
+      const text = serialize(entries.reduce((d, entry) => applyResolved(d, entry.ops), doc));
+      const recovered = load(real, text); // a journal is not trusted more than a file
+      write(real, text);
+      return { doc: recovered, hash: sha(text) };
+    } catch {
+      return { doc, hash }; // an unreadable journal loses at most what was never acknowledged
+    } finally {
+      rmSync(journal, { force: true });
+    }
+  };
+
+  return {
+    use(real) {
+      const now = read(real);
+      const entry = entries.get(real);
+      if (!now) {
+        drop(real);
+        throw new Refused("not-found", `${real} does not exist`);
+      }
+      if (entry?.hash === now.hash) return entry.doc;
+      // shortcut: reads and hashes the file on every call; compare mtime and size first if files get large.
+      drop(real);
+      const fresh = { doc: load(real, now.text), hash: now.hash };
+      const { doc, hash } = entry ? fresh : recover(real, fresh.doc, fresh.hash);
+      return attach(real, doc, hash);
+    },
+    create(real, name) {
+      const text = serialize(emptyDoc(name));
+      mkdirSync(dirname(real), { recursive: true });
+      try {
+        writeFileSync(real, text, { flag: "wx" });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        throw new Refused("exists", `${real} already exists`);
+      }
+      drop(real);
+      return attach(real, load(real, text), sha(text));
+    },
+    takeConflict(real) {
+      const path = conflicts.get(real);
+      conflicts.delete(real);
+      return path;
+    },
+    get open() {
+      return entries.size;
+    },
+  };
+}
