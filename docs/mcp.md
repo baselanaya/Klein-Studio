@@ -440,3 +440,29 @@ and `run`), registered by `packages/mcp/src/server.ts`. Where they differ from t
 Token counts are `ceil(UTF-8 bytes / 3)`, a deliberate over-count, since Claude's tokenizer is not available
 offline. Measured: definitions 3,828; the default outline page of a 5,002-node document 1,815; its largest page of
 200 nodes 8,167.
+
+## 12. As built in M3
+
+Two tools join the twelve: `klein_open_in_editor` and `klein_get_editor_state` (definitions now 14, still under
+the 5,000-token budget; the contract test holds it).
+
+| Tool | As built | Why |
+|---|---|---|
+| `klein_open_in_editor` | input `{doc}`, answer `{opened, attached}`. `attached: true, opened: false` when a tab already shows the document: no second tab is started. No `node`, `scene` or `t` | there is nothing to focus or play before M4 and M6 |
+| | the answer has no URL. The daemon gives the browser a URL with a one-time code (64 hex characters, one use, 60 seconds); the code is never in a tool answer, a log, or the page's address after sign-in | a code in the agent's context could be replayed by anything that reads the transcript |
+| | the browser is started with `KLEIN_BROWSER <url>` if that is set, else the platform's opener (`xdg-open`, `open`, `start`). `opened` is whether that program started, not whether a tab appeared | the daemon cannot see a browser; `klein_get_editor_state` says whether a tab attached |
+| `klein_get_editor_state` | `{attached}` and, with a tab, `{visible, page, selection: [{id, name, kind}], viewport: [x, y, w, h]}`. No `open`, `scene`, `t` or `playing` | one document per call; scenes are M6 |
+| | selection ids that are no longer in the document are dropped; names are the person's data and the description says so | |
+
+The tab is a replica. Over one WebSocket it receives a snapshot (`rev`, the document text, the history, the
+file's name) and then each committed transaction's resolved ops in order (`rev`, `actor`, `label`, `at`, `ids`,
+`ops`); a gap in `rev` makes it ask for a snapshot again. It may send two messages only: what it shows
+(`state`) and `resync`. It cannot change a document in M3. A property test holds the replica equal to the
+daemon's document after any sequence of transactions, in `packages/core` and again over a real WebSocket in
+`packages/host`.
+
+`klein open <file>` is the same call from a terminal. The CLI's `klein apply` goes through a running daemon
+too, so a person's edit from the terminal and an agent's edits share one history and both reach an open tab.
+
+The call log is one file per connection, `<runtime dir>/calls/<connection id>.jsonl`, one line per call:
+`{at, actor, tool, ms, bytes, outcome}`. Arguments and answers are not logged. It replaces M2's `daemon.log`.

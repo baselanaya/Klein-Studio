@@ -10,8 +10,18 @@ The screen above was made by [`scripts/demo-m2.ts`](scripts/demo-m2.ts): a scrip
 creates the file, applies the design in four batches, is told by the tools that a footnote overflows its frame,
 fixes it, and renders the still.
 
-Status: milestones M0 to M2 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
-daemon and MCP server). The editor comes next. Nothing is published to npm yet.
+![The editor while an agent adds three pricing plans: rose edges on the new layers, one chip per change](docs/demo/m3-2-live.png)
+
+And you can watch. `klein open design.klein` (or the agent's `klein_open_in_editor`) shows the document in a
+browser tab that follows the daemon live: each transaction an agent commits is on the canvas within a frame or
+two, edged in that agent's tint, with one chip in the lane at the bottom. Pointing at a chip shows what it
+touched. The screenshot is from [`scripts/demo-m3.ts`](scripts/demo-m3.ts), a scripted agent designing a landing
+page with the editor open ([recording](docs/demo/m3-live.gif), [after](docs/demo/m3-4-after.png),
+[dark](docs/demo/m3-5-dark.png)). In M3 the editor looks and does not edit: selecting, panning and zooming, no
+drawing yet.
+
+Status: milestones M0 to M3 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
+daemon and MCP server, the live viewer). Editing in the browser comes next. Nothing is published to npm yet.
 
 ## Try it
 
@@ -80,8 +90,9 @@ and show me a still."*
 | `klein_check`, `klein_render_image` | measure and look |
 | `klein_get_history`, `klein_revert` | undo your own steps without touching anyone else's later work, or return to a revision |
 | `klein_import_asset` | register an image |
+| `klein_open_in_editor`, `klein_get_editor_state` | show a document in the person's browser; ask what they have selected and where they are looking |
 
-All twelve definitions together are under 5,000 tokens, and no answer exceeds 20,000. The design is in
+All fourteen definitions together are under 5,000 tokens, and no answer exceeds 20,000. The design is in
 [docs/mcp.md](docs/mcp.md).
 
 ## What an agent can and cannot touch
@@ -93,6 +104,13 @@ All twelve definitions together are under 5,000 tokens, and no answer exceeds 20
   `klein-out/`. Imported assets must be real PNG, JPEG or WebP images, checked by their bytes.
 - The daemon listens on loopback only. Its discovery file is private to your user (mode `0600` in a `0700`
   directory); a front end and the daemon prove to each other that they know its secret without sending it.
+- The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (60 seconds,
+  one use) that it trades for an `HttpOnly`, `SameSite=Strict` session cookie; the agent never sees the code or
+  the port. Every request and WebSocket upgrade must name the daemon's own host (so a DNS name that resolves to
+  your machine is refused) and come from the editor's own origin (so a page on another site, or on another local
+  port, cannot connect even though your browser holds the cookie). The page runs under a Content-Security-Policy
+  with no inline script, no `eval` and no other origin, and cannot be framed. A tab can only report what it shows;
+  it cannot change a document.
 - A file changed by something else (a `git checkout`, another editor) is never overwritten: the daemon reloads
   it, and if it had an unsaved edit it writes that beside the file as `<name>.conflict.klein`.
 
@@ -104,6 +122,8 @@ packages/render   resolved scene to pixels (CanvasKit) or SVG; bundled fonts
 packages/host     Node: asset store, stills, path sandbox, workspace, daemon, the MCP tool table
 packages/mcp      the `klein` CLI and MCP server (published as klein-studio)
 packages/tokens   the design system's tokens
+apps/editor       the browser editor: React shell, CanvasKit canvas, a replica fed by the daemon
+e2e/              Playwright: real Chrome and a scripted MCP agent against a daemon of the test's own
 docs/             product, architecture, MCP design, roadmap, plans
 fixtures/         documents, golden stills, evaluation questions
 ```

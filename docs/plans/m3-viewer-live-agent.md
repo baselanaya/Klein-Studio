@@ -199,3 +199,73 @@ export function hit(layers: readonly ResolvedLayer[], x: number, y: number): Id 
 
 - [ ] `scripts/demo-m3.ts`: the M2 settings design driven through MCP with the editor open in Chrome; screenshots before, mid-edit and after into `docs/demo/m3-*.png` and a video; look at them and fix the shell until it matches the preview.
 - [ ] README, mcp.md §12 "As built in M3", this plan's Deviations with the measured numbers. Commit `docs: M3 demo and deviations`.
+
+## Deviations
+
+What was built differs from the plan above in these ways.
+
+1. **No Zustand.** The roadmap names it; the editor's own state is one small object (`apps/editor/src/store.ts`,
+   35 lines, `useSyncExternalStore`). The document is not in it: it comes from the DocClient.
+2. **The lane is built from the session's history**, which the snapshot and each transaction carry, not from the
+   call log. One chip per committed transaction by an agent; reads and failed calls leave no chip.
+3. **Left out of the shell on purpose:** the timeline (M5), undo and redo, Present, the drawing tools, and the
+   lane's accept and revert (M4). The toolbar has Move and Hand only, because those are the two things M3 can do.
+   The inspector shows properties and does not edit them.
+4. **WebSocket only.** Architecture §7 also allows server-sent events; one transport was enough.
+5. **`connect-src 'self' data:`** rather than `'self'`. The layout engine (Yoga) carries its WebAssembly as a
+   `data:` URL and fetches it. A `data:` URL reaches no network. Everything else in the policy is as planned,
+   and Playwright fails any test whose page logs a violation.
+6. **The canvas keeps pixels for zooming.** Pictures alone held 60 fps for panning but not for zooming the whole
+   5,000-layer page (every glyph is rasterised again at each scale: measured 119 of 240 frames over 20 ms). While
+   the zoom is changing, each visible top-level picture is drawn from pixels cached at the last settled scale,
+   and drawn sharp again 120 ms after it stops. Pictures larger than 2,048 px on screen are not cached.
+7. **The view follows the agent until the person moves it.** Until the first pan or zoom the canvas refits when
+   the page's bounds change, so a frame an agent adds beside the first one is seen. "Zoom to fit" turns it back on.
+8. **Highlights show the outermost layers of a transaction**, not every layer inside them, and only the newest
+   transaction carries a label.
+9. **`Renderer.label`** was added to `@klein/render` beside `draw` and `record`, for the editor's own labels.
+   A recorded picture replayed on a CPU surface matched `toPng` to within 2 of 255 per channel, not byte for
+   byte, so the test holds it to that.
+10. **Images are not drawn in the editor yet.** The editor server has no asset route; an image layer shows its
+    fill. Marked as a shortcut in `main.tsx`; needed when the editor places images (M4).
+11. **Only `klein apply` goes through a running daemon.** `validate`, `render` and `check` read the file, which
+    the daemon saves after every transaction; `new` keeps its exclusive create.
+12. **The daemon polls attached documents once a second** for changes made by other programs, rather than
+    watching the file system.
+13. **Sessions last until the daemon exits** (idle exit is held off while a tab is attached). The cookie is
+    `klein_session`, without the `__Host-` prefix, because that prefix needs `Secure` and loopback is plain HTTP.
+    Cookies are not scoped to a port, and another loopback port is the same site, so the Origin check is the
+    control that keeps other local pages out; the Playwright test stages exactly that.
+14. **The demo is a scripted MCP client**, not `claude -p`: it is repeatable and spends nobody's tokens. It
+    designs a landing page rather than replaying the M2 settings screen, so the editor is seen with two frames.
+15. **The performance budget is asserted whenever `CI` is unset** (not behind `KLEIN_PERF=gpu`), and the latency
+    budget is 100 ms locally and 2,000 ms on CI.
+
+### Measured
+
+Machine: Linux, Chrome 159 headless (`channel: "chrome"`), 1440 × 900 at device pixel ratio 1, WebGL through
+ANGLE on Vulkan, NVIDIA GeForce RTX 4070 Laptop GPU. Run with `npm run e2e`; the numbers are printed and
+written to `test-results/perf.json`.
+
+- **Edit to screen** (the daemon's commit time to the frame that shows it painted, 21 consecutive
+  transactions on `hello.klein`): median 34 to 45 ms, p95 51 to 61 ms, max 55 to 63 ms over three runs. Most of
+  it is the save: the daemon tells tabs after the file is written and synced.
+- **Pan and zoom on `fixtures/grid-5000.klein`** (5,050 layers in 50 frames; one wheel event per frame for 240
+  frames; frame time is the interval between `requestAnimationFrame` callbacks):
+
+  | | frame median | frame p95 | frame max | frames over 20 ms | paint median | pictures drawn |
+  |---|---|---|---|---|---|---|
+  | whole page, pan | 16.7 ms | 16.8 ms | 50 ms | 10 of 240 | 1.5 ms | 0 to 50 of 50 |
+  | whole page, zoom | 16.7 ms | 16.8 ms | 100 ms | 4 of 240 | 0.8 ms | 2 to 50 of 50 |
+  | zoomed in, pan | 16.7 ms | 16.8 ms | 16.8 ms | 0 of 240 | 0.3 ms | 1 to 2 of 50 |
+
+  So 60 fps in the median and at p95, with a few long frames: the first frames of a pan across the whole page,
+  and one hitch of up to 100 ms when a zoom pauses and the pixel cache is redrawn at the new scale. Paint time is
+  the time to issue the frame's drawing, not the GPU's time to finish it; the frame interval is the honest number.
+- **Opening the 5,050-layer document**: 3.2 s from navigation to the first drawn frame (evaluate and record 50
+  pictures on the main thread). Not budgeted in M3; it wants a worker or incremental recording.
+- **CI** (GitHub's ubuntu-latest, two shared cores, no GPU): Chrome draws WebGL with SwiftShader
+  (`ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))`). There the same run measured edit to screen
+  at median 262 ms, p95 506 ms; frames at a median of 50 to 67 ms (15 to 20 fps) on the 5,050-layer page; and
+  7.3 s to open it. The tests check behaviour and security on CI and print these numbers; the 60 fps and 100 ms
+  budgets are held only on a machine with a GPU. Nothing here says how a laptop without a discrete GPU does.
