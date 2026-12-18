@@ -33,3 +33,21 @@ const PROP_LABELS: Record<string, string> = {
   d: "shape",
 };
 export const propLabel = (prop: string): string => PROP_LABELS[prop] ?? prop;
+
+type Box = { x: number; y: number; w: number; h: number };
+/**
+ * Frame names on the canvas, as they fit: each is cut to its frame's width (`max`), and one that would overlap a
+ * label placed before it is left out, so frames that sit close together never show names written over each other.
+ */
+export function fitLabels<T extends Box & { max: number }>(wanted: readonly T[]): T[] {
+  const placed: T[] = [];
+  for (const l of wanted) {
+    const w = Math.min(l.w, l.max);
+    if (!(w > 0)) continue;
+    const r = { ...l, w };
+    if (placed.some((p) => p.x < r.x + r.w && r.x < p.x + p.w && p.y < r.y + r.h && r.y < p.y + p.h))
+      continue;
+    placed.push(r);
+  }
+  return placed;
+}

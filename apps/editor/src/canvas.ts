@@ -29,6 +29,7 @@ import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "ca
 import type { Assets } from "./assets.ts";
 import { orbit, type Pose } from "./camera.ts";
 import type { ClientGesture, DocClient } from "./doc-client.ts";
+import { fitLabels } from "./labels.ts";
 import {
   type CreateKind,
   createOp,
@@ -596,22 +597,30 @@ export function createCanvas(
       stroke.setStrokeWidth(1);
       canvas.drawRRect(ck.RRectXY(onScreen(top.rect), r, r), stroke);
     }
-    labelRects = [];
-    for (const top of shown) {
+    // each name is cut to its frame's width and left out where it would run over another (editor-run5.jpg)
+    const wanted = shown.flatMap((top) => {
       const p = frameLabel(top);
-      if (!p) continue;
-      labelRects.push({
-        id: top.id,
-        x: (top.rect.x - view.x) * view.zoom,
-        y: (top.rect.y - view.y) * view.zoom - M.frameLabelGap - 16,
-        w: p.getLongestLine(),
-        h: 16 + M.frameLabelGap,
-      });
-      canvas.drawParagraph(
-        p,
-        (top.rect.x - view.x) * view.zoom,
-        (top.rect.y - view.y) * view.zoom - M.frameLabelGap - 16,
-      );
+      return p
+        ? [
+            {
+              id: top.id,
+              p,
+              x: (top.rect.x - view.x) * view.zoom,
+              y: (top.rect.y - view.y) * view.zoom - M.frameLabelGap - 16,
+              w: p.getLongestLine(),
+              h: 16 + M.frameLabelGap,
+              max: top.rect.w * view.zoom,
+            },
+          ]
+        : [];
+    });
+    labelRects = [];
+    for (const { id, p, x, y, w, h } of fitLabels(wanted)) {
+      labelRects.push({ id, x, y, w, h });
+      canvas.save();
+      canvas.clipRect(ck.XYWHRect(x, y, w, h), ck.ClipOp.Intersect, true);
+      canvas.drawParagraph(p, x, y);
+      canvas.restore();
     }
 
     // what agents touched: a wash and an edge in the agent's tint, and one label per transaction
