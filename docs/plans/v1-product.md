@@ -1,9 +1,9 @@
 # Klein Studio v1: from working prototype to product
 
-Status: proposal, 2026-12-18. Written after M9, from the limits evaluation
-([../evaluation/limits-2026-12.md](../evaluation/limits-2026-12.md), "the eval" below) and the landscape study
-([../research/landscape-2026-12.md](../research/landscape-2026-12.md), "the landscape" below). Nothing here is
-approved until the owner answers §12. This plan **replaces roadmap M10 (Launch)**: launch becomes the last phase
+Status: approved, 2026-12-18 (decisions in §12 and [../decisions.md](../decisions.md) rows 10 to 20). Written after
+M9, from the limits evaluation ([../evaluation/limits-2026-12.md](../evaluation/limits-2026-12.md), "the eval" below)
+and the landscape study ([../research/landscape-2026-12.md](../research/landscape-2026-12.md), "the landscape" below).
+The owner delegated every product decision to the lead; §12 records the answers. This plan **replaces roadmap M10 (Launch)**: launch becomes the last phase
 (M17), after the work the eval and the landscape showed is missing.
 
 Phases are numbered M10 to M17, continuing the house numbering, because tests, demos and docs already refer to
@@ -32,7 +32,8 @@ It is measured by a repeatable agent benchmark (§4.10), not by a feature count.
 
 - A hosted service or an AI vendor. There are no accounts, credits or built-in models; the user's agent is the AI.
 - A Figma clone. There are no vector networks, no `.fig` parsing and no plugin marketplace.
-- A multiplayer tool for people in v1. Collaboration is a person and agents on one document, plus git.
+- A multiplayer tool for people at the v1 launch. Collaboration is a person and agents on one document, plus git;
+  live person-to-person editing follows as M18, right after launch (§12.1).
 - An HTML canvas. Markup is an import and export format, not the storage model (landscape §7.3).
 - A light-themed app. The editor stays dark (decision 9).
 
@@ -69,12 +70,12 @@ Status comes from the eval's Part 3 unless marked. **Works**: an agent used it o
 | MCP `apply_edits` | works (`klein_apply`) | M11 (bind by name, resolved reads), M15 (`script` op) |
 | MCP `render_stills` | works for 2D; 3D dropped by `apply`'s render (bug 2) | M10 |
 | MCP `render_filmstrip` | partial: 3D dropped (bug 1) | M10 |
-| MCP `export_video` | works | M11 (wait, progress, Tasks), M14 (formats, speed) |
+| MCP `export_video` | works | M11 (wait, progress, Tasks), M14 (formats including Lottie, speed, session replay film) |
 | CLI | partial: no `export code`, no `diff` | M11 (`diff`), M13 (`export code`) |
 | REST API | missing | **cut**: MCP over stdio and HTTP, the CLI and the published `@klein/core` are the API |
 | TS SDK | missing | M17 (publish `@klein/core`: schema, ops, evaluate) |
 | GitHub Action | missing | M17 (render and diff on a pull request) |
-| Live multiplayer, playheads | missing | **out of v1** (§12.1): comments in the file (M15) and per-transaction review replace it |
+| Live multiplayer, playheads | missing | **M18, after launch** (§12.1), on the replica protocol. Until then comments in the file (M15), per-transaction review and Explorations (M15) |
 | Review links, free viewers and commenters | missing | **cut** as hosted pages. Substitutes: rendered diffs (M11), the MCP App preview (M15), comments (M15) |
 | MP4 1080p60, preview equals export | works, 36 fps render | M14 (render speed) |
 | 4K60 | works, 11 to 12 fps render | M14 (render speed) |
@@ -235,8 +236,9 @@ in `warnings`.
 
 ## 7. M14: Motion, media and render speed
 
-**Goal:** a launch video with real product UI, sound and footage, rendered fast enough to iterate. Size **L**
-(about 22 days; video clips are the largest piece and the first to cut, §12.7).
+**Goal:** a launch video with real product UI, sound and footage, rendered fast enough to iterate; motion leaves
+Klein as video, Lottie and code. Size **L** (about 36 days with Lottie and the two signature features; the task plan
+may split it into M14a media and M14b motion out. Video clips are the first emergency cut, §12.7).
 
 | Feature | Shape | Acceptance |
 |---|---|---|
@@ -249,11 +251,14 @@ in `warnings`.
 | More formats | `klein_export format:` `gif` (palette per scene), `webm` (VP9 or AV1, alpha optional), `png-seq` (a folder) | ffprobe checks per format; transparency survives in WebM alpha |
 | Render speed | Profile first: where do the 28 ms per 1080p frame go? Then pipeline the readback (no stall per frame), batch frames per Chrome round trip, cache device-screen textures that did not change, and use 2 to 4 headless pages on stride for 2D-heavy scenes | 1080p60 renders at ≥ 90 fps and 4K60 at ≥ 30 fps on the dev machine (today 36 and 12). If profiling shows the ceiling is lower, record the number and the reason in Deviations; do not rewrite the renderer |
 | glTF devices | A device can load a glTF model with a named screen mesh; the procedural ones stay as the fallback | A licensed or CC0 test model shows a live screen |
+| Lottie export (§12.3) | `klein_export format: lottie` for a 2D scene: transforms, opacity, rectangles, ellipses, paths, solid and gradient fills, strokes, text converted to shapes, cubic easing; springs are baked to keyframes at the scene's frame rate. Stages, blur, shadows, video and audio are not exported and each one is listed in `warnings` | 10 fixture scenes: frames rendered by `lottie-web` (test-only dependency) match Klein's frames at ≥ 35 dB PSNR at 12 sampled times; a scene with a stage returns a `warnings` entry per dropped feature and no silent drop (test enumerates the scene's features and the warnings) |
+| Session replay film (§13.2) | Signature | See §13.2 |
+| Motion to code (§13.3) | Signature | See §13.3 |
 
 ## 8. M15: Trust, reach and review
 
-**Goal:** agents can be given different powers, reach Klein over HTTP, and get loops without giving up review.
-Size **M** (about 12 days).
+**Goal:** agents can be given different powers, reach Klein over HTTP, work variants in parallel, and get loops
+without giving up review. Size **L** (about 20 days with Explorations, §13.1).
 
 **Agent personas and permissions.**
 
@@ -313,6 +318,9 @@ model is unchanged (landscape finding 3). Security model:
 
 Acceptance: a fuzz and escape suite (prototype pollution, infinite loops, deep recursion, huge arrays, attempts to
 reach `process`) all end in a clean refusal. A grid of 200 cards built by one script is one revertible transaction.
+Default-on needs a written security review of that suite (§12.6).
+
+**Explorations.** The signature feature of this phase; see §13.1.
 
 ## 9. M16: Customization and templates
 
@@ -327,7 +335,7 @@ visual baselines. Accents keep all three removed:
 - Rose (agents) and gold (time) are not configurable, because each colour means exactly one thing (product.md §8).
 - Visual baselines stay on the default; one test renders each accent and checks contrast, not pixels.
 
-If the owner reads decision 9 as "no colour settings at all", this item is cut (§12.5).
+Decided yes (§12.5): accents live inside decision 9, not against it.
 
 | Feature | Shape | Acceptance |
 |---|---|---|
@@ -335,12 +343,13 @@ If the owner reads decision 9 as "no colour settings at all", this item is cut (
 | Shortcuts | A rebindable keymap in the user config directory, an editor panel to change it, and conflict detection; the defaults do not change | e2e: rebind, reload, use; a conflict is refused |
 | Workspace layouts | Panels resize and collapse, persisted per user; three presets: Design, Motion, Review. Floating and docking windows are **cut** | e2e: the layout survives a reload |
 | Brand kits | A `.klein` file of variables with modes, text styles, components, fonts and logos. `klein_create_document from: brand.klein` copies them in. Live-linked libraries across files are **later** | A new document from a kit renders with the kit's fonts and colours |
-| Templates | `klein_create_document template:` `mobile-app`, `landing`, `launch-video` (with music slot), `social-square`, `social-story` and `design-system`, all built on M12 features with fictional content | Each template passes `klein_check` with no issues and has a golden still |
+| Brand guard (§13.4) | Signature: a kit's rules become lint, next to M12's accessibility lint | See §13.4 |
+| Templates | `klein_create_document template:` `mobile-app`, `landing`, `launch-video` (with music slot), `social-square`, `social-story`, `design-system` and `launch-kit` (the one-file story of §13.5), all built on M12 features with fictional content | Each template passes `klein_check` with no issues and has a golden still |
 
 ## 10. M17: Launch
 
 **Goal:** a stranger can try it in a minute and an engineer can judge it in ten (roadmap M10's goal, unchanged).
-Size **M** (about 8 days). Steps marked **public** need the owner's explicit OK before they are run, each time.
+Size **M** (about 12 days with `klein pack`, §13.5). Steps marked **public** need the owner's explicit OK before they are run, each time.
 
 | Step | Public? | Acceptance |
 |---|---|---|
@@ -354,14 +363,15 @@ Size **M** (about 8 days). Steps marked **public** need the owner's explicit OK 
 | Portfolio demo route: editor bundle with an in-tab session, WebCodecs export and fictional sample files | **public** (deploys to portfolio-main) | Loads to an editable sample in under 3 s on a laptop; works offline after first load |
 | Launch video, made in Klein by an agent from brief 6, with sound | **public** when posted | The benchmark brief 6 transcript and the MP4 are committed |
 | Every architecture §11 budget measured and reported | no | Table in this plan's Deviations, met or not |
+| One-file story and `klein pack` (§13.5) | no (a pack is shared by the person, not by Klein) | See §13.5 |
 
 ## 11. Sequence and sizes
 
 ```
 M10 fix first ─► M11 agent surface ─► M12 design system ─► M13 vector + interchange ─► M14 motion + media
-                    │ (0.x preview, if §12.8)                                                │
+                    │ (0.x preview, §12.8)                                                   │
                     └──────────────────────────────► M15 trust + reach ◄────────────────────┘
-                                                        ─► M16 customization ─► M17 launch
+                                                        ─► M16 customization ─► M17 launch ─► M18 live collaboration
 ```
 
 | Phase | One line | Size | Days (± a third) |
@@ -370,11 +380,12 @@ M10 fix first ─► M11 agent surface ─► M12 design system ─► M13 vecto
 | M11 | SDK 2026-07-28, budget consolidation, jobs that wait, resources, prompts, skill, rendered diffs, benchmark, three-OS CI, `doctor` | L | 15 |
 | M12 | Variants, states, slots, modes, aliases, strings, layout primitives, responsive sets, accessibility lint | L | 20 |
 | M13 | SVG in and out, icons, fonts, markup import, HTML export, `export code`, pen and booleans, masks | L | 20 |
-| M14 | Animate real UI on devices, stagger op, camera paths, prototypes, audio, video clips, GIF/WebM/PNG, 2.5× render speed | L | 22 |
-| M15 | Personas and approvals, MRTR, MCP App, HTTP and remote, comments, leases, script op | M | 12 |
-| M16 | Accent, shortcuts, layouts, brand kits, templates | M | 8 |
-| M17 | Public launch: npm, registry, docs, demo, Action, launch video | M | 8 |
-| **Total** | | | **about 120 days (24 weeks full-time)** |
+| M14 | Animate real UI on devices, stagger op, camera paths, prototypes, audio, video clips, GIF/WebM/PNG, Lottie, 2.5× render speed, session replay film, motion to code | L | 36 |
+| M15 | Personas and approvals, MRTR, MCP App, HTTP and remote, comments, leases, script op, Explorations | L | 20 |
+| M16 | Accent, shortcuts, layouts, brand kits, brand guard, templates | M | 11 |
+| M17 | Public launch: npm, registry, docs, demo, Action, launch video, `klein pack` | M | 12 |
+| **Total to launch** | | | **about 149 days (30 weeks full-time)** |
+| M18 | After launch: two people live on one document (presence, cursors, playheads) on the replica protocol | M | 10 |
 
 Why this order:
 
@@ -385,50 +396,166 @@ Why this order:
   variants and modes.
 - **M15 after M14:** the script op and the MCP App are better once there is more to script and preview.
 - **M16 just before launch:** templates are the showcase of everything before them.
+- **M18 right after launch:** live collaboration reuses the replica protocol the editor and agents already share;
+  it waits until the single-person product is public and measured (§12.1).
 
 Each phase ends with the benchmark and a tagged release, so the product is usable at every step.
 
-## 12. Open decisions for the owner
+## 12. Decisions (2026-12-18)
 
-Each has a recommendation; nothing below is assumed until answered.
+The owner delegated every product decision to the lead. These answers are final and are recorded as
+[../decisions.md](../decisions.md) rows 10 to 20.
 
-1. **Real-time collaboration between people in v1?** decisions.md 6 said "No at launch; stays v1". This plan
-   makes v1 the launch. **Recommend: out of v1.** Comments, per-transaction review and git cover the
-   asynchronous case; a relay adds a server, presence and a second consistency path for little gain to an
-   agent-first tool. Revisit after launch.
-2. **Remote or hosted mode?** **Recommend:** loopback HTTP yes; opt-in `--listen` behind TLS and a token for the
-   owner's own machines yes; a hosted multi-user service no. It would bring OAuth, storage, abuse handling and
-   running costs (landscape §7.3).
-3. **Lottie export?** **Recommend: cut from v1.** No eval run asked for it. GIF and WebM cover embeds, and HTML
-   export covers in-app animation. It is a "should" in the landscape and could follow v1 as a 2D-only exporter.
-4. **Device models: which, and how licensed?** **Recommend:**
-   - Buy models only if their licence allows real-time use in a distributed web app.
-   - Serve them to the portfolio demo from a separate asset host, and give npm users an opt-in
-     `klein devices install`, which shows the licence.
-   - Everyone else gets the procedural devices.
-   - Klein itself stays free; no paid tier in v1.
-5. **Theme accents** as in §9? **Recommend: yes,** one accent token and a backdrop shade; roles fixed.
-6. **Script op in v1?** **Recommend: yes,** enabled for `full` and `designer`, after a security review of the M15
-   suite; it closes the largest gap against competitors' `eval` tools without losing review.
-7. **Cut line if time runs short.** **Recommend cutting in this order:**
+1. **Real-time collaboration between people:** out of the v1 launch, planned as **M18** right after it, on the
+   existing replica protocol: presence, cursors and two people live on one document. Comments (M15),
+   per-transaction review and git cover v1. decisions.md row 6 is updated to match.
+2. **Remote mode:** yes. Loopback Streamable HTTP, plus an opt-in remote `--listen` with TLS and a token (M15). No
+   hosted service, no accounts.
+3. **Lottie export: in v1 (M14),** for the subset Klein's motion model maps to cleanly: transforms, opacity,
+   shapes, text as shapes, and easing and springs baked to keyframes. Unsupported features are reported as
+   `warnings`, never dropped silently.
+4. **Device models:** only models licensed for distributed web use, served from a separate host for the demo, an
+   opt-in `klein devices install`. Klein stays free and MIT.
+5. **Accent colour:** yes, as M16 describes, inside the dark-only theme (decision 9 stands).
+6. **Script op:** yes in v1 (M15), default-on only after a security review of its test suite.
+7. **Scope:** no planned cuts; the goal is a full product. The order below is kept **only as an emergency
+   fallback**, used if a phase overruns by more than half its estimate:
    - M16 brand kits and layouts,
    - M15 leases and remote `--listen`,
    - M14 video clips (audio stays),
    - M13 pen tool (booleans stay).
 
-   Never cut M10, M11's jobs and resolved reads, M12 variants and modes, or audio.
-8. **Publish a 0.x preview to npm after M11?** **Recommend: yes,** unlisted from the registry, so outside agents
-   use it and feed the benchmark before launch. It is a public step.
-9. **Benchmark spend:** about $14 a pass, 3 passes per brief. **Recommend:** one full benchmark at the end of each
-   phase from M11 (about $45 each), not nightly.
-10. **Name and visibility:** the trademark search (landscape §7.1) and making the repository public (decision 2
-    says public; it is private now). **Recommend:** search before the 0.x preview, and go public with the preview.
+   Never cut M10, M11's jobs and resolved reads, M12 variants and modes, audio, or the five signature features
+   of §13.
+8. **0.x npm preview after M11:** yes, in the plan. Each public step still gets an explicit go from the lead at
+   the time.
+9. **Benchmark spend:** one full benchmark at the end of each phase from M11 (about $45 each), not nightly.
+10. **Name and visibility:** the trademark search runs before the 0.x preview; the repository goes public with the
+    preview. Until then it is private (decisions.md row 2 is corrected).
+11. **Originality:** the product must be hard to copy. The five signature features of §13 join the phases named
+    there; they extend each phase's scope and replace nothing.
 
-## 13. Risks
+## 13. Originality
+
+Competitors can copy a feature list. What they cannot copy quickly is what Klein's architecture makes cheap: every
+change is a reviewable transaction, renders are deterministic, the file is the whole story, and the agent is the
+user. Each signature feature below is built from those parts, so a copy needs the parts first. Each one has
+acceptance a test, a script or a measured number can check.
+
+### 13.1 Explorations: branches inside a `.klein` file (M15)
+
+**What.** An agent, or several, forks a document into named branches and works variants in parallel. The person
+compares them side by side with rendered diffs, merges one, or cherry-picks single transactions.
+
+**Shape.**
+
+- A branch is stored in the file as its fork revision plus its own transactions, one transaction per line, so git
+  diffs stay line-local and a file with branches is still one file.
+- Reads, applies and renders take `branch: <name>` (budget rule 2: an argument, not a tool); `{op:"branch"}`
+  creates one, `{op:"merge", branch, pick?: [tx ids]}` merges all or some of it into the current branch.
+- Merge works on cells (node, property). A cell changed on both sides since the fork is a **conflict**, reported
+  in the answer and never overwritten silently; `prefer: "ours" | "theirs"` settles it explicitly.
+- A merge is one transaction on the target, so it is reviewed and reverted like any other.
+- `klein_render_image compare_to: branch:<name>` returns both renders and the heat map (M11's rendered diff); the
+  editor shows up to four branches side by side, synced in pan, zoom and playhead.
+
+**Why M15 and not its own slot.** It needs M10's persisted transaction journal (cherry-pick replays stored
+transactions), M11's rendered diff (comparison) and M15's personas (one agent per branch is the parallel case that
+leases handle within one branch). Merge works on cells, not on kinds, so M12 to M14's model changes need nothing
+from it, and building it later costs nothing in rework. A separate phase would add a release and a benchmark pass
+for no gain.
+
+**Acceptance.**
+
+- Property test: for random op sequences on a branch with no change on main, merging gives exactly the branch's
+  document; with random changes on both sides, every cell changed on both is in `conflicts` and every other cell
+  equals the side that changed it.
+- Contract test: three SDK clients, one branch each, apply in parallel; each one's reads see only its branch; the
+  file round-trips with all three, and `git diff` of one more transaction on a branch touches one line plus the
+  revision line.
+- Cherry-picking 2 of 5 transactions applies exactly those cells; reverting the merge restores the target
+  (unit test).
+- e2e: compare three branches side by side, merge one, revert the merge in one step.
+
+### 13.2 Session replay film (M14)
+
+**What.** Any agent session exports as a deterministic timelapse video of the canvas being built, captioned with
+each transaction's actor and summary. It turns review history into the launch story ("watch an agent build this").
+
+**Shape.** `klein_export format: replay` with `from_rev`, `to_rev`, a frame or node to watch and a seconds-per-step
+setting. It rebuilds the document at each revision from M10's journal, renders through the existing export
+pipeline (stills, `klein-encode`), and writes captions both burned in and as a WebVTT file next to the MP4. Long
+sessions group transactions so the film stays under the export limit.
+
+**Acceptance.**
+
+- Determinism: two exports of the same journal give identical frame hashes (test over the decoded frames).
+- The VTT has one cue per transaction or group, in order, with the transaction's summary text; cue times match
+  frame times within one frame (test).
+- ffprobe duration equals steps × seconds-per-step within one frame.
+- The eval's run 1 journal (rebuilt by script) exports in under 60 s on the dev machine (measured when free).
+
+### 13.3 Motion to code (M14)
+
+**What.** Code export carries the animation, not just the layout: CSS `@keyframes` and the Web Animations API, and
+a Framer Motion target for React.
+
+**Shape.** `klein_export format: react | html` gains `motion: none | css | waapi | framer-motion`. Blocks become
+keyframes per property; cubic easings map to `cubic-bezier()`; springs are emitted as CSS `linear()` easing sampled
+from Klein's own spring (and as Framer Motion `spring` with the same stiffness and damping). What cannot map (3D
+stage, camera) is listed in `warnings`.
+
+**Acceptance.** A frame-accuracy check in Chrome: the exported page's animations are paused and seeked with
+`document.getAnimations()` (or Framer Motion's controls) to 30 sampled times; every animated element's box is
+within 1 px and its opacity within 0.01 of Klein's `evaluate` at the same time, for 5 fixture scenes (fade, move,
+spring, stagger, colour) and for each target. The Framer Motion output type-checks and builds in a fresh Vite
+project.
+
+### 13.4 Brand guard (M16, with M12's accessibility lint)
+
+**What.** A brand kit becomes enforceable: allowed colours, the type scale, the spacing grid and minimum contrast
+are lint rules, checked on every agent transaction and shown in review.
+
+**Shape.** A kit holds `rules` (palette with a ΔE tolerance, allowed sizes and weights, grid step, contrast
+level). Lint codes `brand-colour`, `brand-type`, `brand-grid` and `brand-contrast` run on the subtrees each apply
+touched (M10's scoped lint) and on everything in `klein_check`. The agent lane marks a transaction that adds brand
+issues; a persona's policy (M15) may set brand issues to `deny`, so the apply is refused with the issues listed.
+
+**Acceptance.**
+
+- A fixture with known violations reports exactly them (unit test).
+- An apply that adds an off-palette colour gets `brand-colour` in its answer, and with `deny` the document is
+  unchanged (contract test).
+- On the eval's run 1 file, with a kit made from its own variables, the reported issues match a hand-checked list
+  committed with the test.
+- Cost: brand lint adds at most 10 ms to a one-`set` apply on the 50,000-node board (measured on a free machine).
+
+### 13.5 One-file story and `klein pack` (M17, template in M16)
+
+**What.** One `.klein` holds the design system, the screens, the 3D stage, the launch video and a manifest of
+exported code. `klein pack` turns it into a shareable folder that needs no server.
+
+**Shape.**
+
+- A `code` manifest in the document lists which frames export, with which target and options; `klein_export`
+  writes it, and `klein pack` reads it.
+- `klein pack file.klein -o dir` writes a static `index.html` viewer (the editor bundle in read-only Present mode
+  with the document embedded), an MP4 per scene, the exported code per manifest entry, and `pack.json` with hashes.
+- The `launch-kit` template (M16) is an example of the whole story.
+
+**Acceptance.**
+
+- The `launch-kit` template packs; the pack opens from `file://` in Chrome with no network request outside the
+  folder (Playwright counts requests) and plays the scene.
+- Each MP4 in the pack matches the normal export's golden frames; each code folder equals `klein_export`'s output.
+- Two packs of the same file give the same `pack.json` hashes for every file except the MP4 containers' metadata.
+- Pack size and time for the template are recorded in Deviations.
+
+## 14. Risks
 
 | Risk | Why it matters | Mitigation |
 |---|---|---|
-| Scope, again (risks R1) | 120 days is more than the whole M0 to M10 estimate (about 90); the landscape's "must" list is another M4 to M9 | The cut line in §12.7; each phase shippable; the benchmark decides what matters |
+| Scope, again (risks R1) | About 149 days to launch is more than the whole M0 to M10 estimate (about 90); the landscape's "must" list is another M4 to M9 | No planned cuts (§12.7), with an emergency order; each phase shippable; the benchmark decides what matters |
 | Incremental evaluate is harder than it looks | Layout is not local: a text change can move every sibling and ancestor | Invalidate the touched subtree and its ancestors' layout only; property test: incremental equals full evaluate after any random sequence of transactions |
 | MCP spec churn | Clients straddle 2025-11-25 and 2026-07-28 for a year; Tasks and Skills are beta | Contract tests on both versions; every extension has a plain fallback |
 | Benchmark noise | Model runs vary; a 2-of-3 pass can flip | 3 runs per brief, compare to the previous phase, and keep deterministic scripted tasks as the real gate |
@@ -437,6 +564,7 @@ Each has a recommendation; nothing below is assumed until answered.
 | Video clips and audio sync | Frame-exact decode and mixing are where preview and export drift | Golden-frame and cross-correlation tests; clips are the first cut |
 | Cross-platform sidecar | FFmpeg libraries on Windows and macOS are painful to link; no NVENC on macOS | Prebuilt optional packages; WebCodecs fallback; `klein doctor` |
 | Competition moves | Figma Motion, Raylight 3.0's free canvas and OpenPencil's pace | Lean on what they cannot copy quickly: headless and local, per-transaction review, deterministic renders (landscape §6) |
+| Signature features spread thin | Five extra features add about 29 days and touch three phases | Each reuses an existing part (journal, rendered diff, export pipeline, lint, editor bundle); each has its own acceptance and lands in one phase |
 | Legal | `.fig`, device trade dress, icon and font licences, codec patents | Landscape §7.1 as written: no `.fig`, generic devices, ISC/MIT icons with notices, licences recorded per asset |
 | Privacy | Demo files, docs and the launch video could leak real names | Fictional content only; before each public step the owner runs a local check for their own details, kept outside the repository |
 

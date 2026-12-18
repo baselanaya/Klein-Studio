@@ -19,6 +19,11 @@
 > question is settled (a local Node host serving a web editor, no Rust at launch); the editor is Vite + React, not
 > Next.js; 2D is drawn with Skia (CanvasKit), 3D with three.js; Remotion is not used; the MCP server moved from
 > "later" to the second milestone; multiplayer uses no CRDT library.
+>
+> **Note, 2026-12-18:** Raylight 3.0 (announced 2026-12-07) pivoted to "a free design canvas for agents" that stores
+> real HTML, so §1 below describes Raylight as it was when this study was written. The current comparison is
+> [docs/research/landscape-2026-12.md](docs/research/landscape-2026-12.md); the plan that follows from it is
+> [docs/plans/v1-product.md](docs/plans/v1-product.md). The text below is kept as written.
 
 Production-level portfolio project, kept separate from portfolio-main. Goal: a better tool than Raylight. An original product in the same category as Raylight (raylight.app):
 a browser editor that turns app screens into 3D product/launch videos. Not a copy of its name, branding or UI.

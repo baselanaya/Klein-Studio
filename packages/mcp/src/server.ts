@@ -29,7 +29,7 @@ export function createServer(
         title: tool.title,
         description: tool.description,
         inputSchema: tool.input,
-        // `tool.output` is not published as outputSchema: with it the twelve definitions pass the 5,000-token
+        // `tool.output` is not published as outputSchema: with it the nineteen definitions pass the 5,000-token
         // budget, and models are not shown it. The contract tests hold every answer to it instead.
         annotations: tool.annotations,
       },

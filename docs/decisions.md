@@ -5,14 +5,33 @@ Answers to the open questions in product.md. These override anything in the othe
 | # | Question | Decision | Effect on the plan |
 |---|---|---|---|
 | 1 | Rust in the project? | **Yes** | `crates/klein-encode`: a Rust sidecar the daemon pipes raw frames into; it encodes with NVENC (h264/hevc/av1) through FFmpeg's libraries and falls back to x264. Pulled into M8. The hosted demo keeps WebCodecs. Later candidates: path booleans and hit-testing in Rust compiled to WASM, if profiling asks for it. |
-| 2 | Licence | **MIT**, public repo | `LICENSE` added. Paid assets (device models, fonts) never go in the repo; see 8. |
+| 2 | Licence | **MIT**; the repository goes public with the 0.x preview (row 19) | Private until then (corrected 2026-12-18: this row said "public repo"). `LICENSE` added. Paid assets (device models, fonts) never go in the repo; see 8. |
 | 3 | Narrowed "Figma replacement" claim | **Accepted** | product.md wording stands: new projects, no `.fig` import at launch. |
 | 4 | Time budget | **Owner + Claude, starting now** | Full roadmap (M0–M10). S0 done 2026-12-17. |
 | 5 | Name | **Klein Studio** | npm package `klein-studio` (free on 2026-12-17), CLI command `klein`, file extension `.klein`. Trademark and domain not checked yet. |
-| 6 | Real-time human collaboration at launch? | **No** | Stays v1, as planned. |
+| 6 | Real-time human collaboration at launch? | **No** (updated 2026-12-18, row 10) | Out of the v1 launch (M17). Planned as M18 right after launch, on the replica protocol. Comments, per-transaction review and git cover v1. |
 | 7 | Demo hosting | **On the owner's portfolio site** | M10 deploys the editor bundle to a route on portfolio-main; no separate site app needed. |
 | 8 | Device models | **Paid, realistic** | Buy models whose licence allows real-time use in a distributed/web app. Keep them out of the MIT repo: a gitignored `assets/devices/` locally and a separate asset host for the demo. The code keeps a procedural fallback so clones of the repo still work. Licence text is checked before purchase (risks.md). |
 | 9 | Themes (decided after M6) | **One dark-toned theme only** | Light theme, the System/Light/Dark switch and light visual baselines go away. Dark tokens become the only tokens. Plan from docs/design-review-2026-12.md. |
+
+## Owner decisions (2026-12-18), on [plans/v1-product.md](plans/v1-product.md) §12
+
+The owner delegated every product decision to the lead; these are the lead's answers and are final. Rows 10 to 18
+answer the plan's open questions 1 to 9, row 19 question 10, and row 20 is new.
+
+| # | Question | Decision | Effect on the plan |
+|---|---|---|---|
+| 10 | Real-time person-to-person collaboration in v1? | **Out of the v1 launch; M18 right after it** | M18 builds presence, cursors and two people live on one document on the existing replica protocol. v1 covers the asynchronous case with comments (M15), per-transaction review and git. Replaces row 6's "stays v1". |
+| 11 | Remote mode? | **Yes: loopback Streamable HTTP, plus opt-in remote `--listen` with TLS and a token** | M15. No hosted service and no accounts. |
+| 12 | Lottie export? | **In v1 (M14)**, for the subset Klein's motion model maps to cleanly | Transforms, opacity, shapes, text as shapes, easing and springs baked to keyframes. Anything unsupported is reported in `warnings`, never dropped silently. |
+| 13 | Device models | **Only models licensed for distributed web use** | Served from a separate host for the demo; opt-in `klein devices install` shows the licence; procedural devices stay the fallback. Klein stays free and MIT. Refines row 8. |
+| 14 | Accent colour | **Yes, as M16 describes** | One "you" accent token with four AA-checked hues and three backdrop shades, inside the dark-only theme (row 9 stands). |
+| 15 | Sandboxed `script` op | **Yes, in v1 (M15)** | Default-on only after a security review of its fuzz and escape suite passes. |
+| 16 | Scope and cut line | **No planned cuts: the goal is a full product** | The plan's cut order stays only as an emergency fallback. |
+| 17 | 0.x npm preview after M11 | **Yes, in the plan** | Each public step still needs the lead's explicit go at the time. |
+| 18 | Agent benchmark spend | **One full benchmark (about $45) at the end of each phase from M11, not nightly** | The deterministic scripted part still runs nightly with no model. |
+| 19 | Name and visibility | **Trademark search before the preview; the repository goes public with the preview** | The search result is recorded here before any public step. |
+| 20 | Originality | **Five signature features join the plan** | Explorations (M15), session replay film and motion to code (M14), brand guard (M16), one-file story and `klein pack` (M17). They extend the phases' scope; see the plan's Originality section. |
 
 ## S0 verification spike — results (2026-12-17, RTX 4070 Laptop, Chrome stable, Linux)
 

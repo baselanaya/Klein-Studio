@@ -78,6 +78,9 @@ launch) or `later` (unscheduled). Tags:
 - **later**: not scheduled; listed so the cut is deliberate.
 - **cut**: will not be built; reason given.
 
+As of 2026-12-18 the launch is M17 of [plans/v1-product.md](plans/v1-product.md). An MVP row that M0 to M9 did
+not fully build names the milestone that delivers the rest, e.g. "MVP (part); M13".
+
 ## 5. Feature list
 
 ### Design canvas
@@ -116,7 +119,7 @@ launch) or `later` (unscheduled). Tags:
 | Feature | Tag |
 |---|---|
 | Components and instances with property overrides | MVP |
-| Variables: colour, number, string; bound to any property | MVP |
+| Variables: colour, number, string; bound to any property | MVP (part: colour and number, bound to fills, strokes, radius, size, gap and padding); strings, modes and opacity, shadow and gradient bindings: M12 |
 | Variable modes (light/dark) | v1 |
 | Variants and component properties | v1 |
 | Text and effect styles | v1 |
@@ -144,7 +147,7 @@ launch) or `later` (unscheduled). Tags:
 |---|---|
 | Scenes with a timeline; blocks animate any animatable property | MVP |
 | Easing: linear, cubic Bézier presets, spring (duration + bounce) | MVP |
-| Staggered entrance presets for children and text lines (per character: v1) | MVP |
+| Staggered entrance presets for children and text lines (per character: v1) | MVP (part: an editor command only); the agent `stagger` op, per line and per character: M14 |
 | 3D stage: phone, laptop and tablet built procedurally; a design frame is the screen | MVP |
 | Camera shots set pose-to-pose from the viewport | MVP |
 | Depth of field, bloom, environment light, shadows | MVP (basic), v1 (polish) |
@@ -172,7 +175,7 @@ launch) or `later` (unscheduled). Tags:
 | Agent lane: per-transaction review, accept, revert (never erasing later edits); approval for destructive transactions | MVP |
 | PNG stills, filmstrip and layout lint for agent self-checks | MVP |
 | Timeline edits and video render through MCP | MVP |
-| `klein` CLI (validate, apply, render, check, export) and a GitHub Action | MVP (CLI), v1 (Action) |
+| `klein` CLI (validate, apply, render, check, export) and a GitHub Action | MVP (CLI, part: no `export code` or `diff` yet); `diff`: M11; `export code`: M13; Action: M17 |
 | Streamable HTTP transport on localhost | v1 |
 | In-app chat panel (bring your own API key) | later |
 | Hosted AI with credits | cut: Klein brings no model; the user's agent is the AI |
@@ -183,14 +186,14 @@ launch) or `later` (unscheduled). Tags:
 | Human and agent editing the same live document | MVP |
 | Design review through plain `git diff` (one node per line) | MVP |
 | `klein diff`: a rendered before/after | v1 |
-| Real-time multiplayer between people (relay server, cursors) | v1 |
+| Real-time multiplayer between people (relay server, cursors) | after launch: M18, on the replica protocol (decisions 10) |
 | Share links with scrubbing and comments | later |
 | Branching and merging beyond git | cut |
 
 ### Import and export
 | Feature | Tag |
 |---|---|
-| Images (PNG, JPEG, WebP, SVG) | MVP |
+| Images (PNG, JPEG, WebP, SVG) | MVP (part: PNG, JPEG, WebP; SVG is refused today); SVG: M13 |
 | SVG import as editable layers (the route for Figma frames) | v1 |
 | Figma import through the REST API | later |
 | `.fig` import | cut: undocumented binary [R-F15] |
@@ -201,7 +204,7 @@ launch) or `later` (unscheduled). Tags:
 | Feature | Tag |
 |---|---|
 | `klein open file.klein`: a local daemon serves the editor in the user's Chromium-class browser | MVP |
-| Hosted demo at a public URL (no install, sample files, in-tab only) | MVP |
+| Hosted demo at a public URL (no install, sample files, in-tab only) | MVP; not built yet: M17 |
 | Linux, Windows, macOS through the same build | MVP (Linux verified; others smoke-tested) |
 | Works offline, no account | MVP |
 | Installable desktop app (Chromium-class shell) | v1 |

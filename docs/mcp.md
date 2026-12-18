@@ -18,8 +18,8 @@ what they document cannot drift apart.
 | Transport | When | Auth |
 |---|---|---|
 | **stdio** (launch) | Claude Code, Codex CLI, Cursor and any local client | none needed; the process runs as the user [R-T3] |
-| **Streamable HTTP on loopback** (v1) | clients that prefer a URL | bearer token issued by the daemon; no OAuth advertised (a Claude Code bug ignores static headers when OAuth is advertised [R-T4]); stateless; accepts the legacy initialize handshake, because some clients fail against servers that accept only the 2026-07-28 revision [R-T2] |
-| Remote hosted endpoint | not planned | would be an OAuth 2.1 resource server [R-C15] |
+| **Streamable HTTP on loopback** (not built: M15, with an opt-in remote `--listen` behind TLS and a token) | clients that prefer a URL | bearer token issued by the daemon; no OAuth advertised (a Claude Code bug ignores static headers when OAuth is advertised [R-T4]); stateless; accepts the legacy initialize handshake, because some clients fail against servers that accept only the 2026-07-28 revision [R-T2] |
+| Remote hosted endpoint | not planned (decisions 11: no hosted service, no accounts) | would be an OAuth 2.1 resource server [R-C15] |
 
 Setup, with `klein-studio` standing for the published package name. The unscoped npm name `klein` belongs to an
 unrelated package (checked 2026-12-16), so the name is the owner's choice; the binary is `klein`. Pin a version in
@@ -66,7 +66,8 @@ Latency target: under 100 ms for reads and applies, under 300 ms for a 2D still 
 
 - Names: `klein_<verb>_<noun>`, snake_case. Tool-level fields are snake_case. Property names inside `props` are the
   document's own (camelCase, for example `lookAt`) and pass through unchanged.
-- Results carry `structuredContent` matching the tool's `outputSchema`, plus a short text rendering.
+- Results carry `structuredContent` matching the tool's `outputSchema`, plus a short text rendering. (As built,
+  `outputSchema` is not published in `tools/list`, §11; M11 publishes it for `klein_apply`, `klein_export` and `klein_job`.)
 - `response_format`: `"concise"` (default) or `"detailed"`.
 - Lists take `limit` (default 50, max 200) and `cursor`, and return `next_cursor`, `has_more`, `total`.
 - Hard cap of 20,000 tokens per response (Claude Code's limit is 25,000 [R-F10]). A truncated response says what was
@@ -307,10 +308,10 @@ out: { job: string; frames: number; path: string }
 
 **`klein_job`**: status or cancellation of a job.
 ```ts
-in:  { job: string; action?: "status" | "cancel" /* default status */; wait_seconds?: number /* long-poll, max 25 */ }
+in:  { job: string; action?: "status" | "cancel" /* default status */; wait_seconds?: number /* long-poll, max 25; not built: M11 */ }
 out: { status: "queued" | "running" | "done" | "failed" | "cancelled"; progress: number; frame?; path?; bytes?; error?; hint? }
 ```
-Progress notifications are also sent when the client supplies a progress token. MCP's experimental tasks [R-C15] are
+Progress notifications are also sent when the client supplies a progress token (not built: M11). MCP's experimental tasks [R-C15] are
 not relied on because client support is uneven (inference).
 
 **`klein_open_in_editor`**: open the document in the browser so a person can watch and review. The daemon launches
@@ -358,10 +359,12 @@ deleting a page, a scene or a component that has instances; and `klein_revert` w
 | A person is attached and the setting is `auto` | Applied, shown in the lane, revertible |
 | No editor attached | Applied. The human check is the MCP client's own permission prompt (the tools are annotated destructive), and recovery is `klein_revert` or git. This is stated in the tool description |
 
-Everything else, including ordinary deletes, is applied at once and is revertible. v1: where the client supports MCP
-elicitation [R-C15], approval can also be asked through the client.
+Everything else, including ordinary deletes, is applied at once and is revertible. Not built: M15, where the client supports MCP
+elicitation [R-C15] (MRTR in 2026-07-28), approval can also be asked through the client.
 
 ## 7. Resources and prompts
+
+**Not built yet: M11** ([plans/v1-product.md](plans/v1-product.md) §4.2). Today the server publishes tools only.
 
 Resources (for clients that surface them; every fact is also reachable through a tool):
 

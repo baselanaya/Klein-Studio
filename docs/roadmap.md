@@ -26,10 +26,10 @@ klein/
     render/               @klein/render   /2d CanvasKit painter, /stage three.js painter
     codegen/              @klein/codegen  React + Tailwind export
     host/                 @klein/host     Node: daemon, workspace sandbox, document store, headless render, encoders
-    mcp/                  klein (binary)  the published package: CLI + MCP server (npm name to be chosen; `klein` is taken)
+    mcp/                  klein-studio    the published package: CLI `klein` + MCP server (decisions 5)
   apps/
     editor/               Vite + React editor
-    site/                 landing page + hosted demo shell (M10)
+                          (no apps/site: the demo is a route on the portfolio site, decisions 7)
   fixtures/               .klein documents, golden PNGs, golden frame sets, old format versions
   docs/                   this folder; adr/ for decisions
   GLOSSARY.md
@@ -52,7 +52,7 @@ klein/
 | Video | Mediabunny over WebCodecs; FFmpeg later | MPL-2.0, replaces mp4-muxer |
 | MCP | @modelcontextprotocol/sdk | official SDK |
 | Ordering | fractional-indexing | small, well-tested; subtle to write by hand |
-| CI | GitHub Actions | free for public repositories |
+| CI | GitHub Actions | free for public repositories (the repository is private until the 0.x preview, decisions 19) |
 
 Not used: Next.js for the editor, Remotion (licence limits and a different rendering model), a CRDT library.
 Rust: `crates/klein-encode` (NVENC sidecar, M8), per [decisions.md](decisions.md).
