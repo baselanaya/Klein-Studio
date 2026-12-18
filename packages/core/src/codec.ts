@@ -107,6 +107,9 @@ const canon = (v: unknown, key?: string): string =>
           .join(",")}}`
       : JSON.stringify(key === "color" && typeof v === "string" ? v.toUpperCase() : v);
 
+/** Each node's line, by the node: nodes are never changed in place, and a save rewrites the few that are new. */
+const lineOf = new WeakMap<Node, string>();
+
 /** Canonical text: tree order, one node per line, each line after the first starting with its comma. */
 export function serialize(doc: Doc): string {
   const lines: string[] = [];
@@ -114,15 +117,17 @@ export function serialize(doc: Doc): string {
   for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
     const n = doc.nodes.get(id);
     if (!n) continue;
-    const head = [n.id, n.kind, n.name, n.parent, n.order].map((v) => JSON.stringify(v));
-    lines.push(
-      `{"id":${head[0]},"kind":${head[1]},"name":${head[2]},"parent":${head[3]},"order":${head[4]},"props":${canon(n.props)}}`,
-    );
-    stack.push(
-      ...childrenOf(doc, id)
-        .map((c) => c.id)
-        .reverse(),
-    );
+    let line = lineOf.get(n);
+    if (line === undefined) {
+      const head = [n.id, n.kind, n.name, n.parent, n.order].map((v) => JSON.stringify(v));
+      line = `{"id":${head[0]},"kind":${head[1]},"name":${head[2]},"parent":${head[3]},"order":${head[4]},"props":${canon(n.props)}}`;
+      // as one flat string: joining the pieces a template left costs twice as much on every save after
+      line = JSON.parse(JSON.stringify(line)) as string;
+      lineOf.set(n, line);
+    }
+    lines.push(line);
+    const kids = childrenOf(doc, id);
+    for (let i = kids.length - 1; i >= 0; i--) stack.push((kids[i] as Node).id);
   }
   return `{"format":"klein","version":${doc.version},"root":${JSON.stringify(doc.root)},\n"nodes":[\n${lines.join("\n,")}\n]}\n`;
 }
