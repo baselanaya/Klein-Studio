@@ -199,15 +199,18 @@ export function openSession(initial: Doc, opts: { mint?; rev?: number; history?:
 
 **Files:** `apps/editor/src/canvas.ts`, `apps/editor/src/ui/` (the message), `e2e/blank-canvas.spec.ts`.
 
-- [ ] After the first paint on a GPU surface, read back one pixel of a known colour (the pasteboard); listen for
-  `webglcontextlost`; count Skia shader-compile failures reported through the console hook. On any of them show a
+- [x] After the first paints on a GPU surface, read back one pixel of a known colour (the pasteboard); listen for
+  `webglcontextlost`. (A shader that fails to compile shows up as a frame that does not read back, so the readback
+  covers it; no console hook.) On any of them show a
   message in the canvas area ("The GPU canvas failed; drawing on the CPU instead") and remake the surface with
-  `MakeSWCanvasSurface`.
-- [ ] e2e: force context loss with `WEBGL_lose_context`; the message appears within 1 s and a pixel probe shows the
+  `MakeSWCanvasSurface`. As built: a canvas that has given a WebGL context cannot give a 2D one, so the CPU draws
+  on a second canvas laid over the first with `pointer-events: none`; `probe.fallback` says why.
+- [ ] e2e, written (`e2e/blank-canvas.spec.ts`, two tests: a lost context, and readbacks that come back white),
+  not yet run: force context loss with `WEBGL_lose_context`; the message appears within 1 s and a pixel probe shows the
   canvas painted. Runs when the machine is free, with `watch.ts` for 20 tabs (0 white canvases without a message).
 - [ ] The root-cause hunt for 5 of 7 tabs from a separate MCP client stays its own time-boxed task (half a day),
   results in Deviations.
-- [ ] Commit `fix(editor): probe the first frame; on GPU failure say so and draw on the CPU`.
+- [x] Commit `fix(editor): probe the first frame; on GPU failure say so and draw on the CPU`.
 
 ### Task 9: Agent calls stop growing with the document (fix 8)
 

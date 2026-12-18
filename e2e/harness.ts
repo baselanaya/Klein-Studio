@@ -102,6 +102,7 @@ declare global {
 /** What `window.__klein` is: see Probe in apps/editor/src/canvas.ts. */
 export type Probe = {
   gl: string;
+  fallback: string | null;
   paints: number[];
   latencies: number[];
   pictures: { total: number; drawn: number };

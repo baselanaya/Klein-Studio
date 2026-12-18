@@ -88,6 +88,8 @@ type Flash = { rev: number; ids: readonly Id[]; agent: number; label: string; st
 export type Probe = {
   /** "webgl: <renderer>" or "software". */
   gl: string;
+  /** Why the canvas left the GPU for the CPU, if it did: a lost context or a first frame that did not show. */
+  fallback: string | null;
   /** Milliseconds spent painting each of the last frames. */
   paints: number[];
   /** Milliseconds from a transaction's commit in the daemon to its frame being painted here. */
@@ -197,6 +199,7 @@ export function createCanvas(
   let animation: ((now: number) => boolean) | null = null; // returns false when it has finished
   const probe: Probe = {
     gl: "software",
+    fallback: null,
     paints: [],
     latencies: [],
     pictures: { total: 0, drawn: 0 },
@@ -248,23 +251,72 @@ export function createCanvas(
 
   // --- surface: WebGL if the browser gives a context, the CPU otherwise ---------------------------------
   const context = ck.GetWebGLContext(el, { antialias: 0, stencil: 8, alpha: 0 });
-  const gr = context ? ck.MakeWebGLContext(context) : null;
+  let gr = context ? ck.MakeWebGLContext(context) : null;
+  const gl = gr ? el.getContext("webgl2") : null;
   if (gr) {
-    const gl = el.getContext("webgl2");
     const info = gl?.getExtension("WEBGL_debug_renderer_info");
     probe.gl = `webgl: ${(info && gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) || "unknown renderer"}`;
   }
+  /**
+   * The CPU's canvas, once the GPU's has failed (eval bug 5: a white canvas for a whole session, with no word).
+   * A canvas that has given a WebGL context cannot give a 2D one, so this is a second one laid over it; the
+   * pointer goes through it to the first, which keeps every listener.
+   */
+  let soft: HTMLCanvasElement | null = null;
+  /** Paints left to check: the first frames on the GPU are read back to see that they reached the canvas. */
+  let checks = 3;
+  const fallBack = (why: string) => {
+    if (soft) return;
+    soft = document.createElement("canvas");
+    soft.setAttribute("aria-hidden", "true");
+    soft.style.pointerEvents = "none";
+    el.after(soft);
+    for (const top of tops.values()) dropImage(top); // GPU pixels; the CPU surface cannot draw them
+    stageImage?.delete();
+    stageImage = null;
+    stageDrawn = null;
+    surface?.delete();
+    surface = null;
+    try {
+      gr?.delete();
+    } catch {
+      // a lost context may not let go cleanly; the CPU surface does not need it
+    }
+    gr = null;
+    probe.gl = "software";
+    probe.fallback = why;
+    // later: the first check runs while the canvas is still being made, before anyone listens
+    queueMicrotask(() =>
+      api.onError(`The GPU canvas failed (${why}). Klein is drawing on the CPU instead, which is slower.`),
+    );
+    resize();
+  };
+  el.addEventListener("webglcontextlost", () => fallBack("the browser took the GPU context away"));
+  /** True if the bottom-left pixel of what was just drawn is the pasteboard's colour, as it was cleared. */
+  const shows = (hex: string) => {
+    if (!gl) return true;
+    const px = new Uint8Array(4);
+    // the screen's own framebuffer, then Skia's binding back as it left it
+    const bound = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bound);
+    const want = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+    return want.every((v, i) => Math.abs(v - (px[i] as number)) <= 8);
+  };
   let surface: Surface | null = null;
   const resize = () => {
     const box = el.getBoundingClientRect();
     dpr = devicePixelRatio || 1;
     size = { w: Math.max(1, box.width), h: Math.max(1, box.height) };
-    el.width = Math.round(size.w * dpr);
-    el.height = Math.round(size.h * dpr);
+    const target = soft ?? el;
+    target.width = Math.round(size.w * dpr);
+    target.height = Math.round(size.h * dpr);
     surface?.delete();
     surface = gr
-      ? ck.MakeOnScreenGLSurface(gr, el.width, el.height, ck.ColorSpace.SRGB)
-      : ck.MakeSWCanvasSurface(el);
+      ? ck.MakeOnScreenGLSurface(gr, target.width, target.height, ck.ColorSpace.SRGB)
+      : ck.MakeSWCanvasSurface(target);
+    if (!surface && gr) return fallBack("no GPU surface could be made");
     // until the person moves the view it keeps the content in sight: a sheet opening under it (the timeline) refits
     if (tops.size && (!fitted || following)) fitNow(false);
     paint(); // at once: a resized canvas is blank until it is drawn
@@ -862,6 +914,11 @@ export function createCanvas(
     }
     canvas.restore();
     surface.flush();
+    // the pasteboard is cleared before anything is drawn and the corner is left bare, so it must read back
+    if (gr && checks > 0 && !tops.size) {
+      checks--;
+      if (!shows(t.surface.canvas)) return fallBack("its first frames did not reach the screen");
+    }
 
     const done = performance.now();
     probe.paints.push(done - began);
@@ -1907,6 +1964,7 @@ export function createCanvas(
       stroke?.delete();
       fill.delete();
       surface?.delete();
+      soft?.remove();
     },
   };
   return api;
