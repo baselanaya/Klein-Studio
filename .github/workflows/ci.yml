@@ -1,14 +1,22 @@
 name: CI
+# Private repo minutes: macOS bills 10x and Windows 2x. A push runs the Linux unit check only; the three-OS
+# matrix, the encoder and the e2e suite run on demand (gh workflow run CI), once per milestone. Agents run
+# e2e locally before pushing.
 on:
   push:
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   # Unit tests, the build and the CLI still golden on each OS Klein runs on.
   check:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       # Defender scans every write on the Windows runner: the history test's 1,200 saves took 10 to 23 s there
@@ -48,6 +56,7 @@ jobs:
   # The video sidecar and the editor end to end: Linux only. klein-encode links FFmpeg's development libraries
   # (docs/adr/0004), which apt gives in one line; on macOS and Windows they are a separate build of their own.
   linux:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
