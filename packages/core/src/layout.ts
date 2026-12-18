@@ -30,7 +30,39 @@ export const textRun = (p: AnyProps): TextRun => ({
  */
 export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
   const boxes = new Map<Id, Rect>();
-  const sizes = new Map<string, WH>();
+  const laid = laidOut(doc, target, env);
+  for (const id of laid.recs.keys()) {
+    const box = laid.box(id);
+    if (box) boxes.set(id, box);
+  }
+  return boxes;
+}
+
+/**
+ * What layout knows of a node: its sizes by the `w h` it was asked for, its box, and the `w h` it was placed with.
+ * They depend only on the node's subtree and those arguments.
+ */
+export type Rec = { sizes: Map<string, WH>; box?: Rect; placed?: string };
+
+/**
+ * `layout`, keeping what it learns in `recs` and reusing what is there (evaluate's memo, M11 Task 1). Every
+ * record in `recs` must still hold for `doc`: the caller deletes those of nodes that changed, or that hold one that
+ * changed. A node placed before with the same `w h` keeps the boxes of everything inside it, without a visit.
+ */
+export function laidOut(
+  doc: Doc,
+  target: Id,
+  env: Env,
+  recs = new Map<Id, Rec>(),
+): { recs: Map<Id, Rec>; box: (id: Id) => Rect | undefined } {
+  const rec = (id: Id) => {
+    let r = recs.get(id);
+    if (!r) {
+      r = { sizes: new Map() };
+      recs.set(id, r);
+    }
+    return r;
+  };
   const kids = (n: Node) => childrenOf(doc, n.id).filter((c) => propsOf(c).visible);
   const isFlex = (n: Node) => n.kind === "frame" && propsOf(n).layout !== "none";
   // a number is itself, fill is the parent's size, hug (and a group, which has no size) is undecided
@@ -39,11 +71,11 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
 
   /** The size of a node, given what is decided from outside; its content decides the rest. */
   function sized(n: Node, w: Dim, h: Dim): WH {
-    const key = `${n.id} ${w} ${h}`;
-    const known = sizes.get(key);
+    const key = `${w} ${h}`;
+    const known = rec(n.id).sizes.get(key);
     if (known) return known;
     const size = isFlex(n) ? flex(n, w, h, false) : content(n, w, h);
-    sizes.set(key, size);
+    rec(n.id).sizes.set(key, size);
     return size;
   }
 
@@ -61,6 +93,7 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
         h: h ?? (w !== undefined ? w * ratio : natural.h),
       };
     }
+    if (w !== undefined && h !== undefined) return { w, h }; // its children cannot change its size
     let farX = 0;
     let farY = 0;
     for (const c of kids(n)) {
@@ -74,13 +107,17 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
 
   /** Records the boxes of everything inside `n`, which was sized with the same `w` and `h`. */
   function place(n: Node, w: Dim, h: Dim): void {
+    const r = rec(n.id);
+    const key = `${w} ${h}`;
+    if (r.placed === key) return; // the boxes inside are as they were
+    r.placed = key;
     if (isFlex(n)) flex(n, w, h, true);
     else
       for (const c of kids(n)) {
         const cp = propsOf(c);
         const cw = want(cp.w, w);
         const ch = want(cp.h, h);
-        boxes.set(c.id, { x: cp.x, y: cp.y, ...sized(c, cw, ch) });
+        rec(c.id).box = { x: cp.x, y: cp.y, ...sized(c, cw, ch) };
         place(c, cw, ch);
       }
   }
@@ -136,7 +173,7 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
             w: y.getComputedWidth(),
             h: y.getComputedHeight(),
           };
-          boxes.set(c.id, box);
+          rec(c.id).box = box;
           const cp = propsOf(c);
           // where the child hugs, its content decided its size, as when it was measured
           place(
@@ -153,16 +190,31 @@ export function layout(doc: Doc, target: Id, env: Env): ReadonlyMap<Id, Rect> {
 
   let top = doc.nodes.get(target);
   if (!top || top.kind === "document") throw new Error(`cannot lay out "${target}"`);
+  // the target is placed only if it and everything above it, below the top, is visible; a box from an earlier
+  // layout may be left on a target that is no longer placed
+  let shown = true;
   while (top.kind !== "page" && top.kind !== "scene") {
     const parent = doc.nodes.get(top.parent as Id);
     if (!parent || parent.kind === "page" || parent.kind === "scene") break;
+    if (!propsOf(top).visible) shown = false;
     top = parent;
   }
   const p = propsOf(top);
   // a scene's layers are laid out as a page's are, each by itself: "fill" has nothing to fill there
   const w = top.kind === "scene" ? undefined : want(p.w, undefined);
   const h = top.kind === "scene" ? undefined : want(p.h, undefined);
-  boxes.set(top.id, { x: p.x ?? 0, y: p.y ?? 0, ...sized(top, w, h) });
+  rec(top.id).box = { x: p.x ?? 0, y: p.y ?? 0, ...sized(top, w, h) };
   place(top, w, h);
-  return boxes;
+  const topId = top.id;
+  /**
+   * A box from `recs`, if this layout places the node: a record may keep a box from a layout that had the node as
+   * its top, which places it whether it is visible or not.
+   */
+  const box = (id: Id) => {
+    if (id === target && !shown) return;
+    const node = doc.nodes.get(id);
+    if (id !== topId && (!node || !propsOf(node).visible)) return;
+    return recs.get(id)?.box;
+  };
+  return { recs, box };
 }

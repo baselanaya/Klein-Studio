@@ -1,5 +1,6 @@
+import { deepEqual } from "./apply.ts";
 import { childrenOf } from "./index-derived.ts";
-import { layout, textRun } from "./layout.ts";
+import { laidOut, type Rec, textRun } from "./layout.ts";
 import { sampleScene } from "./motion.ts";
 import { resolveDoc, sourceOf } from "./resolve.ts";
 import type {
@@ -11,6 +12,7 @@ import type {
   ResolvedLayer,
   ResolvedScene,
   ResolvedStage,
+  TextMeasurer,
 } from "./scene.ts";
 import { DEFAULTS, type Paint, propsOf } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
@@ -54,6 +56,67 @@ const resolved = (paints: readonly Paint[] = []): Paint[] =>
 
 const PAINT_KIND = { frame: "rect", rect: "rect", image: "rect", ellipse: "ellipse", line: "line" } as const;
 
+/** The layers a node and everything inside it gave, and what they were drawn from besides the subtree itself. */
+type Span = {
+  layers: readonly ResolvedLayer[];
+  box: Rect;
+  parent: Mat2D;
+  clips: readonly Clip[];
+  fade: number;
+};
+/**
+ * What evaluate learnt, for the next one to reuse (M11 Task 1); per measurer, since sizes come from it. `laid`: the
+ * layout records, which hold for any target. `slots`: each flatten pass's spans, by target and whether it is drawn
+ * in place. Every entry holds for its `doc`; a new document first drops the entries of the nodes that differ.
+ */
+type Memo = {
+  laid: { doc: Doc; recs: Map<Id, Rec> };
+  slots: Map<string, { doc: Doc; spans: Map<Id, Span>[] }>;
+};
+const memos = new WeakMap<TextMeasurer, Memo>();
+const SLOTS = 64;
+
+/**
+ * The nodes of `b` whose subtree may differ from `a`'s: each node added, removed, moved or changed, and every
+ * ancestor of one, in either document. Compared after resolving, so a component, variable or mode edit dirties
+ * the instances and bound nodes it changes. An image is always dirty: its size comes from an asset that may
+ * appear on disk later.
+ */
+function dirtyBetween(a: Doc, b: Doc): Set<Id> {
+  const dirty = new Set<Id>();
+  const up = (doc: Doc, id: Id, seen: Set<Id>) => {
+    for (
+      let n = doc.nodes.get(id);
+      n && !seen.has(n.id);
+      n = n.parent ? doc.nodes.get(n.parent) : undefined
+    ) {
+      seen.add(n.id);
+      dirty.add(n.id);
+    }
+  };
+  const inA = new Set<Id>();
+  const inB = new Set<Id>();
+  for (const [id, n] of b.nodes) {
+    const was = a.nodes.get(id);
+    if (n.kind === "image" || (was !== n && !deepEqual(was, n))) {
+      up(b, id, inB);
+      if (was) up(a, id, inA);
+    }
+  }
+  for (const id of a.nodes.keys()) if (!b.nodes.has(id)) up(a, id, inA);
+  return dirty;
+}
+
+const sameM = (a: Mat2D, b: Mat2D) => a.every((v, i) => v === b[i]);
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const sameClips = (a: readonly Clip[], b: readonly Clip[]) =>
+  a === b ||
+  (a.length === b.length &&
+    a.every((c, i) => {
+      const d = b[i] as Clip;
+      return c.w === d.w && c.h === d.h && c.radius === d.radius && sameM(c.transform, d.transform);
+    }));
+
 /**
  * What a page, a scene or a design node looks like, as flat layers in paint order. Pure: the same arguments give
  * the same scene. A scene, and a node inside one, is shown as its blocks leave it at `t` seconds; for anything
@@ -79,18 +142,60 @@ export function evaluate(
     ({ doc, shift } = sampleScene(source, scene.id, t));
     root = doc.nodes.get(target) as Node;
   }
-  const boxes = layout(doc, target, env);
-  const rootBox = boxes.get(target);
+  // shortcut: a scene is evaluated whole each time, as its sampled document is new at every t; memoise per t if
+  // scrubbing a large scene is ever slow
+  const slot = scene ? undefined : `${target} ${!!opts.inPlace}`;
+  const memo = memos.get(env.text) ?? { laid: { doc, recs: new Map() }, slots: new Map() };
+  memos.set(env.text, memo);
+  let last: { from: Doc; dirty: Set<Id> } | undefined;
+  const since = (from: Doc) => {
+    if (last?.from !== from) last = { from, dirty: dirtyBetween(from, doc) };
+    return last.dirty;
+  };
+  let mine = slot === undefined ? undefined : memo.slots.get(slot);
+  if (mine) {
+    if (mine.doc !== doc) for (const id of since(mine.doc)) for (const spans of mine.spans) spans.delete(id);
+    mine.doc = doc;
+    memo.slots.delete(slot as string); // to the back: the oldest go first
+  } else mine = { doc, spans: [] };
+  let recs = new Map<Id, Rec>();
+  if (slot !== undefined) {
+    memo.slots.set(slot, mine);
+    if (memo.slots.size > SLOTS) memo.slots.delete(memo.slots.keys().next().value as string);
+    const { laid } = memo;
+    if (laid.doc !== doc) for (const id of since(laid.doc)) laid.recs.delete(id);
+    laid.doc = doc;
+    recs = laid.recs;
+  }
+  const spansOf = mine.spans;
+  const layout = laidOut(doc, target, env, recs);
+  const rootBox = layout.box(target);
   if (!rootBox || propsOf(root).visible === false)
     throw new Error(`cannot evaluate "${target}": it is hidden`);
 
+  let pass = 0;
   const flatten = (origin: Mat2D): ResolvedLayer[] => {
     const layers: ResolvedLayer[] = [];
+    if (!spansOf[pass]) spansOf[pass] = new Map();
+    const spans = spansOf[pass++] as Map<Id, Span>;
     // shortcut: opacity multiplies down to each layer, so overlapping children of a faded frame show through
     // each other; composite the subtree as one when that is visible in real designs.
     const walk = (n: Node, parent: Mat2D, clips: readonly Clip[], fade: number) => {
-      const laid = boxes.get(n.id);
+      const laid = n === root ? rootBox : layout.box(n.id);
       if (!laid) return; // hidden
+      const was = spans.get(n.id);
+      if (
+        was &&
+        was.fade === fade &&
+        sameRect(was.box, laid) &&
+        sameM(was.parent, parent) &&
+        sameClips(was.clips, clips)
+      ) {
+        // nothing in the subtree changed, and it is drawn from the same place: the same layers
+        for (const l of was.layers) layers.push(l);
+        return;
+      }
+      const from = layers.length;
       const moved = shift.get(n.id);
       const box = moved ? { ...laid, x: laid.x + moved.x, y: laid.y + moved.y } : laid;
       const p = propsOf(n);
@@ -126,6 +231,7 @@ export function evaluate(
       }
       const inside = n.kind === "frame" && p.clip ? [...clips, { transform, w, h, radius: p.radius }] : clips;
       for (const child of childrenOf(doc, n.id)) walk(child, transform, inside, opacity);
+      spans.set(n.id, { layers: layers.slice(from), box: laid, parent, clips, fade });
     };
     walk(root, origin, [], 1);
     return layers;

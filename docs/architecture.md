@@ -463,10 +463,14 @@ Stages, each a pure function of the previous:
 4. **Layout** with Yoga: auto-layout frames, hug/fill sizing, text measured through `env.text`.
 5. **Flatten** to paint-ordered layers with world transforms and clips; build the stage if the scene has one.
 
-Stages 1 and 2 are memoised per top-level frame, keyed by the identity of that frame's nodes; stages 3 to 5 run per
-`t`, and layout is skipped for subtrees with no animated layout-affecting property. A new revision is a new `Map`
-that shares every unchanged node object (an O(n) pointer copy, inside the apply budget), and the derived index is
-updated for the touched parents only. Gesture previews do not make a revision at all: they overlay the changed nodes
+Stages 1 and 2 are memoised per document. Outside scenes, stages 4 and 5 reuse the previous evaluate's work per
+subtree (M11): a new document is compared with the last one evaluated (node identity first, then deep equality, after
+resolving, so a component or variable edit dirties what it changes), and every node that was added, removed, moved or
+changed is dirty, with its ancestors in either document. Layout keeps each clean node's sizes and the boxes inside it
+(one set per text measurer, shared by every target); flatten keeps each clean node's layers per target, reused when
+the node is drawn from the same box, transform, clips and opacity. Images are always dirty (their asset may appear
+later), and a scene is evaluated whole at each `t`. A new revision is a new `Map` that shares every unchanged node
+object (an O(n) pointer copy, inside the apply budget); the derived index is rebuilt per document. Gesture previews do not make a revision at all: they overlay the changed nodes
 and re-evaluate only the frames those nodes are in. Layout is internal to core because Yoga is
 isomorphic and has one implementation; text measurement is injected because it has two (CanvasKit, and a fixed-advance
 fake for unit tests).
@@ -594,6 +598,7 @@ Measured on the owner's laptop (RTX 4070, Chrome) with generated fixtures; CI tr
 | Pan/zoom, 10,000-node page | at least 30 fps |
 | Open a 5,000-node file | under 1 s to first paint |
 | Apply a 200-op batch | under 20 ms |
+| One-`set` `klein_apply` with lint, 49,898-node board | p50 under 100 ms, p95 under 250 ms |
 | Drag preview per pointer move | under 4 ms |
 | `evaluate` for a 300-node scene | under 4 ms per frame |
 | Timeline scrub | 60 fps at 1080p |
