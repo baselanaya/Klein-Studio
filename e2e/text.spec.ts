@@ -50,7 +50,8 @@ test("double-click a text layer and type: the canvas follows, and leaving is one
   await expect(field(page)).toHaveValue("Hello");
   await expect(field(page)).toHaveAccessibleName("Text of Title");
   const caret = () => page.evaluate(() => window.__klein.caret);
-  expect(await caret()).not.toBeNull(); // the canvas draws the caret; the textarea's own is hidden
+  // the canvas draws the caret, in the frame after the field takes focus; the textarea's own is hidden
+  await expect.poll(caret).not.toBeNull();
   await page.keyboard.press("End");
   const before = await caret();
   await page.keyboard.type(", world");

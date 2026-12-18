@@ -27,8 +27,14 @@ export async function startKlein(...fixtures: string[]) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "klein-e2e-root-")));
   for (const f of fixtures) cpSync(f, join(root, basename(f)));
   const opened = join(run, "opened-url");
-  // stands in for the person's browser: it records the URL, and the test opens it in its own Chrome
-  writeFileSync(join(run, "browser.sh"), `#!/bin/sh\nprintf %s "$1" > "${opened}"\n`, { mode: 0o700 });
+  // stands in for the person's browser: it records the URL, and the test opens it in its own Chrome. Written
+  // aside and renamed, so the file never exists empty: `>` creates it before printf fills it, and a test that saw
+  // it then navigated to "" ("Cannot navigate to invalid URL").
+  writeFileSync(
+    join(run, "browser.sh"),
+    `#!/bin/sh\nprintf %s "$1" > "${opened}.part" && mv "${opened}.part" "${opened}"\n`,
+    { mode: 0o700 },
+  );
   const env = {
     ...(process.env as Record<string, string>),
     KLEIN_RUNTIME_DIR: run,
