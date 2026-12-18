@@ -44,6 +44,7 @@ test("rectangles meet or they do not", () => {
 
 const layer = (id: string, x: number, y: number, w: number, h: number, more: Partial<ResolvedLayer> = {}) =>
   ({
+    addr: id,
     source: id as Id,
     rect: { x, y, w, h },
     transform: [1, 0, 0, 1, x, y],
