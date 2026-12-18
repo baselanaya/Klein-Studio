@@ -167,8 +167,8 @@ test("auto layout in the panel: direction, gap, padding, alignment; a layer is f
 
   await panel.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "Column" }).click();
   await expect.poll(frame).toMatchObject({ layout: "column" });
-  await panel.getByLabel("Gap").fill("16");
-  await panel.getByLabel("Gap").press("Enter");
+  await panel.getByLabel("Gap", { exact: true }).fill("16");
+  await panel.getByLabel("Gap", { exact: true }).press("Enter");
   // padding is two fields, one per axis, until one side is asked for
   await panel.getByLabel("Padding horizontal").fill("8");
   await panel.getByLabel("Padding horizontal").press("Enter");
