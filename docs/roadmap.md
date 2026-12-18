@@ -257,6 +257,8 @@ Tests: instance and override property tests; codegen snapshot tests; rendered-bo
 
 ### M10. Launch (7 days)
 
+> Superseded by [plans/v1-product.md](plans/v1-product.md) (proposal, 2026-12-18): fix-first, then M10 to M17 with launch last.
+
 **Goal:** something a stranger can try in a minute and an engineer can judge in ten.
 
 Scope: package name chosen and published with provenance; hosted demo (static, in-tab Session, sample documents);
