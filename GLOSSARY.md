@@ -18,6 +18,17 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Detach** | Turn an instance into plain layers that no longer follow the component. | Delete |
 | **Variable** | A named value (a colour or a number) that properties can be bound to. | Token, style |
 | **Binding** | A property of a node that takes its value from a variable; the node keeps a plain value as the fallback. | An override |
+| **Variant** | One combination of a component's axis values (size=sm, state=hover), stored as the changes it makes to the component. | A copy of a component |
+| **Axis** | A named list of values a component varies along; its first value is the component as drawn. The axis `state` is interaction states; the axis `width` makes a responsive set. | |
+| **Component property** | A named part of a component an instance sets directly: a text, whether a layer shows, or which component a nested instance shows. | An override |
+| **Slot** | A frame in a component that an instance fills with its own children. | |
+| **Responsive set** | A component with a `width` axis: one page whose breakpoints are its variants. | |
+| **Collection** | A group of variables with named modes. | |
+| **Mode** | One set of values for a collection's variables (light, dark); a frame picks one for everything inside it. | A variant |
+| **Alias** | A variable whose value is another variable. | |
+| **Style** | A named set of text properties or effects that nodes use and that wins over their own values. | A variable |
+| **Run** | A range of a text's characters drawn with another weight, size, colour, font, underline or link. | A line |
+| **Advisory** | A lint issue worth a look that is not a failure. | |
 | **Scene** | A timed composition with a duration and frame rate; what a video is exported from. | A page |
 | **Block** | One animated change: a property of a node goes to a value over a time span with an easing. | Keyframe, track |
 | **Rest value** | A property's value in the document with no blocks applied. | |
@@ -42,7 +53,7 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Paint** | To turn a resolved scene into pixels. | Evaluate |
 | **Still** | One painted image of a node or of a scene at a time. | Screenshot (which includes editor chrome) |
 | **Filmstrip** | Several stills of a scene at different times on one image. | |
-| **Lint** | Automatic checks on a design: overflow, clipped text, overlap. | |
+| **Lint** | Automatic checks on a design: overflow, clipped text, overlap, accessibility. | |
 | **Daemon** | The local background process that owns open documents and their files, and connects agents and editors to them. | The MCP server (its front end) |
 | **Export directory** | The one folder, inside a workspace root, where exports are written. | |
 | **Workspace root** | A folder the daemon is allowed to read and write. | |
