@@ -188,3 +188,28 @@ test("a collection with light and dark: a value per mode, and a frame shown in d
   await props().getByLabel("Mode", { exact: true }).selectOption("dark");
   await until(() => node("n_home").props.mode === "dark");
 });
+
+test("a text style made from a text, applied to another, listed with nothing selected, and detached", async () => {
+  await agent.apply(doc, "Bigger title", [{ op: "set", id: "n_title", props: { size: 28, weight: 700 } }]);
+  await open();
+  await page.getByRole("treeitem", { name: /^Home/ }).press("ArrowRight");
+  await page.getByRole("treeitem", { name: /^Title/ }).click();
+  await props().getByRole("button", { name: "Create text style" }).click();
+  await until((all) => all.some((n) => n.kind === "style"));
+  const style = nodes().find((n) => n.kind === "style") as FileNode;
+  expect(style.props).toMatchObject({ size: 28, weight: 700, font: "Hanken Grotesk" });
+  expect(node("n_title").props.textStyle).toBe(style.id);
+
+  // the button's label takes it too
+  await page.getByRole("treeitem", { name: /^Button/ }).press("ArrowRight");
+  await page.getByRole("treeitem", { name: /^Label/ }).click();
+  await props().getByLabel("Text style", { exact: true }).selectOption(style.name);
+  await until(() => node(ids.label).props.textStyle === style.id);
+  await props().getByLabel("Text style", { exact: true }).selectOption("No style");
+  await until(() => node(ids.label).props.textStyle === undefined && node(ids.label).props.size === 28);
+
+  await page.locator("canvas").first().focus();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(props().getByRole("textbox", { name: `Name of ${style.name}` })).toBeVisible();
+});

@@ -667,3 +667,123 @@ export function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; 
     </div>
   );
 }
+
+const TEXT_PROPS = ["font", "size", "weight", "lineHeight", "letterSpacing"] as const;
+const EFFECT_PROPS = ["shadows", "blur"] as const;
+const STYLE = { text: ["textStyle", TEXT_PROPS], effect: ["effectStyle", EFFECT_PROPS] } as const;
+const stylesOf = (doc: Doc, kind: "text" | "effect") =>
+  childrenOf(doc, doc.root).filter(
+    (n) => n.kind === "style" && STYLE[kind][1].some((p) => Object.hasOwn(n.props, p)),
+  );
+
+/**
+ * The text or effect style the selected layers use: pick one, detach (its values stay, as plain ones), or make
+ * one from the first layer's own values and use it.
+ */
+export function StylePick(props: {
+  kind: "text" | "effect";
+  doc: Doc;
+  nodes: readonly Node[];
+  read(node: Node): Record<string, unknown>;
+  put: Put;
+}) {
+  const { kind, doc, nodes, put } = props;
+  const [prop, keys] = STYLE[kind];
+  const word = kind === "text" ? "Text style" : "Effect style";
+  const styles = stylesOf(doc, kind);
+  const now = nodes.every((n) => n.props[prop] === nodes[0]?.props[prop])
+    ? String(nodes[0]?.props[prop] ?? "")
+    : "";
+  const first = nodes[0];
+  const create = () => {
+    if (!first) return;
+    const values = props.read(first);
+    const own = Object.fromEntries(keys.flatMap((k) => (values[k] === undefined ? [] : [[k, values[k]]])));
+    put(`Create ${word.toLowerCase()}`, [
+      {
+        op: "create",
+        ref: "$style",
+        kind: "style",
+        name: `${word} ${stylesOf(doc, kind).length + 1}`,
+        at: { parent: doc.root },
+        props: own,
+      },
+      ...nodes.map((n): Op => ({ op: "set", id: n.id, props: { [prop]: "$style" } })),
+    ]);
+  };
+  return (
+    <div className="k-row k-row--font">
+      <Choose
+        label={word}
+        value={now}
+        options={[["", "No style"], ...styles.map((s): [string, string] => [s.id, s.name])]}
+        onChange={(id) => {
+          const was = doc.nodes.get(now as Id);
+          // detached: the layer keeps the look the style gave it
+          const kept = was
+            ? Object.fromEntries(keys.flatMap((k) => (k in was.props ? [[k, was.props[k]]] : [])))
+            : {};
+          put(id ? `Apply ${doc.nodes.get(id as Id)?.name}` : `Detach ${word.toLowerCase()}`, [
+            ...nodes.map(
+              (n): Op => ({ op: "set", id: n.id, props: id ? { [prop]: id } : { [prop]: null, ...kept } }),
+            ),
+          ]);
+        }}
+      />
+      <button
+        type="button"
+        className="k-btn k-btn--sm k-btn--secondary"
+        aria-label={`Create ${word.toLowerCase()}`}
+        onClick={create}
+      >
+        Create
+      </button>
+    </div>
+  );
+}
+
+/** With nothing selected: the document's text and effect styles, to rename and remove. */
+export function Styles({ doc, client }: { doc: Doc; client: DocClient }) {
+  const styles = childrenOf(doc, doc.root).filter((n) => n.kind === "style");
+  if (!styles.length) return null;
+  const sum = (s: Node) =>
+    [
+      s.props.font,
+      s.props.size && `${s.props.size}`,
+      s.props.weight,
+      Array.isArray(s.props.shadows) && `${s.props.shadows.length} shadow`,
+      s.props.blur && `blur ${s.props.blur}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  return (
+    <div className="k-section">
+      <div className="k-section-head">Styles</div>
+      {styles.map((s) => (
+        <div key={s.id} className="k-row k-row--var">
+          <input
+            className="k-field"
+            aria-label={`Name of ${s.name}`}
+            defaultValue={s.name}
+            key={s.name}
+            maxLength={200}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            onBlur={(e) => {
+              const name = e.target.value.trim();
+              if (name && name !== s.name) client.apply(`Rename ${s.name}`, [{ op: "set", id: s.id, name }]);
+            }}
+          />
+          <span className="c-3 trunc">{sum(s)}</span>
+          <button
+            type="button"
+            className="k-iconbtn k-iconbtn--sm"
+            aria-label={`Remove ${s.name}`}
+            onClick={() => client.apply(`Remove ${s.name}`, [{ op: "delete", id: s.id }])}
+          >
+            <Minus className="i" aria-hidden="true" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}

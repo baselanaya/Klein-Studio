@@ -40,7 +40,7 @@ import { type Store, useUi } from "../store.ts";
 import { retargeted, variantAddr, variantKey, variantProps } from "../system.ts";
 import { Hex, Swatch } from "./picker.tsx";
 import { Scrub } from "./scrub.tsx";
-import { ComponentSection, type EditOf, Variables } from "./system.tsx";
+import { ComponentSection, type EditOf, StylePick, Styles, Variables } from "./system.tsx";
 import { Tip, tip } from "./tip.tsx";
 import { BindMenu, Pill, type VarType, variablesOf } from "./variables.tsx";
 
@@ -401,6 +401,7 @@ export function Inspector({
           Select a layer on the canvas or in the list to change its properties.
         </p>
         {doc && <Variables doc={doc} client={client} edit={edit as EditOf} />}
+        {doc && <Styles doc={doc} client={client} />}
       </aside>
     );
   }
@@ -938,6 +939,15 @@ export function Inspector({
           <div className="k-row k-row--one">
             <Content key={key} value={prop<string>("content")} {...text} />
           </div>
+          {doc && has("textStyle") && (
+            <StylePick
+              kind="text"
+              doc={doc}
+              nodes={nodes}
+              read={read}
+              put={(l, ops) => client.apply(l, ops).then(told)}
+            />
+          )}
           <div className="k-row k-row--font">
             <label className="k-field k-select">
               <select
@@ -1006,6 +1016,15 @@ export function Inspector({
             </button>
             <Tip id="tip-add-shadow">Add shadow</Tip>
           </div>
+          {doc && has("effectStyle") && (
+            <StylePick
+              kind="effect"
+              doc={doc}
+              nodes={nodes}
+              read={read}
+              put={(l, ops) => client.apply(l, ops).then(told)}
+            />
+          )}
           {shadows === null && <p className="c-3">Mixed. Add one to replace them all.</p>}
           {shadows?.map((s, i) => {
             const nth = shadows.length > 1 ? ` ${i + 1}` : "";
