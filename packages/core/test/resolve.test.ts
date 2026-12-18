@@ -124,14 +124,14 @@ describe("expanding instances", () => {
         .map((i) => i.id),
     ).toEqual(["i1", "i2"]);
   });
-  test("a file whose component holds an instance of itself still draws", () => {
+  test("a document whose component holds an instance of itself is refused, not drawn without end", () => {
     const doc = docOf([
       "frame",
       "c",
       { component: true, w: 10, h: 10 },
       [["instance", "self", { component: "c" }]],
     ]);
-    expect(page(doc).layers.map((l) => l.addr)).toEqual(["c", "self", "self/self"]);
+    expect(() => page(doc)).toThrow(/cannot show itself/); // parse and apply refuse it first
   });
   test("nothing to expand or bind is the same document", () => {
     const doc = docOf(["rect", "r"]);
