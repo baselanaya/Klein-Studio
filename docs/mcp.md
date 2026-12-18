@@ -193,7 +193,7 @@ override. `move`, `copy` and `delete` do not accept a NodeAddr: the structure of
 
 | Task | Ops |
 |---|---|
-| Auto-layout | `set` `{ layout: "column", gap: 12, padding: [16,16,16,16], crossAlign: "stretch" }`; on a child `{ w: "fill", h: "hug" }` |
+| Auto-layout | `set` `{ layout: "column", gap: 12, padding: [16,16,16,16], crossAlign: "start" }`; a child fills the cross axis with `{ w: "fill", h: "hug" }` (there is no `stretch`) |
 | Create a component | `set` `{ component: true }` on a frame (new or existing) |
 | Use a component | `create` kind `instance` with `props: { component: "<id>" }` |
 | Override inside an instance | `set` on the address `"<instanceId>/<childId>"` |
