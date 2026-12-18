@@ -250,7 +250,7 @@ test.each([
   expect(prompts.map((p) => p.name)).toEqual(Object.keys(args));
   for (const [name, a] of Object.entries(args)) {
     const r = await client.getPrompt({ name, arguments: a });
-    const text = (r.messages[0]?.content as { text: string }).text;
+    const text = (r.messages[0]?.content as { text: string } | undefined)?.text ?? "";
     expect(text, name).toContain("hello.klein");
     // every tool a prompt names is a tool there is
     for (const tool of text.match(/klein_[a-z_]+/g) ?? []) expect(Object.keys(TOOLS), name).toContain(tool);

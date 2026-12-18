@@ -2,6 +2,7 @@ export type { AssetStore, ImageInfo } from "./assets.ts";
 export { assetStore, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, sniff } from "./assets.ts";
 export type { Daemon, DaemonClient } from "./daemon.ts";
 export { connectDaemon, readDiscovery, runtimeDir, startDaemon } from "./daemon.ts";
+export { TOPICS, type Topic } from "./docs.ts";
 export type { Approval, EditorServer, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
 export { PERSON, startEditorServer } from "./editor.ts";
 export { findChrome, type Headless, headlessChrome } from "./headless.ts";
@@ -19,7 +20,6 @@ export {
   stillEnv,
 } from "./still.ts";
 export type { Ctx, Tool, ToolProblem, ToolResult } from "./tools.ts";
-export { type Topic, TOPICS } from "./docs.ts";
 export { callTool, schemaOf, TOKEN_CAP, TOOLS, tokens } from "./tools.ts";
 export {
   encodeVideo,
