@@ -50,6 +50,12 @@ function momentsOf(doc: Doc, scene: Node, duration: number): number[] {
 }
 
 /**
+ * What a text layer's lines need, by the layer. Evaluate hands back the same layer object, from the same measurer,
+ * while nothing about it changed (M11 Task 1), so a board's texts are not measured again on every check.
+ */
+const needsOf = new WeakMap<ResolvedLayer, { h: number; widest: number }>();
+
+/**
  * Automatic checks on a page or a design node. One issue per node per code, in paint order. A layer inside an
  * instance is reported by its NodeAddr, which `set` accepts.
  */
@@ -83,7 +89,8 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
 
   /** Overflow and overlap among layers on screen together. */
   function placement(shown: readonly ResolvedLayer[]) {
-    const bySource = new Map(shown.map((l) => [l.addr, l]));
+    const bySource = new Map<string, ResolvedLayer>();
+    for (const l of shown) bySource.set(l.addr, l);
     /** The layer of the nearest frame above `id`, no higher than the target. */
     const frameOf = (id: Id): ResolvedLayer | undefined => {
       for (let n = doc.nodes.get(id); n && n.id !== target && n.parent; ) {
@@ -143,8 +150,13 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
     const lost = orphans.get(l.addr);
     if (lost) report(l, "orphan", lost.join("; "));
     if (l.text) {
-      const needs = env.text.measure(l.text, l.size.w);
-      const widest = Math.max(0, ...needs.lines.map((line) => line.w));
+      let needs = needsOf.get(l);
+      if (!needs) {
+        const m = env.text.measure(l.text, l.size.w);
+        needs = { h: m.h, widest: Math.max(0, ...m.lines.map((line) => line.w)) };
+        needsOf.set(l, needs);
+      }
+      const { widest } = needs;
       if (needs.h > l.size.h + SLACK)
         report(l, "clipped-text", `its lines need ${px(needs.h)} of height and the box is ${px(l.size.h)}`);
       else if (widest > l.size.w + SLACK)
@@ -163,6 +175,7 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
       }
   }
   // in paint order, as before; the scene's own issue first
+  if (issues.length < 2) return issues;
   const order = new Map(layers.map((l, i) => [l.addr, i]));
   return issues.sort((a, b) => (order.get(a.id) ?? -1) - (order.get(b.id) ?? -1));
 }
