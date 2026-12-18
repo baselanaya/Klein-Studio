@@ -23,6 +23,7 @@ import {
   connectDaemon,
   createJobs,
   type DaemonClient,
+  doctor,
   type EditorServer,
   type FrameSpec,
   findEncoder,
@@ -34,11 +35,13 @@ import {
   readDiscovery,
   renderDiff,
   renderStill,
+  report,
   runtimeDir,
   saveFile,
   startDaemon,
   startEditorServer,
   stopEncoders,
+  systemProbes,
   type ToolProblem,
   type ToolResult,
   type Verdict,
@@ -65,7 +68,8 @@ const USAGE = `usage:
                                            folder it runs in; --tools offers a subset (review: read, look, undo)
   klein skill install [--dir <path>] [--force]
                                            copy the Klein skills into ~/.claude/skills (or --dir) for Claude Code
-  klein daemon                             the background process that owns open documents (started by klein mcp)`;
+  klein daemon                             the background process that owns open documents (started by klein mcp)
+  klein doctor                             checks this machine has what Klein needs, with a fix for each missing piece`;
 
 // Exit codes: 0 done, 1 the document or the transaction has problems, 2 usage or I/O error.
 class Failure extends Error {
@@ -102,6 +106,10 @@ function nodeIn(doc: Doc, id: string): Id {
 }
 
 const CLI_NAME = "klein-cli";
+
+/** The sidecar: KLEIN_ENCODE, else the repository's release build (packages/mcp/{src,dist} → target), else PATH. */
+const encoder = () =>
+  findEncoder(process.env, [fileURLToPath(new URL("../../../target/release/klein-encode", import.meta.url))]);
 
 /**
  * A connection to the daemon that is already running, for a command on the file at a real path: null if there is none, or if
@@ -202,12 +210,10 @@ async function daemon(): Promise<void> {
     stopEncoders();
     return Promise.all([jobs.stopAll(), stopBrowsers()]);
   };
-  // the sidecar: KLEIN_ENCODE, else the repository's release build (packages/mcp/{src,dist} → target), else PATH
-  const built = fileURLToPath(new URL("../../../target/release/klein-encode", import.meta.url));
   const video = {
     jobs,
     get encoder() {
-      return findEncoder(process.env, [built]);
+      return encoder();
     },
   };
   const editor = {
@@ -482,6 +488,7 @@ async function main(argv: string[]): Promise<void> {
     open: 2,
     mcp: 1,
     daemon: 1,
+    doctor: 1,
     export: 3,
     diff: 3,
     skill: 2,
@@ -503,6 +510,12 @@ async function main(argv: string[]): Promise<void> {
     const mode = values.tools ?? "all";
     if (!Object.hasOwn(MODES, mode)) throw new Failure(2, USAGE);
     return mcp(values.root ?? process.cwd(), mode as Mode);
+  }
+  if (command === "doctor") {
+    const { text, code } = report(await doctor(systemProbes(encoder)));
+    console.log(text);
+    process.exitCode = code;
+    return;
   }
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);

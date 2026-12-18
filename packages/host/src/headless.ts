@@ -37,8 +37,8 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env): string | undef
 }
 
 /** WebGL on the GPU through ANGLE on desktop GL: ANGLE on Vulkan loses the context after the first frame headless. */
-const GPU = ["--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"];
-const SOFTWARE = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+export const GPU = ["--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"];
+export const SOFTWARE = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 
 export interface Headless {
   /** Starts the browser on `url()` unless it is already running. Rejects with a plain message if it cannot. */
