@@ -113,7 +113,7 @@ const HINTS: Record<string, string> = {
   "unknown-node":
     "Ids come from klein_get_outline or klein_find_nodes; a $ref must be created earlier in the same call.",
   "unknown-variable":
-    "klein_find_nodes with kind variable lists the variables; one made in the same call is bound by its $ref.",
+    "klein_find_nodes with kind variable lists the variables; bind one made in the same call by its $ref, any by name:<its name>.",
   "unknown-prop": "klein_get_schema lists the properties of this kind.",
   "bad-value": "klein_get_schema gives the type of every property.",
   "bad-parent": "klein_get_schema lists which kinds each kind can hold (allowed_children).",
@@ -531,6 +531,7 @@ export const TOOLS: Record<string, Tool> = {
       depth: z.number().int().min(0).max(4).optional().describe("Levels of descendants; default 0"),
       props: z.array(z.string()).optional().describe("Only these properties"),
       response_format: z.enum(["concise", "detailed"]).optional().describe("detailed fills in defaults"),
+      resolved: z.boolean().optional().describe("Values as drawn; ids may be inside instances"),
     },
     output: {
       rev: z.number(),
@@ -550,10 +551,18 @@ export const TOOLS: Record<string, Tool> = {
     annotations: READ,
     async run(
       ctx,
-      args: { doc: string; ids: string[]; depth?: number; props?: string[]; response_format?: string },
+      args: {
+        doc: string;
+        ids: string[];
+        depth?: number;
+        props?: string[];
+        response_format?: string;
+        resolved?: boolean;
+      },
     ) {
       const o = openDoc(ctx, args.doc);
-      const d = o.session.doc;
+      // resolved: instances expanded (their nodes get "<instance>/<node>" ids), overrides and bindings applied
+      const d = args.resolved ? resolveDoc(o.session.doc) : o.session.doc;
       const env = await stillEnv(o.assetsDir);
       const seen = new Set<Id>();
       const nodes: unknown[] = [];
@@ -566,7 +575,10 @@ export const TOOLS: Record<string, Tool> = {
         for (const n of root ? subtree(d, root, args.depth ?? 0) : []) {
           if (seen.has(n.id) || truncated) continue;
           seen.add(n.id);
-          const full = args.response_format === "detailed" ? { ...DEFAULTS[n.kind], ...n.props } : n.props;
+          const b = boxOf(d, env, n);
+          const authored =
+            args.response_format === "detailed" ? { ...DEFAULTS[n.kind], ...n.props } : n.props;
+          const full = args.resolved && b ? { ...authored, x: b[0], y: b[1], w: b[2], h: b[3] } : authored;
           const props = Object.fromEntries(
             Object.entries(full)
               // an instance's override o:<path>:<prop> counts as <prop>
@@ -578,7 +590,6 @@ export const TOOLS: Record<string, Tool> = {
                   : v,
               ]),
           );
-          const b = boxOf(d, env, n);
           const row = {
             id: n.id,
             name: n.name,

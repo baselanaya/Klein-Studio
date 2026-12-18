@@ -1133,6 +1133,76 @@ test("get_nodes with props keeps an instance's overrides of those props", async 
   expect(keys.every((k: string) => /^o:.+:content$/.test(k))).toBe(true);
 });
 
+test("get_nodes resolved: an instance with an overridden binding, after variables, overrides and layout", async () => {
+  const solid = (color: string) => [{ kind: "solid", color }];
+  const { refs } = await ok("klein_apply", {
+    doc,
+    label: "Tokens",
+    ops: [
+      {
+        op: "create",
+        ref: "$fill",
+        kind: "variable",
+        name: "fill",
+        at: { parent: "doc" },
+        props: { value: "#5B7CFF" },
+      },
+      {
+        op: "create",
+        ref: "$alt",
+        kind: "variable",
+        name: "alt",
+        at: { parent: "doc" },
+        props: { value: "#FF0000" },
+      },
+      {
+        op: "create",
+        ref: "$r",
+        kind: "variable",
+        name: "radius",
+        at: { parent: "doc" },
+        props: { value: 8 },
+      },
+      {
+        op: "create",
+        ref: "$c",
+        kind: "frame",
+        at: { parent: "p1" },
+        props: {
+          component: true,
+          layout: "row",
+          padding: [10, 10, 10, 10],
+          fills: solid("#000000"),
+          bind: { "fills[0].color": "$fill", radius: "$r" },
+        },
+      },
+      { op: "create", ref: "$t", kind: "text", at: { parent: "$c" }, props: { content: "Hi", size: 20 } },
+      { op: "create", ref: "$i", kind: "instance", at: { parent: "p1" }, props: { component: "$c", x: 500 } },
+    ],
+  });
+  await ok("klein_apply", {
+    doc,
+    label: "Override",
+    ops: [{ op: "set", id: refs.$i, props: { bind: { "fills[0].color": "name:alt" } } }],
+  });
+  const read = async () =>
+    (await ok("klein_get_nodes", { doc, ids: [refs.$i, `${refs.$i}/${refs.$t}`], resolved: true })).nodes;
+  const [inst, text] = await read();
+  // the override replaced one binding; the component's radius binding is still there
+  expect(inst.props).toMatchObject({ fills: solid("#FF0000"), radius: 8, x: 500 });
+  // hug: the laid-out size, not the authored "hug"
+  expect(typeof inst.props.w).toBe("number");
+  expect(inst.props.w).toBe(inst.box[2]);
+  expect(inst.props.w).toBeGreaterThan(20);
+  expect(text).toMatchObject({ id: `${refs.$i}/${refs.$t}`, kind: "text", props: { content: "Hi" } });
+  await ok("klein_apply", { doc, label: "Radius", ops: [{ op: "set", id: refs.$r, props: { value: 20 } }] });
+  expect((await read())[0].props.radius).toBe(20);
+  // without resolved: authored props, and an address inside an instance is not a node
+  const plain = await ok("klein_get_nodes", { doc, ids: [refs.$i, `${refs.$i}/${refs.$t}`] });
+  expect(plain.nodes[0].props.radius).toBeUndefined();
+  expect(plain.missing).toEqual([`${refs.$i}/${refs.$t}`]);
+});
+
 describe("klein_export_code", () => {
   beforeEach(() => cpSync("fixtures/settings-system.klein", join(root, "settings.klein")));
   test("writes React and Tailwind files for a frame into klein-out/<save_as>/", async () => {

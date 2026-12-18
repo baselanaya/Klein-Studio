@@ -546,7 +546,7 @@ No tool or input was added: the tool list is at 4,981 of its 5,000 tokens until 
 | | As built | Why |
 |---|---|---|
 | `busy` | `klein_export_video` of a document that already has a job running is refused with `busy`, naming the job; the hint says to wait for it with `klein_job` or cancel it there | two exports of one document raced for the same encoder and file (eval bug 4) |
-| Bindings | an instance's `bind` merges per path with its component's; `null` for one path drops that binding; an empty map `{}` still drops them all. A bind value is a variable id, a `$ref` made earlier in the call, or `name:<variable name>`; one that names no variable (or a name two variables share) is `unknown-variable` at apply time | a second binding no longer wipes the first (eval bug 3) |
+| Bindings | an instance's `bind` merges per path with its component's; `null` for one path drops that binding; an empty map `{}` still drops them all. A bind to an id that is not a variable is `unknown-variable` at apply time | a second binding no longer wipes the first (eval bug 3) |
 | Scenes | a scene longer than 120 s (the export limit) gets the lint issue `export-limit` at apply; overflow and overlap in a scene are judged among layers shown at the same moment | one limit for lint and export; eval friction 12 |
 | Stage stills | `klein_render_filmstrip` of a scene with a stage paints every frame through the stage painter, and is `bad-value` without a browser; `klein_apply`'s `render` of one does too (a dry run says it cannot, in `render_error`); `klein_render_image` of a stage, camera or device renders its scene | the 2D path drew the bare background (eval bugs 1 and 2) |
 | Code export | `klein_export_code` returns `warnings` (at most 50) for instances written out in full and frames without auto layout; text keeps runs of spaces; line heights are Skia's, in px | the code matches the render (eval bug 6) |
@@ -557,3 +557,10 @@ No tool or input was added: the tool list is at 4,981 of its 5,000 tokens until 
 | `klein_job` | adds `bytes` (the file's size) and `duration` (seconds of video) once done | |
 | `klein_get_nodes` | with `props`, an instance's `o:` overrides of the named props are kept | |
 | Deferred | `fit` on `max_px` (M11, the token budget) | |
+
+## 18. As built in M11
+
+| | As built | Why |
+|---|---|---|
+| Bind values | a variable id, a `$ref` made earlier in the call, or `name:<variable name>`; a name no variable has, or one two variables share, is `unknown-variable` | run 4 needed two calls and 36 hand-tracked ids |
+| `klein_get_nodes resolved` | the resolved document: instances expanded (ids inside them are `<instance>/<node>` addresses, and an instance reads as a `frame`), overrides and bindings applied, and `x`, `y`, `w`, `h` the laid-out box. Scenes are read at rest, not at a time | agents verified tokens by change, render, revert |

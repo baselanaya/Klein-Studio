@@ -116,8 +116,8 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 6: Resolved reads
 
-- [ ] `klein_get_nodes resolved: true` returns values after variables, overrides, modes and layout.
-- [ ] Unit test on an instance with an overridden binding.
+- [x] `klein_get_nodes resolved: true` returns values after variables, overrides, modes and layout.
+- [x] Unit test on an instance with an overridden binding.
 
 ### Task 7: Rendered diff per transaction
 
