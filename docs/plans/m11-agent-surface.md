@@ -75,9 +75,9 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 **Files:** `packages/core/src/evaluate.ts`, a new property test, `scripts/bench-m10.ts`.
 
-- [ ] Memoise per subtree; a new `Doc` produced by a transaction reuses the previous `Doc`'s entries except for the
+- [x] Memoise per subtree; a new `Doc` produced by a transaction reuses the previous `Doc`'s entries except for the
   touched ids and their ancestors (and everything that depends on a changed component, variable or mode).
-- [ ] Property test: random transaction sequences; incremental equals full evaluate.
+- [x] Property test: random transaction sequences; incremental equals full evaluate.
 - [ ] Bench on an idle machine: one-`set` apply p50 ≤ 100 ms and p95 ≤ 250 ms at 49,898 nodes; no regression at
   10,000 (M10: 70.8 / 79.8 ms).
 
