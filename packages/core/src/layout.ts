@@ -1,4 +1,13 @@
-import Yoga, { Align, Edge, FlexDirection, Gutter, Justify, MeasureMode } from "yoga-layout";
+import Yoga, {
+  Align,
+  Edge,
+  FlexDirection,
+  Gutter,
+  Justify,
+  MeasureMode,
+  PositionType,
+  Wrap,
+} from "yoga-layout";
 import { childrenOf } from "./index-derived.ts";
 import type { Env, Rect, TextRun } from "./scene.ts";
 import { type AnyProps, propsOf, type Size } from "./schema.ts";
@@ -13,7 +22,10 @@ const JUSTIFY = {
   end: Justify.FlexEnd,
   "space-between": Justify.SpaceBetween,
 };
-const ALIGN = { start: Align.FlexStart, center: Align.Center, end: Align.FlexEnd };
+const ALIGN = { start: Align.FlexStart, center: Align.Center, end: Align.FlexEnd, baseline: Align.FlexStart };
+/** No rounding to whole pixels: a browser places flex items at fractions of a pixel, and codegen must match it. */
+const CONFIG = Yoga.Config.create();
+CONFIG.setPointScaleFactor(0);
 
 export const textRun = (p: AnyProps): TextRun => ({
   content: p.content,
@@ -22,7 +34,11 @@ export const textRun = (p: AnyProps): TextRun => ({
   weight: p.weight,
   align: p.align,
   lineHeight: p.lineHeight,
+  ...(p.letterSpacing ? { letterSpacing: p.letterSpacing } : {}),
+  ...(p.runs?.length ? { runs: p.runs } : {}),
 });
+const clamp = (v: number, min: unknown, max: unknown) =>
+  Math.max(typeof min === "number" ? min : 0, Math.min(typeof max === "number" ? max : Infinity, v));
 
 /**
  * The box of every visible node in the top-level tree that holds `target` (or on the page, if `target` is one),
@@ -74,16 +90,42 @@ export function laidOut(
     const key = `${w} ${h}`;
     const known = rec(n.id).sizes.get(key);
     if (known) return known;
-    const size = isFlex(n) ? flex(n, w, h, false) : content(n, w, h);
+    const p = n.props;
+    const limited =
+      p.minW !== undefined || p.maxW !== undefined || p.minH !== undefined || p.maxH !== undefined;
+    const raw = (cw: Dim, ch: Dim) => (isFlex(n) ? flex(n, cw, ch, false) : content(n, cw, ch));
+    let size: WH;
+    if (!limited) size = raw(w, h);
+    else {
+      // as CSS does: a width from outside is clamped; a content width past a limit is laid out again at it
+      let cw = w === undefined ? undefined : clamp(w, p.minW, p.maxW);
+      let ch = h === undefined ? undefined : clamp(h, p.minH, p.maxH);
+      size = raw(cw, ch);
+      if (cw === undefined && clamp(size.w, p.minW, p.maxW) !== size.w) cw = clamp(size.w, p.minW, p.maxW);
+      if (ch === undefined && clamp(size.h, p.minH, p.maxH) !== size.h) ch = clamp(size.h, p.minH, p.maxH);
+      if (cw !== w || ch !== h) size = raw(cw, ch);
+      size = { w: clamp(size.w, p.minW, p.maxW), h: clamp(size.h, p.minH, p.maxH) };
+    }
     rec(n.id).sizes.set(key, size);
     return size;
+  }
+
+  /** Where a node's first line of text sits from its top, at this size: the bottom for what has no text. */
+  function baselineOf(n: Node, w: number, h: number): number {
+    if (n.kind === "text") return env.text.measure(textRun(propsOf(n)), w).lines[0]?.baseline ?? h;
+    if (!isFlex(n)) return h;
+    place(n, w, h);
+    const first = kids(n).find((c) => !propsOf(c).absolute);
+    const box = first && recs.get(first.id)?.box;
+    return first && box ? box.y + baselineOf(first, box.w, box.h) : h;
   }
 
   function content(n: Node, w: Dim, h: Dim): WH {
     const p = propsOf(n);
     if (n.kind === "text") {
       const m = env.text.measure(textRun(p), w ?? null);
-      return { w: w ?? Math.ceil(m.w), h: h ?? Math.ceil(m.h) };
+      // the width as shaped, not rounded up: a browser sizes a hugging text to the fraction of a pixel too
+      return { w: w ?? m.w, h: h ?? Math.ceil(m.h) };
     }
     if (n.kind === "image") {
       const natural = (p.asset && env.assets.size(p.asset)) || { w: 0, h: 0 };
@@ -112,14 +154,49 @@ export function laidOut(
     if (r.placed === key) return; // the boxes inside are as they were
     r.placed = key;
     if (isFlex(n)) flex(n, w, h, true);
-    else
+    else {
+      // an instance or a breakpoint drawn at another size than its component: children follow their constraints
+      const base = { w: n.props.baseW, h: n.props.baseH };
+      const own = typeof base.w === "number" || typeof base.h === "number" ? sized(n, w, h) : undefined;
       for (const c of kids(n)) {
         const cp = propsOf(c);
-        const cw = want(cp.w, w);
-        const ch = want(cp.h, h);
-        rec(c.id).box = { x: cp.x, y: cp.y, ...sized(c, cw, ch) };
+        let cw = want(cp.w, w);
+        let ch = want(cp.h, h);
+        let { x, y } = cp;
+        if (own) {
+          const axis = (pos: number, size: Dim, rule: string, from: unknown, to: number) => {
+            if (typeof from !== "number" || from === to) return { pos, size };
+            const d = to - from;
+            if (rule === "right" || rule === "bottom") return { pos: pos + d, size };
+            if (rule === "center") return { pos: pos + d / 2, size };
+            if (rule === "stretch" && size !== undefined) return { pos, size: Math.max(0, size + d) };
+            if (rule === "scale" && from > 0)
+              return { pos: (pos * to) / from, size: size === undefined ? size : (size * to) / from };
+            return { pos, size };
+          };
+          const hx = axis(
+            x,
+            typeof cp.w === "number" ? cw : undefined,
+            cp.constraints.h ?? "left",
+            base.w,
+            own.w,
+          );
+          const vy = axis(
+            y,
+            typeof cp.h === "number" ? ch : undefined,
+            cp.constraints.v ?? "top",
+            base.h,
+            own.h,
+          );
+          x = hx.pos;
+          y = vy.pos;
+          if (hx.size !== undefined) cw = hx.size;
+          if (vy.size !== undefined) ch = vy.size;
+        }
+        rec(c.id).box = { x, y, ...sized(c, cw, ch) };
         place(c, cw, ch);
       }
+    }
   }
 
   /**
@@ -130,30 +207,69 @@ export function laidOut(
     const p = propsOf(n);
     const row = p.layout === "row";
     const children = kids(n);
-    const top = Yoga.Node.create();
+    const top = Yoga.Node.create(CONFIG);
     try {
       if (w !== undefined) top.setWidth(w);
       if (h !== undefined) top.setHeight(h);
       top.setFlexDirection(row ? FlexDirection.Row : FlexDirection.Column);
-      top.setGap(Gutter.All, p.gap);
+      // Yoga ignores a negative gap; CSS has none either: both pull every item after the first back by it
+      top.setGap(Gutter.All, Math.max(0, p.gap));
+      if (p.wrap) top.setFlexWrap(Wrap.Wrap);
+      const flowing = children.filter((c) => !propsOf(c).absolute);
       [Edge.Top, Edge.Right, Edge.Bottom, Edge.Left].forEach((edge, i) => {
         top.setPadding(edge, p.padding[i]);
       });
       top.setJustifyContent(JUSTIFY[p.mainAlign]);
       top.setAlignItems(ALIGN[p.crossAlign]);
+      // baseline alignment (a row only, as in CSS): each item moved down by how far its first baseline is above
+      // the lowest one. Yoga's JS binding has no baseline function, so the offsets are top margins.
+      const lift = new Map<Node, number>();
+      if (row && p.crossAlign === "baseline") {
+        const lines = flowing.map((c) => {
+          const cp = propsOf(c);
+          const s = sized(
+            c,
+            typeof cp.w === "number" ? cp.w : undefined,
+            typeof cp.h === "number" ? cp.h : undefined,
+          );
+          return baselineOf(c, s.w, s.h);
+        });
+        const low = Math.max(0, ...lines);
+        flowing.forEach((c, i) => {
+          lift.set(c, low - (lines[i] as number));
+        });
+      }
       children.forEach((c, i) => {
-        const y = Yoga.Node.create();
+        const y = Yoga.Node.create(CONFIG);
         top.insertChild(y, i);
         const cp = propsOf(c);
         if (typeof cp.w === "number") y.setWidth(cp.w);
         if (typeof cp.h === "number") y.setHeight(cp.h);
+        for (const [set, v] of [
+          [y.setMinWidth, cp.minW],
+          [y.setMaxWidth, cp.maxW],
+          [y.setMinHeight, cp.minH],
+          [y.setMaxHeight, cp.maxH],
+        ] as const)
+          if (typeof v === "number") set.call(y, v);
+        if (cp.absolute) {
+          y.setPositionType(PositionType.Absolute);
+          y.setPosition(Edge.Left, cp.x);
+          y.setPosition(Edge.Top, cp.y);
+          if (cp.w === "fill") y.setWidthPercent(100);
+          if (cp.h === "fill") y.setHeightPercent(100);
+        }
         const [main, cross] = row ? [cp.w, cp.h] : [cp.h, cp.w];
-        if (main === "fill") {
+        if (main === "fill" && !cp.absolute) {
           y.setFlexGrow(1);
           y.setFlexShrink(1);
           y.setFlexBasis(0);
         }
-        if (cross === "fill") y.setAlignSelf(Align.Stretch);
+        if (cross === "fill" && !cp.absolute) y.setAlignSelf(Align.Stretch);
+        if (p.gap < 0 && !cp.absolute && flowing.indexOf(c) > 0)
+          y.setMargin(row ? Edge.Left : Edge.Top, p.gap);
+        const down = lift.get(c);
+        if (down) y.setMargin(Edge.Top, down);
         y.setMeasureFunc((mw, wMode, mh, hMode) => {
           const size = sized(
             c,
