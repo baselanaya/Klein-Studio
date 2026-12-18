@@ -67,12 +67,16 @@ function inside(l: ResolvedLayer, x: number, y: number): boolean {
  * until one is opaque. Undefined when something under it is not a plain colour (an image, a gradient, a clip that
  * may cut it, a rotation) or nothing opaque is: the contrast cannot be known.
  */
-function backdrop(layers: readonly ResolvedLayer[], index: number, background: string): RGBA | undefined {
+function backdrop(
+  layers: readonly ResolvedLayer[],
+  grid: Grid,
+  index: number,
+  background: string,
+): RGBA | undefined {
   const target = layers[index] as ResolvedLayer;
   const stack: RGBA[] = [];
-  for (let i = index - 1; i >= 0; i--) {
+  for (const i of grid.under(target.rect, index)) {
     const l = layers[i] as ResolvedLayer;
-    if (l.text || l.kind === "line" || l.kind === "path") continue;
     // the shape is convex: it covers the text's box when it holds the box's four corners
     const t = target.rect;
     const corners: [number, number][] = [
@@ -106,6 +110,44 @@ function backdrop(layers: readonly ResolvedLayer[], index: number, background: s
   return stack.reduceRight((under, top) => over(top, under), bg);
 }
 
+const CELL = 256;
+type Grid = { under(r: Rect, before: number): number[] };
+/**
+ * The shapes that can be under a text, by the 256 px cells of a grid they touch, so each text is held only against
+ * what is near it (a board of 50,000 nodes would otherwise be every text against every layer).
+ */
+function gridOf(layers: readonly ResolvedLayer[]): Grid {
+  const cells = new Map<string, number[]>();
+  const big: number[] = [];
+  const keysOf = (r: Rect) => {
+    const [x0, x1] = [Math.floor(r.x / CELL), Math.floor((r.x + r.w) / CELL)];
+    const [y0, y1] = [Math.floor(r.y / CELL), Math.floor((r.y + r.h) / CELL)];
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) return null;
+    const keys: string[] = [];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) keys.push(`${x} ${y}`);
+    return keys;
+  };
+  layers.forEach((l, i) => {
+    if (l.text || l.kind === "line" || l.kind === "path") return;
+    const keys = keysOf(l.rect);
+    if (!keys) big.push(i);
+    else
+      for (const k of keys) {
+        const list = cells.get(k);
+        if (list) list.push(i);
+        else cells.set(k, [i]);
+      }
+  });
+  return {
+    under(r, before) {
+      const keys = keysOf(r) ?? [...cells.keys()];
+      const found = new Set(big.filter((i) => i < before));
+      for (const k of keys) for (const i of cells.get(k) ?? []) if (i < before) found.add(i);
+      return [...found].sort((a, b) => b - a); // nearest first
+    },
+  };
+}
+
 /** The checks on one frame's layers, in paint order. `doc` is resolved. */
 export function a11y(
   doc: Doc,
@@ -114,6 +156,7 @@ export function a11y(
   background: string,
 ): A11yIssue[] {
   const out: A11yIssue[] = [];
+  let grid: Grid | undefined;
   layers.forEach((l, i) => {
     if (l.text && l.opacity > 0.01) {
       const size = Math.min(l.text.size, ...(l.text.runs ?? []).map((r) => r.size ?? l.text?.size ?? 0));
@@ -126,7 +169,8 @@ export function a11y(
         });
       if (inactive(doc, l.addr as Id)) return; // 1.4.3 exempts text of a disabled control
       const fill = l.style.fills[0];
-      const under = fill?.kind === "solid" ? backdrop(layers, i, background) : undefined;
+      const under =
+        fill?.kind === "solid" ? backdrop(layers, (grid ??= gridOf(layers)), i, background) : undefined;
       if (fill?.kind !== "solid" || !under) return;
       // large text (24px, or 18.66px bold) needs 3:1, other text 4.5:1 (1.4.3)
       const large = l.text.size >= 24 || (l.text.size >= 18.66 && l.text.weight >= 700);
