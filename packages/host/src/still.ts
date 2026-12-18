@@ -75,7 +75,14 @@ export async function check(doc: Doc, target: Id, assetsDir: string): Promise<re
 export async function renderFilmstrip(
   doc: Doc,
   scene: Id,
-  opts: { assetsDir: string; times: readonly number[]; columns?: number; maxSide?: number },
+  opts: {
+    assetsDir: string;
+    times: readonly number[];
+    columns?: number;
+    maxSide?: number;
+    /** Paints the whole scene, stage and all, at `t` and at most `maxSide` on its long edge (a render tab). */
+    paint?: (t: number, maxSide: number) => Promise<Uint8Array>;
+  },
 ): Promise<Uint8Array> {
   if (doc.nodes.get(scene)?.kind !== "scene") throw new Error(`"${scene}" is not a scene`);
   const n = opts.times.length;
@@ -97,10 +104,16 @@ export async function renderFilmstrip(
     );
   // floor, so rounding a frame up never pushes the sheet past `maxSide`
   const fit = Math.min(Math.floor(w * scale) / w, Math.floor(h * scale) / h);
+  // a scene with a stage is painted whole elsewhere, one frame at a time (architecture §9)
+  const side = Math.ceil(Math.max(w, h) * fit);
+  const pictures: Uint8Array[] = [];
+  if (frames[0]?.stage && opts.paint) for (const t of opts.times) pictures.push(await opts.paint(t, side));
+  else if (frames[0]?.stage) throw new Error("a scene with a stage is 3D: it needs a browser to paint it");
   return renderer.toSheet(
     frames,
     opts.times.map((t) => `${t.toFixed(2)} s`),
     cols,
     fit,
+    pictures,
   );
 }

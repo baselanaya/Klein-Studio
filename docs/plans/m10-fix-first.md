@@ -182,18 +182,18 @@ export function openSession(initial: Doc, opts: { mint?; rev?: number; history?:
 
 **Files:** `packages/host/src/tools.ts`, `still.ts`, `packages/render/src/paint.ts`; `e2e/stage-render.spec.ts`.
 
-- [ ] `toSheet` takes optional painted pictures (PNG bytes per frame) and draws a picture fitted into its cell in
+- [x] `toSheet` takes optional painted pictures (PNG bytes per frame) and draws a picture fitted into its cell in
   place of the frame's background and layers.
-- [ ] `klein_render_filmstrip` of a scene with a stage asks the stage painter (the render tab) for each time and puts
+- [x] `klein_render_filmstrip` of a scene with a stage asks the stage painter (the render tab) for each time and puts
   the pictures on the sheet; `klein_apply` with `render` of a stage scene uses the stage painter; a dry run with a
   stage scene says in `render_error` that a preview's stage is not painted; `klein_render_image` of a stage, camera
   or device renders its scene.
-- [ ] Unit tests with a stand-in painter (the host tests' `editor.paint`): the filmstrip asks for each time and the
+- [x] Unit tests with a stand-in painter (the host tests' `editor.paint`): the filmstrip asks for each time and the
   sheet holds the stand-in's pixels; apply's render goes to the painter for a stage scene.
-- [ ] e2e (needs headless Chrome with the GPU flags): a filmstrip of a phone scene; each frame matches
+- [ ] e2e, written (`e2e/stage-render.spec.ts`), not yet run (needs headless Chrome with the GPU flags): a filmstrip of a phone scene; each frame matches
   `klein_render_image` at the same `t` at ≥ 40 dB PSNR, and no frame equals the bare background. The same for
   `apply` with `render`. Runs when the machine is free.
-- [ ] Commit `fix(host): filmstrips and apply's render paint the 3D stage; a stage node renders its scene`.
+- [x] Commit `fix(host): filmstrips and apply's render paint the 3D stage; a stage node renders its scene`.
 
 ### Task 8: A blank canvas is detected, explained and replaced (fix 6)
 

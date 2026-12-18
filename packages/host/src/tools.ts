@@ -303,6 +303,13 @@ async function still(
 /** A scene with a stage is painted in a browser (architecture §9); everything else here, in CanvasKit. */
 const hasStage = (doc: Doc, target: Id) =>
   doc.nodes.get(target)?.kind === "scene" && childrenOf(doc, target).some((n) => n.kind === "stage");
+/** What to draw for a target: a stage, its camera or a device is drawn as the scene it is in (eval minor 8). */
+const drawnAs = (doc: Doc, target: Id): Id => {
+  let n = doc.nodes.get(target);
+  if (!n || !["stage", "camera", "device"].includes(n.kind)) return target;
+  while (n && n.kind !== "scene") n = n.parent === null ? undefined : doc.nodes.get(n.parent);
+  return n?.id ?? target;
+};
 async function stagePicture(ctx: Ctx, o: OpenDoc, req: RenderRequest) {
   if (!ctx.editor?.paint)
     throw new Refused("bad-value", "this Klein cannot paint 3D: it serves no editor to paint it in");
@@ -877,7 +884,13 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
         try {
           if (!target || !after.nodes.has(target as Id))
             throw new Error(`node "${args.render}" does not exist`);
-          picture = await still(after, target as Id, o, args);
+          const drawn = drawnAs(after, target as Id);
+          // the stage is painted by the render tab from the live document (eval bug 2), which a dry run leaves be
+          if (hasStage(after, drawn) && r.preview)
+            throw new Error("a dry run's 3D stage is not painted: apply it, then render it");
+          picture = hasStage(after, drawn)
+            ? await stagePicture(ctx, o, { target: drawn, t: 0, maxSide: args.max_px ?? 1024 })
+            : await still(after, drawn, o, args);
         } catch (e) {
           render_error = (e as Error).message;
         }
@@ -992,7 +1005,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
     ) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
-      const target = nodeIn(d, args.target, "target").id;
+      const target = drawnAs(d, nodeIn(d, args.target, "target").id);
       if (args.t !== undefined) {
         let n: Node | undefined = d.nodes.get(target);
         while (n && n.kind !== "scene") n = n.parent ? d.nodes.get(n.parent) : undefined;
@@ -1284,6 +1297,13 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
           times,
           ...(args.columns ? { columns: args.columns } : {}),
           ...(args.max_px ? { maxSide: args.max_px } : {}),
+          // the 3D stage is painted by the render tab, frame by frame (eval bug 1)
+          ...(hasStage(d, scene.id)
+            ? {
+                paint: async (t: number, maxSide: number) =>
+                  (await stagePicture(ctx, o, { target: scene.id, t, maxSide })).bytes,
+              }
+            : {}),
         });
       } catch (e) {
         throw new Refused("bad-value", (e as Error).message);

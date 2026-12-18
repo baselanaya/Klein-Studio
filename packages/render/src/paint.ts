@@ -40,13 +40,15 @@ export interface Renderer {
   toRgba(scene: ResolvedScene, w: number, h: number): Uint8Array;
   /**
    * Several scenes of one size on one image: a grid `columns` wide, each frame at `scale` with its label under
-   * it. For looking at motion: a contact sheet, not an export.
+   * it. For looking at motion: a contact sheet, not an export. `pictures[i]`, an encoded image (a scene with a
+   * stage, painted in a browser), is drawn fitted to frame i's cell in place of its background and layers.
    */
   toSheet(
     frames: readonly ResolvedScene[],
     labels: readonly string[],
     columns: number,
     scale: number,
+    pictures?: readonly (Uint8Array | undefined)[],
   ): Uint8Array;
   /** Paints layers on a canvas the caller owns (any surface, any transform already on it). */
   draw(canvas: Canvas, layers: readonly ResolvedLayer[]): void;
@@ -397,6 +399,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     labels: readonly string[],
     columns: number,
     scale: number,
+    pictures: readonly (Uint8Array | undefined)[] = [],
   ): Uint8Array {
     const first = frames[0];
     if (!first) throw new Error("nothing to draw: no frames");
@@ -418,10 +421,27 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
         const y = pad + Math.floor(i / cols) * (h + band + gap);
         canvas.save();
         canvas.clipRect(ck.XYWHRect(x, y, w, h), ck.ClipOp.Intersect, false);
-        canvas.drawColor(color(frame.background));
-        canvas.translate(x, y);
-        canvas.scale(scale, scale);
-        draw(canvas, frame.layers);
+        const bytes = pictures[i];
+        const picture = bytes && ck.MakeImageFromEncoded(bytes);
+        if (bytes && !picture) throw new Error(`frame ${i + 1}'s picture is not an image`);
+        if (picture) {
+          const fill = new ck.Paint();
+          canvas.drawImageRectOptions(
+            picture,
+            ck.XYWHRect(0, 0, picture.width(), picture.height()),
+            ck.XYWHRect(x, y, w, h),
+            ck.FilterMode.Linear,
+            ck.MipmapMode.None,
+            fill,
+          );
+          fill.delete();
+          picture.delete();
+        } else {
+          canvas.drawColor(color(frame.background));
+          canvas.translate(x, y);
+          canvas.scale(scale, scale);
+          draw(canvas, frame.layers);
+        }
         canvas.restore();
         const run = {
           content: labels[i] ?? "",

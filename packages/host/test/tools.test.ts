@@ -18,6 +18,7 @@ import { sniff } from "../src/assets.ts";
 import { createJobs } from "../src/jobs.ts";
 import { type Ctx, callTool, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
+import { decodePng, solidPng } from "./png.ts";
 
 let root: string;
 let outside: string;
@@ -1033,6 +1034,81 @@ describe("the stage", () => {
         { ...ctx, editor },
       ),
     ).toEqual(["bad-value"]);
+  });
+
+  /** A stand-in render tab that paints every frame one known colour, and notes what it was asked. */
+  const painter = (rgb: [number, number, number]) => {
+    const asked: { target: string; t: number; maxSide: number }[] = [];
+    const editor: NonNullable<Ctx["editor"]> = {
+      show: async () => ({ opened: false, attached: false }),
+      state: () => undefined,
+      approve: async () => "none",
+      async paint(_real, req) {
+        asked.push(req);
+        return solidPng(32, 18, rgb);
+      },
+    };
+    return { asked, editor };
+  };
+
+  test("a filmstrip of a stage scene asks the stage painter for every frame (eval bug 1)", async () => {
+    const refs = await staged();
+    const { asked, editor } = painter([200, 30, 90]);
+    const r = await ok("klein_render_filmstrip", { doc, scene: refs.$scene, frames: 3 }, { ...ctx, editor });
+    expect(asked.map((a) => [a.target, a.t])).toEqual([
+      [refs.$scene, 0],
+      [refs.$scene, 2.5],
+      [refs.$scene, 5],
+    ]);
+    // the middle of the first frame is the painter's colour, not the scene's bare background
+    const sheet = decodePng(Buffer.from(r.image.data, "base64"));
+    const at = (x: number, y: number) => [
+      ...sheet.rgba.subarray((y * sheet.w + x) * 4, (y * sheet.w + x) * 4 + 3),
+    ];
+    expect(at(16 + Math.floor((r.width - 32) / 3 / 2), 16 + 20)).toEqual([200, 30, 90]);
+    // with no painter it is refused, never drawn without its stage
+    expect(await codes("klein_render_filmstrip", { doc, scene: refs.$scene, frames: 2 })).toEqual([
+      "bad-value",
+    ]);
+  });
+
+  test("apply's render of a stage scene, and a render of a stage, camera or device node, show the stage (eval bug 2)", async () => {
+    const refs = await staged();
+    const { asked, editor } = painter([10, 200, 60]);
+    const c = { ...ctx, editor };
+    const r = await ok(
+      "klein_apply",
+      {
+        doc,
+        label: "Move",
+        ops: [{ op: "set", id: refs.$phone, props: { rotation: [0, 20, 0] } }],
+        render: refs.$scene,
+      },
+      c,
+    );
+    expect(r.render_error).toBeUndefined();
+    expect(asked).toHaveLength(1);
+    expect(r.image.mimeType).toBe("image/png");
+    for (const node of [refs.$stage, refs.$cam, refs.$phone])
+      expect((await ok("klein_render_image", { doc, target: node, t: 1 }, c)).width).toBe(32);
+    expect(asked.slice(1).map((a) => [a.target, a.t])).toEqual([
+      [refs.$scene, 1],
+      [refs.$scene, 1],
+      [refs.$scene, 1],
+    ]);
+    // a dry run's preview is not what the render tab has: it says so rather than paint the wrong document
+    const dry = await ok(
+      "klein_apply",
+      {
+        doc,
+        label: "Try",
+        dry_run: true,
+        ops: [{ op: "set", id: refs.$phone, props: { rotation: [0, 40, 0] } }],
+        render: refs.$scene,
+      },
+      c,
+    );
+    expect(dry.render_error).toMatch(/dry run/);
   });
 });
 
