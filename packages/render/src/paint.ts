@@ -168,21 +168,24 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
    * come back on every evaluate of a big board (eval friction 3). The fonts never change after the renderer is made,
    * so the run and the width are the whole key.
    */
-  const measured = new Map<string, ReturnType<TextMeasurer["measure"]>>();
-  const MEASURED_MOST = 20_000;
+  // two generations: a measure used again moves to the young one, and when that is full the old one is dropped.
+  // Moving an entry to the back of one big Map on every hit cost about 10 µs a hit at 20,000 entries.
+  type Measure = ReturnType<TextMeasurer["measure"]>;
+  let young = new Map<string, Measure>();
+  let old = new Map<string, Measure>();
+  const MEASURED_MOST = 40_000; // both generations together, at most
   const text: TextMeasurer = {
     families,
     measure(run, maxWidth) {
       const key = `${maxWidth}|${run.size}|${run.weight}|${run.lineHeight}|${run.align}|${run.font}|${run.content}`;
-      const known = measured.get(key);
-      if (known) {
-        measured.delete(key); // to the back: the oldest unused go first
-        measured.set(key, known);
-        return known;
+      const known = young.get(key);
+      if (known) return known;
+      const m = old.get(key) ?? shape(run, maxWidth);
+      young.set(key, m);
+      if (young.size >= MEASURED_MOST / 2) {
+        old = young;
+        young = new Map();
       }
-      const m = shape(run, maxWidth);
-      if (measured.size >= MEASURED_MOST) measured.delete(measured.keys().next().value as string);
-      measured.set(key, m);
       return m;
     },
   };
