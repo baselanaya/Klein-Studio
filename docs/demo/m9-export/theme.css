@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+@theme {
+  --font-hanken-grotesk: "Hanken Grotesk", sans-serif;
+  --font-commit-mono: "Commit Mono", sans-serif;
+  --color-background: #1E2024;
+  --color-surface: #282A30;
+  --color-text: #ECEEF1;
+  --color-text-muted: #B3B7BF;
+  --color-text-subtle: #9DA2AC;
+  --color-border: #FFFFFF14;
+  --color-accent: #3358F0;
+}
+
+:root {
+  --radius-card: 12px;
+  --row-gap: 12px;
+}

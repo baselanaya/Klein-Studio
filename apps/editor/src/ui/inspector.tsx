@@ -1216,7 +1216,13 @@ function ComponentSection({ node, doc, actions }: { node: Node; doc: Doc; action
     const a = actions.find((x) => x.id === id);
     return (
       a?.enabled && (
-        <button key={id} type="button" className="k-btn k-btn--sm" onClick={a.run} title={a.keys}>
+        <button
+          key={id}
+          type="button"
+          className="k-btn k-btn--sm k-btn--secondary"
+          onClick={a.run}
+          title={a.keys}
+        >
           {a.title}
         </button>
       )
@@ -1267,26 +1273,28 @@ function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; edit: E
     <div className="k-section">
       <div className="k-section-head">
         Variables
-        <button
-          type="button"
-          className="k-iconbtn k-iconbtn--sm"
-          aria-label="Add colour variable"
-          {...tip("tip-add-colour-var")}
-          onClick={() => add("color")}
-        >
-          <Palette className="i" aria-hidden="true" />
-        </button>
-        <Tip id="tip-add-colour-var">Add colour variable</Tip>
-        <button
-          type="button"
-          className="k-iconbtn k-iconbtn--sm"
-          aria-label="Add number variable"
-          {...tip("tip-add-number-var")}
-          onClick={() => add("number")}
-        >
-          <Hash className="i" aria-hidden="true" />
-        </button>
-        <Tip id="tip-add-number-var">Add number variable</Tip>
+        <span style={{ display: "flex", marginLeft: "auto" }}>
+          <button
+            type="button"
+            className="k-iconbtn k-iconbtn--sm"
+            aria-label="Add colour variable"
+            {...tip("tip-add-colour-var")}
+            onClick={() => add("color")}
+          >
+            <Palette className="i" aria-hidden="true" />
+          </button>
+          <Tip id="tip-add-colour-var">Add colour variable</Tip>
+          <button
+            type="button"
+            className="k-iconbtn k-iconbtn--sm"
+            aria-label="Add number variable"
+            {...tip("tip-add-number-var")}
+            onClick={() => add("number")}
+          >
+            <Hash className="i" aria-hidden="true" />
+          </button>
+          <Tip id="tip-add-number-var">Add number variable</Tip>
+        </span>
       </div>
       {all.length === 0 && (
         <p className="c-3">

@@ -1,19 +1,15 @@
 // The exported code, built by Vite with Tailwind like an app would build it, in Chrome: every element's box is
 // where Klein puts its layer, within a pixel (milestone 9). Boxes, not pixels: the browser draws text its own way.
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { generate } from "@klein/codegen";
 import { evaluate, type Id, parse } from "@klein/core";
 import { stillEnv } from "@klein/host";
 import { expect, test } from "@playwright/test";
-import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
-import { build, type PreviewServer, preview } from "vite";
+import { serveApp } from "./codegen-app.ts";
 
-// under node_modules, so react resolves from it and no source scanner picks it up
-const app = resolve("node_modules/.cache/klein-codegen-e2e");
 const SCREEN = "n_6lxnp4" as Id;
-let server: PreviewServer;
+let server: Awaited<ReturnType<typeof serveApp>> | undefined;
 
 const load = (file: string) => {
   const parsed = parse(JSON.parse(readFileSync(file, "utf8")));
@@ -24,45 +20,11 @@ const load = (file: string) => {
 async function serve(file: string) {
   const doc = load(file);
   const env = await stillEnv(resolve("fixtures"));
-  rmSync(app, { recursive: true, force: true });
-  for (const f of generate(doc, SCREEN, env, { trace: true })) {
-    mkdirSync(join(app, "src", f.path, ".."), { recursive: true });
-    writeFileSync(join(app, "src", f.path), f.text);
-  }
-  mkdirSync(join(app, "public"), { recursive: true });
-  cpSync("packages/render/fonts", join(app, "public/fonts"), { recursive: true });
-  writeFileSync(
-    join(app, "app.css"),
-    `@import "./src/theme.css";
-@source "./src";
-@font-face { font-family: "Hanken Grotesk"; src: url("/fonts/HankenGrotesk.ttf"); font-weight: 100 900; }
-@font-face { font-family: "Commit Mono"; src: url("/fonts/CommitMono-400.otf"); font-weight: 400; }
-@font-face { font-family: "Commit Mono"; src: url("/fonts/CommitMono-700.otf"); font-weight: 700; }
-body { margin: 0; }
-`,
-  );
-  writeFileSync(
-    join(app, "main.tsx"),
-    `import { createRoot } from "react-dom/client";
-import "./app.css";
-import { Settings } from "./src";
-createRoot(document.getElementById("root")!).render(<Settings />);
-`,
-  );
-  writeFileSync(
-    join(app, "index.html"),
-    `<!doctype html><div id="root"></div><script type="module" src="/main.tsx"></script>`,
-  );
-  const config = { root: app, logLevel: "silent" as const, plugins: [react(), tailwindcss()] };
-  await build(config);
-  server = await preview({ ...config, preview: { port: 0, host: "127.0.0.1" } });
-  return { doc, env, url: server.resolvedUrls?.local[0] as string };
+  server = await serveApp(generate(doc, SCREEN, env, { trace: true }));
+  return { doc, env, url: server.url };
 }
 
-test.afterEach(async () => {
-  await server?.close();
-  rmSync(app, { recursive: true, force: true });
-});
+test.afterEach(async () => server?.close());
 
 for (const fixture of ["fixtures/settings.klein", "fixtures/settings-system.klein"])
   test(`${fixture}: each exported element's box is within 1 px of Klein's`, async ({ page }) => {
