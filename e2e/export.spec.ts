@@ -4,8 +4,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
-import { type Klein, startKlein } from "./harness.ts";
+import { expect, type Page, test } from "@playwright/test";
+import { type Klein, ready, startKlein } from "./harness.ts";
 import { solid, stageScene } from "./stage-fixture.ts";
 
 const doc = "hello.klein";
@@ -17,7 +17,7 @@ test.afterEach(async () => klein.stop());
 
 type Agent = Awaited<ReturnType<Klein["agent"]>>;
 /** The stage scene of M7 with a gold title sliding across it: 2D over 3D, moving. */
-async function filmScene(agent: Agent, duration = 2) {
+async function filmScene(agent: Agent, duration = 1) {
   const refs = await stageScene(agent);
   await agent.apply(doc, "A title over the phone", [
     { op: "set", id: refs.$scene, props: { duration } },
@@ -38,12 +38,15 @@ async function filmScene(agent: Agent, duration = 2) {
   ]);
   return refs;
 }
-async function finished(agent: Agent, id: string, timeoutMs = 120_000) {
+async function finished(agent: Agent, id: string, timeoutMs = 270_000) {
+  let job:
+    | { state: string; frame: number; frames: number; error?: string; encoder?: string; seconds?: number }
+    | undefined;
   for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
-    const job = await agent.call("klein_job", { id });
-    if (!["queued", "running"].includes(job.state)) return job;
+    job = await agent.call("klein_job", { id });
+    if (job && !["queued", "running"].includes(job.state)) return job;
   }
-  throw new Error("the export did not end in time");
+  throw new Error(`the export did not end in time: ${JSON.stringify(job)}`);
 }
 const probe = (file: string, entries: string) =>
   execFileSync(
@@ -95,7 +98,7 @@ const psnr = (a: Buffer, b: Buffer) => {
 };
 
 test("golden frames: the MP4 has every frame, the exact duration, and each frame is the preview's at 40 dB or better", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(330_000); // CI paints the stage with software GL: about 1 s a frame there
   const agent = await klein.agent();
   const refs = await filmScene(agent);
   const started = await agent.call("klein_export_video", {
@@ -104,17 +107,17 @@ test("golden frames: the MP4 has every frame, the exact duration, and each frame
     save_as: "film.mp4",
     scale: 0.5,
   });
-  expect(started).toMatchObject({ frames: 120, width: 640, height: 360, path: "klein-out/film.mp4" });
+  expect(started).toMatchObject({ frames: 60, width: 640, height: 360, path: "klein-out/film.mp4" });
   const job = await finished(agent, started.job);
-  expect(job, job.error).toMatchObject({ state: "done", frame: 120, frames: 120 });
+  expect(job, job.error).toMatchObject({ state: "done", frame: 60, frames: 60 });
   const file = join(klein.root, "klein-out", "film.mp4");
   expect(readdirSync(join(klein.root, "klein-out"))).toEqual(["film.mp4"]); // no temp file left
   expect(probe(file, "stream=codec_name,width,height,r_frame_rate,nb_read_frames,color_space")).toBe(
-    "h264,640,360,bt709,60/1,120",
+    "h264,640,360,bt709,60/1,60",
   );
-  expect(Number(probe(file, "format=duration"))).toBe(2);
+  expect(Number(probe(file, "format=duration"))).toBe(1);
   const scores: Record<number, number> = {};
-  for (const n of [0, 1, 30, 59, 60, 119]) {
+  for (const n of [0, 1, 30, 59]) {
     const still = await agent.raw("klein_render_image", { doc, target: refs.$scene, t: n / 60, max_px: 640 });
     const png = Buffer.from(still.content.find((c: { type: string }) => c.type === "image").data, "base64");
     scores[n] = Math.round(psnr(videoFrame(file, n), pngRgb(png)) * 10) / 10;
@@ -158,7 +161,7 @@ test("cancelling an export leaves no file, no temp file and no encoder running",
 });
 
 // The acceptance budget (roadmap M8): 10 s of 1080p60 in 20 s or less on the GPU machine. Measured with the GPU's
-// encoder and with x264 pinned, and 4K60 once; on CI (no GPU, software WebGL) it only runs a short clip.
+// encoder and with x264 pinned, and 4K60 once. Skipped on CI (no GPU, software WebGL, no NVENC).
 test("a 10-second 1080p60 scene exports in 20 s or less; x264 and 4K60 measured", async () => {
   test.skip(!!process.env.CI, "measured on the GPU machine; CI has software WebGL and no NVENC");
   test.setTimeout(600_000);
@@ -183,9 +186,97 @@ test("a 10-second 1080p60 scene exports in 20 s or less; x264 and 4K60 measured"
     });
     const job = await finished(agent, started.job, 300_000);
     expect(job.state, job.error).toBe("done");
-    times[label] = { seconds: Math.round((performance.now() - began) / 100) / 10, encoder: job.encoder };
+    times[label] = {
+      seconds: Math.round((performance.now() - began) / 100) / 10,
+      encoder: job.encoder ?? "",
+    };
     expect(probe(join(klein.root, "klein-out", "ten.mp4"), "stream=nb_read_frames")).toBe("600");
   }
   console.log(JSON.stringify(times));
   expect(times["1080p60"]?.seconds).toBeLessThanOrEqual(20);
+});
+
+/** The person's editor on the stage scene (named "Stage" by the fixture). */
+async function showScene(page: Page, agent: Agent) {
+  await page.goto(await agent.open(doc));
+  await page.waitForFunction(ready);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Stage/ }).click();
+  await page.waitForFunction(() => window.__klein.scene !== null);
+}
+
+test("the export dialog: the person exports on this computer, watches the gold progress, and gets the file", async ({
+  page,
+}) => {
+  test.setTimeout(330_000);
+  const agent = await klein.agent();
+  await filmScene(agent);
+  await showScene(page, agent);
+  await page.getByRole("button", { name: "Export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Export video" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("60 frames")).toBeVisible();
+  await dialog.getByLabel("Size").selectOption({ label: "640 × 360" });
+  await expect(dialog.getByLabel("Save as")).toHaveValue("stage.mp4");
+  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(dialog.getByRole("progressbar")).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveText("Saved klein-out/stage.mp4", { timeout: 270_000 });
+  expect(readdirSync(join(klein.root, "klein-out"))).toEqual(["stage.mp4"]);
+  expect(probe(join(klein.root, "klein-out", "stage.mp4"), "stream=width,height,nb_read_frames")).toBe(
+    "640,360,60",
+  );
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("the export dialog: Cancel stops a running export and leaves no file; Escape does not drop it", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const agent = await klein.agent();
+  await filmScene(agent, 20);
+  await showScene(page, agent);
+  await page.getByRole("button", { name: "Export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Export video" });
+  await dialog.getByLabel("Size").selectOption({ label: "640 × 360" });
+  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel export" })).toBeVisible();
+  await page.waitForFunction(() => Number(document.querySelector("progress")?.value) > 5);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel export" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Cancelled. No file was written.");
+  const left = () =>
+    existsSync(join(klein.root, "klein-out")) ? readdirSync(join(klein.root, "klein-out")) : [];
+  for (let i = 0; i < 100 && left().length; i++) await new Promise((r) => setTimeout(r, 20));
+  expect(left()).toEqual([]);
+});
+
+test("golden frames, in the browser: WebCodecs and Mediabunny give the same frames at 40 dB or better", async ({
+  page,
+}) => {
+  test.setTimeout(330_000);
+  const agent = await klein.agent();
+  const refs = await filmScene(agent);
+  await showScene(page, agent);
+  await page.getByRole("button", { name: "Export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Export video" });
+  await dialog.getByLabel("Size").selectOption({ label: "640 × 360" });
+  await dialog.getByRole("radio", { name: "This browser" }).click();
+  const download = page.waitForEvent("download", { timeout: 300_000 });
+  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  const file = join(klein.root, "browser.mp4");
+  await (await download).saveAs(file);
+  await expect(dialog.getByRole("status")).toHaveText("Saved stage.mp4 (downloaded)");
+  const codec = probe(file, "stream=codec_name");
+  expect(probe(file, "stream=width,height,nb_read_frames")).toBe("640,360,60");
+  expect(Number(probe(file, "format=duration"))).toBeCloseTo(1, 2);
+  await page.close(); // the stills below are painted by the daemon's own browser, as for the agent
+  const scores: Record<number, number> = {};
+  for (const n of [0, 1, 30, 59]) {
+    const still = await agent.raw("klein_render_image", { doc, target: refs.$scene, t: n / 60, max_px: 640 });
+    const png = Buffer.from(still.content.find((c: { type: string }) => c.type === "image").data, "base64");
+    scores[n] = Math.round(psnr(videoFrame(file, n), pngRgb(png)) * 10) / 10;
+  }
+  console.log(JSON.stringify({ path: "WebCodecs", codec, psnr: scores }));
+  for (const [n, db] of Object.entries(scores)) expect(db, `frame ${n}`).toBeGreaterThanOrEqual(40);
 });

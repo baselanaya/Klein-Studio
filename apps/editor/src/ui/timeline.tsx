@@ -1,10 +1,12 @@
-import type { Id, Node } from "@klein/core";
-import { Circle, Clapperboard, Pause, Play, Repeat, SkipBack } from "lucide-react";
+import type { Env, Id, Node } from "@klein/core";
+import type { Renderer } from "@klein/render";
+import { Circle, Clapperboard, Film, Pause, Play, Repeat, SkipBack } from "lucide-react";
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient } from "../doc-client.ts";
 import { blockOf, minorTicks, retime, sceneOf, snapTime, timelineGroups, timelineRows } from "../motion.ts";
 import { type Store, useUi } from "../store.ts";
+import { ExportDialog } from "./export-dialog.tsx";
 import { Tip, tip } from "./tip.tsx";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -28,13 +30,18 @@ export function Timeline({
   client,
   store,
   canvas,
+  renderer,
+  env,
   onError,
 }: {
   client: DocClient;
   store: Store;
   canvas: CanvasView | null;
+  renderer: Renderer;
+  env: Env;
   onError(message: string): void;
 }) {
+  const [exporting, setExporting] = useState(false);
   const page = useUi(store, (s) => s.page);
   const playing = useUi(store, (s) => s.playing);
   const loop = useUi(store, (s) => s.loop);
@@ -199,6 +206,24 @@ export function Timeline({
         {/* said in words as well: the button's colour is not the only sign that changes land elsewhere */}
         <span className="tl-time trunc grow">{recording && "Changes become poses at the playhead"}</span>
         <span className="c-3 mono">{scene.fps} fps</span>
+        <button
+          type="button"
+          className="k-btn k-btn--secondary k-btn--sm"
+          aria-haspopup="dialog"
+          onClick={() => setExporting(true)}
+        >
+          <Film className="i" aria-hidden="true" />
+          Export
+        </button>
+        {exporting && (
+          <ExportDialog
+            client={client}
+            scene={node}
+            renderer={renderer}
+            env={env}
+            onClose={() => setExporting(false)}
+          />
+        )}
       </div>
       <div className="tl-body">
         <div className="tl-inner">

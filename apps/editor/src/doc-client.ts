@@ -87,7 +87,17 @@ export interface DocClient {
   /** What agents are waiting to be allowed, oldest first. */
   readonly requests: readonly ApprovalRequest[];
   answer(id: string, allow: boolean): void;
+  /**
+   * An export tool on the daemon, as the person, on this document (the export dialog). Absent where there is no
+   * daemon (the hosted demo): there the browser encodes. Undefined: the daemon did not answer.
+   */
+  tool?(
+    name: "klein_export_video" | "klein_job",
+    args: Record<string, unknown>,
+  ): Promise<ToolAnswer | undefined>;
 }
+export type ToolAnswer =
+  { structured: Record<string, unknown> } | { problems: { code: string; message: string }[] };
 
 type Wire = TxResult | UndoResult | null;
 const APPROVALS = "klein-approvals";
@@ -377,6 +387,7 @@ export function remoteDoc(
     get requests() {
       return requests;
     },
+    tool: (name, args) => ask({ type: "tool", name, args }),
     answer(id, allow) {
       requests = requests.filter((r) => r.id !== id);
       say({ type: "approve", id, allow });

@@ -86,7 +86,7 @@ const withAlpha = (hex: string, percent: number) =>
         .toUpperCase());
 
 /** One of several: a radio group whose arrows move the choice, as a native one's do. */
-function Seg<T extends string>(props: {
+export function Seg<T extends string>(props: {
   label: string;
   options: readonly (readonly [T, string])[];
   value: T | null;

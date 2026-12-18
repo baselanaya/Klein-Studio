@@ -167,6 +167,11 @@ export async function startEditorServer(opts: {
   pollMs?: number;
   /** Bought device models, served read-only at /devices/ (docs/devices.md). None if absent. */
   devicesDir?: string;
+  /**
+   * The daemon's tools a tab may call, for the export dialog: only klein_export_video and klein_job, always on
+   * the tab's own document (the daemon puts it in `args`), as the person.
+   */
+  tool?: (real: string, name: string, args: unknown) => Promise<unknown>;
 }): Promise<EditorServer> {
   const { workspace } = opts;
   const codes = new Map<string, { key: string; expires: number; render: boolean }>();
@@ -581,6 +586,25 @@ export async function startEditorServer(opts: {
         if (Number.isInteger(m?.n) && ["apply", "undo", "redo", "revert", "at"].includes(m.type as string))
           return send(ws, { type: "result", n: m.n, result: write(key, m) });
         if (m?.type === "approve") return decide(key, m);
+        if (m?.type === "tool" && Number.isInteger(m.n) && !render) {
+          const n = m.n;
+          const allowed = m.name === "klein_export_video" || m.name === "klein_job";
+          if (!allowed || !opts.tool)
+            return send(ws, {
+              type: "result",
+              n,
+              result: { problems: [{ code: "bad-value", message: "a tab may call only the export tools" }] },
+            });
+          return void opts.tool(docs.get(key) as string, m.name as string, m.args).then(
+            (result) => send(ws, { type: "result", n, result }),
+            (e: Error) =>
+              send(ws, {
+                type: "result",
+                n,
+                result: { problems: [{ code: "internal", message: e.message }] },
+              }),
+          );
+        }
         if (m?.type === "render-failed" && typeof m.id === "string") {
           const waiting = pictures.get(m.id);
           if (!waiting || waiting.key !== key) return;

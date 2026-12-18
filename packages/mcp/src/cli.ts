@@ -28,6 +28,7 @@ import {
   type Headless,
   headlessChrome,
   openWorkspace,
+  PERSON,
   type RenderRequest,
   readDiscovery,
   renderStill,
@@ -153,6 +154,20 @@ async function daemon(): Promise<void> {
       workspace,
       staticDir: fileURLToPath(new URL("../editor", import.meta.url)),
       ...(existsSync(devices) ? { devicesDir: devices } : {}),
+      // the export dialog: the person's own export of the tab's document, into klein-out/ beside it
+      tool: async (real, name, args) => {
+        let roots: string[];
+        try {
+          roots = [checkRoot(dirname(real))];
+        } catch (e) {
+          return { problems: [{ code: "bad-root", message: (e as Error).message }] };
+        }
+        const own = name === "klein_export_video" ? { doc: basename(real) } : {};
+        return callTool({ actor: PERSON, roots, workspace, editor, video }, name, {
+          ...(args as Record<string, unknown>),
+          ...own,
+        });
+      },
     });
     serving = await server;
     return serving;
