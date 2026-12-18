@@ -1,13 +1,52 @@
 import { evaluate } from "./evaluate.ts";
+import { childrenOf } from "./index-derived.ts";
+import { MAX_EXPORT_SECONDS } from "./limits.ts";
 import { orphansOf, resolveDoc } from "./resolve.ts";
 import type { Env, Rect, ResolvedLayer } from "./scene.ts";
-import type { Doc, Id } from "./types.ts";
+import { DEFAULTS } from "./schema.ts";
+import type { Doc, Id, Node } from "./types.ts";
 
-export type LintCode = "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan";
+export type LintCode =
+  "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan" | "export-limit";
 export type LintIssue = { code: LintCode; id: Id; message: string; rect: Rect };
 
 const SLACK = 0.5; // pixels; below this a difference is rounding, not a mistake
 const px = (n: number) => `${Math.round(n * 10) / 10}px`;
+const SHOWN = 0.01; // an opacity at or below this is not seen
+const MOMENTS = 64; // at most this many times of a scene are compared
+
+/** The scene a node is in, if it is in one. */
+function sceneOf(doc: Doc, id: Id): Node | undefined {
+  let n = doc.nodes.get(id);
+  while (n && n.kind !== "scene") n = n.parent === null ? undefined : doc.nodes.get(n.parent);
+  return n;
+}
+
+/**
+ * The times at which a scene is compared: its start and end, every block's start and end, and the midpoints
+ * between them, so each stretch in which nothing starts or stops is seen once in its middle.
+ */
+function momentsOf(doc: Doc, scene: Node, duration: number): number[] {
+  const edges = new Set([0, duration]);
+  const walk = (id: Id) => {
+    for (const n of childrenOf(doc, id)) {
+      if (n.kind === "block")
+        for (const t of [n.props.t0, n.props.t1])
+          if (typeof t === "number" && t >= 0 && t <= duration) edges.add(t);
+      walk(n.id);
+    }
+  };
+  walk(scene.id);
+  const sorted = [...edges].sort((a, b) => a - b);
+  const all = sorted.flatMap((t, i) => (i ? [((sorted[i - 1] as number) + t) / 2, t] : [t]));
+  if (all.length <= MOMENTS) return all;
+  // shortcut: an evenly spread subset when a scene has very many block edges; sample by visibility windows if
+  // a real scene ever misses an overlap this way
+  return Array.from(
+    { length: MOMENTS },
+    (_, i) => all[Math.round((i * (all.length - 1)) / (MOMENTS - 1))] as number,
+  );
+}
 
 /**
  * Automatic checks on a page or a design node. One issue per node per code, in paint order. A layer inside an
@@ -15,42 +54,54 @@ const px = (n: number) => `${Math.round(n * 10) / 10}px`;
  */
 export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
   const doc = resolveDoc(input);
-  const { layers } = evaluate(doc, target, 0, env);
-  const bySource = new Map(layers.map((l) => [l.addr, l]));
+  const first = evaluate(doc, target, 0, env);
+  const { layers } = first;
   const issues: LintIssue[] = [];
-  const report = (l: ResolvedLayer, code: LintCode, message: string) =>
+  const seen = new Set<string>();
+  const report = (l: ResolvedLayer, code: LintCode, message: string) => {
+    if (seen.has(`${l.addr} ${code}`)) return;
+    seen.add(`${l.addr} ${code}`);
     issues.push({ code, id: l.addr as Id, message, rect: l.rect });
+  };
   const name = (id: Id) => JSON.stringify(doc.nodes.get(id)?.name ?? id);
 
-  /** The layer of the nearest frame above `id`, no higher than the target. */
-  const frameOf = (id: Id): ResolvedLayer | undefined => {
-    for (let n = doc.nodes.get(id); n && n.id !== target && n.parent; ) {
-      n = doc.nodes.get(n.parent);
-      if (n?.kind === "frame") return bySource.get(n.id);
-    }
-    return;
-  };
+  const scene = sceneOf(doc, target);
+  const duration = scene ? ({ ...DEFAULTS.scene, ...scene.props } as { duration: number }).duration : 0;
+  if (scene?.id === target && duration > MAX_EXPORT_SECONDS)
+    issues.push({
+      code: "export-limit",
+      id: target,
+      message: `it lasts ${duration} s and a video export takes at most ${MAX_EXPORT_SECONDS} s`,
+      rect: { x: 0, y: 0, w: first.size.w, h: first.size.h },
+    });
+  // in a scene, overflow and overlap are judged between layers seen at the same moment (eval friction 12)
+  const moments = scene
+    ? momentsOf(doc, scene, duration).map((t) => (t === 0 ? layers : evaluate(doc, target, t, env).layers))
+    : [layers];
+  for (const now of moments) placement(scene ? now.filter((l) => l.opacity > SHOWN) : now);
 
-  const orphans = new Map<string, string[]>();
-  for (const o of orphansOf(doc)) orphans.set(o.id, [...(orphans.get(o.id) ?? []), o.message]);
-  const texts: ResolvedLayer[] = [];
-  for (const l of layers) {
-    const lost = orphans.get(l.addr);
-    if (lost) report(l, "orphan", lost.join("; "));
-    const frame = frameOf(l.addr as Id);
-    if (frame) {
-      const a = l.rect;
-      const b = frame.rect;
-      const over = Math.max(b.x - a.x, b.y - a.y, a.x + a.w - (b.x + b.w), a.y + a.h - (b.y + b.h));
-      if (over > SLACK) report(l, "overflow", `reaches ${px(over)} outside its frame ${name(frame.source)}`);
-    }
-    if (l.text) {
-      const needs = env.text.measure(l.text, l.size.w);
-      const widest = Math.max(0, ...needs.lines.map((line) => line.w));
-      if (needs.h > l.size.h + SLACK)
-        report(l, "clipped-text", `its lines need ${px(needs.h)} of height and the box is ${px(l.size.h)}`);
-      else if (widest > l.size.w + SLACK)
-        report(l, "clipped-text", `a line is ${px(widest)} wide and the box is ${px(l.size.w)}`);
+  /** Overflow and overlap among layers on screen together. */
+  function placement(shown: readonly ResolvedLayer[]) {
+    const bySource = new Map(shown.map((l) => [l.addr, l]));
+    /** The layer of the nearest frame above `id`, no higher than the target. */
+    const frameOf = (id: Id): ResolvedLayer | undefined => {
+      for (let n = doc.nodes.get(id); n && n.id !== target && n.parent; ) {
+        n = doc.nodes.get(n.parent);
+        if (n?.kind === "frame") return bySource.get(n.id);
+      }
+      return;
+    };
+    const texts: ResolvedLayer[] = [];
+    for (const l of shown) {
+      const frame = frameOf(l.addr as Id);
+      if (frame) {
+        const a = l.rect;
+        const b = frame.rect;
+        const over = Math.max(b.x - a.x, b.y - a.y, a.x + a.w - (b.x + b.w), a.y + a.h - (b.y + b.h));
+        if (over > SLACK)
+          report(l, "overflow", `reaches ${px(over)} outside its frame ${name(frame.source)}`);
+      }
+      if (!l.text) continue;
       // shortcut: every text against every earlier text, on bounds; index them when a page has thousands.
       const under = texts.find(
         (o) =>
@@ -59,6 +110,21 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
       );
       if (under) report(l, "overlap", `overlaps the text ${name(under.source)}`);
       texts.push(l);
+    }
+  }
+
+  const orphans = new Map<string, string[]>();
+  for (const o of orphansOf(doc)) orphans.set(o.id, [...(orphans.get(o.id) ?? []), o.message]);
+  for (const l of layers) {
+    const lost = orphans.get(l.addr);
+    if (lost) report(l, "orphan", lost.join("; "));
+    if (l.text) {
+      const needs = env.text.measure(l.text, l.size.w);
+      const widest = Math.max(0, ...needs.lines.map((line) => line.w));
+      if (needs.h > l.size.h + SLACK)
+        report(l, "clipped-text", `its lines need ${px(needs.h)} of height and the box is ${px(l.size.h)}`);
+      else if (widest > l.size.w + SLACK)
+        report(l, "clipped-text", `a line is ${px(widest)} wide and the box is ${px(l.size.w)}`);
       if (!env.text.families.includes(l.text.font))
         report(
           l,
@@ -72,5 +138,7 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
         break;
       }
   }
-  return issues;
+  // in paint order, as before; the scene's own issue first
+  const order = new Map(layers.map((l, i) => [l.addr, i]));
+  return issues.sort((a, b) => (order.get(a.id) ?? -1) - (order.get(b.id) ?? -1));
 }

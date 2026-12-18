@@ -1,6 +1,7 @@
+import { MAX_EXPORT_SECONDS } from "../src/limits.ts";
 import { lint } from "../src/lint.ts";
 import type { Id } from "../src/types.ts";
-import { docOf, fakeEnv, HASH, type T } from "./env.ts";
+import { docOf, fakeEnv, HASH, sceneOf, type T } from "./env.ts";
 
 const issues = (top: T[], target = "f") =>
   lint(docOf(...top), target as Id, fakeEnv).map((i) => [i.id, i.code]);
@@ -63,4 +64,34 @@ test("missing font and missing asset", () => {
     ["gone", "missing-asset"],
     ["r", "missing-asset"],
   ]);
+});
+
+describe("scenes: time-aware, and the export limit", () => {
+  const fade = (id: string, target: string, from: number, to: number, t0: number, t1: number): T => [
+    "block",
+    id,
+    { target, prop: "opacity", from, to, t0, t1 },
+  ];
+  const twoCards = (secondIn: number) =>
+    sceneOf(
+      { w: 400, h: 200, duration: 4 },
+      ["text", "a", { content: "Title", x: 10, y: 10 }],
+      ["text", "b", { content: "Closing", x: 10, y: 14, opacity: 0 }],
+      fade("outA", "a", 1, 0, 1.5, 2),
+      fade("inB", "b", 0, 1, secondIn, secondIn + 0.5),
+    );
+  const sceneIssues = (doc: ReturnType<typeof sceneOf>) =>
+    lint(doc, "s1" as Id, fakeEnv).map((i) => [i.id, i.code]);
+
+  test("texts that are never visible at the same time do not overlap", () => {
+    expect(sceneIssues(twoCards(2))).toEqual([]);
+  });
+  test("texts visible at the same time, at some moment, do", () => {
+    expect(sceneIssues(twoCards(1))).toEqual([["b", "overlap"]]);
+  });
+  test("a scene longer than a video may be reports export-limit; one at the limit does not", () => {
+    const long = (duration: number) => sceneOf({ w: 400, h: 200, duration });
+    expect(sceneIssues(long(MAX_EXPORT_SECONDS + 1))).toEqual([["s1", "export-limit"]]);
+    expect(sceneIssues(long(MAX_EXPORT_SECONDS))).toEqual([]);
+  });
 });

@@ -147,6 +147,7 @@ const LINT_HINTS: Record<string, string> = {
   "missing-font": "klein_get_schema with fonts: true lists the bundled fonts.",
   "missing-asset": "Import the image with klein_import_asset and use the hash it returns.",
   orphan: "Set the override, binding or component to null, or point it at something that exists.",
+  "export-limit": "Shorten the scene (duration), or split it into scenes and join the videos.",
 };
 
 class Problems extends Error {
@@ -853,11 +854,11 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
         ...(c.props.length ? { props: c.props } : {}),
       }));
 
-      // lint each screen (a node directly on a page) that holds something this transaction touched
+      // lint each screen (a node directly on a page) and each scene that holds something this transaction touched
       const screens = new Set<Id>();
       for (const id of per.keys())
         for (let n = after.nodes.get(id); n?.parent; n = after.nodes.get(n.parent))
-          if (after.nodes.get(n.parent)?.kind === "page") screens.add(n.id);
+          if (n.kind === "scene" || after.nodes.get(n.parent)?.kind === "page") screens.add(n.id);
       const env = await stillEnv(o.assetsDir);
       const issues: LintIssue[] = [];
       for (const id of screens)

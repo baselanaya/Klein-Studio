@@ -5,6 +5,8 @@ import type { Doc, Id, Node } from "./types.ts";
 export const MAX_NODES = 50_000;
 /** The document node is level 1. */
 export const MAX_DEPTH = 64;
+/** The longest scene a video export takes. A longer scene may be drafted (the schema allows an hour); lint says so. */
+export const MAX_EXPORT_SECONDS = 120;
 
 /** Why a node table is too big or too deep, if it is. Never recurses. */
 export function limitProblem(nodes: ReadonlyMap<Id, Node>): string | undefined {

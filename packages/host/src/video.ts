@@ -7,12 +7,13 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, renameSync, rmSync } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
+import { MAX_EXPORT_SECONDS } from "@klein/core";
 
 /** The caps, checked again by the sidecar: a frame at most 4096 on a side and 4K in area; 1 to 120 fps; 120 s. */
 export const MAX_VIDEO_SIDE = 4096;
 export const MAX_VIDEO_AREA = 3840 * 2160;
 export const MAX_VIDEO_FPS = 120;
-export const MAX_VIDEO_SECONDS = 120;
+export const MAX_VIDEO_SECONDS = MAX_EXPORT_SECONDS; // one limit, which scene lint also reports
 export type VideoCodec = "h264" | "hevc" | "av1";
 
 /** Every sidecar running now: killed when the daemon stops (and by their own stdin closing if it dies). */

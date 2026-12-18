@@ -101,15 +101,17 @@ scripts/bench-m10.ts                   the four timings of fix 8 on the 49,898-n
 **Files:** `packages/core/src/schema.ts`, `limits.ts`, `lint.ts`, `packages/host/src/video.ts`, `tools.ts`; tests in
 `lint.test.ts`, `tools.test.ts`.
 
-- [ ] Tests (red first): a 121 s scene reports `export-limit` in every apply that touches it and in `klein_check`;
+- [x] Tests (red first): a 121 s scene reports `export-limit` in every apply that touches it and in `klein_check`;
   a 120 s scene does not; two texts at the same place that are never visible at the same time (one fades out at
   2 s, the other fades in at 2 s) report no overlap, and the same two visible together do; run 3's sample file
-  (`docs/evaluation/samples/run3-launch.klein`) no longer reports overlap between its title and closing cards.
-- [ ] `MAX_SCENE_SECONDS = 120` in core, used by the scene schema's comment, export and lint (the schema keeps 3,600 s
+  (`docs/evaluation/samples/run3-launch.klein`) no longer reports overlap between its title and closing cards (it
+  reported 5 overlaps before; `packages/host/test/lint-samples.test.ts`, real text measurement). `klein_apply` lints
+  each scene it touched as well as each screen.
+- [x] `MAX_SCENE_SECONDS = 120` in core, used by the scene schema's comment, export and lint (the schema keeps 3,600 s
   so long scenes can be drafted; the lint says they cannot be exported). Scene lint samples the scene at 0, every
   block's start and end and the midpoints between them (at most 64 times), and checks overlap and overflow among the
   layers visible (opacity above 0.01) at each time; issues are kept once per node and code.
-- [ ] Commit `fix(core): one scene length limit shared with export; scene lint only compares layers visible together`.
+- [x] Commit `fix(core): one scene length limit shared with export; scene lint only compares layers visible together`.
 
 ### Task 4: Code export matches the rendered boxes (fix 7)
 

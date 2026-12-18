@@ -926,7 +926,12 @@ exit ${o.encoderExit ?? 0}
         ok("klein_apply", { doc, label: "size", ops: [{ op: "set", id, props }] });
       await set({ w: 3000, h: 3000 });
       expect(await bad({})).toEqual(["too-large"]);
-      await set({ w: 320, h: 180, duration: 121 });
+      const long = await ok("klein_apply", {
+        doc,
+        label: "long",
+        ops: [{ op: "set", id, props: { w: 320, h: 180, duration: 121 } }],
+      });
+      expect(long.issues.map((i: { code: string }) => i.code)).toEqual(["export-limit"]);
       expect(await bad({})).toEqual(["too-large"]);
       await set({ duration: 2, fps: 240 });
       expect(await bad({})).toEqual(["too-large"]);

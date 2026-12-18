@@ -5,7 +5,7 @@ export { detachOps } from "./components.ts";
 export { evaluate, stageAt } from "./evaluate.ts";
 export { childrenOf } from "./index-derived.ts";
 export { layout } from "./layout.ts";
-export { MAX_DEPTH, MAX_NODES } from "./limits.ts";
+export { MAX_DEPTH, MAX_EXPORT_SECONDS, MAX_NODES } from "./limits.ts";
 export type { LintCode, LintIssue } from "./lint.ts";
 export { lint } from "./lint.ts";
 export type { Ease, Sampled, Span, Track } from "./motion.ts";
