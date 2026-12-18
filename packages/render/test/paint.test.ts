@@ -260,3 +260,27 @@ test("a faded layer costs about what an opaque one does: its offscreen layer is 
   };
   expect(time(0.5)).toBeLessThan(3 * time(1));
 });
+
+test("a run measured again is not shaped again, and measures as it did (M10 fix 8a)", () => {
+  const fresh = renderer();
+  const shape = vi.spyOn(ck.ParagraphBuilder, "MakeFromFontProvider");
+  try {
+    const runs = [
+      run(),
+      run({ content: "Hello there, a longer line that wraps", align: "center" }),
+      run({ weight: 700 }),
+    ];
+    const first = runs.flatMap((x) => [fresh.text.measure(x, null), fresh.text.measure(x, 90)]);
+    const shaped = shape.mock.calls.length;
+    expect(shaped).toBeGreaterThan(0);
+    const again = runs.flatMap((x) => [fresh.text.measure(x, null), fresh.text.measure(x, 90)]);
+    expect(shape.mock.calls.length).toBe(shaped);
+    expect(again).toEqual(first);
+    // another width, or anything else about the run, is another measure
+    fresh.text.measure(runs[0] as TextRun, 91);
+    fresh.text.measure(run({ lineHeight: 1.31 }), null);
+    expect(shape.mock.calls.length).toBeGreaterThan(shaped);
+  } finally {
+    shape.mockRestore();
+  }
+});

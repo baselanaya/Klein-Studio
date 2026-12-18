@@ -9,7 +9,6 @@ import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
 import { createAssets } from "./assets.ts";
 import { type FramesHook, type RenderHook, recording, remoteDoc } from "./doc-client.ts";
-import { remember } from "./measure.ts";
 import { framePixels, stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
 import { App, Stopped } from "./ui/app.tsx";
@@ -32,7 +31,7 @@ async function start(doc: string) {
   const fonts = data.map((d, i) => ({ family: families[i] as string, data: d }));
   const assets = createAssets(ck, doc);
   const renderer = createRenderer(ck, fonts, assets.bytes);
-  const env = { text: remember(renderer.text), assets };
+  const env = { text: renderer.text, assets };
   const store = createStore();
   // a still the daemon asks for: painted here, posted back by its one-time id
   const onRender: RenderHook = (ask, d, fail) =>

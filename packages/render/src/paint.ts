@@ -152,27 +152,48 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return p;
   };
 
+  /**
+   * Measures already taken, newest last. Shaping is most of what evaluating a document costs, and the same runs
+   * come back on every evaluate of a big board (eval bug 6). The fonts never change after the renderer is made,
+   * so the run and the width are the whole key.
+   */
+  const measured = new Map<string, ReturnType<TextMeasurer["measure"]>>();
+  const MEASURED_MOST = 20_000;
   const text: TextMeasurer = {
     families,
     measure(run, maxWidth) {
-      let p = paragraph(run, maxWidth ?? 1e7);
-      if (maxWidth === null) {
-        // lay out again at the natural width, so that alignment is within the text's own box
-        const natural = Math.ceil(p.getLongestLine());
-        p.delete();
-        p = paragraph(run, natural);
+      const key = `${maxWidth}|${run.size}|${run.weight}|${run.lineHeight}|${run.align}|${run.font}|${run.content}`;
+      const known = measured.get(key);
+      if (known) {
+        measured.delete(key); // to the back: the oldest unused go first
+        measured.set(key, known);
+        return known;
       }
-      const lines = p.getLineMetrics().map((l) => ({
-        text: run.content.slice(l.startIndex, l.endExcludingWhitespaces),
-        x: l.left,
-        baseline: l.baseline,
-        w: l.width,
-      }));
-      const size = { w: Math.max(0, ...lines.map((l) => l.w)), h: p.getHeight() };
-      p.delete();
-      return { ...size, lines };
+      const m = shape(run, maxWidth);
+      if (measured.size >= MEASURED_MOST) measured.delete(measured.keys().next().value as string);
+      measured.set(key, m);
+      return m;
     },
   };
+  /** Shapes a run with Skia: what `measure` keeps. */
+  function shape(run: TextRun, maxWidth: number | null) {
+    let p = paragraph(run, maxWidth ?? 1e7);
+    if (maxWidth === null) {
+      // lay out again at the natural width, so that alignment is within the text's own box
+      const natural = Math.ceil(p.getLongestLine());
+      p.delete();
+      p = paragraph(run, natural);
+    }
+    const lines = p.getLineMetrics().map((l) => ({
+      text: run.content.slice(l.startIndex, l.endExcludingWhitespaces),
+      x: l.left,
+      baseline: l.baseline,
+      w: l.width,
+    }));
+    const size = { w: Math.max(0, ...lines.map((l) => l.w)), h: p.getHeight() };
+    p.delete();
+    return { ...size, lines };
+  }
 
   /** Paints layers on a canvas. Everything it makes on the way is deleted before it returns. */
   function draw(target: Canvas, layers: readonly ResolvedLayer[]): void {

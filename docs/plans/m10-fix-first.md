@@ -164,19 +164,19 @@ export function openSession(initial: Doc, opts: { mint?; rev?: number; history?:
 **Files:** `packages/host/src/sandbox.ts`, `tools.ts`, `still.ts`, `packages/core/src/schema.ts`, `limits.ts`,
 `packages/mcp/src/server.ts`, `apps/editor/src/canvas.ts`; one test each.
 
-- [ ] `save_as` accepts sub-folders (`shots/home.png`, created inside `klein-out/`) and `@` (`icon@2x.png`); `..`,
+- [x] `save_as` accepts sub-folders (`shots/home.png`, created inside `klein-out/`) and `@` (`icon@2x.png`); `..`,
   dot-names and absolute paths are still refused.
-- [ ] `max_px` gets `fit: "width" | "long-edge"` (default long-edge); a 390 px wide page with `fit: "width"` and
+- [ ] Deferred to M11 (see Deviations): `max_px` gets `fit: "width" | "long-edge"` (default long-edge); a 390 px wide page with `fit: "width"` and
   `max_px: 390` renders 390 px wide.
-- [ ] Non-finite and huge numbers (`|x| > 1e7`) and control characters other than newline and tab in text are refused
+- [x] Non-finite and huge numbers (`|x| > 1e7`) and control characters other than newline and tab in text are refused
   with `bad-value`.
-- [ ] The `limit` hint stops saying "split the work": it says what the limit is and that it is per document.
-- [ ] The SDK's own argument validation errors come back as Klein's `problems` (`bad-value`, the path, a hint).
-- [ ] `klein_job` reports `bytes` (the file's size) and `duration` (seconds of video) once done.
-- [ ] `klein_get_nodes` with `props` keeps `o:` override keys of an instance when `props` names the prop.
-- [ ] Canvas frame labels no longer overlap when frames sit close together: a label is cut to the frame's width
+- [x] The `limit` hint stops saying "split the work": it says what the limit is and that it is per document.
+- [x] The SDK's own argument validation errors come back as Klein's `problems` (`bad-value`, the path, a hint).
+- [x] `klein_job` reports `bytes` (the file's size) and `duration` (seconds of video) once done.
+- [x] `klein_get_nodes` with `props` keeps `o:` override keys of an instance when `props` names the prop.
+- [x] Canvas frame labels no longer overlap when frames sit close together: a label is cut to the frame's width
   and skipped when it would overlap the previous label on its row.
-- [ ] Commit per item or per small group, each `fix(...)`.
+- [x] Commit per item or per small group, each `fix(...)`.
 
 ### Task 7: The stage in filmstrips and in apply's render (fixes 1 and 2)
 
@@ -217,9 +217,11 @@ export function openSession(initial: Doc, opts: { mint?; rev?: number; history?:
 **Files:** `packages/render/src/paint.ts`, `packages/core/src/evaluate.ts`, `lint.ts`, `packages/host/src/tools.ts`;
 tests in `evaluate.property.test.ts`, `lint.test.ts`, `packages/render/test/`; `scripts/bench-m10.ts`.
 
-- [ ] (a) Shaped-paragraph cache in `measure`, keyed by content, font, size, weight, line height, align and width
+- [x] (a) Shaped-paragraph cache in `measure`, keyed by content, font, size, weight, line height, align and width
   (letter-spacing joins the key when M12 adds it), bounded (LRU, 20,000 entries). Unit test: equal results with and
-  without the cache, and a second measure of the same run does not shape again.
+  without the cache, and a second measure of the same run does not shape again. As built it caches the measure
+  (sizes and lines), not the Skia paragraph, and replaces the editor's own `remember` wrapper, which held the
+  same cache for the editor only.
 - [ ] (b) Incremental evaluate: evaluate memoises each top-level subtree's layers per `Doc`; a new `Doc` reuses the
   previous one's entries for subtrees no transaction touched (touched ids and their ancestors invalidate). Property
   test: after any random sequence of transactions, incremental equals full evaluate.
@@ -248,3 +250,9 @@ Filled in as the tasks land.
 - **Task 2:** an instance's `bind: {}` keeps its pre-M10 meaning (drop every inherited binding). The sample
   `fixtures/settings-system.klein` uses it on its toggles, and a per-path merge alone would have changed how they
   look. A non-empty map merges per path; `null` drops one path.
+- **Task 6:** `fit: "width" | "long-edge"` on `max_px` is deferred to M11. The tool definitions measure 4,981 of
+  the 5,000-token budget, and the new input does not fit; M11 restructures the tool list and takes it then. The
+  `save_as` path rule as built: up to four segments, each `[A-Za-z0-9@][A-Za-z0-9@._-]*`, at most 200 characters;
+  sub-folders are made inside `klein-out/` and a symlink on the way is refused.
+- **Task 8:** the CPU fallback draws on a second canvas laid over the GPU one, because a canvas that has given a
+  WebGL context cannot give a 2D one. Shader failures are caught by the readback, not a console hook.
