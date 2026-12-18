@@ -154,7 +154,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
 
   /**
    * Measures already taken, newest last. Shaping is most of what evaluating a document costs, and the same runs
-   * come back on every evaluate of a big board (eval bug 6). The fonts never change after the renderer is made,
+   * come back on every evaluate of a big board (eval friction 3). The fonts never change after the renderer is made,
    * so the run and the width are the whole key.
    */
   const measured = new Map<string, ReturnType<TextMeasurer["measure"]>>();

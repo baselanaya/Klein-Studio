@@ -303,7 +303,7 @@ async function still(
 /** A scene with a stage is painted in a browser (architecture §9); everything else here, in CanvasKit. */
 const hasStage = (doc: Doc, target: Id) =>
   doc.nodes.get(target)?.kind === "scene" && childrenOf(doc, target).some((n) => n.kind === "stage");
-/** What to draw for a target: a stage, its camera or a device is drawn as the scene it is in (eval minor 8). */
+/** What to draw for a target: a stage, its camera or a device is drawn as the scene it is in (eval bug 8, minor). */
 const drawnAs = (doc: Doc, target: Id): Id => {
   let n = doc.nodes.get(target);
   if (!n || !["stage", "camera", "device"].includes(n.kind)) return target;

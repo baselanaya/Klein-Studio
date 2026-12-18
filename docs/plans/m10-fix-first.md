@@ -239,7 +239,7 @@ tests in `evaluate.property.test.ts`, `lint.test.ts`, `packages/render/test/`; `
 ### Task 10: Phase acceptance
 
 - [ ] `npm run check` and `npm run e2e` green; the eval's `repro.ts` fails on none of bugs 1 to 7; the fix 8 table in
-  Deviations with measured numbers; mcp.md and the tool descriptions updated for `busy`, `unknown-variable`, bind
+  Deviations with measured numbers; mcp.md (done: §17) and the tool descriptions updated for `busy`, `unknown-variable`, bind
   merging, `fit`, `bytes` and `duration`.
 
 ## Deviations

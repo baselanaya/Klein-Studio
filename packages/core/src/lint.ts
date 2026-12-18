@@ -93,7 +93,7 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
       return;
     };
     // texts placed so far, by the 256 px cells of a grid their bounds touch, so each text is held only against its
-    // neighbours (eval bug 6: every text against every other is 12 million checks on a board of 5,000)
+    // neighbours (eval friction 3: every text against every other is 12 million checks on a board of 5,000)
     const cells = new Map<string, number[]>();
     const texts: ResolvedLayer[] = [];
     const cellsOf = (r: Rect) => {

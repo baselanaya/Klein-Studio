@@ -537,3 +537,23 @@ and code export work.
 | Overrides | `klein_apply` `set` with `id` `"<instance>/<node>"` (deeper: `"<instance>/<nested instance>/<node>"`) writes `o:` overrides on the outermost instance; `null` takes one away; `component` is refused there | agents read NodeAddrs from `addr` and write them back |
 | Lint | `orphan`: an override or binding that no longer resolves, or an instance whose component is gone | the file stays valid; the agent is told |
 
+
+## 17. As built in M10 (fix first)
+
+No tool or input was added: the tool list is at 4,981 of its 5,000 tokens until M11 restructures it. The plan is
+[plans/m10-fix-first.md](plans/m10-fix-first.md).
+
+| | As built | Why |
+|---|---|---|
+| `busy` | `klein_export_video` of a document that already has a job running is refused with `busy`, naming the job; the hint says to wait for it with `klein_job` or cancel it there | two exports of one document raced for the same encoder and file (eval bug 4) |
+| Bindings | an instance's `bind` merges per path with its component's; `null` for one path drops that binding; an empty map `{}` still drops them all. A bind to an id that is not a variable is `unknown-variable` at apply time | a second binding no longer wipes the first (eval bug 3) |
+| Scenes | a scene longer than 120 s (the export limit) gets the lint issue `export-limit` at apply; overflow and overlap in a scene are judged among layers shown at the same moment | one limit for lint and export; eval friction 12 |
+| Stage stills | `klein_render_filmstrip` of a scene with a stage paints every frame through the stage painter, and is `bad-value` without a browser; `klein_apply`'s `render` of one does too (a dry run says it cannot, in `render_error`); `klein_render_image` of a stage, camera or device renders its scene | the 2D path drew the bare background (eval bugs 1 and 2) |
+| Code export | `klein_export_code` returns `warnings` (at most 50) for instances written out in full and frames without auto layout; text keeps runs of spaces; line heights are Skia's, in px | the code matches the render (eval bug 6) |
+| Restarts | revisions, per-actor undo and the 500-entry history survive a daemon restart, from `<journalDir>/history/`; a file changed outside Klein starts a new epoch at the next revision | revisions restarted at 0 after a crash (eval bug 7) |
+| `save_as` | up to four `/`-separated segments of `[A-Za-z0-9@][A-Za-z0-9@._-]*`, at most 200 characters; folders are made inside `klein-out/`; a symlink on the way is refused | `shots/home@2x.png` |
+| Values | a number beyond ±10,000,000 or not finite, and a control character other than newline and tab in a string or a name, is `bad-value` | |
+| Input errors | the SDK's own schema errors come back as `problems` (`bad-value`, the path, a hint), like Klein's | one shape of error for agents |
+| `klein_job` | adds `bytes` (the file's size) and `duration` (seconds of video) once done | |
+| `klein_get_nodes` | with `props`, an instance's `o:` overrides of the named props are kept | |
+| Deferred | `fit` on `max_px` (M11, the token budget) | |
