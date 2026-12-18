@@ -358,22 +358,27 @@ elicitation [R-C15] (MRTR in 2026-07-28), approval can also be asked through the
 
 ## 7. Resources and prompts
 
-**Not built yet: M11** ([plans/v1-product.md](plans/v1-product.md) §4.2). Today the server publishes tools only.
-
-Resources (for clients that surface them; every fact is also reachable through a tool):
+Built in M11 (§18). Every fact is also reachable through a tool, for clients that do not surface resources.
 
 | URI | Content |
 |---|---|
-| `klein://docs/ops` | the ops, with examples for each task in §5.2 |
-| `klein://docs/motion` | block semantics and recipes (fade-in, stagger, camera push-in, device turn) |
-| `klein://schema/document.json` | JSON Schema of the file format |
-| `klein://doc/{path}/outline` | same as `klein_get_outline` at depth 3 |
-| `klein://doc/{path}/node/{id}.png` | still of a node |
+| `klein://docs/{ops,motion,components,variables,export,camera,devices}` | a short guide (markdown); the same text is `klein_get_schema { topic }` |
+| `klein://schema/document.json` | every node kind: properties (JSON Schema), defaults, allowed children |
+| `klein://schema/tools.json` | every tool of the session's mode with its input and output schema, published or not |
+| `klein://doc/{path}/outline` | `klein_get_outline` of the document (`path` URL-encoded); a template, not listed |
 
-Resource subscriptions notify on revision change.
+Subscriptions: `klein://doc/{path}/outline` is updated when this session's `klein_apply` or `klein_revert` changes the
+document: through `subscriptions/listen` on 2026-07-28, `resources/subscribe` on 2025-11-25. Changes made in the
+editor or by another session are not pushed.
 
-Prompts: `design_screen` (brief → outline → apply → check → still → fix), `make_launch_video` (frames → stage → shots
-→ filmstrip → export), `review_design` (lint + stills → findings).
+Prompts, each a single user message that names the steps and tools:
+
+| Prompt | Arguments | Steps |
+|---|---|---|
+| `design_screen` | `doc`, `brief` | outline and schema → one apply → fix issues → render and look → check |
+| `make_launch_video` | `doc`, `screen`, `seconds?` | guides → scene, stage, device, blocks → suggest_camera → filmstrip → mp4 and wait |
+| `review_design` | `doc`, `target?` | outline, check, renders, resolved values → findings with ids and ops; changes nothing |
+| `theme_document` | `doc`, `theme` | variables found or made and bound by name → new values → compare_to and resolved values |
 
 ## 8. How this beats the alternatives for agents
 
@@ -556,7 +561,7 @@ No tool or input was added: the tool list is at 4,981 of its 5,000 tokens until 
 
 The server moves to the v2 SDK and the tool list is restructured to make room
 ([plans/m11-agent-surface.md](plans/m11-agent-surface.md)): 19 tools at 14,943 bytes / 3 = 4,981 tokens become
-16 at 14,272 bytes = 4,758 tokens, with three output schemas published and `resolved` and `compare_to` added.
+16 at 14,508 bytes = 4,836 tokens, with three output schemas published and `resolved`, `compare_to`, `wait_seconds` and `topic` added.
 
 | | As built | Why |
 |---|---|---|
@@ -572,6 +577,7 @@ The server moves to the v2 SDK and the tool list is restructured to make room
 | Bind values | a variable id, a `$ref` made earlier in the call, or `name:<variable name>`; a name no variable has, or one two variables share, is `unknown-variable` | run 4 needed two calls and 36 hand-tracked ids |
 | `klein_render_image compare_to` | a rev this session remembers (the last 500) or a `.klein` path in the workspace. One PNG: before, after and a heat map side by side, fitting `max_px` together; `changed` lists one box per group of changed pixels (changes within about 8 px join), outward to whole units. A page is compared in its own coordinates. 2D only: a stage, a filmstrip or cameras with it is `bad-value`. `klein diff a.klein b.klein [-o diff.png] [--node id]` is the same on the command line, exiting 1 when anything changed. In the editor, a lane chip's menu shows its transaction's comparison, small, drawn in the tab once the menu opens | agents verified a change by rendering twice and comparing by eye |
 | `klein_get_nodes resolved` | the resolved document: instances expanded (ids inside them are `<instance>/<node>` addresses, and an instance reads as a `frame`), overrides and bindings applied, and `x`, `y`, `w`, `h` the laid-out box. Scenes are read at rest, not at a time | agents verified tokens by change, render, revert |
-| Tool modes | `klein mcp --tools all | design | motion | review` (default `all`). `review` offers the reads, `klein_render_image`, `klein_get_history` and `klein_revert` only (10 tools, 2,353 tokens); `design` leaves out `klein_job` (15, 4,501); `motion` leaves out `klein_import_asset` (15, 4,586). A tool outside the mode is refused as `bad-value` if called; an unknown mode is a usage error (exit 2) | a reviewer agent cannot edit; a smaller list where a session needs less |
+| Tool modes | `klein mcp --tools all | design | motion | review` (default `all`). `review` offers the reads, `klein_render_image`, `klein_get_history` and `klein_revert` only (10 tools, 2,400 tokens); `design` leaves out `klein_job` (15, 4,549); `motion` leaves out `klein_import_asset` (15, 4,665). A tool outside the mode is refused as `bad-value` if called; an unknown mode is a usage error (exit 2) | a reviewer agent cannot edit; a smaller list where a session needs less |
 | Jobs | `klein_job wait_seconds` (≤ 25, inside common client tool timeouts) answers when the job ends or the wait runs out; while it waits, a call with a progress token gets one progress notification per new frame count (polled each 500 ms). `klein_export` returns a task to a client whose request declares the Tasks extension: the front end follows the daemon's job with `klein_job` long-polls and completes, fails or cancels the task; without the extension the answer is the job id as before. A `png-seq` job's `bytes` is left out (a folder) | jobs without busy polling; the 2026-07-28 way where the client has it |
+| Resources and prompts | §7: seven guides, the document and tool schemas, an outline template; four prompts. The guides moved the notes `klein_get_schema` returned into one place, and `klein_get_schema` takes `topic` (and `kinds` became optional). The outline template has no list callback, so listing resources does not start the daemon. Subscriptions are pushed for this session's own changes only: the front end does not hear the daemon's other edits | reference read once, not in every description |
 | Not built | `klein_export` formats `webm`, `gif` (the sidecar encodes H.264, HEVC, AV1) and `html` (codegen writes React) | sidecar and codegen work |

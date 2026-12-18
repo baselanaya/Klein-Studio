@@ -192,6 +192,12 @@ describe("read tools", () => {
     expect(r.notes.join(" ")).toMatch(/hug/);
     expect(tokens(JSON.stringify(r))).toBeLessThan(3000);
     expect(await codes("klein_get_schema", { kinds: ["frmae"] })).toEqual(["bad-value"]);
+    // a topic: the guide's text, alone or beside kinds
+    const ops = await ok("klein_get_schema", { topic: "ops" });
+    expect(ops).toMatchObject({ kinds: [], notes: [], text: expect.stringContaining('"op":"create"') });
+    expect((await ok("klein_get_schema", { kinds: ["scene"], topic: "camera" })).text).toMatch(/suggest_camera/);
+    expect(await codes("klein_get_schema", {})).toEqual(["bad-value"]);
+    expect(await codes("klein_get_schema", { topic: "nope" })).toEqual(["bad-value"]);
   });
 
   test("check: issues with hints, and boxes", async () => {

@@ -19,7 +19,8 @@ export {
   stillEnv,
 } from "./still.ts";
 export type { Ctx, Tool, ToolProblem, ToolResult } from "./tools.ts";
-export { callTool, TOKEN_CAP, TOOLS, tokens } from "./tools.ts";
+export { type Topic, TOPICS } from "./docs.ts";
+export { callTool, schemaOf, TOKEN_CAP, TOOLS, tokens } from "./tools.ts";
 export {
   encodeVideo,
   findEncoder,

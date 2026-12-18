@@ -13,6 +13,7 @@ import {
   TasksExtension,
 } from "@modelcontextprotocol/server/ext/tasks";
 import { z } from "zod";
+import { outlineUri, registerSurface } from "./surface.ts";
 
 const INSTRUCTIONS = `Klein Studio: design tools over .klein files in this workspace. No editor needs to be open.
 Every doc argument is a .klein path in the workspace, e.g. design/app.klein. Lists take limit (default 50) and cursor (the next_cursor of the previous page).
@@ -158,6 +159,36 @@ export function createServer(
       .map(([name, t]) => [name, z.object(t.input)]),
   );
   server.server.registerCapabilities({ tools: { listChanged: false } });
+  registerSurface(server, {
+    call,
+    client: (ctx) => clientName(server, ctx),
+    tools: () =>
+      Object.entries(TOOLS)
+        .filter(([name]) => offered.includes(name))
+        .map(([name, t]) => ({
+          name,
+          inputSchema: json(t.input, "input"),
+          outputSchema: json(t.output, "output"),
+        })),
+  });
+  // A document's outline changes when this session applies or reverts: subscribers hear of it. On 2026-07-28 the
+  // stdio entry routes the notification to the subscriptions/listen streams that asked for the URI; on 2025-11-25
+  // it goes to those that sent resources/subscribe. Changes from the editor or another session are not pushed.
+  server.server.registerCapabilities({ resources: { subscribe: true, listChanged: false } });
+  const subscribed = new Set<string>();
+  server.server.setRequestHandler("resources/subscribe", (r) => {
+    subscribed.add(r.params.uri);
+    return {};
+  });
+  server.server.setRequestHandler("resources/unsubscribe", (r) => {
+    subscribed.delete(r.params.uri);
+    return {};
+  });
+  const changed = (ctx: ServerContext, doc: string) => {
+    const uri = outlineUri(doc);
+    if (ctx.mcpReq.envelope !== undefined || subscribed.has(uri))
+      server.server.sendResourceUpdated({ uri }).catch(() => {});
+  };
   server.server.setRequestHandler("tools/list", () => ({ tools }));
   server.server.setRequestHandler("tools/call", async (request, ctx) => {
     const { name, arguments: args = {} } = request.params;
@@ -204,6 +235,8 @@ export function createServer(
         void follow(String(r.structured.job), store.handle(task.taskId), client);
         return task;
       }
+      if ((name === "klein_apply" || name === "klein_revert") && !("problems" in r))
+        changed(ctx, (args as { doc: string }).doc);
       return result(r);
     };
     const answered = await answer();

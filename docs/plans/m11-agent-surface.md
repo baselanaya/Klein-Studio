@@ -128,11 +128,11 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 8: Resources and prompts
 
-- [ ] Resources `klein://docs/{ops,motion,components,variables,export,camera,devices}`,
+- [x] Resources `klein://docs/{ops,motion,components,variables,export,camera,devices}`,
   `klein://schema/document.json`, `klein://schema/tools.json`, `klein://doc/{path}/outline`; each docs text is
   also `klein_get_schema topic:`. Subscriptions as the SDK offers them for 2026-07-28.
-- [ ] Prompts `design_screen`, `make_launch_video`, `review_design`, `theme_document`.
-- [ ] Contract tests read every resource and render every prompt.
+- [x] Prompts `design_screen`, `make_launch_video`, `review_design`, `theme_document`.
+- [x] Contract tests read every resource and render every prompt.
 
 ### Task 9: Tool modes
 

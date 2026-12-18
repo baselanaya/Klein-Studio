@@ -38,6 +38,7 @@ import {
 import { FONTS } from "@klein/render";
 import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
+import { MOTION_NOTES, NOTES, SYSTEM_NOTES, TOPICS, type Topic } from "./docs.ts";
 import type { Approval, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
 import type { Job, Jobs } from "./jobs.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
@@ -416,33 +417,6 @@ const WRITE = {
   openWorldHint: false,
 } as const;
 
-const NOTES = [
-  'Sizes: w and h are a number, "hug" (fit the content) or "fill" (take the space the parent has).',
-  'Auto-layout: a frame with layout "row" or "column" arranges its children using gap, padding [top, right, bottom, left], mainAlign and crossAlign; x and y of its children are ignored. To stretch a child across, give it "fill" on that axis.',
-  'In a frame with layout "none", children sit at their x, y.',
-  'Text is "hug" by default and then stays on one line. To wrap it, set w to a number or "fill" and keep h "hug".',
-  "Colours are #RRGGBB or #RRGGBBAA. fills and strokes are lists of paints; the whole list is one value.",
-  "A screen is a frame placed directly on a page. Build it from nested auto-layout frames rather than absolute positions.",
-  "Setting a property to null resets it to its default.",
-];
-
-const MOTION_NOTES = [
-  "A scene is a child of the document with w, h, duration (seconds), fps and background. It holds layers, as a page does, and blocks.",
-  "A block animates one property of one layer of its scene: { target, prop, from?, to, t0, t1, ease }, times in seconds. Without from it starts from the value the property has at t0. After t1 the value stays at to. A block that starts later on the same property takes over at its t0; blocks never blend.",
-  'ease is "linear", { cubic: [x1, y1, x2, y2] } or { spring: { bounce } } with bounce 0 (no overshoot) to 0.8.',
-  "Numbers, colours and paint lists of the same shape are interpolated; anything else switches at t0.",
-  "In an auto-layout frame a child's x and y are ignored at rest, and a block on them moves the child by its value minus the rest value: from 24 to 0 on y slides it up into place.",
-  "An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger: the same for each item, each starting 0.06 s after the one before, all in one klein_apply.",
-  "Look at motion with klein_render_image frames (a filmstrip) or t.",
-];
-
-const SYSTEM_NOTES = [
-  "A component is a frame with component: true. An instance (kind instance, component: <frame id>) shows it; a frame property set on the instance itself wins over the component's.",
-  'Inside an instance a node is addressed "<instance id>/<node id>" ("<instance id>/<nested instance id>/<node id>" deeper). A set with that id overrides those properties in that instance only; null takes an override away. A change to the component reaches every instance, and overrides survive it.',
-  'A variable is a child of the document with value: a colour or a number. Bind it on a node with bind: { "fills[0].color": "<variable id>", "radius": "<variable id>" }, where a value is an id, a $ref made earlier in the same call, or "name:<variable name>"; changing its value changes every bound node. The plain value stays, as the fallback. On an instance, or a node inside one, bind merges per path over its component: { "radius": null } drops one inherited binding, {} drops them all.',
-  "klein_export format react writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components.",
-];
-
 /**
  * Fills a folder in klein-out/ whole: written into a hidden folder beside it, then put in its place, replacing
  * what was there. Never half an export at the name.
@@ -571,6 +545,48 @@ function exportScene(
     },
   );
   return { structured: { job: job.id, state: job.state, frames, width, height, path: job.path } };
+}
+
+/**
+ * The reference for some node kinds, one JSON Schema for all of them so what they share (paints, sizes) is written
+ * once; with a topic, that guide's text too. All the kinds: the document's schema (klein://schema/document.json).
+ */
+export function schemaOf(kindNames: readonly string[], o: { fonts?: boolean; topic?: Topic } = {}) {
+  const unknown = kindNames.filter((k) => !Object.hasOwn(PROPS, k));
+  if (unknown.length)
+    throw new Problems([
+      problem(
+        "bad-value",
+        `no such kind: ${unknown.join(", ")} (kinds: ${Object.keys(PROPS).join(", ")})`,
+        "kinds",
+      ),
+    ]);
+  const all = z.toJSONSchema(z.object(Object.fromEntries(kindNames.map((k) => [k, PROPS[k as Kind]]))), {
+    reused: "ref",
+  }) as {
+    properties?: Record<string, { properties?: Record<string, unknown> }>;
+    $defs?: Record<string, unknown>;
+  };
+  return {
+    kinds: kindNames.map((k) => ({
+      kind: k,
+      props: all.properties?.[k]?.properties ?? {},
+      defaults: DEFAULTS[k as Kind],
+      allowed_children: CHILD_KINDS[k as Kind],
+    })),
+    defs: all.$defs ?? {},
+    notes: kindNames.length
+      ? [
+          ...NOTES,
+          ...(kindNames.some((k) => k === "scene" || k === "block") ? MOTION_NOTES : []),
+          ...(kindNames.some((k) => k === "frame" || k === "instance" || k === "variable")
+            ? SYSTEM_NOTES
+            : []),
+        ]
+      : [],
+    ...(o.fonts ? { fonts: FONTS } : {}),
+    ...(o.topic ? { text: TOPICS[o.topic] } : {}),
+  };
 }
 
 export const TOOLS: Record<string, Tool> = {
@@ -852,15 +868,17 @@ export const TOOLS: Record<string, Tool> = {
   klein_get_schema: {
     title: "Get schema",
     description:
-      "Reference for node kinds: properties (JSON Schema), defaults, allowed children, layout rules, and the bundled fonts. Read it before the first klein_apply.",
+      "Reference for node kinds: properties (JSON Schema), defaults, allowed children, layout rules, and the bundled fonts. Read it before the first klein_apply. topic: a guide as text (also resource klein://docs/<topic>).",
     input: {
       kinds: z
         .array(z.string())
         .max(12)
+        .optional()
         .describe(
           'e.g. ["frame", "text"]; kinds: document, page, frame, rect, ellipse, line, path, image, text, group, instance, variable, scene, block',
         ),
       fonts: z.boolean().optional(),
+      topic: z.enum(Object.keys(TOPICS) as [Topic, ...Topic[]]).optional(),
     },
     output: {
       kinds: z.array(
@@ -874,45 +892,13 @@ export const TOOLS: Record<string, Tool> = {
       defs: z.record(z.string(), z.unknown()).describe("Targets of $ref in props"),
       notes: z.array(z.string()),
       fonts: z.array(z.object({ family: z.string(), weights: z.array(z.number()) })).optional(),
+      text: z.string().optional(),
     },
     annotations: READ,
-    async run(_ctx, args: { kinds: string[]; fonts?: boolean }) {
-      const unknown = args.kinds.filter((k) => !Object.hasOwn(PROPS, k));
-      if (unknown.length)
-        throw new Problems([
-          problem(
-            "bad-value",
-            `no such kind: ${unknown.join(", ")} (kinds: ${Object.keys(PROPS).join(", ")})`,
-            "kinds",
-          ),
-        ]);
-      // one schema for all the kinds asked for, so what they share (paints, sizes) is written once
-      const all = z.toJSONSchema(z.object(Object.fromEntries(args.kinds.map((k) => [k, PROPS[k as Kind]]))), {
-        reused: "ref",
-      }) as {
-        properties?: Record<string, { properties?: Record<string, unknown> }>;
-        $defs?: Record<string, unknown>;
-      };
-      const kinds = args.kinds.map((k) => ({
-        kind: k,
-        props: all.properties?.[k]?.properties ?? {},
-        defaults: DEFAULTS[k as Kind],
-        allowed_children: CHILD_KINDS[k as Kind],
-      }));
-      return {
-        structured: {
-          kinds,
-          defs: all.$defs ?? {},
-          notes: [
-            ...NOTES,
-            ...(args.kinds.some((k) => k === "scene" || k === "block") ? MOTION_NOTES : []),
-            ...(args.kinds.some((k) => k === "frame" || k === "instance" || k === "variable")
-              ? SYSTEM_NOTES
-              : []),
-          ],
-          ...(args.fonts ? { fonts: FONTS } : {}),
-        },
-      };
+    async run(_ctx, args: { kinds?: string[]; fonts?: boolean; topic?: Topic }) {
+      if (!args.kinds && !args.topic)
+        throw new Problems([problem("bad-value", "give kinds, a topic or both", "kinds")]);
+      return { structured: schemaOf(args.kinds ?? [], args) };
     },
   },
 

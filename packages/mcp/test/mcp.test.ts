@@ -197,6 +197,92 @@ test("klein mcp --tools: each mode a subset of all, in the table's order and und
 test.each([
   ["2026-07-28", false],
   ["2025-11-25", true],
+])("resources and prompts (%s): every resource reads, every prompt renders", async (_v, legacy) => {
+  const client = await connect(`surface-${_v}`, legacy);
+  const { resources } = await client.listResources();
+  const uris = resources.map((r) => r.uri);
+  expect(uris).toEqual([
+    ...["ops", "motion", "components", "variables", "export", "camera", "devices"].map(
+      (t) => `klein://docs/${t}`,
+    ),
+    "klein://schema/document.json",
+    "klein://schema/tools.json",
+  ]);
+  for (const uri of uris) {
+    const [c] = (await client.readResource({ uri })).contents as {
+      uri: string;
+      text: string;
+      mimeType: string;
+    }[];
+    expect(c?.uri).toBe(uri);
+    expect(c?.text.length, uri).toBeGreaterThan(100);
+    if (uri.startsWith("klein://docs/")) {
+      // the same text as klein_get_schema's topic
+      const topic = uri.slice("klein://docs/".length);
+      const r = await client.callTool({ name: "klein_get_schema", arguments: { topic } });
+      expect((r.structuredContent as { text: string }).text).toBe(c?.text);
+    } else JSON.parse(c?.text ?? "");
+  }
+  const tools = JSON.parse(
+    ((await client.readResource({ uri: "klein://schema/tools.json" })).contents[0] as { text: string }).text,
+  );
+  expect(tools.map((t: { name: string }) => t.name)).toEqual(Object.keys(TOOLS));
+  expect(tools.every((t: { outputSchema?: object }) => t.outputSchema)).toBe(true);
+  const kinds = JSON.parse(
+    ((await client.readResource({ uri: "klein://schema/document.json" })).contents[0] as { text: string })
+      .text,
+  ).kinds.map((k: { kind: string }) => k.kind);
+  expect(kinds).toEqual(expect.arrayContaining(["frame", "text", "scene", "device", "variable"]));
+  // a document's outline, by template
+  const { resourceTemplates } = await client.listResourceTemplates();
+  expect(resourceTemplates.map((t) => t.uriTemplate)).toEqual(["klein://doc/{path}/outline"]);
+  const outline = await client.readResource({ uri: "klein://doc/hello.klein/outline" });
+  expect(JSON.parse((outline.contents[0] as { text: string }).text).nodes.length).toBeGreaterThan(1);
+  await expect(client.readResource({ uri: "klein://doc/nope.klein/outline" })).rejects.toThrow();
+  // prompts
+  const { prompts } = await client.listPrompts();
+  const args: Record<string, Record<string, string>> = {
+    design_screen: { doc: "hello.klein", brief: "a settings screen" },
+    make_launch_video: { doc: "hello.klein", screen: "n_home" },
+    review_design: { doc: "hello.klein" },
+    theme_document: { doc: "hello.klein", theme: "dark" },
+  };
+  expect(prompts.map((p) => p.name)).toEqual(Object.keys(args));
+  for (const [name, a] of Object.entries(args)) {
+    const r = await client.getPrompt({ name, arguments: a });
+    const text = (r.messages[0]?.content as { text: string }).text;
+    expect(text, name).toContain("hello.klein");
+    // every tool a prompt names is a tool there is
+    for (const tool of text.match(/klein_[a-z_]+/g) ?? []) expect(Object.keys(TOOLS), name).toContain(tool);
+  }
+});
+
+test.each([
+  ["2026-07-28", false],
+  ["2025-11-25", true],
+])("an outline subscription (%s) hears of this session's applies", async (_v, legacy) => {
+  cpSync("fixtures/hello.klein", join(root, `sub-${legacy}.klein`));
+  const doc = `sub-${legacy}.klein`;
+  const uri = `klein://doc/${doc}/outline`;
+  const client = await connect(`sub-${_v}`, legacy);
+  const heard: string[] = [];
+  client.setNotificationHandler("notifications/resources/updated", (n) => void heard.push(n.params.uri));
+  const listening = legacy
+    ? await client.subscribeResource({ uri })
+    : await client.listen({ resourceSubscriptions: [uri] });
+  await call(client, "klein_apply", {
+    doc,
+    label: "Move",
+    ops: [{ op: "set", id: "n_card", props: { x: 3 } }],
+  });
+  for (let i = 0; i < 50 && heard.length === 0; i++) await sleep(20);
+  expect(heard).toEqual([uri]);
+  if (!legacy) await (listening as { close(): Promise<void> }).close();
+});
+
+test.each([
+  ["2026-07-28", false],
+  ["2025-11-25", true],
 ])(
   "protocol %s: the same tools in the table's order, every time, and Klein's own answers",
   async (version, legacy) => {
