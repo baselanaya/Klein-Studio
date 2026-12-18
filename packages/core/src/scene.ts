@@ -12,6 +12,20 @@ export interface TextRun {
   align: "left" | "center" | "right";
   /** A multiple of `size`. */
   lineHeight: number;
+  /** Pixels added after each letter. */
+  letterSpacing?: number;
+  /** Ranges drawn with another weight, size, colour, font, underline or link; UTF-16 offsets, end excluded. */
+  runs?: readonly TextSpan[];
+}
+export interface TextSpan {
+  start: number;
+  end: number;
+  weight?: number | undefined;
+  size?: number | undefined;
+  color?: string | undefined;
+  font?: string | undefined;
+  underline?: boolean | undefined;
+  link?: string | undefined;
 }
 /** One laid-out line, relative to the text box. */
 export interface LineBox {

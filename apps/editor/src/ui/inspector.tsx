@@ -62,6 +62,8 @@ const KINDS: Record<Kind, string> = {
   group: "Group",
   instance: "Instance",
   variable: "Variable",
+  collection: "Collection",
+  style: "Style",
   scene: "Scene",
   block: "Block",
   stage: "Stage",

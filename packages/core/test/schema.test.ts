@@ -54,6 +54,22 @@ test("defaults cover exactly the schema and are valid", () => {
     const none = [
       "asset",
       "bind",
+      // references and limits with no default: absent means none
+      "inSlot",
+      "minW",
+      "maxW",
+      "minH",
+      "maxH",
+      "strokeWidths",
+      "effectStyle",
+      "textStyle",
+      "mode",
+      "axes",
+      "variants",
+      "properties",
+      ...(kind === "page" ? ["background"] : []),
+      "reducedMotion",
+      ...(kind === "style" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "instance" || kind === "variable" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "block" ? ["target", "prop", "from", "to"] : []),
       ...(kind === "device" ? ["screen"] : []),
@@ -65,7 +81,7 @@ test("defaults cover exactly the schema and are valid", () => {
 });
 
 test("child kinds", () => {
-  expect(CHILD_KINDS.document).toEqual(["page", "scene", "variable"]);
+  expect(CHILD_KINDS.document).toEqual(["page", "scene", "variable", "collection", "style"]);
   expect(CHILD_KINDS.scene).toEqual([...CHILD_KINDS.page, "block", "stage"]);
   expect(CHILD_KINDS.stage).toEqual(["camera", "device"]);
   expect(CHILD_KINDS.block).toEqual([]);
@@ -153,11 +169,17 @@ describe("components, instances and variables (M9)", () => {
     ).toBe(true);
     expect(validateProps("instance", { component: 3 }).ok).toBe(false);
   });
-  test("a variable holds one colour or one number", () => {
+  test("a variable holds a colour, a number, a string or an alias, per mode", () => {
     expect(validateProps("variable", { value: "#5B7CFF" }).ok).toBe(true);
     expect(validateProps("variable", { value: 12 }).ok).toBe(true);
-    expect(validateProps("variable", { value: "blue" }).ok).toBe(false);
+    expect(validateProps("variable", { value: "Get started" }).ok).toBe(true); // a string (M12)
+    expect(validateProps("variable", { value: { alias: "v2" } }).ok).toBe(true);
+    expect(
+      validateProps("variable", { value: "#111111", values: { dark: "#EEEEEE", dim: { alias: "v3" } } }).ok,
+    ).toBe(true);
     expect(validateProps("variable", { value: [1] }).ok).toBe(false);
+    expect(validateProps("variable", { value: { alias: "V 2" } }).ok).toBe(false);
+    expect(validateProps("variable", { values: { "dark mode!": "#000000" } }).ok).toBe(false);
   });
   test("bind maps a property path to a variable id", () => {
     expect(
@@ -186,8 +208,112 @@ describe("components, instances and variables (M9)", () => {
     expect(CHILD_KINDS.document).toContain("variable");
     for (const k of ["page", "frame", "group", "scene"] as const)
       expect(CHILD_KINDS[k]).toContain("instance");
-    expect(CHILD_KINDS.instance).toEqual([]);
+    expect(CHILD_KINDS.instance).toEqual(CHILD_KINDS.frame); // slot children (M12)
     expect(CHILD_KINDS.variable).toEqual([]);
     expect(DEFAULTS.frame.component).toBe(false);
+  });
+});
+
+describe("design system and layout (M12)", () => {
+  test("variants: named axes, layers keyed axis=value, an instance picks values", () => {
+    expect(
+      codes("frame", {
+        component: true,
+        axes: { style: ["primary", "ghost"], size: ["md", "sm"], state: ["default", "hover"] },
+        variants: {
+          "style=ghost": { fills: [], "o:label:fills": [{ kind: "solid", color: "#5B7CFF" }] },
+          "size=sm": { padding: [4, 8, 4, 8], "o:label:size": 12 },
+          "style=ghost,size=sm": { radius: 4 },
+        },
+      }),
+    ).toEqual([]);
+    expect(codes("instance", { component: "c1", variant: { style: "ghost", size: "sm" } })).toEqual([]);
+    expect(codes("frame", { variants: { "style ghost": {} } })).toEqual([
+      ["variants.style ghost", "bad-value"],
+    ]);
+    expect(codes("frame", { variants: { "size=sm": { size: 3 } } })).toEqual([
+      ["variants.size=sm.size", "unknown-prop"],
+    ]);
+    expect(codes("frame", { variants: { "size=sm": { "o:t:fills": 3 } } })).toEqual([
+      ["variants.size=sm.o:t:fills", "bad-value"],
+    ]);
+    expect(codes("frame", { variants: { "size=sm": { component: "x" } } })).toEqual([
+      ["variants.size=sm.component", "bad-value"],
+    ]);
+    expect(codes("frame", { axes: { Size: ["a"] } })).toEqual([["axes.Size", "bad-value"]]);
+    expect(codes("frame", { axes: { size: [] } })).toEqual([["axes.size", "bad-value"]]);
+    expect(codes("instance", { variant: { size: "s m" } })).toEqual([["variant.size", "bad-value"]]);
+  });
+  test("component properties: text, boolean and instance swap, and their values on instances", () => {
+    expect(
+      codes("frame", {
+        properties: {
+          label: { type: "text", node: "t1" },
+          icon: { type: "boolean", node: "i1" },
+          glyph: { type: "swap", node: "g1/x" },
+        },
+      }),
+    ).toEqual([]);
+    expect(codes("frame", { properties: { label: { type: "colour", node: "t1" } } })).toEqual([
+      ["properties.label.type", "bad-value"],
+    ]);
+    expect(codes("instance", { properties: { label: "Buy", icon: false, glyph: "c_star" } })).toEqual([]);
+    expect(codes("instance", { properties: { label: 3 } })).toEqual([["properties.label", "bad-value"]]);
+  });
+  test("slots, modes, collections and styles", () => {
+    expect(codes("frame", { slot: true, mode: "dark" })).toEqual([]);
+    expect(codes("rect", { inSlot: "body" })).toEqual([]);
+    expect(codes("frame", { mode: "dark mode" })).toEqual([["mode", "bad-value"]]);
+    expect(codes("collection", { modes: ["light", "dark"] })).toEqual([]);
+    expect(codes("collection", { modes: ["light", "light"] })).toEqual([["modes", "bad-value"]]);
+    expect(
+      codes("style", { size: 32, weight: 700, lineHeight: 1.2, letterSpacing: -0.5, shadows: [] }),
+    ).toEqual([]);
+    expect(codes("text", { textStyle: "s1" })).toEqual([]);
+    expect(codes("rect", { effectStyle: "s2" })).toEqual([]);
+    expect(CHILD_KINDS.collection).toEqual(["variable"]);
+    expect(CHILD_KINDS.document).toContain("style");
+  });
+  test("text runs and letter spacing", () => {
+    expect(
+      codes("text", {
+        letterSpacing: 1.5,
+        runs: [
+          { start: 0, end: 4, weight: 700, color: "#FF0000", link: "https://example.com", underline: true },
+        ],
+      }),
+    ).toEqual([]);
+    expect(codes("text", { runs: [{ start: 0, end: 2, link: "javascript:alert(1)" }] })).toEqual([
+      ["runs[0].link", "bad-value"],
+    ]);
+    expect(codes("text", { runs: [{ start: 0, end: 2, colour: "#FF0000" }] })).toEqual([
+      ["runs[0]", "bad-value"],
+    ]);
+  });
+  test("layout primitives", () => {
+    expect(
+      codes("frame", {
+        wrap: true,
+        gap: -8,
+        crossAlign: "baseline",
+        minW: 10,
+        maxW: 400,
+        minH: 0,
+        maxH: 900,
+      }),
+    ).toEqual([]);
+    expect(codes("rect", { absolute: true, constraints: { h: "right", v: "center" } })).toEqual([]);
+    expect(codes("rect", { constraints: { h: "top" } })).toEqual([["constraints.h", "bad-value"]]);
+    expect(codes("rect", { strokeWidths: [1, 0, 1, 0], strokeCap: "round", strokeDash: [4, 2] })).toEqual([]);
+    expect(codes("rect", { strokeDash: [-1] })).toEqual([["strokeDash[0]", "bad-value"]]);
+    expect(codes("page", { background: "#101014" })).toEqual([]);
+    expect(codes("scene", { reducedMotion: "s2" })).toEqual([]);
+  });
+  test("bind paths reach gradient stops", () => {
+    expect(
+      codes("rect", {
+        bind: { "fills[0].stops[1].color": "v1", opacity: "v2", strokeWidth: "v3", "shadows[0].color": "v4" },
+      }),
+    ).toEqual([]);
   });
 });

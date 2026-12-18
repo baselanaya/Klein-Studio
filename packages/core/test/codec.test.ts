@@ -17,6 +17,27 @@ test("round trip is byte-stable", () => {
   if (r.ok) expect(serialize(r.doc)).toBe(text);
 });
 
+test("version 1 files read unchanged as version 2 (M12 migration)", () => {
+  // hello.klein as version 1 comes back byte for byte but the version; the eval's samples were written by M9
+  const v1 = parse(JSON.parse(text.replace('"version":2,', '"version":1,')));
+  expect(v1.ok && serialize(v1.doc)).toBe(text);
+  const files = ["run1-landing", "run2-app", "run3-launch", "run4-system"].map(
+    (f) => `docs/evaluation/samples/${f}.klein`,
+  );
+  for (const f of files) {
+    const json = JSON.parse(readFileSync(f, "utf8"));
+    expect(json.version, f).toBe(1);
+    const r = parse(json);
+    expect(r.ok, f).toBe(true);
+    if (!r.ok) continue;
+    expect(r.doc.version).toBe(2);
+    expect(r.doc.nodes.size).toBe(json.nodes.length);
+    for (const n of json.nodes) expect(r.doc.nodes.get(n.id)?.props, `${f} ${n.id}`).toEqual(n.props);
+  }
+  const newer = { ...raw(), version: 3 };
+  expect(problemsOf(newer)[0]?.message).toMatch(/version 3.*up to version 2/);
+});
+
 test("one node per line, tree order", () => {
   const lines = serialize(emptyDoc("A")).trimEnd().split("\n");
   expect(lines).toHaveLength(5); // header, "nodes":[ , doc, p1, ]}

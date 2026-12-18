@@ -18,6 +18,18 @@ const paint = z.discriminatedUnion("kind", [
 ]);
 const paints = z.array(paint);
 const shadow = z.strictObject({ x: z.number(), y: z.number(), blur: gap, color });
+/** The name of a mode, an axis value or a property: what an agent types and codegen turns into an identifier. */
+const label = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/, "expected a name: letters, digits, _ . -");
+const axisName = z.string().regex(/^[a-z][A-Za-z0-9]{0,31}$/, "expected an axis name such as size");
+/** Where a child of a frame without auto layout keeps its place when the frame is resized. */
+const constraints = z
+  .strictObject({
+    h: z.enum(["left", "right", "center", "stretch", "scale"]),
+    v: z.enum(["top", "bottom", "center", "stretch", "scale"]),
+  })
+  .partial();
 const unit = z.number().min(0).max(1);
 /** A point or a turn in 3D: centimetres, or degrees about x, y and z. */
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
@@ -31,17 +43,23 @@ export type Ease = z.infer<typeof ease>;
 export type Paint = z.infer<typeof paint>;
 export type Shadow = z.infer<typeof shadow>;
 
+const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, "expected a node id");
 const place = {
   x: z.number(),
   y: z.number(),
   rotation: z.number(),
   opacity: z.number().min(0).max(1),
   visible: z.boolean(),
+  // in an auto-layout frame: placed at x, y over the flow, which ignores it
+  absolute: z.boolean(),
+  // in a frame without auto layout: how it follows the frame when an instance or a breakpoint resizes it
+  constraints,
+  // a child of an instance: the slot (a frame with slot: true in its component) it goes into; else the first slot
+  inSlot: id,
 };
-const box = { ...place, w: size, h: size };
-const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, "expected a node id");
+const box = { ...place, w: size, h: size, minW: gap, maxW: gap, minH: gap, maxH: gap };
 /** A property path a variable can be bound to: `radius`, `padding[1]`, `fills[0].color`. */
-export const BIND_PATH = /^([a-z][A-Za-z]*)(?:\[(\d{1,3})\](\.color)?)?$/;
+export const BIND_PATH = /^([a-z][A-Za-z]*)(?:\[(\d{1,3})\](?:\.stops\[(\d{1,3})\])?(\.color)?)?$/;
 /**
  * Which variable each bound property takes its value from. The plain value stays, as the fallback. On an instance
  * (or an override of a node inside one) the map is merged per path over the component's: null drops one inherited
@@ -51,8 +69,52 @@ const bind = z.record(
   z.string().regex(BIND_PATH, "expected a property path such as fills[0].color"),
   id.nullable(),
 );
-const look = { fills: paints, strokes: paints, strokeWidth: gap, shadows: z.array(shadow), blur: gap, bind };
-const placeDefaults = { x: 0, y: 0, rotation: 0, opacity: 1, visible: true };
+const look = {
+  fills: paints,
+  strokes: paints,
+  strokeWidth: gap,
+  // per side, top, right, bottom, left, drawn inside the box as a CSS border is; strokeWidth when absent
+  strokeWidths: z.tuple([gap, gap, gap, gap]),
+  strokeCap: z.enum(["butt", "round", "square"]),
+  strokeDash: z.array(gap).max(8), // dash, gap, dash, gap ...; empty is solid
+  shadows: z.array(shadow),
+  blur: gap,
+  bind,
+  effectStyle: id, // a style whose shadows and blur win over the node's own
+};
+/** A range of a text drawn differently: UTF-16 offsets, end excluded. */
+const run = z.strictObject({
+  start: z.number().int().min(0),
+  end: z.number().int().min(1),
+  weight: z.number().min(100).max(900).optional(),
+  size: z.number().positive().optional(),
+  color: color.optional(),
+  font: z.string().optional(),
+  underline: z.boolean().optional(),
+  link: z
+    .string()
+    .max(2000)
+    .regex(/^(https?:|mailto:)/, "expected an https:, http: or mailto: link")
+    .optional(),
+});
+/** What a variable holds: a colour, a number, a string, or another variable's value. */
+const variableValue = z.union([color, z.number(), z.string().max(10_000), z.strictObject({ alias: id })]);
+const textProps = {
+  font: z.string(),
+  size: z.number().positive(),
+  weight: z.number().min(100).max(900),
+  lineHeight: z.number().positive(), // a multiple of size
+  letterSpacing: z.number().min(-100).max(100), // pixels between letters
+};
+const placeDefaults = {
+  x: 0,
+  y: 0,
+  rotation: 0,
+  opacity: 1,
+  visible: true,
+  absolute: false,
+  constraints: { h: "left", v: "top" },
+};
 const shapeDefaults = {
   ...placeDefaults,
   w: 100,
@@ -60,6 +122,8 @@ const shapeDefaults = {
   fills: [],
   strokes: [],
   strokeWidth: 1,
+  strokeCap: "butt",
+  strokeDash: [],
   shadows: [],
   blur: 0,
 };
@@ -72,18 +136,67 @@ const frameShape = {
   radius: gap,
   clip: z.boolean(),
   layout: z.enum(["none", "row", "column"]),
-  gap,
+  gap: z.number().min(-10_000), // below 0, children overlap
   padding: z.tuple([gap, gap, gap, gap]), // top, right, bottom, left
   mainAlign: z.enum(["start", "center", "end", "space-between"]),
-  crossAlign: z.enum(["start", "center", "end"]), // a child stretches by having size "fill"
+  crossAlign: z.enum(["start", "center", "end", "baseline"]), // a child stretches by having size "fill"
+  wrap: z.boolean(), // children that do not fit start a new line; gap is between lines too
+  mode: label, // the mode of every collection that has it, for this subtree
 };
+/** A component's named axes; the first value of each is the base (the component as drawn). */
+const axes = z.record(axisName, z.array(label).min(1).max(32)).refine((a) => Object.keys(a).length <= 8, {
+  message: "at most 8 axes",
+});
+/** A variant key: "size=sm", or a combination "style=ghost,size=sm". Its props are checked by validateProps. */
+export const VARIANT_KEY =
+  /^[a-z][A-Za-z0-9]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,31}(?:,[a-z][A-Za-z0-9]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,31})*$/;
+const variants = z.record(
+  z.string().regex(VARIANT_KEY, 'expected "axis=value" or "axis=value,axis=value"'),
+  z.record(z.string(), z.unknown()),
+);
+const propPath = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,31}(?:\/[a-z][a-z0-9_]{0,31})*$/, "expected a node id or a path of ids");
+const propertyName = z.string().regex(/^[a-z][A-Za-z0-9]{0,31}$/, "expected a property name such as label");
+const propertyDefs = z.record(
+  propertyName,
+  z.strictObject({ type: z.enum(["text", "boolean", "swap"]), node: propPath }),
+);
 const table = {
   document: z.strictObject({}),
-  page: z.strictObject({}),
-  frame: z.strictObject({ ...frameShape, component: z.boolean() }).partial(),
+  page: z.strictObject({ background: color }).partial(),
+  frame: z
+    .strictObject({
+      ...frameShape,
+      component: z.boolean(),
+      axes,
+      variants,
+      properties: propertyDefs,
+      slot: z.boolean(), // inside a component: where an instance's children go
+    })
+    .partial(),
   // shows a component; a property it does not set is the component's. Overrides are "o:<path>:<prop>" keys.
-  instance: z.strictObject({ ...frameShape, component: id }).partial(),
-  variable: z.strictObject({ value: z.union([color, z.number()]) }).partial(),
+  instance: z
+    .strictObject({
+      ...frameShape,
+      component: id,
+      variant: z.record(axisName, label),
+      properties: z.record(propertyName, z.union([z.string().max(10_000), z.boolean(), id])),
+    })
+    .partial(),
+  // value is the first mode's; values holds the other modes', by name
+  variable: z.strictObject({ value: variableValue, values: z.record(label, variableValue) }).partial(),
+  collection: z
+    .strictObject({
+      modes: z
+        .array(label)
+        .min(1)
+        .max(16)
+        .refine((m) => new Set(m).size === m.length, "mode names repeat"),
+    })
+    .partial(),
+  // a text style (font, size, weight, lineHeight, letterSpacing) and/or an effect style (shadows, blur)
+  style: z.strictObject({ ...textProps, shadows: z.array(shadow), blur: gap, bind }).partial(),
   rect: z.strictObject({ ...box, ...look, radius: gap }).partial(),
   ellipse: z.strictObject({ ...box, ...look }).partial(),
   line: z.strictObject({ ...box, ...look }).partial(), // drawn along the top edge of its box
@@ -105,11 +218,10 @@ const table = {
       fills: paints,
       bind,
       content: z.string(),
-      size: z.number().positive(),
-      weight: z.number().min(100).max(900),
-      font: z.string(),
+      ...textProps,
       align: z.enum(["left", "center", "right"]),
-      lineHeight: z.number().positive(), // a multiple of size
+      runs: z.array(run).max(1000),
+      textStyle: id, // a style whose text props win over the node's own
     })
     .partial(),
   group: z.strictObject(place).partial(), // no size of its own: it reaches around its children
@@ -120,6 +232,7 @@ const table = {
       duration: z.number().positive().max(3600), // seconds
       fps: z.number().int().min(1).max(240),
       background: color,
+      reducedMotion: id, // a calmer scene to show to people who ask for reduced motion
     })
     .partial(),
   // `from` and `to` are checked against the target's own property when the block is written (motion.ts)
@@ -167,7 +280,8 @@ const table = {
 export const PROPS: { readonly [K in Kind]: z.ZodObject } = table;
 
 export type Size = z.infer<typeof size>;
-type NotDesign = "scene" | "block" | "stage" | "camera" | "device" | "instance" | "variable";
+type NotDesign =
+  "scene" | "block" | "stage" | "camera" | "device" | "instance" | "variable" | "collection" | "style";
 /** Every property of every kind with its type, for reading a node's props over its defaults. A kind that lacks a property reads undefined. */
 type Set<T> = { [P in keyof T]-?: Exclude<T[P], undefined> };
 export type AnyProps = {
@@ -189,6 +303,8 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
     padding: [0, 0, 0, 0],
     mainAlign: "start",
     crossAlign: "start",
+    wrap: false,
+    slot: false,
   },
   rect: { ...shapeDefaults, radius: 0 },
   ellipse: shapeDefaults,
@@ -206,10 +322,14 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
     font: "Hanken Grotesk",
     align: "left",
     lineHeight: 1.3,
+    letterSpacing: 0,
+    runs: [],
   },
   group: placeDefaults,
   instance: {}, // what it does not set comes from its component
   variable: {},
+  collection: { modes: ["Default"] },
+  style: {},
   scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
   block: { t0: 0, t1: 0.5, ease: "linear" },
   stage: { environment: "studio", floor: -10, shadow: 0.45, bloom: 0.2 },
@@ -229,12 +349,14 @@ const DESIGN: readonly Kind[] = [
   "instance",
 ];
 export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
-  document: ["page", "scene", "variable"],
+  document: ["page", "scene", "variable", "collection", "style"],
   page: DESIGN,
   frame: DESIGN,
   group: DESIGN,
-  instance: [],
+  instance: DESIGN, // its children go into its component's slots
   variable: [],
+  collection: ["variable"],
+  style: [],
   rect: [],
   ellipse: [],
   line: [],
@@ -284,6 +406,22 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
       });
       continue;
     }
+    if (key === "variants" && r_ok(schema, value)) {
+      for (const [k, layer] of Object.entries(value as object)) {
+        const bad = Object.keys(layer as object).find((p) => p === "component" || p === "variant");
+        if (bad) {
+          issues.push({
+            path: `variants.${k}.${bad}`,
+            message: `a variant cannot set ${bad}`,
+            code: "bad-value",
+          });
+          continue;
+        }
+        const r = validateProps("instance", layer);
+        if (!r.ok) for (const i of r.issues) issues.push({ ...i, path: `variants.${k}.${i.path}` });
+      }
+      continue;
+    }
     if (key === "bind" && typeof value === "object" && value !== null && Object.hasOwn(value, "__proto__")) {
       issues.push({ path: "bind.__proto__", message: "not a property path", code: "bad-value" });
       continue; // zod's records step over this key, so it is refused here
@@ -297,6 +435,12 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
   }
   return issues.length ? { ok: false, issues } : { ok: true };
 }
+
+const r_ok = (schema: z.ZodType, value: unknown) =>
+  value !== undefined &&
+  !!value &&
+  !Object.hasOwn(value as object, "__proto__") &&
+  schema.safeParse(value).success;
 
 /** An override key: `o:<path>:<prop>`, the path the ids from the instance down to the node it changes. */
 export const OVERRIDE = /^o:([a-z][a-z0-9_]{0,31}(?:\/[a-z][a-z0-9_]{0,31})*):([A-Za-z]+)$/;

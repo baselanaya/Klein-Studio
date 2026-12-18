@@ -15,6 +15,8 @@ export type Kind =
   | "group"
   | "instance"
   | "variable"
+  | "collection"
+  | "style"
   | "scene"
   | "block"
   | "stage"
