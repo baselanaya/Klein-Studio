@@ -81,7 +81,7 @@ On an instance, `bind` merges per path over the component's; `{ "radius": null }
 **Theme a document.** Put the colour variables in a `collection` with `modes: ["light", "dark"]` and give each
 `values: { dark: "#..." }` (or `{ alias: "<variable id>" }`); then one `set` with `mode: "dark"` per frame draws
 its subtree dark. Text and effect styles (`kind: "style"`, used with `textStyle` or `effectStyle`) restyle
-every user at once. Then check, without changing anything back:
+every user at once. After changing a variable, check both ways, without changing anything back:
 - `klein_get_nodes { doc, ids: ["<id>", "<instance id>/<node id>"], resolved: true, props: ["fills", "radius"] }`
   reads values as drawn, with bindings and overrides applied.
 - `klein_render_image { doc, target: "<screen id>", compare_to: <rev before the change> }` shows before,
