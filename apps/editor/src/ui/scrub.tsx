@@ -11,8 +11,10 @@ export function Scrub(props: {
   /** The accessible name: the grip is only a hint for the eye. */
   label: string;
   grip?: ReactNode;
-  /** Null: the selected layers differ. */
+  /** Null: the selected layers differ (or, with `placeholder`, have none). */
   value: number | null;
+  /** What an empty field says: "Mixed" unless given. */
+  placeholder?: string;
   unit?: string | undefined;
   min?: number | undefined;
   max?: number | undefined;
@@ -101,7 +103,7 @@ export function Scrub(props: {
         inputMode="decimal"
         autoComplete="off"
         spellCheck={false}
-        placeholder={value === null ? "Mixed" : undefined}
+        placeholder={value === null ? (props.placeholder ?? "Mixed") : undefined}
         value={text ?? (value === null ? "" : String(tidy(value)))}
         onChange={(e) => {
           setText(e.target.value);

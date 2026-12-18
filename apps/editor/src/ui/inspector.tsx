@@ -400,6 +400,7 @@ export function Inspector({
         <p className="c-3" style={{ padding: 12 }}>
           Select a layer on the canvas or in the list to change its properties.
         </p>
+        {sceneNode?.kind === "page" && <PageBackground page={sceneNode} edit={edit as EditOf} />}
         {doc && <Variables doc={doc} client={client} edit={edit as EditOf} />}
         {doc && <Styles doc={doc} client={client} />}
       </aside>
@@ -619,10 +620,78 @@ export function Inspector({
           );
         })}
         {name === "strokes" && list && list.length > 0 && (
-          <div className="k-row k-row--label">
-            <span className="c-2">Width</span>
-            {number("Stroke width", "strokeWidth", undefined, { min: 0 })}
-          </div>
+          <>
+            <div className="k-row k-row--label">
+              <span className="c-2">Width</span>
+              {number("Stroke width", "strokeWidth", undefined, { min: 0 })}
+            </div>
+            {has("strokeWidths") && (
+              <div className="k-row" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4 }}>
+                {(["top", "right", "bottom", "left"] as const).map((side, i) => {
+                  const sides = (node: Node) => {
+                    const r = read(node);
+                    const w = Number(r.strokeWidth);
+                    return (r.strokeWidths as number[] | undefined) ?? [w, w, w, w];
+                  };
+                  return (
+                    <Scrub
+                      key={side}
+                      label={`Stroke ${side}`}
+                      grip={side[0]?.toUpperCase()}
+                      value={shared((node) => sides(node)[i] ?? 0)}
+                      min={0}
+                      {...edit("Set stroke sides", (v: number) =>
+                        nodes.map((node) => ({
+                          op: "set" as const,
+                          id: node.id,
+                          props: { strokeWidths: sides(node).map((x, j) => (j === i ? v : x)) },
+                        })),
+                      )}
+                    />
+                  );
+                })}
+              </div>
+            )}
+            {has("strokeCap") && (
+              <div className="k-row k-row--label">
+                <span className="c-2">Cap</span>
+                <Seg
+                  label="Stroke cap"
+                  options={[
+                    ["butt", "Flat"],
+                    ["round", "Round"],
+                    ["square", "Square"],
+                  ]}
+                  value={prop<"butt" | "round" | "square">("strokeCap")}
+                  onChange={(v) => edit("Set stroke cap", () => set("strokeCap", v)).onCommit(undefined)}
+                />
+              </div>
+            )}
+            {has("strokeDash") && (
+              <div className="k-row">
+                {(["Dash", "Dash gap"] as const).map((label, i) => (
+                  <Scrub
+                    key={label}
+                    label={label}
+                    grip={i ? "G" : "D"}
+                    value={shared((node) => ((read(node).strokeDash as number[])[i] ?? 0) as number)}
+                    min={0}
+                    {...edit("Set dash", (v: number) =>
+                      nodes.map((node) => {
+                        const [d = 0, g = 0] = read(node).strokeDash as number[];
+                        const next = i ? [d, v] : [v, g || v];
+                        return {
+                          op: "set" as const,
+                          id: node.id,
+                          props: { strokeDash: next[0] ? next : null },
+                        };
+                      }),
+                    )}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     );
@@ -706,6 +775,51 @@ export function Inspector({
           <option value="fixed">Fixed</option>
           {(hugs || mode === "hug") && <option value="hug">Hug</option>}
           {(inLayout || mode === "fill") && <option value="fill">Fill</option>}
+        </select>
+      </label>
+    );
+  };
+  /** In a frame without auto layout: where a child keeps its place when the frame is resized. */
+  const inFrame = nodes.every((node) => {
+    const parent = node.parent ? doc?.nodes.get(node.parent) : undefined;
+    return parent?.kind === "frame" && read(parent).layout === "none";
+  });
+  /** A min or max size; empty is none, and so is 0. */
+  const limit = (label: string, name: string, grip: string) => (
+    <Scrub
+      label={label}
+      grip={grip}
+      value={shared((node) => (typeof read(node)[name] === "number" ? (read(node)[name] as number) : null))}
+      placeholder="None"
+      min={0}
+      {...edit(`Set ${label.toLowerCase()}`, (v: number) => set(name, v || null))}
+    />
+  );
+  const constraint = (label: string, side: "h" | "v", options: readonly string[]) => {
+    const of = (node: Node) => (read(node).constraints ?? {}) as Record<string, string>;
+    return (
+      <label className="k-field k-select">
+        <select
+          aria-label={label}
+          value={shared((node) => of(node)[side] ?? options[0]) ?? ""}
+          onChange={(e) =>
+            client
+              .apply(
+                `Set ${label.toLowerCase()}`,
+                nodes.map((node) => ({
+                  op: "set" as const,
+                  id: node.id,
+                  props: { constraints: { ...of(node), [side]: e.target.value } },
+                })),
+              )
+              .then(told)
+          }
+        >
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {o[0]?.toUpperCase() + o.slice(1)}
+            </option>
+          ))}
         </select>
       </label>
     );
@@ -809,6 +923,41 @@ export function Inspector({
               {sizing("Height", "h")}
             </div>
           )}
+          {has("minW") && (inLayout || hugs) && (
+            <>
+              <div className="k-row">
+                {limit("Min width", "minW", "≥W")}
+                {limit("Max width", "maxW", "≤W")}
+              </div>
+              <div className="k-row">
+                {limit("Min height", "minH", "≥H")}
+                {limit("Max height", "maxH", "≤H")}
+              </div>
+            </>
+          )}
+          {has("absolute") && inLayout && (
+            <div className="k-row k-row--one">
+              <Seg
+                label="Position in layout"
+                options={[
+                  ["flow", "In flow"],
+                  ["absolute", "Absolute"],
+                ]}
+                value={prop<boolean>("absolute") ? "absolute" : "flow"}
+                onChange={(v) =>
+                  edit("Set position", () => set("absolute", v === "absolute" ? true : null)).onCommit(
+                    undefined,
+                  )
+                }
+              />
+            </div>
+          )}
+          {has("constraints") && inFrame && (
+            <div className="k-row">
+              {constraint("Horizontal constraint", "h", ["left", "right", "center", "stretch", "scale"])}
+              {constraint("Vertical constraint", "v", ["top", "bottom", "center", "stretch", "scale"])}
+            </div>
+          )}
           <div className="k-row">
             {number("Rotation", "rotation", <CornerUpRight className="i i--sm" />, { unit: "°" })}
             {has("radius") &&
@@ -839,7 +988,7 @@ export function Inspector({
             <>
               <div className="k-row k-row--label">
                 <span className="c-2">Gap</span>
-                {number("Gap", "gap", undefined, { min: 0, bind: true })}
+                {number("Gap", "gap", undefined, { min: -10_000, bind: true })}
               </div>
               <div className="k-row k-row--pad">
                 {sides ? (
@@ -893,11 +1042,28 @@ export function Inspector({
                     ["start", "Start"],
                     ["center", "Center"],
                     ["end", "End"],
+                    ...(layout === "row" ? [["baseline", "Base"] as const] : []),
                   ]}
-                  value={prop<"start" | "center" | "end">("crossAlign")}
+                  value={prop<"start" | "center" | "end" | "baseline">("crossAlign")}
                   onChange={(v) => edit("Set alignment", () => set("crossAlign", v)).onCommit(undefined)}
                 />
               </div>
+              {layout === "row" && (
+                <div className="k-row k-row--one">
+                  <span className="c-2">Wrap</span>
+                  <Seg
+                    label="Wrap"
+                    options={[
+                      ["off", "One line"],
+                      ["on", "Wrap"],
+                    ]}
+                    value={prop<boolean>("wrap") ? "on" : "off"}
+                    onChange={(v) =>
+                      edit("Set wrap", () => set("wrap", v === "on" ? true : null)).onCommit(undefined)
+                    }
+                  />
+                </div>
+              )}
             </>
           )}
         </div>
@@ -979,6 +1145,15 @@ export function Inspector({
           <div className="k-row">
             {number("Font size", "size", "Size", { min: 1 })}
             {number("Line height", "lineHeight", "Line", { min: 0.1, step: 0.05 })}
+          </div>
+          <div className="k-row k-row--label">
+            <span className="c-2">Spacing</span>
+            {number("Letter spacing", "letterSpacing", undefined, {
+              min: -100,
+              max: 100,
+              step: 0.1,
+              unit: "px",
+            })}
           </div>
           <div className="k-row k-row--one">
             <Seg
@@ -1257,6 +1432,44 @@ function Stage3D(props: {
       {vec("Position", "position", "cm")}
       <div className="c-2 k-label">Rotation</div>
       {vec("Rotation", "rotation", "°")}
+    </div>
+  );
+}
+
+/** A page's own colour behind its layers; none is the canvas's. */
+function PageBackground({ page, edit }: { page: Node; edit: EditOf }) {
+  const color = typeof page.props.background === "string" ? page.props.background : null;
+  const write = edit("Set page background", (hex: string | null): Op[] => [
+    { op: "set", id: page.id, props: { background: hex } },
+  ]);
+  return (
+    <div className="k-section">
+      <div className="k-section-head">Page</div>
+      <div className="k-row k-row--label">
+        <span className="c-2">Background</span>
+        {color ? (
+          <div className="k-field">
+            <Swatch color={color} label="Page background colour" {...write} />
+            <Hex label="Page background hex" color={color} onCommit={(hex) => write.onCommit(hex)} />
+            <button
+              type="button"
+              className="k-iconbtn k-iconbtn--sm"
+              aria-label="Remove page background"
+              onClick={() => write.onCommit(null)}
+            >
+              <Minus className="i" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="k-btn k-btn--sm k-btn--secondary"
+            onClick={() => write.onCommit("#FFFFFF")}
+          >
+            Add background
+          </button>
+        )}
+      </div>
     </div>
   );
 }

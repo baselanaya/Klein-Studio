@@ -213,3 +213,19 @@ test("a text style made from a text, applied to another, listed with nothing sel
   await page.keyboard.press("Escape");
   await expect(props().getByRole("textbox", { name: `Name of ${style.name}` })).toBeVisible();
 });
+
+test("layout primitives: a max width, an absolute child, letter spacing, and a page background", async () => {
+  await open();
+  await props().getByRole("button", { name: "Add background" }).click();
+  await until(() => node("p1").props.background === "#FFFFFF");
+
+  await page.getByRole("treeitem", { name: /^Home/ }).click();
+  await field("Max width", 500);
+  await until(() => node("n_home").props.maxW === 500);
+  await page.getByRole("treeitem", { name: /^Home/ }).press("ArrowRight");
+  await page.getByRole("treeitem", { name: /^Title/ }).click();
+  await props().getByRole("radio", { name: "Absolute" }).click();
+  await until(() => node("n_title").props.absolute === true);
+  await field("Letter spacing", 1.5);
+  await until(() => node("n_title").props.letterSpacing === 1.5);
+});
