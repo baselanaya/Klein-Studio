@@ -81,19 +81,31 @@ function load(real: string, text: string): Doc {
   const first = r.problems.slice(0, 5).map((p) => `${p.path}: ${p.message}`);
   throw new Refused("bad-file", `${real} is not a valid Klein document: ${first.join("; ")}`);
 }
-const read = (real: string): { text: string; hash: string } | undefined => {
+/** The file's text, and its hash once asked for: hashing a large file costs far more than comparing its text. */
+const read = (real: string): { text: string; readonly hash: string } | undefined => {
   let text: string;
   try {
     text = readFileSync(real, "utf8");
   } catch {
     return;
   }
-  return { text, hash: sha(text) };
+  let hash: string | undefined;
+  return {
+    text,
+    get hash() {
+      hash ??= sha(text);
+      return hash;
+    },
+  };
 };
+/** The file is as the entry last saw it: compared by text when the entry knows it, else by hash. */
+const unchanged = (entry: { hash: string; text?: string }, now: { text: string; hash: string }) =>
+  entry.text === undefined ? entry.hash === now.hash : entry.text === now.text;
 export function openWorkspace(opts: { journalDir: string }): Workspace {
   mkdirSync(join(opts.journalDir, "history"), { recursive: true, mode: 0o700 });
   // shortcut: a document stays in memory until the daemon exits; close idle ones if a daemon ever holds many.
-  const entries = new Map<string, { doc: OpenDoc; hash: string }>();
+  // `text`: the file as this daemon last read or wrote it, when known
+  const entries = new Map<string, { doc: OpenDoc; hash: string; text?: string }>();
   const conflicts = new Map<string, string>();
   /** The last revision each path has had, so a reload never reuses a number an agent may still hold. */
   const revs = new Map<string, number>();
@@ -144,7 +156,10 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       else rmSync(log, { force: true });
       logged.set(real, top >= 0 ? 1 : 0);
     }
-    const entry = { doc: { path: real, session, assetsDir: `${real}.assets` }, hash };
+    const entry: { doc: OpenDoc; hash: string; text?: string } = {
+      doc: { path: real, session, assetsDir: `${real}.assets` },
+      hash,
+    };
     entries.set(real, entry);
     session.subscribe((e) => {
       if (entries.get(real) !== entry) return; // replaced by a reload: no longer the owner of the file
@@ -155,9 +170,10 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       });
       const ours = serialize(session.doc);
       const now = read(real);
-      if (now?.hash === entry.hash) {
+      if (now && unchanged(entry, now)) {
         saveFile(real, ours);
         entry.hash = sha(ours);
+        entry.text = ours;
         logHistory(real, logOf(e), entry.hash);
         tell({ path: real, event: e });
       } else {
@@ -240,8 +256,11 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
         tell({ path: real, gone: "the file does not exist any more" });
         throw new Refused("not-found", `${real} does not exist`);
       }
-      if (entry?.hash === now.hash) return entry.doc;
-      // shortcut: reads and hashes the file on every call; compare mtime and size first if files get large.
+      if (entry && unchanged(entry, now)) {
+        entry.text = now.text;
+        return entry.doc;
+      }
+      // shortcut: reads the file on every call; compare mtime and size first if reading large files gets slow.
       drop(real);
       let fresh: { doc: Doc; hash: string };
       try {

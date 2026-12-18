@@ -970,6 +970,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
        * ops hides a page. Null: nothing to ask about.
        */
       const effect = (o: OpenDoc) => {
+        if (!tx.ops.some((op) => op?.op === "delete")) return null; // only a delete removes anything
         const now = o.session.doc;
         const dry = o.session.apply(tx, { dryRun: true });
         const gone = dry.ok ? dry.changes.filter((c) => c.change === "deleted") : [];
