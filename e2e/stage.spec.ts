@@ -51,6 +51,34 @@ test("editing the button's colour on the page changes the phone's screen, with n
   await expect.poll(async () => near(await sceneMiddle(page), [0xe0, 0x30, 0x6a])).toBe(true);
 });
 
+test("a colour variable bound on the page reaches the phone's screen when its value changes", async ({
+  page,
+}) => {
+  const agent = await klein.agent("claude-code");
+  const ids = await stageScene(agent);
+  const { $brand } = (
+    await agent.apply(doc, "Brand colour as a variable", [
+      {
+        op: "create",
+        ref: "$brand",
+        kind: "variable",
+        name: "Brand",
+        at: { parent: "doc" },
+        props: { value: "#2B50E0" },
+      },
+      { op: "set", id: ids.$button, props: { bind: { "fills[0].color": "$brand" } } },
+    ])
+  ).refs as { $brand: string };
+  await showStage(page, agent);
+  await expect
+    .poll(async () => near(await sceneMiddle(page), [0x2b, 0x50, 0xe0]), { timeout: 30_000 })
+    .toBe(true);
+  const before = await page.evaluate(() => window.__klein.stage.renders);
+  await agent.apply(doc, "Brand goes rose", [{ op: "set", id: $brand, props: { value: "#E0306A" } }]);
+  await page.waitForFunction((n) => window.__klein.stage.renders > n, before);
+  await expect.poll(async () => near(await sceneMiddle(page), [0xe0, 0x30, 0x6a])).toBe(true);
+});
+
 test("with the camera selected and Record on, two drags at two times are a two-shot camera move", async ({
   page,
 }) => {

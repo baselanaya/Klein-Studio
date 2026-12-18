@@ -126,6 +126,43 @@ test("golden frames: the MP4 has every frame, the exact duration, and each frame
   for (const [n, db] of Object.entries(scores)) expect(db, `frame ${n}`).toBeGreaterThanOrEqual(40);
 });
 
+test("a colour variable's new value is in the exported video's frames", async () => {
+  test.setTimeout(120_000);
+  const agent = await klein.agent();
+  const refs = await stageScene(agent);
+  const { $brand } = (
+    await agent.apply(doc, "Brand colour as a variable", [
+      { op: "set", id: refs.$scene, props: { duration: 0.1 } },
+      {
+        op: "create",
+        ref: "$brand",
+        kind: "variable",
+        name: "Brand",
+        at: { parent: "doc" },
+        props: { value: "#2B50E0" },
+      },
+      { op: "set", id: refs.$button, props: { bind: { "fills[0].color": "$brand" } } },
+    ])
+  ).refs as { $brand: string };
+  await agent.apply(doc, "Brand goes rose", [{ op: "set", id: $brand, props: { value: "#E0306A" } }]);
+  const started = await agent.call("klein_export_video", {
+    doc,
+    scene: refs.$scene,
+    save_as: "brand.mp4",
+    scale: 0.25,
+  });
+  const job = await finished(agent, started.job);
+  expect(job, job.error).toMatchObject({ state: "done" });
+  const rgb = videoFrame(join(klein.root, "klein-out", "brand.mp4"), 0);
+  const i = (90 * 320 + 160) * 3; // the middle of a 320 x 180 frame: the middle of the phone's screen
+  const middle = [rgb[i], rgb[i + 1], rgb[i + 2]] as number[];
+  console.log(`video frame middle: ${middle.join(",")}`);
+  expect(
+    middle.every((v, k) => Math.abs(v - ([0xe0, 0x30, 0x6a][k] as number)) <= 16),
+    middle.join(","),
+  ).toBe(true);
+});
+
 test("cancelling an export leaves no file, no temp file and no encoder running", async () => {
   test.setTimeout(120_000);
   const agent = await klein.agent();
