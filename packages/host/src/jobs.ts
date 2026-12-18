@@ -14,6 +14,8 @@ export interface Job {
   path: string;
   /** The real path of the document it exports: one queued or running job per document (mcp.md §6). */
   doc?: string;
+  /** Frames a second of the video, for its length. */
+  fps?: number;
   encoder?: string;
   error?: string;
   /** From start to end, once it has ended. */
@@ -26,7 +28,7 @@ export type JobRun = (
 
 export interface Jobs {
   /** Queues the job; it runs when every job before it has ended. Returns a copy, as every method does. */
-  start(spec: { frames: number; root: string; path: string; doc?: string }, run: JobRun): Job;
+  start(spec: { frames: number; root: string; path: string; doc?: string; fps?: number }, run: JobRun): Job;
   get(id: string): Job | undefined;
   /** The queued or running job of a document, if there is one. */
   of(doc: string): Job | undefined;

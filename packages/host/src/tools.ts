@@ -121,7 +121,8 @@ const HINTS: Record<string, string> = {
   "duplicate-ref": "Give each created node in a call its own $ref.",
   "stale-rev": "The document changed. Read it again and retry with the new rev.",
   protected: "The document node and the last page cannot be removed.",
-  limit: "Split the work into smaller pieces or flatten the nesting.",
+  limit:
+    "The limit is per document, whatever the batch size: delete what is not needed, flatten the nesting, or start another .klein document.",
   "bad-file": "Fix or restore the file (git can), or create a new document.",
   "outside-root": "Use a path inside the workspace root; klein_list_documents shows what is there.",
   "dot-path": "Klein never reads or writes through a name that starts with a dot. Use another folder.",
@@ -1107,7 +1108,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
           `this document already has an export job: "${running.id}" (${running.state}, ${running.path})`,
         );
       const job = ctx.video.jobs.start(
-        { frames, root: o.root, path: posix(relative(o.root, file)), doc: o.path },
+        { frames, fps, root: o.root, path: posix(relative(o.root, file)), doc: o.path },
         async (signal, progress) => {
           const encoding = encodeVideo({
             binary,
@@ -1181,6 +1182,8 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       encoder: z.string().optional(),
       error: z.string().optional(),
       seconds: z.number().optional(),
+      bytes: z.number().optional(),
+      duration: z.number().optional(),
     },
     annotations: ADD,
     async run(ctx, args: { id: string; cancel?: boolean }) {
@@ -1188,8 +1191,17 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       if (!seen || !ctx.roots.includes(seen.root))
         throw new Refused("unknown-node", `there is no job "${cut(args.id, 40)}"`);
       const job = (args.cancel ? ctx.video?.jobs.cancel(args.id) : seen) as Job;
-      const { root: _, doc: __, ...out } = job;
-      return { structured: out };
+      const { root, doc: _, fps, ...out } = job;
+      // once done: the file's size, and how long the video is
+      const size =
+        job.state === "done" ? statSync(join(root, job.path), { throwIfNoEntry: false })?.size : undefined;
+      return {
+        structured: {
+          ...out,
+          ...(size === undefined ? {} : { bytes: size }),
+          ...(job.state === "done" && fps ? { duration: Math.round((job.frames / fps) * 1000) / 1000 } : {}),
+        },
+      };
     },
   },
 

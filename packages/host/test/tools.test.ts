@@ -870,6 +870,8 @@ exit ${o.encoderExit ?? 0}
         frames: 60,
         encoder: "libx264",
         path: "klein-out/launch.mp4",
+        bytes: 5, // "video"
+        duration: 2,
       });
       expect(asked).toEqual([{ target: id, fps: 30, frames: 60, w: 160, h: 90 }]);
       expect(readFileSync(join(root, "klein-out", "launch.mp4"), "utf8")).toBe("video");
