@@ -226,6 +226,31 @@ describe("boxes match the render (eval bug 6)", () => {
     // 15 px × 1.3 is 19.5 px; Skia lays each line at 20 px, so line 20 starts 9.5 px lower than 1.3 would put it
     expect(text({ content, size: 15, lineHeight: 1.3 })).toMatch(/leading-\[20px\]/);
   });
+  test("an instance that overrides a text's size passes the line height for that size too (run 1's nav button)", () => {
+    const files = byPath(
+      generate(
+        docOf([
+          "frame",
+          "f",
+          { w: 300, h: 200, layout: "column" },
+          [
+            [
+              "frame",
+              "btn",
+              { component: true, layout: "row" },
+              [["text", "label", { content: "Go", size: 16 }]],
+            ],
+            ["instance", "nav", { component: "btn", "o:label:size": 15 }],
+          ],
+        ]),
+        "f" as Id,
+        skiaLike,
+      ),
+    );
+    // 16 × 1.3 lays out at 21 px; 15 × 1.3 at 20 px
+    expect(files["components/Btn.tsx"]).toMatch(/leading-\[21px\]/);
+    expect(files["F.tsx"]).toMatch(/text-\[15px\][^"]*leading-\[20px\]|leading-\[20px\][^"]*text-\[15px\]/);
+  });
   test("hidden layers are not exported", () => {
     const files = generate(
       docOf(["frame", "f", { layout: "column" }, [["text", "gone", { content: "secret", visible: false }]]]),

@@ -340,13 +340,18 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         return [];
       })
       .join(",");
-  /** The class groups an overridden property changes: a binding changes whatever can be bound. */
+  /**
+   * The class groups an overridden property changes: a binding changes whatever can be bound, and a text's size
+   * its line height, which is written in pixels.
+   */
   const groupsOf = (prop: string): string[] =>
     prop === "strokeWidth"
       ? ["strokes"]
       : prop === "bind"
-        ? ["fills", "strokes", "shadows", "radius", "gap", "padding", "size"]
-        : [prop];
+        ? ["fills", "strokes", "shadows", "radius", "gap", "padding", "size", "lineHeight"]
+        : prop === "size"
+          ? ["size", "lineHeight"]
+          : [prop];
 
   // --- components -----------------------------------------------------------------------------------------
   type Slot = { kind: "class" | "content" | "d"; prop: string; groups: Set<string> };
