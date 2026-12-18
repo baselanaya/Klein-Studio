@@ -127,6 +127,11 @@ Daemon lifecycle:
 
 - Discovery file in the user runtime directory (`0600`): port, pid, version, and a secret. It is created with an
   exclusive-create call, so two `klein mcp` processes starting together cannot both become the daemon.
+  Windows has no file modes: there the directory is in the user's own `%TEMP%`, private by its ACL, and the file
+  is refused if it is a symbolic link. A daemon killed on Windows (no SIGTERM to catch) leaves its file behind;
+  the next client finds nobody answering and moves it away.
+- The daemon runs in the home directory, so it never holds the project folder (Windows cannot remove or rename a
+  process's working directory).
 - The secret is never sent. Each side proves it knows the secret with an HMAC over the other's nonce, so a stale
   file pointing at a port now held by another program leaks nothing.
 - The daemon is spawned detached, so it does not die with the agent client. It exits after ten idle minutes.

@@ -146,12 +146,12 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 11: `klein doctor`
 
-- [ ] Checks Node, Chrome and its GPU flags, WebGL2 hardware, `klein-encode`, NVENC or x264, fonts, the port;
+- [x] Checks Node, Chrome and its GPU flags, WebGL2 hardware, `klein-encode`, NVENC or x264, fonts, the port;
   exits non-zero with a fix for each missing piece. Unit tests with fakes.
 
 ### Task 12: Three-OS CI
 
-- [ ] Matrix on Linux, macOS and Windows: unit tests, the build, the CLI still golden; e2e stays on Linux. Green,
+- [x] Matrix on Linux, macOS and Windows: unit tests, the build, the CLI still golden; e2e stays on Linux. Green,
   or each per-OS gap documented here.
 
 ### Task 13: White-canvas root cause (time-boxed: half a day)

@@ -681,6 +681,8 @@ test.skipIf(process.platform === "win32")("klein open asks the daemon to show th
   expect([r.status, r.stderr]).toEqual([0, ""]);
   expect(r.stdout).toMatch(/Opened hello\.klein in the browser/);
   expect(r.stdout).not.toMatch(/code=|127\.0\.0\.1/);
+  // the browser is detached: it may write after `klein open` has exited
+  for (let i = 0; i < 100 && !existsSync(join(run, "opened-url")); i++) await sleep(20);
   expect(readFileSync(join(run, "opened-url"), "utf8")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/open\?code=/);
   const missing = spawnSync(process.execPath, [cli, "open", "nope.klein"], {
     cwd: root,
