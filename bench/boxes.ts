@@ -46,19 +46,21 @@ export async function measureBoxes(file: string, node: Id) {
       );
     });
     // a layer missing from the page counts as off
-    const within_1px = layers.filter((l) => {
+    const delta = (l: (typeof layers)[number]) => {
       const bb = boxes[l.addr];
-      return (
-        !!bb &&
-        Math.max(
-          Math.abs(bb.x - l.rect.x),
-          Math.abs(bb.y - l.rect.y),
-          Math.abs(bb.w - l.rect.w),
-          Math.abs(bb.h - l.rect.h),
-        ) <= 1
-      );
-    }).length;
-    return { layers: layers.length, within_1px };
+      return bb
+        ? Math.max(
+            Math.abs(bb.x - l.rect.x),
+            Math.abs(bb.y - l.rect.y),
+            Math.abs(bb.w - l.rect.w),
+            Math.abs(bb.h - l.rect.h),
+          )
+        : Number.POSITIVE_INFINITY;
+    };
+    const off = layers
+      .filter((l) => delta(l) > 1)
+      .map((l) => ({ addr: l.addr, klein: l.rect, chrome: boxes[l.addr] ?? null }));
+    return { layers: layers.length, within_1px: layers.length - off.length, off };
   } finally {
     await b.close();
     await app.close();

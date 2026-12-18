@@ -106,14 +106,6 @@ const appliedOps = (calls: Call[]) =>
     .filter((c) => c.input.dry_run !== true)
     .flatMap((c) => (Array.isArray(c.input.ops) ? (c.input.ops as Op[]) : []));
 
-// shortcut: M12 has not fixed the names of variants, slots and modes; these look for any property so named in the
-// schema. When M12 lands, replace each with the exact property and check its shape.
-const schemaHas = (re: RegExp) =>
-  Object.values(PROPS).some((k) => Object.keys(k.shape).some((p) => re.test(p)));
-const VARIANTS = /^(axes|variants?|variantAxes)$/;
-const SLOTS = /^slots?$/;
-const MODES = /^modes?$/;
-
 function tree(doc: Doc) {
   const kids = new Map<Id, Node[]>();
   for (const n of doc.nodes.values()) if (n.parent) kids.set(n.parent, [...(kids.get(n.parent) ?? []), n]);
@@ -238,13 +230,19 @@ function brief2(x: Ctx): Criterion[] {
   const instances = [...doc.nodes.values()].filter(
     (n) => n.kind === "instance" && card(doc.nodes.get(n.props.component as Id)),
   );
-  const slots = schemaHas(SLOTS) ? "" : "; slots are not in the schema (M12): instances checked only";
+  // v1-product §4.3: cards with different content are instances that take it through a slot (M12)
+  const slotted = instances.filter((n) => [...doc.nodes.values()].some((k) => k.parent === n.id));
   const gaps = spacers(doc);
   return [
     has(
       handmade.length === 0 && instances.length >= 2,
       "cards are instances",
-      `${instances.length} card instances, hand-built: ${handmade.map((n) => n.name).join(", ") || "none"}${slots}`,
+      `${instances.length} card instances, hand-built: ${handmade.map((n) => n.name).join(", ") || "none"}`,
+    ),
+    has(
+      slotted.length > 0,
+      "a card takes its content through a slot",
+      slotted.map((n) => n.name).join(", ") || "no card instance has slot children",
     ),
     has(gaps.length === 0, "no spacer frames", gaps.map((n) => `${n.name} (${n.id})`).join(", ") || "none"),
   ];
@@ -272,41 +270,34 @@ function brief3(x: Ctx): Criterion[] {
 
 function brief4(x: Ctx): Criterion[] {
   const resolved = kleinCalls(x.calls, "klein_get_nodes").filter((c) => c.input.resolved === true).length;
-  let variants: Criterion;
-  if (!schemaHas(VARIANTS)) variants = has(false, "a variant set with ≥ 2 axes", "needs M12 variants");
-  else {
-    const sets = [...(x.doc?.nodes.values() ?? [])].filter((n) =>
-      Object.entries(n.props).some(
-        ([k, v]) => VARIANTS.test(k) && typeof v === "object" && v !== null && Object.keys(v).length >= 2,
-      ),
-    );
-    variants = has(
-      sets.length > 0,
-      "a variant set with ≥ 2 axes",
-      sets.map((n) => n.name).join(", ") || "none",
-    );
-  }
+  const sets = [...(x.doc?.nodes.values() ?? [])].filter(
+    (n) =>
+      n.props.component === true &&
+      typeof n.props.axes === "object" &&
+      n.props.axes !== null &&
+      Object.keys(n.props.axes).length >= 2,
+  );
+  const variants = has(
+    sets.length > 0,
+    "a variant set with ≥ 2 axes",
+    sets.map((n) => n.name).join(", ") || "none",
+  );
   return [variants, has(resolved > 0, "checks with resolved reads", `${resolved} resolved klein_get_nodes`)];
 }
 
 function brief5(x: Ctx): Criterion[] {
   const out: Criterion[] = [];
-  if (!schemaHas(MODES)) out.push(has(false, "dark theme through a mode in ≤ 20 ops", "needs M12 modes"));
-  else {
-    // shortcut: theme ops are the binds, mode sets and new variables; refine when M12 names the mode property.
-    const ops = appliedOps(x.calls).filter(
-      (o) =>
-        (o.op === "create" && o.kind === "variable") ||
-        (o.op === "set" &&
-          Object.keys(o.props ?? {}).some((k) => k === "bind" || MODES.test(k) || k === "mode")),
-    ).length;
-    const moded = [...(x.doc?.nodes.values() ?? [])].some((n) =>
-      Object.keys(n.props).some((k) => MODES.test(k) || k === "mode"),
-    );
-    out.push(
-      has(moded && ops <= 20, "dark theme through a mode in ≤ 20 ops", `mode set: ${moded}; ${ops} ops`),
-    );
-  }
+  // theme ops: variables and collections made, and the sets that bind, give mode values or pick a mode
+  const ops = appliedOps(x.calls).filter(
+    (o) =>
+      (o.op === "create" && (o.kind === "variable" || o.kind === "collection")) ||
+      (o.op === "set" &&
+        Object.keys(o.props ?? {}).some((k) => ["bind", "mode", "values", "modes"].includes(k))),
+  ).length;
+  const moded = [...(x.doc?.nodes.values() ?? [])].some((n) => typeof n.props.mode === "string");
+  out.push(
+    has(moded && ops <= 20, "dark theme through a mode in ≤ 20 ops", `mode set: ${moded}; ${ops} ops`),
+  );
   if (!x.doc) return [...out, has(false, "the promo animates the real page", "no landing.klein")];
   const doc = x.doc;
   const { ancestors, subtree } = tree(doc);

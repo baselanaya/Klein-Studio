@@ -207,10 +207,11 @@ describe("brief 2: five-screen flow", () => {
       { id: "home", kind: "frame", name: "Home", parent: "p1", props: { w: 390, h: 844, layout: "column" } },
       { id: "c1", kind: "instance", name: "Streak Card", parent: "home", props: { component: "card" } },
       { id: "c2", kind: "instance", name: "Week Card", parent: "home", props: { component: "card" } },
+      { id: "chart", kind: "rect", parent: "c2", props: { w: 200, h: 80 } },
     ]);
     const r = await scoreRun(run(2, [], ["app.klein", file]));
     expect(crit(r, "cards are instances")?.pass).toBe(true);
-    expect(crit(r, "cards are instances")?.detail).toContain("instances checked only");
+    expect(crit(r, "a card takes its content")).toMatchObject({ pass: true, detail: "Week Card" });
     expect(r.pass).toBe(true);
   });
 });
@@ -242,16 +243,23 @@ describe("brief 3: launch video", () => {
 });
 
 describe("brief 4: design-system sheet", () => {
-  it("needs M12 variants, and counts resolved reads", async () => {
-    const r = await scoreRun(
-      run(
-        4,
-        [{ name: k("klein_get_nodes"), input: { ids: ["a"], resolved: true } }],
-        ["system.klein", klein([])],
-      ),
-    );
-    expect(crit(r, "a variant set")).toMatchObject({ pass: false, detail: "needs M12 variants" });
-    expect(crit(r, "checks with resolved")?.pass).toBe(true);
+  it("needs a component with two axes, and counts resolved reads", async () => {
+    const calls = [{ name: k("klein_get_nodes"), input: { ids: ["a"], resolved: true } }];
+    const none = await scoreRun(run(4, calls, ["system.klein", klein([])]));
+    expect(crit(none, "a variant set")).toMatchObject({ pass: false, detail: "none" });
+    expect(crit(none, "checks with resolved")?.pass).toBe(true);
+    const set = klein([
+      { id: "p1", kind: "page", parent: "doc" },
+      {
+        id: "btn",
+        kind: "frame",
+        name: "Button",
+        parent: "p1",
+        props: { component: true, axes: { style: ["a", "b"], size: ["m", "s"] } },
+      },
+    ]);
+    const r = await scoreRun(run(4, calls, ["system.klein", set]));
+    expect(crit(r, "a variant set")).toMatchObject({ pass: true, detail: "Button" });
   });
 });
 
@@ -282,7 +290,7 @@ describe("brief 5: edit someone's file", () => {
   it("passes a device that shows and animates the page itself", async () => {
     const r = await scoreRun(run(5, [], ["landing.klein", file(false)]));
     expect(crit(r, "the promo")).toMatchObject({ pass: true });
-    expect(crit(r, "dark theme")).toMatchObject({ pass: false, detail: "needs M12 modes" });
+    expect(crit(r, "dark theme")).toMatchObject({ pass: false, detail: "mode set: false; 0 ops" });
   });
 
   it("fails a device that shows a copy inside the scene", async () => {
