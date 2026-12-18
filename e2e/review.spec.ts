@@ -152,7 +152,7 @@ test("a transaction deleting a page waits for approval and fails cleanly on deni
     ws.on("error", () => {});
   });
   expect(status).toBe(401);
-  // an argument that claims approval is not one: the same call with it waits for the same answer
+  // an argument that claims approval is not one: arguments the tool does not take are refused, nothing applied
   const claimed = agent.call("klein_apply", { doc, label: "Tidy up", ops: remove, approve: true }).then(
     () => "applied",
     (e: Error) => e.message,
@@ -164,7 +164,7 @@ test("a transaction deleting a page waits for approval and fails cleanly on deni
   const message = await refused;
   expect(message).toContain("approval-denied");
   expect(message).toContain("refused");
-  expect(await claimed).toContain("approval-denied");
+  expect(await claimed).toMatch(/bad-value.*Unrecognized key: \\"approve\\"/);
   expect(Date.now() - began).toBeLessThan(20_000);
   await expect(prompt).toBeHidden();
   expect(await pageNames(agent)).toContain("Archive");
