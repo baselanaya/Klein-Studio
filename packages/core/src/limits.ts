@@ -64,6 +64,8 @@ function expansionProblem(nodes: ReadonlyMap<Id, Node>, depth: ReadonlyMap<Id, n
     }
     return { size, height };
   };
+  const cycle = componentCycle(nodes);
+  if (cycle) return cycle; // with none, each component's size below is the same wherever it is counted
   let total = nodes.size;
   for (const n of nodes.values()) {
     if (n.kind !== "instance") continue;
@@ -75,5 +77,40 @@ function expansionProblem(nodes: ReadonlyMap<Id, Node>, depth: ReadonlyMap<Id, n
   }
   if (total > MAX_NODES)
     return `a document holds at most ${MAX_NODES} nodes, counting what instances expand to; this would be ${total}`;
+  return;
+}
+
+/** A component that holds an instance of itself, directly or through other components, if there is one. */
+export function componentCycle(nodes: ReadonlyMap<Id, Node>): string | undefined {
+  const uses = new Map<Id, Set<Id>>(); // component -> the components its instances show
+  for (const n of nodes.values()) {
+    if (n.kind !== "instance") continue;
+    for (let up = n.parent === null ? undefined : nodes.get(n.parent); up; ) {
+      if (up.kind === "frame" && up.props.component === true) {
+        const set = uses.get(up.id) ?? new Set<Id>();
+        set.add(n.props.component as Id);
+        uses.set(up.id, set);
+      }
+      up = up.parent === null ? undefined : nodes.get(up.parent);
+    }
+  }
+  const done = new Set<Id>();
+  const path: Id[] = [];
+  const visit = (c: Id): Id[] | undefined => {
+    if (path.includes(c)) return [...path.slice(path.indexOf(c)), c];
+    if (done.has(c)) return;
+    path.push(c);
+    for (const next of uses.get(c) ?? []) {
+      const ring = visit(next);
+      if (ring) return ring;
+    }
+    path.pop();
+    done.add(c);
+    return;
+  };
+  for (const c of uses.keys()) {
+    const ring = visit(c);
+    if (ring) return `a component cannot show itself: ${ring.map((id) => `"${id}"`).join(" holds ")}`;
+  }
   return;
 }

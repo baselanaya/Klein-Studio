@@ -190,3 +190,77 @@ describe("instances count toward the limits as the nodes they expand to", () => 
     expect(evaluate(near, id("p1"), 0, fakeEnv).layers.length).toBe(48_100);
   });
 });
+
+describe("the expanded-size count cannot be fooled", () => {
+  const build = (list: [string, Node["kind"], string, Record<string, unknown>][]): Doc => {
+    const doc = emptyDoc("x");
+    const nodes = new Map(doc.nodes);
+    let order: string | null = null;
+    for (const [i, kind, parent, props] of list) {
+      order = orderBetween(order, null);
+      nodes.set(id(i), { id: id(i), kind, name: i, parent: id(parent), order, props });
+    }
+    return { ...doc, nodes };
+  };
+  const fan = (owner: string, of: string, n: number) =>
+    Array.from({ length: n }, (_, k): [string, Node["kind"], string, Record<string, unknown>] => [
+      `${owner}x${k}`,
+      "instance",
+      owner,
+      { component: of },
+    ]);
+  test("a component cycle is refused, so a size counted inside it is never reused elsewhere", () => {
+    // a ring a -> b -> a, with b also fanning out into big: counted while a was open, b would look small
+    const doc = build([
+      ["big", "frame", "p1", { component: true }],
+      ["bigr", "rect", "big", {}],
+      ["a", "frame", "p1", { component: true }],
+      ["b", "frame", "p1", { component: true }],
+      ["ab", "instance", "a", { component: "b" }],
+      ["ba", "instance", "b", { component: "a" }],
+      ...fan("b", "big", 300),
+      ...fan("p1", "b", 300),
+    ]);
+    const parsed = reparse(doc);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.problems[0]?.message).toMatch(/cannot show itself/);
+  });
+  test("an override cannot swap a nested instance for a bigger component", () => {
+    const doc = build([
+      ["tiny", "frame", "p1", { component: true }],
+      ["big", "frame", "p1", { component: true }],
+      ...fan("big", "tiny", 400),
+      ["row", "frame", "p1", { component: true }],
+      ["slot", "instance", "row", { component: "tiny" }],
+      ...fan("p1", "row", 200).map(
+        ([i, k, p, props]): [string, Node["kind"], string, Record<string, unknown>] => [
+          i,
+          k,
+          p,
+          { ...props, "o:slot:component": "big" },
+        ],
+      ),
+    ]);
+    expect(reparse(doc).ok).toBe(false);
+    const clean = build([
+      ["tiny", "frame", "p1", { component: true }],
+      ["big", "frame", "p1", { component: true }],
+      ["row", "frame", "p1", { component: true }],
+      ["slot", "instance", "row", { component: "tiny" }],
+      ["r1", "instance", "p1", { component: "row" }],
+    ]);
+    expect(codes(clean, [{ op: "set", id: "r1/slot" as Id, props: { component: "big" } }])).toEqual([
+      [0, "bad-value"],
+    ]);
+    // and a Doc built with one anyway draws the instance's own component
+    const forced = build([
+      ["tiny", "frame", "p1", { component: true, w: 5, h: 5 }],
+      ["big", "frame", "p1", { component: true, w: 5, h: 5 }],
+      ["bigr", "rect", "big", {}],
+      ["row", "frame", "p1", { component: true }],
+      ["slot", "instance", "row", { component: "tiny" }],
+      ["r1", "instance", "p1", { component: "row", "o:slot:component": "big" }],
+    ]);
+    expect(evaluate(forced, id("p1"), 0, fakeEnv).layers.some((l) => l.addr === "r1/slot/bigr")).toBe(false);
+  });
+});

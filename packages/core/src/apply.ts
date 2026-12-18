@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { childrenOf } from "./index-derived.ts";
-import { limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
+import { componentCycle, limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
 import { blockIssues, blockName } from "./motion.ts";
 import { orderBetween } from "./order.ts";
 import { resolveDoc, sourceOf } from "./resolve.ts";
@@ -416,6 +416,8 @@ export function applyBatch(
       if (!op.props && op.name === undefined) bad("bad-value", "op", "set needs props");
       const given = pointed(kind, op.props);
       checkProps(kind, given);
+      if ("component" in given)
+        bad("bad-value", "props.component", "an instance inside another cannot be swapped");
       if (failed()) continue;
       for (const [prop, value] of Object.entries(given))
         run({ op: "set", id: instance.id, prop: `o:${rest.join("/")}:${prop}`, value });
@@ -505,39 +507,4 @@ function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: s
   if (c?.kind !== "frame" || c.props.component !== true)
     return [{ path: "component", message: `"${id}" is not a component: set component: true on a frame` }];
   return [];
-}
-
-/** A component that holds an instance of itself, directly or through other components, if there is one. */
-function componentCycle(nodes: ReadonlyMap<Id, Node>): string | undefined {
-  const uses = new Map<Id, Set<Id>>(); // component -> the components its instances show
-  for (const n of nodes.values()) {
-    if (n.kind !== "instance") continue;
-    for (let up = n.parent === null ? undefined : nodes.get(n.parent); up; ) {
-      if (up.kind === "frame" && up.props.component === true) {
-        const set = uses.get(up.id) ?? new Set<Id>();
-        set.add(n.props.component as Id);
-        uses.set(up.id, set);
-      }
-      up = up.parent === null ? undefined : nodes.get(up.parent);
-    }
-  }
-  const done = new Set<Id>();
-  const path: Id[] = [];
-  const visit = (c: Id): Id[] | undefined => {
-    if (path.includes(c)) return [...path.slice(path.indexOf(c)), c];
-    if (done.has(c)) return;
-    path.push(c);
-    for (const next of uses.get(c) ?? []) {
-      const ring = visit(next);
-      if (ring) return ring;
-    }
-    path.pop();
-    done.add(c);
-    return;
-  };
-  for (const c of uses.keys()) {
-    const ring = visit(c);
-    if (ring) return `a component cannot show itself: ${ring.map((id) => `"${id}"`).join(" holds ")}`;
-  }
-  return;
 }

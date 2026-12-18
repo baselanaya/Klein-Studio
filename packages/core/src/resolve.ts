@@ -116,7 +116,7 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
         }
       const props = { ...n.props };
       for (const [prop, value] of Object.entries(plain))
-        if (fits(n.kind, prop, value)) props[prop] = value;
+        if (prop !== "component" && fits(n.kind, prop, value)) props[prop] = value;
         else report(addr.split("/")[0] as string, `the override of ${prop} on "${n.name}" does not fit it`);
       if (n.kind === "instance")
         return expand(id, n, { ...props, ...deeper }, under, [...stack, component.id], at);

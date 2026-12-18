@@ -303,6 +303,9 @@ function overrideIssue(key: string, value: unknown): PropIssue | undefined {
   const m = OVERRIDE.exec(key);
   if (!m) return { path: key, message: 'expected an override "o:<path>:<prop>"', code: "unknown-prop" };
   const prop = m[2] as string;
+  // the expanded size of a document is counted from each instance's own component (limits.ts)
+  if (prop === "component")
+    return { path: key, message: "an instance inside another cannot be swapped", code: "unknown-prop" };
   const kinds = OVERRIDABLE.filter((k) => Object.hasOwn(PROPS[k].shape, prop));
   if (!kinds.length)
     return { path: key, message: `no design kind has a property "${prop}"`, code: "unknown-prop" };
