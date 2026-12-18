@@ -74,9 +74,19 @@ From [`scripts/demo-m7.ts`](scripts/demo-m7.ts) ([recording](docs/demo/m7-stage.
 [recoloured live](docs/demo/m7-3-recoloured.png), [the camera](docs/demo/m7-4-camera.png),
 [after the move](docs/demo/m7-5-second-shot.png), [first shot, headless](docs/demo/m7-6-still-first-shot.png)).
 
-Status: milestones M0 to M7 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
-daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion, the 3D stage). Video
-export comes next (M8).
+### Video export (M8)
+
+![The export dialog part-way through a 1080p60 export: gold progress, a tick per second of the scene](docs/demo/m8-2-progress.png)
+
+From [`scripts/demo-m8.ts`](scripts/demo-m8.ts): the M7 phone with its camera move and a title card, exported
+from the dialog at 1080p60 ([the dialog](docs/demo/m8-1-export-dialog.png), [done](docs/demo/m8-3-done.png),
+[the MP4](docs/demo/m8-export.mp4)). An agent does the same with `klein_export_video` and `klein_job`; from a
+shell, `klein export video launch.klein --scene <id> -o launch.mp4`. Encoding on this computer needs the
+sidecar: `cargo build --release` (FFmpeg's development packages and libclang), or set `KLEIN_ENCODE`.
+
+Status: milestones M0 to M8 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
+daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion, the 3D stage, video
+export).
 Nothing is published to npm yet.
 
 ## Try it

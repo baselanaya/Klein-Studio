@@ -529,6 +529,24 @@ for frame in 0..N:  scene = evaluate(doc, sceneId, frame / fps, env)
   auto-layout becomes flex classes and variables become CSS variables.
 - Exports are jobs with progress and cancellation.
 
+  As built (M8), for video. Both encoders exist; the daemon's is the default, the tab's is for the hosted demo.
+  **On this computer:** the daemon's headless render tab (never the person's tab, which may be throttled or
+  hidden) is sent `{type: "frames", id, target, fps, frames, w, h}`. It evaluates frame `i` at `t = i / fps`,
+  paints it with `renderer.toFrame` over the stage's pixels, and POSTs the RGBA to `/frames/<id>/<i>` (Host,
+  Origin and cookie checked; render sessions only; the job's random id; the next index only; exactly `w × h × 4`
+  bytes). It paints frame `i + 1` while frame `i` uploads. The daemon writes each frame to the stdin of
+  `klein-encode` (`crates/klein-encode`, Rust, linking FFmpeg's libraries: [ADR 0004](adr/0004-encode-sidecar-links-ffmpeg.md))
+  and answers the POST once the encoder has taken it, which is the backpressure. The sidecar is spawned with an
+  argument array and no shell; it tries `h264_nvenc` and then `libx264` (likewise HEVC and AV1), converts to
+  BT.709 limited-range 4:2:0, tags the stream and writes `+faststart` MP4 to `klein-out/.<name>.<random>.part`,
+  renamed to `<name>.mp4` only when it exits 0. Cancel, failure and daemon exit kill it and remove the temp file;
+  if the daemon dies anyway its stdin closes early and it removes its own output. One job runs at a time
+  (`jobs.ts`); jobs are `queued`, `running`, `done`, `failed` or `cancelled`. Caps: sides even and at most 4096,
+  area at most 3840 × 2160, fps 1 to 120, at most 120 s; the sidecar checks them again.
+  **In this browser:** `export-browser.ts` paints the same frames and encodes them with WebCodecs through
+  Mediabunny (first of AVC, AV1, VP9 that `canEncodeVideo` accepts) into an in-memory MP4 that is downloaded.
+  The dialog (timeline, Export) offers both; a tab with no daemon gets only the second.
+
 ## 10. Extension surface and security
 
 ### Extension surface

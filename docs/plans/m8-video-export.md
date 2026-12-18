@@ -121,4 +121,23 @@ klein_job in { id, cancel? } out { id, state, frame, frames, path, encoder?, err
 
 ## Deviations
 
-(filled in as built)
+- **Frames are always painted by the daemon's headless render tab**, not by a visible tab of the document as
+  stills are: a visible tab is throttled when hidden and would show the export's frames. The person's own
+  exports from the dialog go through the daemon too (`{type: "tool"}` on the tab's socket, as `PERSON`).
+- **Task 4's tab messages** became one generic `tool` message limited to `klein_export_video` and `klein_job`,
+  instead of `export`, `cancel-job` and a broadcast `job`: the dialog polls `klein_job` every 150 ms.
+- **`klein_job`** takes `{id, cancel?}` with no long-poll, and an unknown id is `unknown-node`;
+  `klein_export_video` takes `scale` and `codec` instead of presets. Cancel reports `cancelled` at once and the
+  cleanup finishes before the next job starts.
+- **`tools/list` drops the SDK's `$schema` and `execution` fields** to stay under 5,000 tokens with 18 tools
+  (5,366 before, 4,814 after). It overrides a private SDK handler map; the SDK is pinned (1.32.2).
+- **`KLEIN_ENCODER=cpu|gpu`** forces the sidecar's path. The timing test uses it to measure x264 on a machine
+  with NVENC.
+- **Two painter fixes in `packages/render`** that the export needed: surfaces are freed with `dispose()`
+  (`delete()` kept MakeSurface's pixels, so a 1080p export ran out of WebAssembly memory at frame 256), and
+  a faded layer's offscreen is bounded to the layer (unbounded, it was a whole-frame offscreen: 74 ms against
+  4.5 ms at 1080p). The bounded layer moves 8 and 15 channel values out of 480,000 in two golden stills by at
+  most 4/255, so those goldens were updated, and a recorded picture's replay is now held to 4/255 instead of 2.
+- **The under-image** (the stage's pixels) is drawn opaque when the scene's background is opaque: 0.8 ms
+  against 44 ms a frame at 1080p.
+- **PSNR** comes out at 41 to 43 dB against the 40 dB bar, limited by BT.709 4:2:0 and not by bitrate (risks R4).

@@ -505,3 +505,18 @@ shortening four descriptions; the contract test holds it).
 New text drawn by the person takes a fill that reads on what it is drawn on: `#F5F5F7` on the dark pasteboard
 or a dark frame, `#111114` on a light one. The document default for `fills` stays empty (an agent's text
 without fills is still black, as before); only the editor's Text tool chooses.
+
+## 15. As built in M8
+
+Two tools join: `klein_export_video` and `klein_job` (18 tools, 14,441 bytes / 3 = 4,814 tokens). To fit, the
+server's `tools/list` drops the `$schema` and `execution` fields the SDK adds to every definition; nothing reads
+them.
+
+| | As built | Why |
+|---|---|---|
+| `klein_export_video` | in `{doc, scene, save_as, scale?, codec?}`; `save_as` a plain `.mp4` name inside the export directory; `scale` 0.1 to 4 of the scene's size (sides rounded up to even); `codec` `h264` (default), `hevc` or `av1`. Out `{job, state, frames, width, height, path}` at once | no presets: the scene already says its size and fps |
+| | `frames = ceil(duration × fps)`, frame `i` at `t = i / fps`. Over the caps (side 4096, area 3840 × 2160, 120 fps, 120 s) is `too-large` before any work; no sidecar or no browser is `bad-value` with the fix in the message | |
+| `klein_job` | in `{id, cancel?}`; out `{id, state, frame, frames, path, encoder?, error?, seconds?}`. An unknown id, or a job of another workspace, is `unknown-node` | no long-poll: an agent polls; the CLI every 200 ms |
+| | cancel answers `cancelled` at once; the sidecar is killed and the temp file removed before the next job starts | |
+| Person's exports | the dialog asks the daemon over the tab's socket (`{type: "tool"}`, only these two tools), as `PERSON`, for the tab's own document | the same tool, so the same caps and paths |
+

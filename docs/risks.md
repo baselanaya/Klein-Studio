@@ -67,6 +67,13 @@ simulated per frame, if colour is converted differently by the encoder, or if fr
 - Known gap: H.264 is lossy and uses limited-range YUV, so the comparison is a threshold and not equality; colour
   tagging (BT.709) must be set explicitly.
 - Early warning: PSNR near the threshold on gradients. Response: raise bitrate presets before touching the pipeline.
+- As built (M8): the CI golden test decodes the exported MP4 with FFmpeg and compares frames 0, 1, 30 and 59
+  of a one-second 60 fps scene (a lit phone on a stage, a title moving linearly, so a frame painted at the wrong
+  `t` shows) with `klein_render_image` at the same `t`: 41.1 to 42.9 dB through x264 and NVENC, 40.8 to 43.1 dB through
+  WebCodecs (Chrome's encoder; doubling its bitrate left frame 1 at 40.8 dB). On
+  CI the stage is drawn by software GL at about 1 s a frame, which is why the scene is short. The ceiling is the conversion, not the bitrate: quality 1 (near lossless) gives the same
+  PSNR, because 4:2:0 halves the colour resolution at every hard edge. The margin over 40 dB is under 1 dB in the
+  browser. If it shrinks, compare in YUV 4:4:4 or test on luma; do not raise the bitrate.
 - Platform note: Chrome's WebCodecs encodes in software on Linux [R-T18], and Chromium builds without proprietary
   codecs may have no H.264 encoder at all (inference). The exporter falls back to AV1 or VP9, S0 measures the speed,
   and if 1080p60 misses the budget the FFmpeg encoder moves from v1 into M8; the machine already has NVENC [R-S2].
