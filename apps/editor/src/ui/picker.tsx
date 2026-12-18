@@ -202,3 +202,44 @@ function Picker({ color, onPreview, onCommit, onCancel }: { color: string } & Ha
     </>
   );
 }
+
+/** The six or eight hex digits beside a swatch. Six keep the opacity the colour had. */
+export function Hex({
+  label,
+  color,
+  onCommit,
+}: {
+  label: string;
+  color: string;
+  onCommit(hex: string): void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const done = () => {
+    const parsed = text === null ? null : parseColor(text);
+    setText(null);
+    if (!parsed) return;
+    const next = parsed.length === 7 ? parsed + color.slice(7).toUpperCase() : parsed;
+    if (next !== color.toUpperCase()) onCommit(next);
+  };
+  return (
+    <input
+      className="mono"
+      aria-label={label}
+      aria-invalid={(text !== null && !parseColor(text)) || undefined}
+      spellCheck={false}
+      autoComplete="off"
+      maxLength={9}
+      value={text ?? color.slice(1, 7).toUpperCase()}
+      onChange={(e) => setText(e.target.value)}
+      onFocus={(e) => e.target.select()}
+      onBlur={done}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") done();
+        else if (e.key === "Escape" && text !== null) {
+          e.stopPropagation();
+          setText(null);
+        }
+      }}
+    />
+  );
+}

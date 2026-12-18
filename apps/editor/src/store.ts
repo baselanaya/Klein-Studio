@@ -28,6 +28,8 @@ export type UiState = {
   recording: boolean;
   /** The block whose properties are shown: picked in the timeline, dropped when a layer is selected. */
   block: Id | null;
+  /** A variant being edited: the inspector writes into it, for the component and the layers in it. */
+  variant: { component: Id; values: Readonly<Record<string, string>> } | null;
 };
 export type Store = {
   get(): UiState;
@@ -51,6 +53,7 @@ export function createStore(): Store {
     loop: false,
     recording: false,
     block: null,
+    variant: null,
   };
   const listeners = new Set<() => void>();
   return {

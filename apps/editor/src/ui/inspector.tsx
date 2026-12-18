@@ -35,15 +35,16 @@ import {
   SquareDashed,
 } from "lucide-react";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Action, type ActionContext, actions as actionsOf } from "../actions.ts";
+import { type ActionContext, actions as actionsOf } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
-import { parseColor } from "../color.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
 import { blockOf, sceneOf, snapTime, trackLabel } from "../motion.ts";
 import { axisOf, withAxis } from "../padding.ts";
 import { type Store, useUi } from "../store.ts";
-import { Swatch } from "./picker.tsx";
+import { retargeted, variantAddr, variantKey, variantProps } from "../system.ts";
+import { Hex, Swatch } from "./picker.tsx";
 import { Scrub } from "./scrub.tsx";
+import { ComponentSection } from "./system.tsx";
 import { Tip, tip } from "./tip.tsx";
 import { BindMenu, Pill, type VarType, variablesOf } from "./variables.tsx";
 
@@ -142,7 +143,7 @@ export function Seg<T extends string>(props: {
 
 /** The selected layers' properties. Every field writes to all of them, as the person, one change at a time. */
 export function Inspector({
-  client,
+  client: source,
   store,
   canvas,
   actions: ctx,
@@ -154,7 +155,15 @@ export function Inspector({
   actions: ActionContext;
 }) {
   const selection = useUi(store, (s) => s.selection);
-  const doc = client.doc;
+  const doc = source.doc;
+  // a variant picked in the component section: edits on the component and the layers in it go to that variant
+  const editing = useUi(store, (s) => s.variant);
+  const owner = editing && doc ? doc.nodes.get(editing.component) : undefined;
+  const vkey = owner
+    ? variantKey((owner.props.axes ?? {}) as Record<string, string[]>, editing?.values ?? {})
+    : "";
+  const into = (id: string) => (owner && doc ? variantAddr(doc, owner, vkey, id) : id);
+  const client = vkey ? retargeted(source, into) : source;
   const page = useUi(store, (s) => s.page);
   const t = useUi(store, (s) => s.t);
   // in a scene the fields show a layer as it is at the playhead, which is what a pose there changes
@@ -405,7 +414,11 @@ export function Inspector({
   const read = (node: Node) =>
     (node.kind === "instance"
       ? { ...DEFAULTS.frame, ...resolved?.nodes.get(node.id)?.props }
-      : { ...DEFAULTS[node.kind], ...node.props }) as Record<string, unknown>;
+      : {
+          ...DEFAULTS[node.kind],
+          ...node.props,
+          ...(owner && into(node.id) !== node.id ? variantProps(owner, vkey, node.id) : {}),
+        }) as Record<string, unknown>;
   const bindOf = (node: Node) => (node.props.bind ?? {}) as Record<string, string>;
   /** The variable every selected layer binds this property to; null when unbound or not the same. */
   const boundTo = (path: string) => {
@@ -721,7 +734,34 @@ export function Inspector({
         )}
       </div>
       {alert}
-      {only && doc && <ComponentSection node={only} doc={doc} actions={actions} client={client} />}
+      {owner && nodes.some((n) => into(n.id) !== n.id) && (
+        <div className="k-section" style={{ paddingTop: 8 }} role="status">
+          <p className="c-2">
+            Editing the variant <span className="t-strong">{vkey}</span> of {owner.name}: changes here go to
+            that variant only.
+          </p>
+          <div className="k-actions">
+            <button
+              type="button"
+              className="k-btn k-btn--sm k-btn--secondary"
+              onClick={() => store.set({ variant: null })}
+            >
+              Back to base
+            </button>
+          </div>
+        </div>
+      )}
+      {only && doc && (
+        <ComponentSection
+          node={only}
+          doc={doc}
+          actions={actions}
+          client={source}
+          store={store}
+          canvas={canvas}
+          put={(label, ops) => source.apply(label, ops).then(told)}
+        />
+      )}
       {has("x") && (
         <div className="k-section" style={{ paddingTop: 8 }}>
           <div className="k-arrange" role="toolbar" aria-label="Arrange">
@@ -997,39 +1037,6 @@ export function Inspector({
   );
 }
 
-/** The six or eight hex digits beside a swatch. Six keep the opacity the colour had. */
-function Hex({ label, color, onCommit }: { label: string; color: string; onCommit(hex: string): void }) {
-  const [text, setText] = useState<string | null>(null);
-  const done = () => {
-    const parsed = text === null ? null : parseColor(text);
-    setText(null);
-    if (!parsed) return;
-    const next = parsed.length === 7 ? parsed + color.slice(7).toUpperCase() : parsed;
-    if (next !== color.toUpperCase()) onCommit(next);
-  };
-  return (
-    <input
-      className="mono"
-      aria-label={label}
-      aria-invalid={(text !== null && !parseColor(text)) || undefined}
-      spellCheck={false}
-      autoComplete="off"
-      maxLength={9}
-      value={text ?? color.slice(1, 7).toUpperCase()}
-      onChange={(e) => setText(e.target.value)}
-      onFocus={(e) => e.target.select()}
-      onBlur={done}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") done();
-        else if (e.key === "Escape" && text !== null) {
-          e.stopPropagation();
-          setText(null);
-        }
-      }}
-    />
-  );
-}
-
 /** What a text layer says. The canvas follows each keystroke; leaving the field makes it one change. */
 function Content(props: {
   value: string | null;
@@ -1214,86 +1221,6 @@ function Stage3D(props: {
 
 type Edit3<T> = { onPreview(v: T): void; onCommit(v: T): void; onCancel(): void };
 type EditOf = <T>(label: string, ops: (v: T) => Op[]) => Edit3<T>;
-
-/** A component says so and can place an instance; an instance names its component and can leave it. */
-function ComponentSection({
-  node,
-  doc,
-  actions,
-  client,
-}: {
-  node: Node;
-  doc: Doc;
-  actions: Action[];
-  client: DocClient;
-}) {
-  const button = (id: string) => {
-    const a = actions.find((x) => x.id === id);
-    return (
-      a?.enabled && (
-        <button
-          key={id}
-          type="button"
-          className="k-btn k-btn--sm k-btn--secondary"
-          onClick={a.run}
-          title={a.keys}
-        >
-          {a.title}
-        </button>
-      )
-    );
-  };
-  if (node.kind === "frame" && node.props.component === true)
-    return (
-      <div className="k-section" style={{ paddingTop: 8 }}>
-        <div className="k-section-head">Component</div>
-        <p className="c-3">Every instance shows this frame. Change it here and they all follow.</p>
-        <div className="k-row k-row--one">{button("create-instance")}</div>
-      </div>
-    );
-  if (node.id.includes("/")) {
-    // inside an instance: what is set here is an override on the outermost instance, for it alone
-    const [head, ...rest] = node.id.split("/");
-    const instance = doc.nodes.get(head as Id);
-    const mine = Object.keys(instance?.props ?? {}).filter((k) => k.startsWith(`o:${rest.join("/")}:`));
-    return (
-      <div className="k-section" style={{ paddingTop: 8 }}>
-        <div className="k-section-head">Override</div>
-        <p className="c-3">
-          Inside {instance?.name ?? "an instance"}: changes here apply to this instance only.
-        </p>
-        {instance && mine.length > 0 && (
-          <div className="k-actions">
-            <button
-              type="button"
-              className="k-btn k-btn--sm k-btn--secondary"
-              onClick={() =>
-                client.apply(`Reset ${node.name}`, [
-                  { op: "set", id: instance.id, props: Object.fromEntries(mine.map((k) => [k, null])) },
-                ])
-              }
-            >
-              Reset overrides
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (node.kind !== "instance") return null;
-  const component = doc.nodes.get(node.props.component as Id);
-  return (
-    <div className="k-section" style={{ paddingTop: 8 }}>
-      <div className="k-section-head">Instance</div>
-      <p className="c-2 trunc">{component ? `Instance of ${component.name}` : "Its component is gone"}</p>
-      <div className="k-actions">
-        {button("go-to-component")}
-        {button("reset-overrides")}
-        {button("detach-instance")}
-      </div>
-    </div>
-  );
-}
 
 /** With nothing selected: the document's variables, to add, rename, change and remove. */
 function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; edit: EditOf }) {
