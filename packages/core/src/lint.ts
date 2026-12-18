@@ -1,3 +1,4 @@
+import { type A11yCode, a11y } from "./a11y.ts";
 import { evaluate } from "./evaluate.ts";
 import { childrenOf } from "./index-derived.ts";
 import { MAX_EXPORT_SECONDS } from "./limits.ts";
@@ -7,8 +8,16 @@ import { DEFAULTS } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 export type LintCode =
-  "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan" | "export-limit";
-export type LintIssue = { code: LintCode; id: Id; message: string; rect: Rect };
+  | "overflow"
+  | "clipped-text"
+  | "overlap"
+  | "missing-font"
+  | "missing-asset"
+  | "orphan"
+  | "export-limit"
+  | A11yCode;
+/** `advisory`: worth a look, not a failure (a 44 px target, text under 12 px, no reduced-motion scene). */
+export type LintIssue = { code: LintCode; id: Id; message: string; rect: Rect; advisory?: true };
 
 const SLACK = 0.5; // pixels; below this a difference is rounding, not a mistake
 const px = (n: number) => `${Math.round(n * 10) / 10}px`;
@@ -56,10 +65,16 @@ function momentsOf(doc: Doc, scene: Node, duration: number): number[] {
 const needsOf = new WeakMap<ResolvedLayer, { h: number; widest: number }>();
 
 /**
- * Automatic checks on a page or a design node. One issue per node per code, in paint order. A layer inside an
+ * Automatic checks on a page or a design node. One issue per node per code, in paint order. Advisory ones (worth
+ * a look, not a failure) only when asked for. A layer inside an
  * instance is reported by its NodeAddr, which `set` accepts.
  */
-export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
+export function lint(
+  input: Doc,
+  target: Id,
+  env: Env,
+  opts: { advisory?: boolean } = {},
+): readonly LintIssue[] {
   const doc = resolveDoc(input);
   const first = evaluate(doc, target, 0, env);
   const { layers } = first;
@@ -173,6 +188,21 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
         report(l, "missing-asset", `no usable image asset ${paint.asset.slice(0, 12)}… beside the file`);
         break;
       }
+  }
+  const whole = { x: 0, y: 0, w: first.size.w, h: first.size.h };
+  for (const a of a11y(doc, target, layers, first.background)) {
+    if (a.advisory && !opts.advisory) continue;
+    const at = a.layer ?? layers.find((l) => l.addr === a.id);
+    const key = `${at?.addr ?? a.id} ${a.code}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    issues.push({
+      code: a.code,
+      id: (at?.addr ?? a.id) as Id,
+      message: a.message,
+      rect: at?.rect ?? whole,
+      ...(a.advisory ? { advisory: true as const } : {}),
+    });
   }
   // in paint order, as before; the scene's own issue first
   if (issues.length < 2) return issues;

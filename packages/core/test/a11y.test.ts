@@ -1,0 +1,135 @@
+// M12 accessibility lint: a fixture with known failures reports exactly them, and nothing it cannot know.
+import { contrast, luminance } from "../src/a11y.ts";
+import { lint } from "../src/lint.ts";
+import type { Id } from "../src/types.ts";
+import { docOf, fakeEnv, sceneOf, type T } from "./env.ts";
+
+const solid = (color: string) => [{ kind: "solid", color }];
+const text = (id: string, color: string, props: Record<string, unknown> = {}): T => [
+  "text",
+  id,
+  { content: "Words", fills: solid(color), ...props },
+];
+
+test("contrast and luminance are WCAG's (checked against the spec's own examples)", () => {
+  const c = (h: string) =>
+    [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16) / 255).concat(1) as never;
+  expect(luminance(c("#FFFFFF"))).toBeCloseTo(1, 5);
+  expect(contrast(c("#000000"), c("#FFFFFF"))).toBeCloseTo(21, 5);
+  expect(contrast(c("#777777"), c("#FFFFFF"))).toBeCloseTo(4.48, 2); // the well-known near miss
+  expect(contrast(c("#747B88"), c("#FFFFFF"))).toBeCloseTo(4.26, 2);
+});
+
+test("a page with known failures reports exactly them", () => {
+  const doc = docOf([
+    "frame",
+    "page",
+    { w: 600, h: 600, layout: "column", gap: 8, padding: [8, 8, 8, 8], fills: solid("#FFFFFF") },
+    [
+      text("low", "#999999"), // 2.85:1: fails
+      text("fine", "#595959"), // 7:1
+      text("bigOk", "#949494", { size: 24 }), // 3.03:1, large: passes
+      text("smallFail", "#949494", { size: 16 }), // the same colour, small: fails
+      text("boldOk", "#949494", { size: 19, weight: 700 }), // large because bold
+      [
+        "frame",
+        "dark",
+        { w: 200, h: 40, fills: solid("#1E2024"), layout: "row" },
+        [text("onDark", "#3A3D44")], // dark on dark: fails
+      ],
+      [
+        "frame",
+        "grad",
+        {
+          w: 200,
+          h: 40,
+          layout: "row",
+          fills: [
+            {
+              kind: "linear",
+              from: [0, 0],
+              to: [1, 0],
+              stops: [
+                { at: 0, color: "#FFFFFF" },
+                { at: 1, color: "#EEEEEE" },
+              ],
+            },
+          ],
+        },
+        [text("onGradient", "#F0F0F0")], // unknown under a gradient: not reported
+      ],
+      [
+        "frame",
+        "veil",
+        { w: 200, h: 40, fills: solid("#000000"), layout: "row" },
+        [
+          [
+            "frame",
+            "glass",
+            { w: 200, h: 40, fills: solid("#FFFFFF80"), layout: "row" },
+            [text("onGlass", "#FFFFFF")],
+          ],
+        ],
+      ], // white on 50 % white over black (#808080): 3.95:1, fails
+      [
+        "frame",
+        "pill",
+        { w: "hug", h: "hug", radius: 999, padding: [2, 8, 2, 8], layout: "row", fills: solid("#1F6F6B") },
+        [text("onPill", "#FFFFFF")], // 6:1 on the pill, whose round ends still cover the text: passes
+      ],
+      ["frame", "tinyButton", { w: 20, h: 20, fills: solid("#3358F0") }], // under 24: fails
+      ["frame", "okButton", { w: 32, h: 32, fills: solid("#3358F0") }], // under 44: advisory
+      ["frame", "bigButton", { w: 48, h: 48, fills: solid("#3358F0") }],
+      ["frame", "box", { w: 10, h: 10 }], // not a target
+      text("tiny", "#000000", { size: 10 }), // advisory
+    ],
+  ]);
+  const found = (advisory: boolean) =>
+    lint(doc, "page" as Id, fakeEnv, { advisory })
+      .filter((i) => ["contrast", "target-size", "small-text"].includes(i.code))
+      .map((i) => [i.id, i.code, i.advisory === true]);
+  expect(found(true)).toEqual([
+    ["low", "contrast", false],
+    ["smallFail", "contrast", false],
+    ["onDark", "contrast", false],
+    ["onGlass", "contrast", false],
+    ["tinyButton", "target-size", false],
+    ["okButton", "target-size", true],
+    ["tiny", "small-text", true],
+  ]);
+  expect(found(false).map(([id]) => id)).toEqual(["low", "smallFail", "onDark", "onGlass", "tinyButton"]);
+});
+
+test("a scene: flashing more than three times a second fails; moving without a calmer scene is advisory", () => {
+  const flashes = Array.from({ length: 8 }, (_, i) => [
+    "block",
+    `b${i}`,
+    { target: "dot", prop: "opacity", to: i % 2 ? 1 : 0, t0: i * 0.1, t1: i * 0.1 + 0.05 },
+  ]);
+  const doc = sceneOf(
+    { duration: 2 },
+    ["rect", "dot", { w: 40, h: 40, fills: solid("#FFFFFF") }],
+    ...(flashes as never[]),
+  );
+  const codes = lint(doc, "s1" as Id, fakeEnv, { advisory: true }).map((i) => [
+    i.id,
+    i.code,
+    i.advisory === true,
+  ]);
+  expect(codes).toContainEqual(["dot", "flashing", false]);
+  expect(codes).toContainEqual(["s1", "reduced-motion", true]);
+  const slow = sceneOf(
+    { duration: 8, reducedMotion: "s2" },
+    ["rect", "dot", { w: 40, h: 40, fills: solid("#FFFFFF") }],
+    ...(flashes.map(([k, id, p]) => [
+      k,
+      id,
+      { ...(p as object), t0: (p as { t0: number }).t0 * 10, t1: (p as { t0: number }).t0 * 10 + 0.5 },
+    ]) as never[]),
+  );
+  expect(
+    lint(slow, "s1" as Id, fakeEnv, { advisory: true }).filter((i) =>
+      ["flashing", "reduced-motion"].includes(i.code),
+    ),
+  ).toEqual([]);
+});

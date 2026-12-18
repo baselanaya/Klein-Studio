@@ -1,0 +1,236 @@
+/**
+ * Accessibility checks (WCAG 2.2) on an evaluated design: text contrast against the colours actually under it,
+ * target size, text size, flashing and reduced motion. Only what can be known is reported: a text over an image or
+ * a gradient, or over nothing, has no contrast issue, so every issue is a real one.
+ */
+import { childrenOf } from "./index-derived.ts";
+import type { Rect, ResolvedLayer } from "./scene.ts";
+import type { Doc, Id, Node } from "./types.ts";
+
+export type A11yCode = "contrast" | "target-size" | "small-text" | "flashing" | "reduced-motion";
+export type A11yIssue = { code: A11yCode; layer?: ResolvedLayer; id?: Id; message: string; advisory?: true };
+
+/** Names that mark a layer as something to click or tap. */
+const INTERACTIVE = /\b(button|btn|link|toggle|switch|checkbox|radio|tab|input|chip|cta)\b/i;
+const clickable = (name: string) => INTERACTIVE.test(name.replace(/([a-z])([A-Z])/g, "$1 $2")); // tinyButton too
+const MIN_TARGET = 24; // px, WCAG 2.2 AA (2.5.8)
+const COMFORT_TARGET = 44; // px, AAA (2.5.5): advisory
+const MIN_TEXT = 12; // px: below this, a text is reported (advisory)
+
+type RGBA = [number, number, number, number];
+const rgba = (hex: string): RGBA =>
+  [1, 3, 5, 7].map((i) => Number.parseInt(hex.slice(i, i + 2) || "ff", 16) / 255) as RGBA;
+/** `top` over the opaque colour `under`. */
+const over = (top: RGBA, under: RGBA): RGBA => {
+  const a = top[3];
+  return [0, 1, 2].map((i) => (top[i] as number) * a + (under[i] as number) * (1 - a)).concat(1) as RGBA;
+};
+const channel = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+/** Relative luminance (WCAG). */
+export const luminance = (c: RGBA) =>
+  0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
+export const contrast = (a: RGBA, b: RGBA) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p) as [number, number];
+  return (x + 0.05) / (y + 0.05);
+};
+const hexOf = (c: RGBA) =>
+  `#${c
+    .slice(0, 3)
+    .map((v) =>
+      Math.round(v * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")
+    .toUpperCase()}`;
+const meets = (a: Rect, b: Rect) =>
+  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 &&
+  Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5;
+/** Whether a point is inside a layer's shape (a rectangle with its radius, or an ellipse), with half a pixel of slack. */
+function inside(l: ResolvedLayer, x: number, y: number): boolean {
+  const { x: lx, y: ly, w, h } = l.rect;
+  const [px, py] = [
+    Math.min(Math.max(x, lx + 0.5), lx + w - 0.5),
+    Math.min(Math.max(y, ly + 0.5), ly + h - 0.5),
+  ];
+  if (Math.abs(px - x) > 0.5 || Math.abs(py - y) > 0.5) return false;
+  if (l.kind === "ellipse")
+    return ((px - lx - w / 2) / (w / 2)) ** 2 + ((py - ly - h / 2) / (h / 2)) ** 2 <= 1.0001;
+  const r = Math.min(l.style.radius, w / 2, h / 2);
+  const cx = Math.min(Math.max(px, lx + r), lx + w - r);
+  const cy = Math.min(Math.max(py, ly + r), ly + h - r);
+  return (px - cx) ** 2 + (py - cy) ** 2 <= r * r + 0.0001;
+}
+
+/**
+ * The opaque colour under a layer: the layers painted before it that cover its whole box, from the nearest down,
+ * until one is opaque. Undefined when something under it is not a plain colour (an image, a gradient, a clip that
+ * may cut it, a rotation) or nothing opaque is: the contrast cannot be known.
+ */
+function backdrop(layers: readonly ResolvedLayer[], index: number, background: string): RGBA | undefined {
+  const target = layers[index] as ResolvedLayer;
+  const stack: RGBA[] = [];
+  for (let i = index - 1; i >= 0; i--) {
+    const l = layers[i] as ResolvedLayer;
+    if (l.text || l.kind === "line" || l.kind === "path") continue;
+    // the shape is convex: it covers the text's box when it holds the box's four corners
+    const t = target.rect;
+    const corners: [number, number][] = [
+      [t.x, t.y],
+      [t.x + t.w, t.y],
+      [t.x, t.y + t.h],
+      [t.x + t.w, t.y + t.h],
+    ];
+    if (!corners.every(([x, y]) => inside(l, x, y))) {
+      // under part of the text only (or with corners that may cut it): what is under it is not one colour
+      if (meets(l.rect, target.rect) && l.style.fills.length) return;
+      continue;
+    }
+    const [a, b, c, d] = l.transform;
+    if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6 || a <= 0 || d <= 0) return; // rotated or flipped
+    if (l.style.blur > 0) return;
+    for (const fill of l.style.fills.toReversed()) {
+      if (fill.kind !== "solid") return;
+      const c = rgba(fill.color);
+      c[3] *= l.opacity;
+      stack.push(c);
+      if (c[3] >= 0.999)
+        return stack.reduceRight<RGBA | undefined>(
+          (under, top) => (under ? over(top, under) : top),
+          undefined,
+        );
+    }
+  }
+  const bg = rgba(background);
+  if (bg[3] < 0.999) return;
+  return stack.reduceRight((under, top) => over(top, under), bg);
+}
+
+/** The checks on one frame's layers, in paint order. `doc` is resolved. */
+export function a11y(
+  doc: Doc,
+  target: Id,
+  layers: readonly ResolvedLayer[],
+  background: string,
+): A11yIssue[] {
+  const out: A11yIssue[] = [];
+  layers.forEach((l, i) => {
+    if (l.text && l.opacity > 0.01) {
+      const size = Math.min(l.text.size, ...(l.text.runs ?? []).map((r) => r.size ?? l.text?.size ?? 0));
+      if (size < MIN_TEXT)
+        out.push({
+          code: "small-text",
+          layer: l,
+          message: `text at ${size}px is hard to read; use at least ${MIN_TEXT}px`,
+          advisory: true,
+        });
+      if (inactive(doc, l.addr as Id)) return; // 1.4.3 exempts text of a disabled control
+      const fill = l.style.fills[0];
+      const under = fill?.kind === "solid" ? backdrop(layers, i, background) : undefined;
+      if (fill?.kind !== "solid" || !under) return;
+      // large text (24px, or 18.66px bold) needs 3:1, other text 4.5:1 (1.4.3)
+      const large = l.text.size >= 24 || (l.text.size >= 18.66 && l.text.weight >= 700);
+      const need = large ? 3 : 4.5;
+      const colours = [fill.color, ...(l.text.runs ?? []).flatMap((r) => (r.color ? [r.color] : []))];
+      let worst: { ratio: number; ink: RGBA } | undefined;
+      for (const hex of colours) {
+        const ink = rgba(hex);
+        ink[3] *= l.opacity;
+        const ratio = contrast(over(ink, under), under);
+        if (!worst || ratio < worst.ratio) worst = { ratio, ink: over(ink, under) };
+      }
+      if (worst && worst.ratio < need - 0.005)
+        out.push({
+          code: "contrast",
+          layer: l,
+          message: `text ${hexOf(worst.ink)} on ${hexOf(under)} is ${worst.ratio.toFixed(2)}:1; ${large ? "large " : ""}text needs ${need}:1 (WCAG AA)`,
+        });
+      return;
+    }
+    const node = doc.nodes.get(l.addr as Id);
+    if (!node || !interactive(doc, node)) return;
+    const small = Math.min(l.size.w, l.size.h);
+    if (small < MIN_TARGET)
+      out.push({
+        code: "target-size",
+        layer: l,
+        message: `a target of ${fmt(l.size.w)}×${fmt(l.size.h)}px; WCAG AA needs ${MIN_TARGET}×${MIN_TARGET}px`,
+      });
+    else if (small < COMFORT_TARGET)
+      out.push({
+        code: "target-size",
+        layer: l,
+        message: `a target of ${fmt(l.size.w)}×${fmt(l.size.h)}px; ${COMFORT_TARGET}×${COMFORT_TARGET}px is easier to tap`,
+        advisory: true,
+      });
+  });
+  const scene = doc.nodes.get(target);
+  if (scene?.kind === "scene") out.push(...motion(doc, scene));
+  return out;
+}
+const fmt = (n: number) => String(Math.round(n * 10) / 10);
+
+/** Whether a layer is inside something disabled: by name, or an instance shown in its disabled state. */
+function inactive(doc: Doc, id: Id): boolean {
+  for (let n = doc.nodes.get(id); n; n = n.parent === null ? undefined : doc.nodes.get(n.parent)) {
+    if (/\b(disabled|inactive)\b/i.test(n.name)) return true;
+    if ((n.props.variant as Record<string, unknown> | undefined)?.state === "disabled") return true;
+  }
+  return false;
+}
+
+/** Whether a node is something to click: by its name or its component's, or a component with a state axis. */
+function interactive(doc: Doc, n: Node): boolean {
+  if (n.kind !== "frame" && n.kind !== "instance" && n.kind !== "rect" && n.kind !== "ellipse") return false;
+  if (clickable(n.name)) return true;
+  const comp = doc.nodes.get(n.id.split("/").at(-1) as Id) ?? n;
+  const axes = (comp.props.axes ?? {}) as Record<string, unknown>;
+  return Object.hasOwn(axes, "state") || clickable(comp.name);
+}
+
+/**
+ * Flashing (2.3.1): a layer whose opacity or visibility jumps (by half or more) more than six times in any
+ * second, three flashes. A scene that moves and names no calmer scene for reduced motion is advisory (2.3.3).
+ */
+function motion(doc: Doc, scene: Node): A11yIssue[] {
+  const out: A11yIssue[] = [];
+  const blocks = childrenOf(doc, scene.id).filter((b) => b.kind === "block");
+  const jumps = new Map<string, number[]>();
+  const last = new Map<string, number>();
+  for (const b of blocks.toSorted((x, y) => Number(x.props.t0 ?? 0) - Number(y.props.t0 ?? 0))) {
+    const {
+      target,
+      prop,
+      from,
+      to,
+      t0 = 0,
+      t1 = 0.5,
+    } = b.props as Record<string, unknown> & { t0?: number; t1?: number };
+    if (prop !== "opacity" && prop !== "visible") continue;
+    const key = `${target}`;
+    const num = (v: unknown) => (v === true ? 1 : v === false ? 0 : typeof v === "number" ? v : undefined);
+    const start = num(from) ?? last.get(key) ?? 1;
+    const end = num(to);
+    if (end === undefined) continue;
+    last.set(key, end);
+    if (Math.abs(end - start) >= 0.5) jumps.set(key, [...(jumps.get(key) ?? []), (t0 + t1) / 2]);
+  }
+  for (const [target, times] of jumps)
+    for (let i = 0; i + 6 < times.length; i++)
+      if ((times[i + 6] as number) - (times[i] as number) <= 1) {
+        out.push({
+          code: "flashing",
+          id: target as Id,
+          message: "it flashes more than 3 times a second (WCAG 2.3.1)",
+        });
+        break;
+      }
+  if (blocks.length && typeof scene.props.reducedMotion !== "string")
+    out.push({
+      code: "reduced-motion",
+      id: scene.id,
+      message: "it moves; name a calmer scene as reducedMotion for people who ask for less motion",
+      advisory: true,
+    });
+  return out;
+}

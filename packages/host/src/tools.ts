@@ -160,6 +160,12 @@ const LINT_HINTS: Record<string, string> = {
   "missing-asset": "Import the image with klein_import_asset and use the hash it returns.",
   orphan: "Set the override, binding or component to null, or point it at something that exists.",
   "export-limit": "Shorten the scene (duration), or split it into scenes and join the videos.",
+  contrast:
+    "Darken the text or lighten what is under it (or the other way): 4.5:1, or 3:1 from 24px (18.66px bold).",
+  "target-size": "Make the target at least 24×24px (w/h, or padding); 44×44px is easier to tap.",
+  "small-text": "Use at least 12px for text people must read.",
+  flashing: "Slow it to at most 3 flashes a second, or fade instead of flashing.",
+  "reduced-motion": "Make a calmer copy of the scene and set reducedMotion on this one to its id.",
 };
 
 class Problems extends Error {
@@ -289,6 +295,7 @@ const issuesOut = (doc: Doc, issues: readonly LintIssue[]) =>
     ...brief(doc, i.id),
     message: i.message,
     hint: LINT_HINTS[i.code] ?? "",
+    ...(i.advisory ? { advisory: true } : {}),
   }));
 
 type Fit = "long-edge" | "width";
@@ -398,6 +405,7 @@ const issue = z.object({
   name: z.string(),
   message: z.string(),
   hint: z.string(),
+  advisory: z.boolean().optional(),
 });
 const stillIn = {
   scale: z.number().min(0.1).max(4).optional().describe("Default 1"),
@@ -1093,7 +1101,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
 
   klein_check: {
     title: "Check design",
-    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets. Can return laid-out boxes. ${DATA}`,
+    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA; advisory ones marked). Can return laid-out boxes. ${DATA}`,
     input: {
       doc,
       target: z.string().describe("Page or node id"),
@@ -1123,7 +1131,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       const target = nodeIn(d, args.target, "target").id;
       const env = await stillEnv(o.assetsDir);
       try {
-        const issues = issuesOut(d, lint(d, target, env));
+        const issues = issuesOut(d, lint(d, target, env, { advisory: true }));
         const layers = args.boxes_for ? evaluate(d, target, 0, env).layers : [];
         const boxes = Object.fromEntries(
           layers

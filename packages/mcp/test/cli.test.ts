@@ -334,8 +334,13 @@ test("check reports a text node that overflows its parent", () => {
   ]);
   expect(r.stderr).toBe("");
   expect(run(["check", "overflow.klein", "--node", "n_title"]).status).toBe(0); // alone, it has no frame to overflow
-  const clean = run(["check", "stills/card.klein"]);
-  expect([clean.status, clean.stdout, clean.stderr]).toEqual([0, "", ""]);
+  // card.klein's "per month" is #747B88 on white, 4.26:1: a real AA failure, found by the M12 contrast check
+  const card = run(["check", "stills/card.klein"]);
+  expect([card.status, card.stderr]).toEqual([1, ""]);
+  expect(card.stdout.trimEnd().split("\n")).toEqual([
+    "pro_per: contrast: text #747B88 on #FFFFFF is 4.26:1; text needs 4.5:1 (WCAG AA)",
+    "free_per: contrast: text #747B88 on #FFFFFF is 4.26:1; text needs 4.5:1 (WCAG AA)",
+  ]);
   const unknown = run(["check", "hello.klein", "--node", "nope"]);
   expect(unknown.status).toBe(1);
   expect(unknown.stderr).toMatch(/^--node: unknown-node: /);
