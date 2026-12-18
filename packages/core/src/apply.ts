@@ -540,8 +540,8 @@ export function applyBatch(
   }
   const cycle = problems.length || structural < 0 ? undefined : componentCycle(nodes);
   if (cycle) problems.push({ opIndex: structural, code: "cycle", path: "op", message: cycle });
-  // a backstop: each op was checked before it ran
-  const over = problems.length ? undefined : limitProblem(nodes);
+  // a backstop: each op was checked before it ran. Only a structural op can make the table bigger or deeper
+  const over = problems.length || structural < 0 ? undefined : limitProblem(nodes);
   if (over) problems.push({ opIndex: -1, code: "limit", path: "ops", message: over });
   if (problems.length) return { ok: false, problems };
   return {
