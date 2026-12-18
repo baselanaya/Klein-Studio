@@ -1,0 +1,14 @@
+import { evaluate, openSession, parse, emptyDoc } from "../../packages/core/src/index.ts";
+import { stillEnv } from "../../packages/host/src/index.ts";
+import { tmpdir } from "node:os";
+// same steps as repro.ts #1, in-process, then read the resolved radius of component and instance
+const s = openSession(emptyDoc("t"));
+const page = [...s.doc.nodes.values()].find((n) => n.kind === "page")!.id;
+const actor = { kind: "agent", name: "x" } as never;
+const ap = (ops: unknown[]) => { const r = s.apply({ actor, label: "t", ops: ops as never }); if (!r.ok) throw new Error(JSON.stringify(r.problems)); return r.refs as Record<string, string>; };
+const v = ap([{ op: "create", ref: "$fill", kind: "variable", at: { parent: s.doc.root }, props: { value: "#112233" } }, { op: "create", ref: "$rad", kind: "variable", at: { parent: s.doc.root }, props: { value: 12 } }, { op: "create", ref: "$alt", kind: "variable", at: { parent: s.doc.root }, props: { value: "#AA0000" } }]);
+const c = ap([{ op: "create", ref: "$c", kind: "frame", at: { parent: page }, props: { component: true, w: 100, h: 100, radius: 12, fills: [{ kind: "solid", color: "#112233" }], bind: { "fills[0].color": v.$fill, radius: v.$rad } } }, { op: "create", ref: "$i", kind: "instance", at: { parent: page }, props: { component: "$c", x: 200 } }]);
+ap([{ op: "set", id: c.$i, props: { bind: { "fills[0].color": v.$alt } } }]);
+ap([{ op: "set", id: v.$rad, props: { value: 40 } }]);
+const env = await stillEnv(tmpdir());
+for (const id of [c.$c, c.$i]) { const l = evaluate(s.doc, id as never, 0, env).layers[0] as Record<string, unknown>; console.log(id === c.$c ? "component" : "instance", JSON.stringify({ style: (l as any).style })); }

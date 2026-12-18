@@ -1,0 +1,63 @@
+// Box accuracy of klein_export_code on an agent-made frame: build with Vite + Tailwind, compare every element's box.
+// usage: node boxes.ts <file.klein> <frameId> <out.json> [screenshot.png]
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { generate } from "../../packages/codegen/src/index.ts";
+import { evaluate, parse, type Id } from "../../packages/core/src/index.ts";
+import { stillEnv } from "../../packages/host/src/index.ts";
+import { serveApp } from "../../e2e/codegen-app.ts";
+import { browser } from "./common.ts";
+
+const [file, node, out, shot] = process.argv.slice(2) as [string, string, string, string | undefined];
+const parsed = parse(JSON.parse(readFileSync(file, "utf8")));
+if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems).slice(0, 500));
+const doc = parsed.doc;
+const assets = join(dirname(resolve(file)), file.split("/").at(-1)!.replace(/\.klein$/, ".assets"));
+const env = await stillEnv(assets);
+const t0 = performance.now();
+const files = generate(doc, node as Id, env, { trace: true });
+const genMs = Math.round(performance.now() - t0);
+const bytes = files.reduce((s, f) => s + f.text.length, 0);
+const root = files.find((f) => f.path === "index.ts")?.text ?? "";
+const name = /export \{ (\w+) \}/.exec(root)?.[1] ?? /export \* from "\.\/(\w+)"/.exec(root)?.[1] ?? "Settings";
+const comp = (root.match(/export \{ ([^}]+) \}/g) ?? []).join(" ");
+console.log("files", files.map((f) => `${f.path}:${f.text.length}`).join(" "), "root:", root.slice(0, 300));
+const exported = /export \{ ([A-Za-z0-9_]+) \} from "\.\/(?!components)/.exec(root)?.[1] ?? name;
+// serveApp imports { Settings } from ./src: alias the exported page to that name (in memory only)
+const app = await serveApp(files.map((f) => (f.path === "index.ts" && exported !== "Settings" ? { ...f, text: `${f.text}\nexport { ${exported} as Settings };\nimport { ${exported} } from "./${exported}";\n` } : f)), "<Settings />", {});
+void comp;
+const b = await browser();
+try {
+  const layers = evaluate(doc, node as Id, 0, env).layers;
+  const page = await b.newPage({ viewport: { width: Math.ceil(layers[0]?.rect.w ?? 1440) + 40, height: 1000 } });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(app.url);
+  await page.locator("[data-klein]").first().waitFor({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const boxes: Record<string, { x: number; y: number; w: number; h: number }> = await page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>("[data-klein]")];
+    const o = all[0]?.getBoundingClientRect() ?? new DOMRect();
+    return Object.fromEntries(all.map((el) => { const r = el.getBoundingClientRect(); return [el.dataset.klein, { x: r.x - o.x, y: r.y - o.y, w: r.width, h: r.height }]; }));
+  });
+  if (shot) await page.screenshot({ path: shot, fullPage: true });
+  const deltas = layers.flatMap((l) => {
+    const bb = boxes[l.addr];
+    if (!bb) return [{ addr: l.addr, d: Number.POSITIVE_INFINITY, kind: "missing" }];
+    return [{ addr: l.addr, d: Math.max(Math.abs(bb.x - l.rect.x), Math.abs(bb.y - l.rect.y), Math.abs(bb.w - l.rect.w), Math.abs(bb.h - l.rect.h)), klein: l.rect, browser: bb }];
+  });
+  const finite = deltas.filter((d) => Number.isFinite(d.d));
+  const sorted = [...finite].sort((x, y) => y.d - x.d);
+  const r = {
+    file, node, generate_ms: genMs, files: files.length, bytes, layers: layers.length, matched: finite.length,
+    missing: deltas.length - finite.length, extra_in_dom: Object.keys(boxes).length - finite.length,
+    within_1px: finite.filter((d) => d.d <= 1).length, within_4px: finite.filter((d) => d.d <= 4).length,
+    max_delta: sorted[0]?.d, mean_delta: +(finite.reduce((s, d) => s + d.d, 0) / Math.max(1, finite.length)).toFixed(3),
+    worst: sorted.slice(0, 8), page_errors: errors, all: finite,
+  };
+  writeFileSync(out, JSON.stringify(r, null, 2));
+  console.log(JSON.stringify({ ...r, worst: r.worst.map((w) => `${w.addr}:${w.d.toFixed(1)}`) }));
+} finally {
+  await b.close();
+  await app.close();
+}

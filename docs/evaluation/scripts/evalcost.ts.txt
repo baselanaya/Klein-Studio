@@ -1,0 +1,19 @@
+// Where evaluate's time goes: 5,000 rects vs 5,000 texts on one absolute board.
+import { emptyDoc, evaluate, openSession } from "../../packages/core/src/index.ts";
+import { stillEnv } from "../../packages/host/src/index.ts";
+import { tmpdir } from "node:os";
+const env = await stillEnv(tmpdir());
+for (const kind of ["rect", "text", "frame+auto-layout"]) {
+  const s = openSession(emptyDoc("t"));
+  const actor = { kind: "agent", name: "x" } as never;
+  const ap = (ops: unknown[]) => { const r = s.apply({ actor, label: "t", ops: ops as never }); if (!r.ok) throw new Error(JSON.stringify(r.problems).slice(0, 300)); return r.refs as Record<string, string>; };
+  const b = ap([{ op: "create", ref: "$b", kind: "frame", at: { parent: "p1" }, props: { w: 8000, h: 8000 } }]).$b;
+  for (let k = 0; k < 5000; k += 250) ap(Array.from({ length: 250 }, (_, j) => { const i = k + j; const at = { parent: b };
+    if (kind === "rect") return { op: "create", kind: "rect", at, props: { x: (i % 100) * 80, y: Math.floor(i / 100) * 80, w: 70, h: 70 } };
+    if (kind === "text") return { op: "create", kind: "text", at, props: { x: (i % 100) * 80, y: Math.floor(i / 100) * 80, content: `Item ${i}` } };
+    return { op: "create", kind: "frame", at, props: { x: (i % 100) * 80, y: Math.floor(i / 100) * 80, w: 70, h: 70, layout: "row", padding: [4, 4, 4, 4] } }; }));
+  evaluate(s.doc, b as never, 0, env);
+  const t = performance.now(); evaluate(s.doc, b as never, 0, env);
+  const t2 = performance.now(); s.apply({ actor, label: "x", ops: [{ op: "set", id: b, props: { x: 5 } }] as never });
+  console.log(kind, "5000 nodes: evaluate", Math.round(t2 - t), "ms; session.apply one set", Math.round(performance.now() - t2), "ms");
+}

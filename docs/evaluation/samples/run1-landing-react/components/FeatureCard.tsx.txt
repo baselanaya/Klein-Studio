@@ -1,0 +1,38 @@
+type FeatureCardProps = {
+  className?: string;
+  featureCardClass?: string;
+  title?: string;
+  body?: string;
+  iconClass?: string;
+  glyphRingClass?: string;
+  glyphWavesClass?: string;
+  wave1Class?: string;
+  wave2Class?: string;
+  wave3Class?: string;
+  glyphBarsClass?: string;
+  bar1Class?: string;
+  bar2Class?: string;
+  bar3Class?: string;
+};
+
+export function FeatureCard({ className = "", featureCardClass = "gap-(--space-sm) p-[32px] rounded-(--radius-md) bg-white outline-solid outline-[1px] -outline-offset-[0.5px] outline-line", title = "Feature title", body = "A short description of the feature goes here, two or three lines long.", iconClass = "rounded-[12px] bg-foam", glyphRingClass = "rounded-full outline-solid outline-[3px] -outline-offset-[1.5px] outline-sea", glyphWavesClass = "hidden", wave1Class = "rounded-[2px] bg-sea", wave2Class = "rounded-[2px] bg-sea", wave3Class = "rounded-[2px] bg-sea", glyphBarsClass = "hidden", bar1Class = "rounded-[2px] bg-sea", bar2Class = "rounded-[2px] bg-sea", bar3Class = "rounded-[2px] bg-sea" }: FeatureCardProps) {
+  return (
+    <section className={`flex flex-col items-start ${featureCardClass} ${className}`}>
+      <div className={`w-[48px] h-[48px] shrink-0 flex justify-center items-center ${iconClass}`}>
+        <div className={`w-[20px] h-[20px] shrink-0 ${glyphRingClass}`} />
+        <div className={`shrink-0 flex flex-col gap-[4px] items-center ${glyphWavesClass}`}>
+          <div className={`w-[22px] h-[4px] shrink-0 ${wave1Class}`} />
+          <div className={`w-[14px] h-[4px] shrink-0 ${wave2Class}`} />
+          <div className={`w-[8px] h-[4px] shrink-0 ${wave3Class}`} />
+        </div>
+        <div className={`shrink-0 flex gap-[4px] items-end ${glyphBarsClass}`}>
+          <div className={`w-[5px] h-[10px] shrink-0 ${bar1Class}`} />
+          <div className={`w-[5px] h-[20px] shrink-0 ${bar2Class}`} />
+          <div className={`w-[5px] h-[14px] shrink-0 ${bar3Class}`} />
+        </div>
+      </div>
+      <h2 className="self-stretch shrink-0 text-ink font-hanken-grotesk text-[20px] font-[600] leading-[1.3]">{title}</h2>
+      <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[16px] font-[400] leading-[1.55]">{body}</p>
+    </section>
+  );
+}

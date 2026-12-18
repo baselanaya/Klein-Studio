@@ -1,0 +1,73 @@
+// Video export limits: 4K60, the longest allowed (120 s), other codecs, past-the-limit refusals.
+import { execFileSync } from "node:child_process";
+import { copyFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { startKlein } from "./common.ts";
+
+const OUT = process.argv[2] ?? "/tmp/video.json";
+const KEEP = process.argv[3]; // directory to copy one sample into
+const res: Record<string, unknown>[] = [];
+const klein = await startKlein("fixtures/settings-system.klein");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+try {
+  const a = await klein.agent("video");
+  const doc = "settings-system.klein";
+  const SCREEN = "n_6lxnp4";
+  const mkScene = async (duration: number) => {
+    const s = await a.apply(doc, `scene ${duration}`, [
+      { op: "create", ref: "$s", kind: "scene", name: `S${duration}`, at: { parent: "doc" }, props: { duration, fps: 60, w: 1920, h: 1080, background: "#0E0F12" } },
+      { op: "create", ref: "$st", kind: "stage", at: { parent: "$s" } },
+      { op: "create", ref: "$cam", kind: "camera", at: { parent: "$st" }, props: { position: [9, 3, 30], lookAt: [0, 0, 0] } },
+      { op: "create", kind: "device", at: { parent: "$st" }, props: { model: "phone", screen: SCREEN } },
+      { op: "create", ref: "$t", kind: "text", at: { parent: "$s" }, props: { x: 120, y: 120, content: "Evaluation", size: 96, weight: 700, fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+      { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "$t", prop: "opacity", from: 0, to: 1, t0: 0, t1: 1 } },
+      { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "$cam", prop: "position", from: [9, 3, 30], to: [-12, 6, 22], t0: 0, t1: duration, ease: { cubic: [0.4, 0, 0.2, 1] } } },
+    ]);
+    return s.refs.$s as string;
+  };
+  const run = async (label: string, scene: string, args: Record<string, unknown>) => {
+    const t = performance.now();
+    const r = await a.raw("klein_export_video", { doc, scene, ...args });
+    if (r.isError) { res.push({ label, refused: r.content[0].text.slice(0, 400) }); return; }
+    const { job, frames, width, height, path } = r.structuredContent;
+    let st: Record<string, unknown> = {};
+    for (;;) {
+      st = await a.call("klein_job", { id: job });
+      if (["done", "failed", "cancelled"].includes(st.state as string)) break;
+      await sleep(500);
+    }
+    const wall = Math.round((performance.now() - t) / 100) / 10;
+    const file = join(klein.root, path);
+    let probe = "";
+    let bytes = 0;
+    if (st.state === "done") {
+      bytes = statSync(file).size;
+      probe = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,r_frame_rate,nb_frames,pix_fmt", "-of", "csv=p=0", file]).toString().trim();
+      if (KEEP && label === "1080p60 10s h264") copyFileSync(file, join(KEEP, "eval-1080p60.mp4"));
+    }
+    const row = { label, width, height, frames, state: st.state, error: st.error, encoder: st.encoder, wall_s: wall, fps_rendered: Math.round(frames / wall), bytes, ffprobe: probe };
+    console.log(JSON.stringify(row));
+    res.push(row);
+    writeFileSync(OUT, JSON.stringify(res, null, 2));
+  };
+  const s10 = await mkScene(10);
+  await run("1080p60 10s h264", s10, { save_as: "a.mp4" });
+  await run("4K60 10s h264", s10, { save_as: "b.mp4", scale: 2 });
+  await run("1080p60 10s hevc", s10, { save_as: "c.mp4", codec: "hevc" });
+  await run("1080p60 10s av1", s10, { save_as: "d.mp4", codec: "av1" });
+  await run("past 4K: scale 2.2", s10, { save_as: "e.mp4", scale: 2.2 });
+  const s120 = await mkScene(120);
+  await run("1080p60 120s h264 (longest)", s120, { save_as: "f.mp4" });
+  await run("4K60 120s h264 (longest, largest)", s120, { save_as: "g.mp4", scale: 2 });
+  const s121 = await mkScene(121);
+  await run("121 s", s121, { save_as: "h.mp4" });
+  // two jobs at once on one document
+  const r1 = await a.raw("klein_export_video", { doc, scene: s10, save_as: "i.mp4" });
+  const r2 = await a.raw("klein_export_video", { doc, scene: s10, save_as: "j.mp4" });
+  res.push({ label: "second job while one runs", first: r1.isError ? r1.content[0].text : "started", second: r2.isError ? r2.content[0].text.slice(0, 300) : "started" });
+  if (!r1.isError) await a.call("klein_job", { id: r1.structuredContent.job, cancel: true });
+  if (!r2.isError) await a.call("klein_job", { id: r2.structuredContent.job, cancel: true });
+} finally {
+  writeFileSync(OUT, JSON.stringify(res, null, 2));
+  await klein.stop();
+}

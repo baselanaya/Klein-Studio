@@ -1,0 +1,22 @@
+// Opens a doc through the shared run daemon (dist CLI, runtime dir of the agent runs) in a fresh tab.
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { browser } from "./common.ts";
+const [S, cwd, doc, out] = process.argv.slice(2) as [string, string, string, string];
+const env = { ...(process.env as Record<string, string>), KLEIN_RUNTIME_DIR: `${S}/runtime`, KLEIN_BROWSER: `${S}/browser.sh`, KLEIN_IDLE_MS: "3600000" };
+const c = new Client({ name: "viewer", version: "1" });
+await c.connect(new StdioClientTransport({ command: process.execPath, args: [process.env.CLI ?? "<repo>/packages/mcp/dist/cli.mjs", "mcp"], cwd, env }));
+rmSync(`${S}/opened-urls.txt`, { force: true });
+console.log(JSON.stringify(await c.callTool({ name: "klein_open_in_editor", arguments: { doc } })).slice(0, 200));
+for (let i = 0; i < 100 && !existsSync(`${S}/opened-urls.txt`); i++) await new Promise((r) => setTimeout(r, 50));
+const url = readFileSync(`${S}/opened-urls.txt`, "utf8").trim().split("\n").at(-1)!;
+const b = await browser();
+const page = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+const logs: string[] = []; page.on("console", (m) => logs.push(m.type() + ": " + m.text().slice(0, 300))); page.on("pageerror", (e) => logs.push("pageerror " + String(e).slice(0, 300))); page.on("requestfailed", (r) => logs.push("failed " + r.url().slice(0, 150) + " " + r.failure()?.errorText)); page.on("response", (r) => r.status() >= 400 && logs.push(r.status() + " " + r.url().slice(0, 150)));
+const resp = await page.goto(url); console.log("HDR", JSON.stringify(resp?.headers()));
+await page.waitForTimeout(6000);
+const probe = await page.evaluate(() => ({ pictures: window.__klein?.pictures, paints: window.__klein?.paints.length, view: window.__klein?.view })).catch(String);
+await page.screenshot({ path: out });
+console.log(JSON.stringify(probe), logs.join("\n"));
+await b.close(); await c.close();

@@ -1,0 +1,51 @@
+// A person drags a rect while an agent moves and recolours the same rect mid-drag. Who wins, and what do undos do?
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { browser, ready, startKlein } from "./common.ts";
+
+const OUT = process.argv[2] ?? "/tmp/drag.json";
+const klein = await startKlein();
+const b = await browser();
+const res: Record<string, unknown> = {};
+try {
+  const a = await klein.agent("agent");
+  const doc = "d.klein";
+  const page = (await a.call("klein_create_document", { doc })).page as string;
+  const r = await a.apply(doc, "setup", [
+    { op: "create", ref: "$f", kind: "frame", name: "F", at: { parent: page }, props: { w: 1000, h: 700, fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+    { op: "create", ref: "$r", kind: "rect", name: "Box", at: { parent: "$f" }, props: { x: 100, y: 100, w: 200, h: 200, fills: [{ kind: "solid", color: "#5B7CFF" }] } },
+  ]);
+  const R = r.refs.$r as string;
+  const disk = () => JSON.parse(readFileSync(join(klein.root, doc), "utf8")).nodes.find((n: { id: string }) => n.id === R).props;
+  const tab = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+  await tab.goto(await a.open(doc));
+  await tab.waitForFunction(ready, undefined, { timeout: 30_000 });
+  await tab.waitForTimeout(500);
+  const rect = await tab.evaluate((id) => window.__klein.screenRect(id), R);
+  const canvas = await tab.locator("canvas").boundingBox();
+  if (!rect || !canvas) throw new Error("no rect");
+  const cx = canvas.x + rect.x + rect.w / 2, cy = canvas.y + rect.y + rect.h / 2;
+  await tab.mouse.move(cx, cy);
+  await tab.mouse.down();
+  await tab.mouse.move(cx + 40, cy + 20, { steps: 5 });
+  const mid = await a.raw("klein_apply", { doc, label: "agent moves box", ops: [{ op: "set", id: R, props: { x: 600, fills: [{ kind: "solid", color: "#E0447C" }] } }] });
+  await tab.waitForTimeout(300);
+  await tab.mouse.move(cx + 120, cy + 60, { steps: 10 });
+  await tab.mouse.up();
+  await tab.waitForTimeout(800);
+  res.agent_apply = mid.isError ? mid.content[0].text : "ok";
+  res.after_drag = disk();
+  res.history = (await a.call("klein_get_history", { doc, limit: 5 })).entries.map((e: { actor: { kind: string }; label: string }) => `${e.actor.kind}:${e.label}`);
+  await tab.keyboard.press("Control+z");
+  await tab.waitForTimeout(800);
+  res.after_person_undo = disk();
+  const rv = await a.raw("klein_revert", { doc, steps: 1 });
+  await tab.waitForTimeout(500);
+  res.agent_revert = rv.isError ? rv.content[0].text : rv.structuredContent;
+  res.after_agent_revert = disk();
+  await tab.screenshot({ path: OUT.replace(".json", ".png") });
+} finally {
+  writeFileSync(OUT, JSON.stringify(res, null, 2));
+  await b.close();
+  await klein.stop();
+}

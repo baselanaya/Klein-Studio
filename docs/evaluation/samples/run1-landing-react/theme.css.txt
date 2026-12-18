@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-hanken-grotesk: "Hanken Grotesk", sans-serif;
+  --color-ink: #0F2A33;
+  --color-ink-soft: #4F6B73;
+  --color-sea: #1F6F6B;
+  --color-sea-dark: #14504D;
+  --color-foam: #E3F0EC;
+  --color-sand: #F7F4EE;
+  --color-white: #FFFFFF;
+  --color-line: #DDE5E2;
+  --color-coral: #E58B6D;
+  --color-mist: #A9C2BF;
+  --color-coral-soft: #FBE7DF;
+  --color-coral-dark: #9A4B32;
+  --color-line-on-dark: #FFFFFF26;
+}
+
+:root {
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --space-xs: 8px;
+  --space-sm: 16px;
+  --space-md: 24px;
+  --space-lg: 48px;
+  --space-xl: 96px;
+  --page-margin: 120px;
+}

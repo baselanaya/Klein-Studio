@@ -1,0 +1,21 @@
+// Opens a document in the editor in our own Chrome and screenshots it once painted. usage: editor-shot.ts <file> <out.png>
+import { browser, ready, startKlein } from "./common.ts";
+const [file, out] = process.argv.slice(2) as [string, string];
+const klein = await startKlein(file);
+const b = await browser();
+try {
+  const a = await klein.agent("viewer");
+  const page = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+  const errs: string[] = [];
+  page.on("console", (m) => m.type() === "error" && errs.push(m.text()));
+  page.on("pageerror", (e) => errs.push(String(e)));
+  const resp = await page.goto(await a.open(file.split("/").at(-1)!)); console.log("HDR", JSON.stringify(resp?.headers()));
+  await page.waitForFunction(ready, undefined, { timeout: 60_000 }).catch((e) => errs.push(String(e)));
+  await page.waitForTimeout(3000);
+  const probe = await page.evaluate(() => ({ pictures: window.__klein.pictures, paints: window.__klein.paints.length, view: window.__klein.view, layers: window.__klein.layers }));
+  await page.screenshot({ path: out });
+  await page.keyboard.press("Shift+1");
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: out.replace(".png", "-fit.png") });
+  console.log(JSON.stringify({ probe, errs: errs.slice(0, 5) }));
+} finally { await b.close(); await klein.stop(); }

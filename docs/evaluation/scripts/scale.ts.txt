@@ -1,0 +1,116 @@
+// Scale: a flat board of cards grown to MAX_NODES, timing apply/save, check, render, outline, evaluate and editor fps.
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { evaluate, parse } from "../../packages/core/src/index.ts";
+import { stillEnv } from "../../packages/host/src/index.ts";
+import { browser, panFps, ready, startKlein, timed } from "./common.ts";
+
+const OUT = process.argv[2] ?? "/tmp/scale.json";
+const klein = await startKlein();
+const results: Record<string, unknown>[] = [];
+const b = await browser();
+try {
+  const a = await klein.agent("scale");
+  const doc = "scale.klein";
+  const created = await a.call("klein_create_document", { doc });
+  const page = created.page as string;
+  const board = (await a.apply(doc, "board", [
+    { op: "create", ref: "$b", kind: "frame", name: "Board", at: { parent: page }, props: { w: 12000, h: 12000, fills: [{ kind: "solid", color: "#F4F4F6" }] } },
+  ])).refs.$b as string;
+  let nodes = 3; // document, page, board
+  let card = 0;
+  const steps = process.env.STEPS ? process.env.STEPS.split(",").map(Number) : [1000, 5000, 10000, 25000, 49_900];
+  let tab: Awaited<ReturnType<typeof b.newPage>> | undefined;
+  for (const target of steps) {
+    const batchTimes: number[] = [];
+    while (nodes + 5 <= target) {
+      const ops: unknown[] = [];
+      while (ops.length + 5 <= 500 && nodes + ops.length + 5 <= target) {
+        const i = card++;
+        const x = (i % 100) * 118, y = Math.floor(i / 100) * 70;
+        const r = `$c${i}`;
+        ops.push(
+          { op: "create", ref: r, kind: "frame", name: `Card ${i}`, at: { parent: board }, props: { x, y, w: 110, h: 62, radius: 8, fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+          { op: "create", kind: "ellipse", at: { parent: r }, props: { x: 8, y: 8, w: 20, h: 20, fills: [{ kind: "solid", color: "#5B7CFF" }] } },
+          { op: "create", kind: "text", at: { parent: r }, props: { x: 34, y: 8, content: `Item ${i}`, size: 12, weight: 600 } },
+          { op: "create", kind: "text", at: { parent: r }, props: { x: 8, y: 34, content: "Lorem status", size: 10 } },
+          { op: "create", kind: "rect", at: { parent: r }, props: { x: 8, y: 52, w: 94, h: 4, radius: 2, fills: [{ kind: "solid", color: "#E0447C" }] } },
+        );
+      }
+      const [, ms] = await timed(() => a.apply(doc, "cards", ops));
+      batchTimes.push(ms);
+      nodes += ops.length;
+    }
+    const file = join(klein.root, doc);
+    const [, setMs] = await timed(() => a.apply(doc, "nudge", [{ op: "set", id: board, props: { x: (nodes % 7) } }]));
+    const [, setMs2] = await timed(() => a.apply(doc, "nudge", [{ op: "set", id: board, props: { x: 0 } }]));
+    const [chk, checkMs] = await timed(() => a.call("klein_check", { doc, target: board }));
+    const [, outlineMs] = await timed(() => a.call("klein_get_outline", { doc, depth: 2 }));
+    const [, renderMs] = await timed(() => a.raw("klein_render_image", { doc, target: board, max_px: 1024 }));
+    const [, render2k] = await timed(() => a.raw("klein_render_image", { doc, target: board, max_px: 2048 }));
+    const parsed = parse(JSON.parse(readFileSync(file, "utf8")));
+    if (!parsed.ok) throw new Error("file invalid");
+    const env = await stillEnv(join(klein.root, "scale.assets"));
+    const t0 = performance.now();
+    evaluate(parsed.doc, board as never, 0, env);
+    const evalMs = Math.round(performance.now() - t0);
+    const t1 = performance.now();
+    evaluate(parsed.doc, board as never, 0, env);
+    const evalWarm = Math.round(performance.now() - t1);
+    // editor
+    let editor: Record<string, unknown> = {};
+    try {
+      if (!tab) {
+        tab = await b.newPage({ viewport: { width: 1440, height: 900 } });
+        const t = performance.now();
+        await tab.goto(await a.open(doc));
+        await tab.waitForFunction(ready, undefined, { timeout: 120_000 });
+        editor.load_ms = Math.round(performance.now() - t);
+      } else {
+        const t = performance.now();
+        await tab.reload();
+        await tab.waitForFunction(ready, undefined, { timeout: 180_000 });
+        editor.load_ms = Math.round(performance.now() - t);
+      }
+      await tab.waitForFunction(() => window.__klein.settled, undefined, { timeout: 120_000 }).catch(() => {});
+      editor.pan = await panFps(tab, "pan");
+      editor.zoom = await panFps(tab, "zoom");
+      // latency of one agent change reaching the tab
+      const before = await tab.evaluate(() => window.__klein.paints.length);
+      const t = performance.now();
+      await a.apply(doc, "live", [{ op: "set", id: board, props: { x: 3 } }]);
+      await tab.waitForFunction((n) => window.__klein.paints.length > n, before, { timeout: 60_000 });
+      editor.agent_to_paint_ms = Math.round(performance.now() - t);
+    } catch (e) {
+      editor.error = String(e).slice(0, 300);
+    }
+    const row = {
+      nodes,
+      batch_ms_median: batchTimes.sort((x, y) => x - y)[Math.floor(batchTimes.length / 2)],
+      batch_ms_max: Math.max(...batchTimes),
+      one_set_apply_ms: [setMs, setMs2],
+      check_ms: checkMs,
+      check_issues: chk.issues.length,
+      outline_ms: outlineMs,
+      render_1024_ms: renderMs,
+      render_2048_ms: render2k,
+      evaluate_cold_ms: evalMs,
+      evaluate_warm_ms: evalWarm,
+      file_bytes: statSync(file).size,
+      editor,
+    };
+    console.log(JSON.stringify(row));
+    results.push(row);
+    writeFileSync(OUT, JSON.stringify(results, null, 2));
+  }
+  // past the limit
+  const over = await a.raw("klein_apply", {
+    doc, label: "over", ops: Array.from({ length: 200 }, () => ({ op: "create", kind: "rect", at: { parent: board } })),
+  });
+  results.push({ over_limit: over.isError, message: over.content?.[0]?.text?.slice(0, 400) });
+  if (tab) await tab.screenshot({ path: OUT.replace(".json", "-editor.png") });
+  writeFileSync(OUT, JSON.stringify(results, null, 2));
+} finally {
+  await b.close();
+  await klein.stop();
+}

@@ -1,0 +1,20 @@
+type LinkColumnProps = {
+  className?: string;
+  heading?: string;
+  link1?: string;
+  link2?: string;
+  link3?: string;
+  link4?: string;
+};
+
+export function LinkColumn({ className = "", heading = "Heading", link1 = "Link", link2 = "Link", link3 = "Link", link4 = "Link" }: LinkColumnProps) {
+  return (
+    <div className={`flex flex-col gap-[12px] items-start ${className}`}>
+      <h2 className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[14px] font-[600] leading-[1.3]">{heading}</h2>
+      <span className="whitespace-nowrap shrink-0 text-mist font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">{link1}</span>
+      <span className="whitespace-nowrap shrink-0 text-mist font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">{link2}</span>
+      <span className="whitespace-nowrap shrink-0 text-mist font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">{link3}</span>
+      <span className="whitespace-nowrap shrink-0 text-mist font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">{link4}</span>
+    </div>
+  );
+}

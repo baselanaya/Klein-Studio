@@ -1,0 +1,14 @@
+type ButtonProps = {
+  className?: string;
+  buttonClass?: string;
+  label?: string;
+  labelClass?: string;
+};
+
+export function Button({ className = "", buttonClass = "gap-(--space-xs) px-(--space-md) py-[14px] rounded-(--radius-sm) bg-sea outline-solid outline-[1px] -outline-offset-[0.5px] outline-sea", label = "Start free trial", labelClass = "text-white text-[16px]" }: ButtonProps) {
+  return (
+    <button type="button" className={`flex justify-center items-center ${buttonClass} ${className}`}>
+      <span className={`whitespace-nowrap shrink-0 font-hanken-grotesk font-[600] leading-[1.3] ${labelClass}`}>{label}</span>
+    </button>
+  );
+}

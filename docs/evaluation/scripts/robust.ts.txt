@@ -1,0 +1,170 @@
+// Robustness and concurrency: malformed batches, huge batches, two agents at once, kill -9 of the daemon.
+import { execSync } from "node:child_process";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "../../packages/core/src/index.ts";
+import { startKlein, timed } from "./common.ts";
+
+const OUT = process.argv[2] ?? "/tmp/robust.json";
+const res: Record<string, unknown> = {};
+const save = () => writeFileSync(OUT, JSON.stringify(res, null, 2));
+const txt = (r: { isError?: boolean; content?: { text?: string }[] }) => (r.isError ? `ERR ${r.content?.[0]?.text?.slice(0, 300)}` : "ok");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const klein = await startKlein();
+try {
+  const a = await klein.agent("alpha");
+  const b = await klein.agent("beta");
+  const doc = "r.klein";
+  const page = (await a.call("klein_create_document", { doc })).page as string;
+  const base = await a.apply(doc, "base", [
+    { op: "create", ref: "$f", kind: "frame", name: "F", at: { parent: page }, props: { w: 800, h: 600 } },
+    { op: "create", ref: "$t", kind: "text", name: "T", at: { parent: "$f" }, props: { content: "hi" } },
+    ...Array.from({ length: 50 }, (_, i) => ({ op: "create", ref: `$r${i}`, kind: "rect", name: `R${i}`, at: { parent: "$f" }, props: { x: i * 10, y: 0, w: 8, h: 8 } })),
+  ]);
+  const F = base.refs.$f as string, T = base.refs.$t as string;
+  const R = (i: number) => base.refs[`$r${i}`] as string;
+
+  // malformed batches
+  const cases: Record<string, unknown> = {
+    "ops not an array": { ops: { op: "create" } },
+    "empty ops": { ops: [] },
+    "op missing": { ops: [{ id: F, props: { x: 1 } }] },
+    "unknown op rename": { ops: [{ op: "rename", id: F, name: "x" }] },
+    "unknown kind star": { ops: [{ op: "create", kind: "star", at: { parent: F } }] },
+    "bad prop type": { ops: [{ op: "set", id: F, props: { w: "wide" } }] },
+    "unknown prop padding-left": { ops: [{ op: "set", id: F, props: { paddingLeft: 4 } }] },
+    "short colour #abc": { ops: [{ op: "set", id: F, props: { fills: [{ kind: "solid", color: "#abc" }] } }] },
+    "css colour name": { ops: [{ op: "set", id: F, props: { fills: [{ kind: "solid", color: "red" }] } }] },
+    "rgba() colour": { ops: [{ op: "set", id: F, props: { fills: [{ kind: "solid", color: "rgba(0,0,0,0.5)" }] } }] },
+    "ref before create": { ops: [{ op: "set", id: "$later", props: { x: 1 } }, { op: "create", ref: "$later", kind: "rect", at: { parent: F } }] },
+    "duplicate ref": { ops: [{ op: "create", ref: "$d", kind: "rect", at: { parent: F } }, { op: "create", ref: "$d", kind: "rect", at: { parent: F } }] },
+    "child of text": { ops: [{ op: "create", kind: "rect", at: { parent: T } }] },
+    "move into own child": { ops: [{ op: "create", ref: "$in", kind: "frame", at: { parent: F } }, { op: "move", id: F, at: { parent: "$in" } }] },
+    "delete document root": { ops: [{ op: "delete", id: "doc" }] },
+    "set unknown id": { ops: [{ op: "set", id: "n_nope", props: { x: 1 } }] },
+    "negative width": { ops: [{ op: "set", id: F, props: { w: -5 } }] },
+    "Infinity via 1e999": { raw: `{"op":"set","id":"${F}","props":{"x":1e999}}` },
+    "huge x 1e12": { ops: [{ op: "set", id: R(0), props: { x: 1e12 } }] },
+    "opacity 2": { ops: [{ op: "set", id: F, props: { opacity: 2 } }] },
+    "block to unknown target": { ops: [{ op: "create", kind: "scene", ref: "$s", at: { parent: "doc" } }, { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "n_none", prop: "opacity", from: 0, to: 1 } }] },
+    "block prop not animatable": { ops: [{ op: "create", kind: "scene", ref: "$s", at: { parent: "doc" } }, { op: "create", kind: "rect", ref: "$q", at: { parent: "$s" } }, { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "$q", prop: "fills", from: [], to: [] } }] },
+    "block t1 < t0": { ops: [{ op: "create", kind: "scene", ref: "$s", at: { parent: "doc" } }, { op: "create", kind: "rect", ref: "$q", at: { parent: "$s" } }, { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "$q", prop: "opacity", from: 0, to: 1, t0: 2, t1: 1 } }] },
+    "device screen is a rect": { ops: [{ op: "create", kind: "scene", ref: "$s", at: { parent: "doc" } }, { op: "create", kind: "stage", ref: "$st", at: { parent: "$s" } }, { op: "create", kind: "device", at: { parent: "$st" }, props: { screen: R(1) } }] },
+    "instance of non-component": { ops: [{ op: "create", kind: "instance", at: { parent: page }, props: { component: F } }] },
+    "bind to missing variable": { ops: [{ op: "set", id: F, props: { bind: { "fills[0].color": "n_nope" } } }] },
+    "emoji and RTL text": { ops: [{ op: "set", id: T, props: { content: "Hello 👋🏽 שלום مرحبا 你好 ‍" } }] },
+    "control chars": { ops: [{ op: "set", id: T, props: { content: "a\u0000b\u0007c" } }] },
+    "501 ops": { ops: Array.from({ length: 501 }, () => ({ op: "set", id: F, props: { x: 1 } })) },
+    "path traversal doc": { doc: "../escape.klein", ops: [{ op: "set", id: F, props: { x: 1 } }] },
+    "dot dir doc": { doc: ".git/x.klein", ops: [{ op: "set", id: F, props: { x: 1 } }] },
+    "absolute doc": { doc: "/etc/passwd", ops: [{ op: "set", id: F, props: { x: 1 } }] },
+    "300 kB payload": { ops: [{ op: "set", id: T, props: { content: "x".repeat(300_000) } }] },
+    "250 kB payload": { ops: [{ op: "set", id: T, props: { content: "x".repeat(250_000) } }] },
+    "path d 100k": { ops: [{ op: "create", kind: "path", at: { parent: F }, props: { d: `M0 0 ${"L1 1 ".repeat(20000)}`.slice(0, 100_000) } }] },
+  };
+  const malformed: Record<string, string> = {};
+  for (const [name, c] of Object.entries(cases)) {
+    const spec = c as { ops?: unknown; doc?: string; raw?: string };
+    const ops = spec.raw ? JSON.parse(spec.raw.replace("1e999", "1e308")) && [JSON.parse(spec.raw.replace("1e999", "1e308"))] : spec.ops;
+    try {
+      const r = await a.raw("klein_apply", { doc: spec.doc ?? doc, label: name, ops, dry_run: true });
+      malformed[name] = txt(r);
+    } catch (e) {
+      malformed[name] = `THREW ${String(e).slice(0, 300)}`;
+    }
+  }
+  res.malformed = malformed;
+  save();
+
+  // huge batches: 500 creates, timing; 500 creates with nested props
+  const [h, hMs] = await timed(() => a.raw("klein_apply", { doc, label: "500 creates", ops: Array.from({ length: 500 }, (_, i) => ({ op: "create", kind: "rect", at: { parent: F }, props: { x: i, y: 100 } })) }));
+  res.huge = { "500 creates": { ms: hMs, result: txt(h), issues: h.structuredContent?.issues?.length, changes_truncated: h.structuredContent?.changes_truncated } };
+  save();
+
+  // two agents on one document at once
+  const N = 150;
+  const t0 = performance.now();
+  const runA = (async () => { const errs: string[] = []; for (let i = 0; i < N; i++) { const r = await a.raw("klein_apply", { doc, label: `a${i}`, ops: [{ op: "set", id: R(i % 25), props: { y: i } }, { op: "set", id: T, props: { content: `alpha ${i}` } }] }); if (r.isError) errs.push(r.content[0].text.slice(0, 120)); } return errs; })();
+  const runB = (async () => { const errs: string[] = []; for (let i = 0; i < N; i++) { const r = await b.raw("klein_apply", { doc, label: `b${i}`, ops: [{ op: "set", id: R(25 + (i % 25)), props: { y: i } }, { op: "set", id: T, props: { content: `beta ${i}` } }] }); if (r.isError) errs.push(r.content[0].text.slice(0, 120)); } return errs; })();
+  const [ea, eb] = await Promise.all([runA, runB]);
+  const both_ms = Math.round(performance.now() - t0);
+  const disk = JSON.parse(readFileSync(join(klein.root, doc), "utf8"));
+  const tNode = disk.nodes.find((n: { id: string }) => n.id === T);
+  // alpha undoes its last 5: the text was last written by whoever came last; compare-and-restore must skip it if beta wrote later
+  const rv = await a.raw("klein_revert", { doc, steps: 5 });
+  const hist = await a.call("klein_get_history", { doc, limit: 10 });
+  // stale base_rev race
+  const rev = (await a.call("klein_get_outline", { doc, depth: 1 })).rev;
+  const [sa, sb] = await Promise.all([
+    a.raw("klein_apply", { doc, label: "race a", base_rev: rev, ops: [{ op: "set", id: T, props: { content: "A wins" } }] }),
+    b.raw("klein_apply", { doc, label: "race b", base_rev: rev, ops: [{ op: "set", id: T, props: { content: "B wins" } }] }),
+  ]);
+  res.two_agents = {
+    calls_each: N, wall_ms: both_ms, ms_per_call: +(both_ms / (2 * N)).toFixed(1), errors_a: ea.length, errors_b: eb.length, sample_err: ea[0] ?? eb[0],
+    text_on_disk: tNode?.props?.content, revert_a5: txt(rv), revert_skipped: rv.structuredContent?.skipped, revert_reverted: rv.structuredContent?.reverted?.length,
+    history_head: hist.entries.slice(0, 6).map((e: { label: string; actor: { name: string } }) => `${e.actor.name}:${e.label}`),
+    base_rev_race: [txt(sa), txt(sb)],
+  };
+  save();
+
+  // kill -9 while a stream of applies is in flight
+  const { pid } = JSON.parse(readFileSync(join(klein.run, "daemon.json"), "utf8"));
+  let acked = 0;
+  let lastRev = 0;
+  let stop = false;
+  const stream = (async () => {
+    for (let i = 0; !stop && i < 2000; i++) {
+      try {
+        const r = await a.raw("klein_apply", { doc, label: `stream ${i}`, ops: Array.from({ length: 100 }, (_, j) => ({ op: "create", kind: "rect", name: `K${i}-${j}`, at: { parent: F }, props: { x: j, y: 200 + i } })) });
+        if (r.isError) break;
+        acked++;
+        lastRev = r.structuredContent.rev;
+      } catch {
+        break;
+      }
+    }
+  })();
+  await sleep(4000);
+  process.kill(pid, "SIGKILL");
+  stop = true;
+  await stream;
+  await sleep(500);
+  const text = readFileSync(join(klein.root, doc), "utf8");
+  const parsed = parse(JSON.parse(text));
+  const streamed = parsed.ok ? [...parsed.doc.nodes.values()].filter((n) => (n.name ?? "").startsWith("K")).length : -1;
+  const journal = readdirSync(join(klein.run, "journal")).map((f) => `${f}: ${readFileSync(join(klein.run, "journal", f), "utf8").length} bytes`);
+  // a fresh agent: the daemon restarts
+  const c = await klein.agent("gamma");
+  const after = await c.raw("klein_get_outline", { doc, depth: 1 });
+  const afterHist = await c.raw("klein_get_history", { doc, limit: 3 });
+  const orphans = execSync(`pgrep -af "klein-encode|klein-e2e-run" | grep -v pgrep || true`).toString().trim();
+  res.kill9 = {
+    acked_batches: acked, acked_nodes: acked * 100, last_acked_rev: lastRev, file_valid: parsed.ok, nodes_on_disk_from_stream: streamed,
+    lost_acked_nodes: acked * 100 - streamed, journal, restart_outline: txt(after), restart_rev: after.structuredContent?.rev,
+    restart_history: afterHist.structuredContent?.entries?.map((e: { label: string; rev: number }) => `${e.rev}:${e.label}`), stray_processes: orphans.slice(0, 500),
+  };
+  save();
+
+  // kill -9 during a video export: stray encoder or Chrome, partial file?
+  const sc = await c.apply(doc, "scene", [
+    { op: "create", ref: "$s", kind: "scene", at: { parent: "doc" }, props: { duration: 20, fps: 60, background: "#000000" } },
+    { op: "create", ref: "$x", kind: "text", at: { parent: "$s" }, props: { content: "kill test", size: 80, fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+    { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "$x", prop: "x", from: 0, to: 1000, t0: 0, t1: 20 } },
+  ]);
+  const job = await c.call("klein_export_video", { doc, scene: sc.refs.$s, save_as: "killed.mp4" });
+  await sleep(3000);
+  const st = await c.call("klein_job", { id: job.job });
+  const pid2 = JSON.parse(readFileSync(join(klein.run, "daemon.json"), "utf8")).pid;
+  process.kill(pid2, "SIGKILL");
+  await sleep(1500);
+  const strays = execSync(`pgrep -af "klein-encode|klein-e2e-run" | grep -v pgrep || true`).toString().trim();
+  let outFiles: string[] = [];
+  try { outFiles = readdirSync(join(klein.root, "klein-out")); } catch {}
+  res.kill9_export = { progress_at_kill: `${st.frame}/${st.frames}`, stray_processes_after: strays.slice(0, 800), klein_out: outFiles };
+  // clean up strays this test made
+  try { execSync(`pkill -9 -f "${klein.run}" || true`); } catch {}
+  save();
+} finally {
+  save();
+  await klein.stop();
+}

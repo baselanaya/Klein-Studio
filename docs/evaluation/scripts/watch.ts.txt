@@ -1,0 +1,21 @@
+// Opens the URL the daemon hands the "browser" and screenshots the editor every 20 s until the run is done.
+import { existsSync, readFileSync } from "node:fs";
+import { browser } from "./common.ts";
+const [urls, outDir, doneFile] = process.argv.slice(2) as [string, string, string];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+while (!existsSync(urls)) { if (existsSync(doneFile)) process.exit(0); await sleep(500); }
+const url = readFileSync(urls, "utf8").trim().split("\n")[0]!;
+const b = await browser();
+const page = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+await page.goto(url);
+let i = 0;
+while (!existsSync(doneFile)) {
+  await sleep(20_000);
+  await page.screenshot({ path: `${outDir}/editor-${String(i++).padStart(2, "0")}.png` }).catch(() => {});
+}
+await sleep(3000);
+await page.screenshot({ path: `${outDir}/editor-final.png` });
+// the fps of the editor on the finished document
+const probe = await page.evaluate(() => ({ layers: window.__klein?.layers, gl: window.__klein?.gl })).catch(() => ({}));
+console.log(JSON.stringify(probe));
+await b.close();

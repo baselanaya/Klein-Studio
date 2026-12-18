@@ -1,0 +1,322 @@
+import { Button } from "./components/Button";
+import { FeatureCard } from "./components/FeatureCard";
+import { TestimonialCard } from "./components/TestimonialCard";
+import { LinkColumn } from "./components/LinkColumn";
+
+export function TidewellLanding() {
+  return (
+    <div className="w-[1440px] flex flex-col items-start overflow-hidden bg-sand">
+      <nav className="self-stretch shrink-0 flex px-(--page-margin) py-(--space-md) justify-between items-center">
+        <div className="shrink-0 flex gap-[10px] items-center">
+          <div className="w-[32px] h-[32px] shrink-0 flex flex-col gap-[3px] justify-center items-center rounded-[10px] bg-sea">
+            <div className="w-[16px] h-[3px] shrink-0 rounded-[2px] bg-white" />
+            <div className="w-[10px] h-[3px] shrink-0 rounded-[2px] bg-mist" />
+          </div>
+          <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[21px] font-[700] leading-[1.3]">Tidewell</span>
+        </div>
+        <nav className="shrink-0 flex gap-[36px] items-start">
+          <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Product</span>
+          <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Features</span>
+          <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Pricing</span>
+          <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Customers</span>
+          <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Journal</span>
+        </nav>
+        <nav className="shrink-0 flex gap-[24px] items-center">
+          <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[600] leading-[1.3]">Sign in</span>
+          <Button className="shrink-0" buttonClass="gap-(--space-xs) px-(--space-md) py-[10px] rounded-(--radius-sm) bg-sea outline-solid outline-[1px] -outline-offset-[0.5px] outline-sea" label="Get started" labelClass="text-white text-[15px]" />
+        </nav>
+      </nav>
+      <div className="self-stretch shrink-0 flex gap-[64px] pt-[64px] pr-(--page-margin) pb-[112px] pl-(--page-margin) items-center">
+        <div className="flex-1 basis-0 min-w-0 flex flex-col gap-[28px] items-start">
+          <div className="shrink-0 flex gap-[8px] pt-[6px] pr-[14px] pb-[6px] pl-[8px] items-center rounded-[999px] bg-foam">
+            <div className="shrink-0 flex px-[8px] py-[2px] items-start rounded-[999px] bg-sea">
+              <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[12px] font-[600] leading-[1.3]">New</span>
+            </div>
+            <span className="whitespace-nowrap shrink-0 text-sea-dark font-hanken-grotesk text-[14px] font-[500] leading-[1.3]">Quiet Hours for distributed teams</span>
+          </div>
+          <p className="self-stretch shrink-0 text-ink font-hanken-grotesk text-[64px] font-[700] leading-[1.05]">Scheduling that keeps your team in calm water.</p>
+          <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[20px] font-[400] leading-[1.5]">Tidewell finds the meeting times that suit everyone, guards focus hours across time zones, and keeps the week from flooding. Less back-and-forth, more room to think.</p>
+          <div className="shrink-0 flex gap-[12px] pt-[8px] items-start">
+            <Button className="shrink-0" buttonClass="gap-(--space-xs) px-(--space-md) py-[16px] rounded-(--radius-sm) bg-sea outline-solid outline-[1px] -outline-offset-[0.5px] outline-sea" />
+            <Button className="shrink-0" buttonClass="gap-[8px] px-[28px] py-[16px] rounded-[8px] bg-white outline-solid outline-[1px] -outline-offset-[0.5px] outline-line" label="See how it works" labelClass="text-ink text-[16px]" />
+          </div>
+          <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[14px] font-[400] leading-[1.3]">Free for teams up to 5  ·  No card required  ·  Set up in 4 minutes</span>
+        </div>
+        <div className="w-[600px] shrink-0 flex flex-col p-[36px] items-start rounded-[32px] bg-[linear-gradient(135deg,#2A7F7A_0%,#14504D_100%)]">
+          <div className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-[16px] bg-white shadow-[0px_24px_48px_#0A2A2833]">
+            <div className="self-stretch shrink-0 flex gap-[6px] px-[16px] py-[12px] items-center bg-sand">
+              <div className="w-[10px] h-[10px] shrink-0 rounded-full bg-line" />
+              <div className="w-[10px] h-[10px] shrink-0 rounded-full bg-line" />
+              <div className="w-[10px] h-[10px] shrink-0 rounded-full bg-line" />
+            </div>
+            <div className="self-stretch shrink-0 flex items-start">
+              <div className="w-[100px] self-stretch shrink-0 flex flex-col gap-[10px] px-[14px] py-[18px] items-start bg-[#FBFAF7]">
+                <nav className="self-stretch h-[22px] shrink-0 rounded-[6px] bg-foam" />
+                <nav className="w-[72px] h-[8px] shrink-0 rounded-[4px] bg-line" />
+                <nav className="w-[56px] h-[8px] shrink-0 rounded-[4px] bg-line" />
+                <nav className="w-[80px] h-[8px] shrink-0 rounded-[4px] bg-line" />
+                <nav className="w-[48px] h-[8px] shrink-0 rounded-[4px] bg-line" />
+              </div>
+              <div className="flex-1 basis-0 min-w-0 flex flex-col gap-[12px] p-[18px] items-start">
+                <header className="self-stretch shrink-0 flex justify-between items-center">
+                  <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[700] leading-[1.3]">This week</span>
+                  <div className="shrink-0 flex gap-[4px] items-start">
+                    <div className="w-[20px] h-[20px] shrink-0 rounded-full bg-coral" />
+                    <div className="w-[20px] h-[20px] shrink-0 rounded-full bg-sea" />
+                    <div className="w-[20px] h-[20px] shrink-0 rounded-full bg-mist" />
+                  </div>
+                </header>
+                <div className="self-stretch shrink-0 flex gap-[8px] items-start">
+                  <p className="flex-1 basis-0 min-w-0 text-ink-soft font-hanken-grotesk text-[11px] font-[600] leading-[1.3]">Mon</p>
+                  <p className="flex-1 basis-0 min-w-0 text-ink-soft font-hanken-grotesk text-[11px] font-[600] leading-[1.3]">Tue</p>
+                  <p className="flex-1 basis-0 min-w-0 text-ink-soft font-hanken-grotesk text-[11px] font-[600] leading-[1.3]">Wed</p>
+                  <p className="flex-1 basis-0 min-w-0 text-ink-soft font-hanken-grotesk text-[11px] font-[600] leading-[1.3]">Thu</p>
+                  <p className="flex-1 basis-0 min-w-0 text-ink-soft font-hanken-grotesk text-[11px] font-[600] leading-[1.3]">Fri</p>
+                </div>
+                <div className="self-stretch h-[268px] shrink-0 flex gap-[8px] items-start">
+                  <div className="flex-1 basis-0 min-w-0 self-stretch flex flex-col gap-[6px] items-start">
+                    <div className="self-stretch h-[40px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-coral-soft">
+                      <h2 className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Standup</h2>
+                      <p className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">9:00</p>
+                    </div>
+                    <div className="self-stretch h-[100px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-foam">
+                      <h2 className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Deep work</h2>
+                      <p className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">10:00–12:00</p>
+                    </div>
+                    <div className="self-stretch h-[56px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-coral-soft">
+                      <h2 className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Design crit</h2>
+                      <p className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">14:00</p>
+                    </div>
+                  </div>
+                  <div className="flex-1 basis-0 min-w-0 self-stretch flex flex-col gap-[6px] items-start">
+                    <div className="self-stretch h-[22px] shrink-0" />
+                    <div className="self-stretch h-[128px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-foam">
+                      <h2 className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Deep work</h2>
+                      <p className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">9:30–12:30</p>
+                    </div>
+                    <div className="self-stretch h-[44px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-coral-soft">
+                      <h2 className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">1:1</h2>
+                      <p className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">15:00</p>
+                    </div>
+                  </div>
+                  <div className="flex-1 basis-0 min-w-0 self-stretch flex flex-col gap-[6px] items-start">
+                    <div className="self-stretch h-[40px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-coral-soft">
+                      <h2 className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Standup</h2>
+                      <p className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">9:00</p>
+                    </div>
+                    <div className="self-stretch h-[76px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-sand outline-solid outline-[1px] -outline-offset-[0.5px] outline-line">
+                      <h2 className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Quiet Hours</h2>
+                      <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">Protected</p>
+                    </div>
+                    <div className="self-stretch h-[72px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-coral-soft">
+                      <h2 className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Planning</h2>
+                      <p className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">13:30</p>
+                    </div>
+                  </div>
+                  <div className="flex-1 basis-0 min-w-0 self-stretch flex flex-col gap-[6px] items-start">
+                    <div className="self-stretch h-[92px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-foam">
+                      <h2 className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Deep work</h2>
+                      <p className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">9:00–11:00</p>
+                    </div>
+                    <div className="self-stretch h-[52px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-coral-soft">
+                      <h2 className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Team sync</h2>
+                      <p className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">3 time zones</p>
+                    </div>
+                    <div className="self-stretch h-[56px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-foam">
+                      <h2 className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Focus</h2>
+                      <p className="self-stretch shrink-0 text-sea-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">15:00–16:30</p>
+                    </div>
+                  </div>
+                  <div className="flex-1 basis-0 min-w-0 self-stretch flex flex-col gap-[6px] items-start">
+                    <div className="self-stretch h-[40px] shrink-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-coral-soft">
+                      <h2 className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">Standup</h2>
+                      <p className="self-stretch shrink-0 text-coral-dark font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">9:00</p>
+                    </div>
+                    <div className="self-stretch flex-1 basis-0 min-h-0 flex flex-col gap-[2px] px-[7px] py-[6px] items-start rounded-[6px] bg-sand outline-solid outline-[1px] -outline-offset-[0.5px] outline-line">
+                      <h2 className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[10px] font-[600] leading-[1.3]">No-meeting afternoon</h2>
+                      <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[9px] font-[400] leading-[1.3]">Protected</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="self-stretch shrink-0 flex flex-col gap-[8px] p-[12px] items-start rounded-[10px] bg-sand">
+                  <div className="self-stretch shrink-0 flex justify-between items-start">
+                    <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[11px] font-[600] leading-[1.3]">Focus time protected</span>
+                    <span className="whitespace-nowrap shrink-0 text-sea font-hanken-grotesk text-[11px] font-[600] leading-[1.3]">18 h of 22 h</span>
+                  </div>
+                  <div className="self-stretch h-[6px] shrink-0 flex items-start overflow-hidden rounded-[3px] bg-line">
+                    <div className="w-[260px] self-stretch shrink-0 rounded-[3px] bg-sea" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="self-stretch shrink-0 flex flex-col gap-(--space-lg) px-(--page-margin) py-(--space-xl) items-center bg-white">
+        <header className="w-[760px] shrink-0 flex flex-col gap-[16px] items-center">
+          <span className="whitespace-nowrap shrink-0 text-sea font-hanken-grotesk text-[15px] font-[600] leading-[1.3]">Why teams switch</span>
+          <h1 className="self-stretch shrink-0 text-ink font-hanken-grotesk text-[44px] font-[700] leading-[1.15] text-center">Calm weeks, without calendar Tetris</h1>
+          <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[18px] font-[400] leading-[1.5] text-center">Tidewell handles the logistics of time so your team can spend it on the work that matters.</p>
+        </header>
+        <div className="self-stretch shrink-0 flex gap-(--space-md) items-start">
+          <FeatureCard className="flex-1 basis-0 min-w-0" featureCardClass="gap-[16px] p-[32px] rounded-[16px] bg-sand outline-solid outline-[1px] -outline-offset-[0.5px] outline-[#DDE5E2]" title="Finds the calm slot" body="Tidewell reads everyone’s working hours and time zones, then proposes the one time that costs the team the least focus." />
+          <FeatureCard className="flex-1 basis-0 min-w-0" featureCardClass="gap-[16px] p-[32px] rounded-[16px] bg-sand outline-solid outline-[1px] -outline-offset-[0.5px] outline-[#DDE5E2]" title="Quiet Hours, protected" body="Set focus blocks once. Tidewell shields them from new invites and gently steers requests toward open water." iconClass="rounded-[12px] bg-coral-soft" glyphRingClass="rounded-full outline-solid outline-[3px] -outline-offset-[1.5px] outline-coral-dark hidden" glyphWavesClass="" wave1Class="rounded-[2px] bg-coral-dark" wave2Class="rounded-[2px] bg-coral-dark" wave3Class="rounded-[2px] bg-coral-dark" />
+          <FeatureCard className="flex-1 basis-0 min-w-0" featureCardClass="gap-[16px] p-[32px] rounded-[16px] bg-sand outline-solid outline-[1px] -outline-offset-[0.5px] outline-[#DDE5E2]" title="A weekly tide report" body="Every Friday, see where the hours went — meetings, focus and recovery — with one suggestion to make next week lighter." iconClass="rounded-[12px] bg-ink" glyphRingClass="rounded-full outline-solid outline-[3px] -outline-offset-[1.5px] outline-mist hidden" glyphBarsClass="" bar1Class="rounded-[2px] bg-mist" bar2Class="rounded-[2px] bg-coral" bar3Class="rounded-[2px] bg-mist" />
+        </div>
+      </div>
+      <div className="self-stretch shrink-0 flex flex-col gap-(--space-lg) px-(--page-margin) py-(--space-xl) items-center">
+        <header className="w-[760px] shrink-0 flex flex-col gap-[16px] items-center">
+          <span className="whitespace-nowrap shrink-0 text-sea font-hanken-grotesk text-[15px] font-[600] leading-[1.3]">Pricing</span>
+          <h1 className="self-stretch shrink-0 text-ink font-hanken-grotesk text-[44px] font-[700] leading-[1.15] text-center">Simple plans for every size of crew</h1>
+          <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[18px] font-[400] leading-[1.5] text-center">Every plan starts with a 30-day trial. Switch or cancel whenever you like.</p>
+        </header>
+        <div className="self-stretch shrink-0 flex gap-(--space-md) items-center">
+          <div className="flex-1 basis-0 min-w-0 flex flex-col gap-(--space-md) pt-[40px] pr-[32px] pb-[32px] pl-[32px] items-start rounded-(--radius-lg) bg-white outline-solid outline-[1px] -outline-offset-[0.5px] outline-line">
+            <header className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
+              <div className="self-stretch shrink-0 flex justify-between items-center">
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[18px] font-[600] leading-[1.3]">Ripple</span>
+              </div>
+              <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[15px] font-[400] leading-[1.5]">For small teams finding their rhythm.</p>
+            </header>
+            <div className="self-stretch shrink-0 flex gap-[8px] items-end">
+              <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[48px] font-[700] leading-[1]">$0</span>
+              <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[14px] font-[400] leading-[1.3]">free, forever</span>
+            </div>
+            <div className="self-stretch h-[1px] shrink-0 bg-line" />
+            <div className="self-stretch shrink-0 flex flex-col gap-[12px] items-start">
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Up to 5 members</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Smart slot finder</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Two calendar connections</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Weekly tide report</span>
+              </div>
+            </div>
+            <div className="self-stretch shrink-0 flex gap-[8px] px-[24px] py-[14px] justify-center items-center rounded-[8px] bg-white outline-solid outline-[1px] -outline-offset-[0.5px] outline-line">
+              <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[16px] font-[600] leading-[1.3]">Start for free</span>
+            </div>
+          </div>
+          <div className="flex-1 basis-0 min-w-0 flex flex-col gap-[24px] px-[32px] py-[48px] items-start rounded-[24px] bg-sea-dark outline-solid outline-[1px] -outline-offset-[0.5px] outline-sea-dark shadow-[0px_24px_48px_#14504D40]">
+            <header className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
+              <div className="self-stretch shrink-0 flex justify-between items-center">
+                <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[18px] font-[600] leading-[1.3]">Current</span>
+                <div className="shrink-0 flex px-[10px] py-[4px] items-start rounded-[999px] bg-coral">
+                  <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[12px] font-[600] leading-[1.3]">Most popular</span>
+                </div>
+              </div>
+              <p className="self-stretch shrink-0 text-mist font-hanken-grotesk text-[15px] font-[400] leading-[1.5]">For growing teams spread across time zones.</p>
+            </header>
+            <div className="self-stretch shrink-0 flex gap-[8px] items-end">
+              <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[48px] font-[700] leading-[1]">$8</span>
+              <span className="whitespace-nowrap shrink-0 text-mist font-hanken-grotesk text-[14px] font-[400] leading-[1.3]">per member / month</span>
+            </div>
+            <div className="self-stretch h-[1px] shrink-0 bg-line-on-dark" />
+            <div className="self-stretch shrink-0 flex flex-col gap-[12px] items-start">
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-coral" />
+                <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Unlimited members</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-coral" />
+                <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">{"Quiet Hours & focus guard"}</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-coral" />
+                <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Time-zone fairness rotation</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-coral" />
+                <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Priority support</span>
+              </div>
+            </div>
+            <div className="self-stretch shrink-0 flex gap-[8px] px-[24px] py-[14px] justify-center items-center rounded-[8px] bg-white outline-solid outline-[1px] -outline-offset-[0.5px] outline-white">
+              <span className="whitespace-nowrap shrink-0 text-sea-dark font-hanken-grotesk text-[16px] font-[600] leading-[1.3]">Start free trial</span>
+            </div>
+          </div>
+          <div className="flex-1 basis-0 min-w-0 flex flex-col gap-(--space-md) pt-[40px] pr-[32px] pb-[32px] pl-[32px] items-start rounded-(--radius-lg) bg-white outline-solid outline-[1px] -outline-offset-[0.5px] outline-line">
+            <header className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
+              <div className="self-stretch shrink-0 flex justify-between items-center">
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[18px] font-[600] leading-[1.3]">Deep Sea</span>
+              </div>
+              <p className="self-stretch shrink-0 text-ink-soft font-hanken-grotesk text-[15px] font-[400] leading-[1.5]">For organisations that need control and insight.</p>
+            </header>
+            <div className="self-stretch shrink-0 flex gap-[8px] items-end">
+              <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[48px] font-[700] leading-[1]">$14</span>
+              <span className="whitespace-nowrap shrink-0 text-ink-soft font-hanken-grotesk text-[14px] font-[400] leading-[1.3]">per member / month</span>
+            </div>
+            <div className="self-stretch h-[1px] shrink-0 bg-line" />
+            <div className="self-stretch shrink-0 flex flex-col gap-[12px] items-start">
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Everything in Current</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">SSO and audit log</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Workload insights for admins</span>
+              </div>
+              <div className="self-stretch shrink-0 flex gap-[12px] items-center">
+                <div className="w-[8px] h-[8px] shrink-0 rounded-full bg-sea" />
+                <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Dedicated success partner</span>
+              </div>
+            </div>
+            <div className="self-stretch shrink-0 flex gap-[8px] px-[24px] py-[14px] justify-center items-center rounded-[8px] bg-white outline-solid outline-[1px] -outline-offset-[0.5px] outline-line">
+              <span className="whitespace-nowrap shrink-0 text-ink font-hanken-grotesk text-[16px] font-[600] leading-[1.3]">Talk to us</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="self-stretch shrink-0 flex flex-col gap-(--space-lg) px-(--page-margin) py-(--space-xl) items-start bg-foam">
+        <header className="self-stretch shrink-0 flex justify-between items-end">
+          <div className="w-[640px] shrink-0 flex flex-col gap-[16px] items-start">
+            <span className="whitespace-nowrap shrink-0 text-sea font-hanken-grotesk text-[15px] font-[600] leading-[1.3]">Customer stories</span>
+            <h1 className="self-stretch shrink-0 text-ink font-hanken-grotesk text-[44px] font-[700] leading-[1.15]">Teams that found their tide</h1>
+          </div>
+          <p className="w-[360px] shrink-0 text-ink-soft font-hanken-grotesk text-[16px] font-[400] leading-[1.5] text-right whitespace-pre-wrap">{"Teams on Tidewell reclaim 6.5 focus hours\nper person, per week, on average."}</p>
+        </header>
+        <div className="self-stretch shrink-0 flex gap-(--space-md) items-start">
+          <TestimonialCard className="flex-1 basis-0 min-w-0 self-stretch" testimonialCardClass="justify-between" quote="“We used to lose every Monday morning to untangling calendars. Now the week mostly arranges itself before we’ve had coffee.”" initials="ME" name="Mara Ellison" role="Head of Operations, Northpine Studio" />
+          <TestimonialCard className="flex-1 basis-0 min-w-0 self-stretch" testimonialCardClass="justify-between" quote="“Quiet Hours gave our engineers back two afternoons a week, and nobody had to send a single ‘can we move this?’ message.”" initials="IV" initialsClass="text-coral-dark text-[14px]" avatarClass="rounded-[20px] bg-coral-soft" name="Ilse Varnholt" role="Engineering Lead, Brightfold Labs" />
+          <TestimonialCard className="flex-1 basis-0 min-w-0 self-stretch" testimonialCardClass="justify-between" quote="“Three offices, eleven time zones, zero 6 a.m. calls. The fairness rotation alone paid for the whole year.”" initials="DR" initialsClass="text-white text-[14px]" avatarClass="rounded-[20px] bg-ink" name="Dev Raman" role="COO, Saltmarsh Collective" />
+        </div>
+      </div>
+      <footer className="self-stretch shrink-0 flex flex-col gap-[56px] pt-[80px] pr-(--page-margin) pb-[40px] pl-(--page-margin) items-start bg-ink">
+        <footer className="self-stretch shrink-0 flex justify-between items-start">
+          <div className="w-[320px] shrink-0 flex flex-col gap-[16px] items-start">
+            <div className="shrink-0 flex gap-[10px] items-center">
+              <div className="w-[32px] h-[32px] shrink-0 flex flex-col gap-[3px] justify-center items-center rounded-[10px] bg-sea">
+                <div className="w-[16px] h-[3px] shrink-0 rounded-[2px] bg-white" />
+                <div className="w-[10px] h-[3px] shrink-0 rounded-[2px] bg-mist" />
+              </div>
+              <span className="whitespace-nowrap shrink-0 text-white font-hanken-grotesk text-[21px] font-[700] leading-[1.3]">Tidewell</span>
+            </div>
+            <p className="self-stretch shrink-0 text-mist font-hanken-grotesk text-[15px] font-[400] leading-[1.55]">Calm scheduling for teams who would rather be doing the work.</p>
+          </div>
+          <div className="shrink-0 flex gap-(--space-lg) items-start">
+            <LinkColumn className="w-[160px] shrink-0" heading="Product" link1="Features" link2="Pricing" link3="Integrations" link4="Changelog" />
+            <LinkColumn className="w-[160px] shrink-0" heading="Company" link1="About" link2="Careers" link3="Press kit" link4="Contact" />
+            <LinkColumn className="w-[160px] shrink-0" heading="Resources" link1="Guides" link2="Help centre" link3="Community" link4="System status" />
+            <LinkColumn className="w-[160px] shrink-0" heading="Legal" link1="Privacy" link2="Terms" link3="Security" link4="Cookies" />
+          </div>
+        </footer>
+        <div className="self-stretch h-[1px] shrink-0 bg-line-on-dark" />
+        <footer className="self-stretch shrink-0 flex justify-between items-start">
+          <span className="whitespace-nowrap shrink-0 text-mist font-hanken-grotesk text-[14px] font-[400] leading-[1.3]">© 2026 Tidewell Labs. A fictional company.</span>
+          <span className="whitespace-nowrap shrink-0 text-mist font-hanken-grotesk text-[14px] font-[400] leading-[1.3]">Made for calmer weeks.</span>
+        </footer>
+      </footer>
+    </div>
+  );
+}

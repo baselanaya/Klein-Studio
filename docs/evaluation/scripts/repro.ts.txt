@@ -1,0 +1,62 @@
+// Minimal reproductions of what the agent runs reported.
+import { writeFileSync } from "node:fs";
+import { startKlein } from "./common.ts";
+
+const OUT = process.argv[2] ?? "/tmp/repro.json";
+const res: Record<string, unknown> = {};
+const klein = await startKlein("fixtures/settings-system.klein");
+const img = (r: { content: { type: string; data?: string }[] }) => r.content.find((c) => c.type === "image")?.data?.length ?? 0;
+try {
+  const a = await klein.agent("repro");
+  const doc = "r.klein";
+  const page = (await a.call("klein_create_document", { doc })).page as string;
+  // 1. a bind override on an instance child replaces the component's whole bind map
+  const v = await a.apply(doc, "vars", [
+    { op: "create", ref: "$fill", kind: "variable", name: "fill", at: { parent: "doc" }, props: { value: "#112233" } },
+    { op: "create", ref: "$rad", kind: "variable", name: "radius", at: { parent: "doc" }, props: { value: 12 } },
+    { op: "create", ref: "$alt", kind: "variable", name: "alt", at: { parent: "doc" }, props: { value: "#AA0000" } },
+  ]);
+  const c = await a.apply(doc, "component", [
+    { op: "create", ref: "$c", kind: "frame", name: "C", at: { parent: page }, props: { component: true, w: 100, h: 100, radius: 12, fills: [{ kind: "solid", color: "#112233" }], bind: { "fills[0].color": v.refs.$fill, radius: v.refs.$rad } } },
+    { op: "create", ref: "$i", kind: "instance", at: { parent: page }, props: { component: "$c", x: 200 } },
+  ]);
+  await a.apply(doc, "override fill binding only", [{ op: "set", id: c.refs.$i, props: { bind: { "fills[0].color": v.refs.$alt } } }]);
+  await a.apply(doc, "change radius var", [{ op: "set", id: v.refs.$rad, props: { value: 40 } }]);
+  const chk = await a.call("klein_check", { doc, target: page, boxes_for: [c.refs.$c, c.refs.$i] });
+  const nodes = await a.call("klein_get_nodes", { doc, ids: [c.refs.$i], props: ["radius", "bind"] });
+  res.bind_override = { note: "component radius follows the variable (40); the instance should too", instance_props: nodes.nodes[0].props, boxes: chk.boxes };
+  // 2-4. the 3D stage in apply's render, in filmstrips and as a render target
+  const s = await a.apply("settings-system.klein", "stage", [
+    { op: "create", ref: "$s", kind: "scene", at: { parent: "doc" }, props: { duration: 2, background: "#000000" } },
+    { op: "create", ref: "$st", kind: "stage", at: { parent: "$s" } },
+    { op: "create", kind: "camera", at: { parent: "$st" }, props: { position: [0, 0, 40] } },
+    { op: "create", kind: "device", at: { parent: "$st" }, props: { model: "phone", screen: "n_6lxnp4" } },
+  ]);
+  const scene = s.refs.$s as string;
+  const viaApply = await a.raw("klein_apply", { doc: "settings-system.klein", label: "nudge", ops: [{ op: "set", id: scene, props: { background: "#000001" } }], render: scene });
+  const still = await a.raw("klein_render_image", { doc: "settings-system.klein", target: scene, t: 1 });
+  const film = await a.raw("klein_render_filmstrip", { doc: "settings-system.klein", scene, frames: 2 });
+  const stageTarget = await a.raw("klein_render_image", { doc: "settings-system.klein", target: s.refs.$st });
+  const save = async (r: { content: { type: string; data?: string }[] }, name: string) => {
+    const d = r.content.find((x) => x.type === "image")?.data;
+    if (d) writeFileSync(OUT.replace(".json", `-${name}.png`), Buffer.from(d, "base64"));
+  };
+  await save(viaApply, "apply-render");
+  await save(still, "render-image");
+  await save(film, "filmstrip");
+  res.stage = { apply_render_png_b64: img(viaApply), render_image_png_b64: img(still), filmstrip_png_b64: img(film), stage_as_target: stageTarget.isError ? stageTarget.content[0].text : "ok" };
+  // 5. schema: are stage kinds listed?
+  const sch = await a.raw("klein_get_schema", { kinds: ["stage", "camera", "device"] });
+  res.schema_3d = sch.isError ? sch.content[0].text.slice(0, 300) : "ok";
+  const sch2 = await a.raw("klein_get_schema", { kinds: ["nope"] });
+  res.schema_unknown_kind = sch2.isError ? sch2.content[0].text.slice(0, 600) : JSON.stringify(sch2.structuredContent).slice(0, 300);
+  // 6. export code: warnings? deep-override instance inlined?
+  const ex = await a.raw("klein_export_code", { doc: "settings-system.klein", node: "n_6lxnp4", save_as: "x" });
+  res.export_code_answer = JSON.stringify(ex.structuredContent).slice(0, 400);
+  // 7. job answer has no byte size
+  const job = await a.call("klein_export_video", { doc: "settings-system.klein", scene, save_as: "s.mp4" });
+  for (;;) { const j = await a.call("klein_job", { id: job.job }); if (j.state !== "running" && j.state !== "queued") { res.job_done = j; break; } await new Promise((r) => setTimeout(r, 500)); }
+} finally {
+  writeFileSync(OUT, JSON.stringify(res, null, 2));
+  await klein.stop();
+}

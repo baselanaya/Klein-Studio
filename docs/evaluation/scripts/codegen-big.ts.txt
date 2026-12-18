@@ -1,0 +1,26 @@
+// Largest code export: generate() on boards of auto-layout cards, in-process.
+import { generate } from "../../packages/codegen/src/index.ts";
+import { emptyDoc, openSession } from "../../packages/core/src/index.ts";
+import { stillEnv } from "../../packages/host/src/index.ts";
+import { tmpdir } from "node:os";
+const env = await stillEnv(tmpdir());
+for (const cards of [200, 2000, 9900]) {
+  const s = openSession(emptyDoc("t"));
+  const actor = { kind: "agent", name: "x" } as never;
+  const ap = (ops: unknown[]) => { const r = s.apply({ actor, label: "t", ops: ops as never }); if (!r.ok) throw new Error(JSON.stringify(r.problems).slice(0, 300)); return r.refs as Record<string, string>; };
+  const b = ap([{ op: "create", ref: "$b", kind: "frame", at: { parent: "p1" }, props: { w: 1440, h: "hug", layout: "column", gap: 8, padding: [24, 24, 24, 24] } }]).$b;
+  for (let k = 0; k < cards; k += 100) {
+    const ops: unknown[] = [];
+    for (let i = k; i < Math.min(cards, k + 100); i++) ops.push(
+      { op: "create", ref: `$c${i}`, kind: "frame", at: { parent: b }, props: { w: "fill", h: "hug", layout: "row", gap: 8, padding: [8, 8, 8, 8], radius: 8, fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+      { op: "create", kind: "ellipse", at: { parent: `$c${i}` }, props: { w: 16, h: 16, fills: [{ kind: "solid", color: "#5B7CFF" }] } },
+      { op: "create", kind: "text", at: { parent: `$c${i}` }, props: { content: `Row ${i}`, size: 14 } },
+      { op: "create", kind: "text", at: { parent: `$c${i}` }, props: { content: "status", size: 12 } },
+    );
+    ap(ops);
+  }
+  const t = performance.now();
+  const files = generate(s.doc, b as never, env);
+  const ms = Math.round(performance.now() - t);
+  console.log(JSON.stringify({ nodes: cards * 5 + 1, generate_ms: ms, files: files.length, bytes: files.reduce((n, f) => n + f.text.length, 0) }));
+}

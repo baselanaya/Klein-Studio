@@ -1,0 +1,156 @@
+{"format":"klein","version":1,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"launch","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Page 1","parent":"doc","order":"a0","props":{}}
+,{"id":"n_7gqvru","kind":"frame","name":"Quillmark Home","parent":"p1","order":"a0","props":{"clip":true,"fills":[{"color":"#F7F4EE","kind":"solid"}],"h":844,"w":390,"x":0,"y":0}}
+,{"id":"n_fiv24l","kind":"frame","name":"Content","parent":"n_7gqvru","order":"a0","props":{"gap":0,"h":844,"layout":"column","w":390}}
+,{"id":"n_surlyb","kind":"frame","name":"Status bar","parent":"n_fiv24l","order":"a0","props":{"crossAlign":"center","h":54,"layout":"row","mainAlign":"space-between","padding":[14,26,0,34],"w":"fill"}}
+,{"id":"n_ap3y76","kind":"text","name":"Time","parent":"n_surlyb","order":"a0","props":{"content":"9:41","fills":[{"color":"#1F1B16","kind":"solid"}],"size":16,"weight":600}}
+,{"id":"n_lxeach","kind":"frame","name":"Status icons","parent":"n_surlyb","order":"a1","props":{"crossAlign":"center","gap":6,"h":"hug","layout":"row","w":"hug"}}
+,{"id":"n_dksxkj","kind":"path","name":"Signal","parent":"n_lxeach","order":"a0","props":{"d":"M0 9h3v3H0z M5 6h3v6H5z M10 3h3v9h-3z M15 0h3v12h-3z","fills":[{"color":"#1F1B16","kind":"solid"}],"h":12,"w":18}}
+,{"id":"n_7zeqra","kind":"path","name":"Wifi","parent":"n_lxeach","order":"a1","props":{"d":"M8 12l-2.5-3a3.5 3.5 0 0 1 5 0z M2.5 6a8 8 0 0 1 11 0l-1.5 1.6a6 6 0 0 0-8 0z M0 3.2a11.5 11.5 0 0 1 16 0l-1.4 1.5a9.5 9.5 0 0 0-13.2 0z","fills":[{"color":"#1F1B16","kind":"solid"}],"h":12,"w":16}}
+,{"id":"n_ejoyu3","kind":"frame","name":"Battery","parent":"n_lxeach","order":"a2","props":{"h":12,"layout":"row","padding":[2,2,2,2],"radius":3.5,"strokeWidth":1,"strokes":[{"color":"#1F1B1680","kind":"solid"}],"w":25}}
+,{"id":"n_4fr6gt","kind":"rect","name":"Charge","parent":"n_ejoyu3","order":"a0","props":{"fills":[{"color":"#1F1B16","kind":"solid"}],"h":"fill","radius":2,"w":17}}
+,{"id":"n_nxtcdd","kind":"frame","name":"Header","parent":"n_fiv24l","order":"a1","props":{"gap":16,"h":"hug","layout":"column","padding":[10,20,0,20],"w":"fill"}}
+,{"id":"n_klhwlo","kind":"frame","name":"Title row","parent":"n_nxtcdd","order":"a0","props":{"crossAlign":"end","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"n_gbfs4x","kind":"frame","name":"Titles","parent":"n_klhwlo","order":"a0","props":{"gap":2,"h":"hug","layout":"column","w":"hug"}}
+,{"id":"n_ktqmww","kind":"text","name":"Date","parent":"n_gbfs4x","order":"a0","props":{"content":"Thursday, 18 December","fills":[{"color":"#8A8175","kind":"solid"}],"size":13,"weight":500}}
+,{"id":"n_nd3tts","kind":"text","name":"Title","parent":"n_gbfs4x","order":"a1","props":{"content":"Notes","fills":[{"color":"#1F1B16","kind":"solid"}],"lineHeight":1.1,"size":34,"weight":800}}
+,{"id":"n_5akfpo","kind":"frame","name":"Avatar","parent":"n_klhwlo","order":"a1","props":{"crossAlign":"center","fills":[{"color":"#E8D5C4","kind":"solid"}],"h":40,"layout":"row","mainAlign":"center","radius":20,"w":40}}
+,{"id":"n_u2iicv","kind":"text","name":"Initials","parent":"n_5akfpo","order":"a0","props":{"content":"RV","fills":[{"color":"#8C3A1C","kind":"solid"}],"size":14,"weight":700}}
+,{"id":"n_4l4r7e","kind":"frame","name":"Search","parent":"n_nxtcdd","order":"a1","props":{"crossAlign":"center","fills":[{"color":"#ECE6DC","kind":"solid"}],"gap":8,"h":42,"layout":"row","padding":[0,12,0,12],"radius":12,"w":"fill"}}
+,{"id":"n_xglp76","kind":"path","name":"Search icon","parent":"n_4l4r7e","order":"a0","props":{"d":"M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12z M12.5 12.5L17 17","h":18,"strokeWidth":2,"strokes":[{"color":"#8A8175","kind":"solid"}],"w":18}}
+,{"id":"n_gw74o6","kind":"text","name":"Search placeholder","parent":"n_4l4r7e","order":"a1","props":{"content":"Search 248 notes","fills":[{"color":"#8A8175","kind":"solid"}],"size":16}}
+,{"id":"n_utaoof","kind":"frame","name":"Filters","parent":"n_nxtcdd","order":"a2","props":{"gap":8,"h":"hug","layout":"row","w":"fill"}}
+,{"id":"n_m34p77","kind":"frame","name":"Chip All","parent":"n_utaoof","order":"a0","props":{"fills":[{"color":"#1F1B16","kind":"solid"}],"h":"hug","layout":"row","padding":[7,14,7,14],"radius":99,"w":"hug"}}
+,{"id":"n_y54pl2","kind":"text","name":"text","parent":"n_m34p77","order":"a0","props":{"content":"All","fills":[{"color":"#FFFFFF","kind":"solid"}],"size":14,"weight":600}}
+,{"id":"n_bpjpjt","kind":"frame","name":"Chip Ideas","parent":"n_utaoof","order":"a1","props":{"h":"hug","layout":"row","padding":[7,14,7,14],"radius":99,"strokes":[{"color":"#DDD5C8","kind":"solid"}],"w":"hug"}}
+,{"id":"n_q2szl6","kind":"text","name":"text","parent":"n_bpjpjt","order":"a0","props":{"content":"Ideas","fills":[{"color":"#4A433A","kind":"solid"}],"size":14,"weight":500}}
+,{"id":"n_ox2s2w","kind":"frame","name":"Chip Journal","parent":"n_utaoof","order":"a2","props":{"h":"hug","layout":"row","padding":[7,14,7,14],"radius":99,"strokes":[{"color":"#DDD5C8","kind":"solid"}],"w":"hug"}}
+,{"id":"n_3xlc3k","kind":"text","name":"text","parent":"n_ox2s2w","order":"a0","props":{"content":"Journal","fills":[{"color":"#4A433A","kind":"solid"}],"size":14,"weight":500}}
+,{"id":"n_rd6xxc","kind":"frame","name":"Chip Work","parent":"n_utaoof","order":"a3","props":{"h":"hug","layout":"row","padding":[7,14,7,14],"radius":99,"strokes":[{"color":"#DDD5C8","kind":"solid"}],"w":"hug"}}
+,{"id":"n_k3wkld","kind":"text","name":"text","parent":"n_rd6xxc","order":"a0","props":{"content":"Work","fills":[{"color":"#4A433A","kind":"solid"}],"size":14,"weight":500}}
+,{"id":"n_g4xica","kind":"frame","name":"Body","parent":"n_fiv24l","order":"a2","props":{"gap":12,"h":"hug","layout":"column","padding":[22,20,0,20],"w":"fill"}}
+,{"id":"n_r54k2q","kind":"text","name":"Pinned label","parent":"n_g4xica","order":"a0","props":{"content":"Pinned","fills":[{"color":"#8A8175","kind":"solid"}],"size":13,"weight":700}}
+,{"id":"n_zqkotm","kind":"frame","name":"Pinned card","parent":"n_g4xica","order":"a1","props":{"fills":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#C2552D"},{"at":1,"color":"#A8431F"}],"to":[1,1]}],"gap":8,"h":"hug","layout":"column","padding":[16,18,18,18],"radius":20,"shadows":[{"blur":20,"color":"#A8431F40","x":0,"y":8}],"w":"fill"}}
+,{"id":"n_oja2pq","kind":"frame","name":"Tag","parent":"n_zqkotm","order":"a0","props":{"fills":[{"color":"#FFFFFF2E","kind":"solid"}],"h":"hug","layout":"row","padding":[3,9,3,9],"radius":99,"w":"hug"}}
+,{"id":"n_y3zhzr","kind":"text","name":"text","parent":"n_oja2pq","order":"a0","props":{"content":"Project","fills":[{"color":"#FFFFFF","kind":"solid"}],"size":12,"weight":600}}
+,{"id":"n_ps72xo","kind":"text","name":"Pinned title","parent":"n_zqkotm","order":"a1","props":{"content":"Greenhouse redesign","fills":[{"color":"#FFFFFF","kind":"solid"}],"size":21,"weight":700}}
+,{"id":"n_hoa3ev","kind":"text","name":"Pinned snippet","parent":"n_zqkotm","order":"a2","props":{"content":"Move seedlings to the east wall, order cedar for the new benches, sketch the drip line.","fills":[{"color":"#FFFFFFD9","kind":"solid"}],"lineHeight":1.4,"size":14,"w":"fill"}}
+,{"id":"n_zkfknn","kind":"frame","name":"Progress","parent":"n_zqkotm","order":"a3","props":{"crossAlign":"center","gap":10,"h":"hug","layout":"row","padding":[6,0,0,0],"w":"fill"}}
+,{"id":"n_i5fo4b","kind":"frame","name":"Track","parent":"n_zkfknn","order":"a0","props":{"fills":[{"color":"#FFFFFF40","kind":"solid"}],"h":6,"layout":"row","radius":3,"w":"fill"}}
+,{"id":"n_o5aeqa","kind":"rect","name":"Fill","parent":"n_i5fo4b","order":"a0","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"h":"fill","radius":3,"w":180}}
+,{"id":"n_6ji3kj","kind":"text","name":"Progress label","parent":"n_zkfknn","order":"a1","props":{"content":"3 of 5","fills":[{"color":"#FFFFFF","kind":"solid"}],"size":12,"weight":600}}
+,{"id":"n_4vjq65","kind":"text","name":"Recent label","parent":"n_g4xica","order":"a2","props":{"content":"Recent","fills":[{"color":"#8A8175","kind":"solid"}],"size":13,"weight":700}}
+,{"id":"n_3nwqjz","kind":"frame","name":"Note list","parent":"n_g4xica","order":"a3","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"h":"hug","layout":"column","radius":18,"shadows":[{"blur":3,"color":"#1F1B1612","x":0,"y":1}],"w":"fill"}}
+,{"id":"n_664m55","kind":"frame","name":"Note 1","parent":"n_3nwqjz","order":"a0","props":{"gap":4,"h":"hug","layout":"column","padding":[14,16,14,16],"w":"fill"}}
+,{"id":"n_ewkm6z","kind":"frame","name":"frame","parent":"n_664m55","order":"a0","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"n_uf26kl","kind":"text","name":"text","parent":"n_ewkm6z","order":"a0","props":{"content":"Notes from the ferry","fills":[{"color":"#1F1B16","kind":"solid"}],"size":16,"weight":700}}
+,{"id":"n_p23eey","kind":"text","name":"text","parent":"n_ewkm6z","order":"a1","props":{"content":"9:12","fills":[{"color":"#A39A8E","kind":"solid"}],"size":12}}
+,{"id":"n_cd2q7e","kind":"text","name":"text","parent":"n_664m55","order":"a1","props":{"content":"Fog lifted halfway across. Gulls followed…","fills":[{"color":"#6B6358","kind":"solid"}],"size":14}}
+,{"id":"n_adpfje","kind":"frame","name":"frame","parent":"n_664m55","order":"a2","props":{"crossAlign":"center","gap":6,"h":"hug","layout":"row","padding":[4,0,0,0],"w":"hug"}}
+,{"id":"n_f3utdy","kind":"ellipse","name":"ellipse","parent":"n_adpfje","order":"a0","props":{"fills":[{"color":"#3E7C6B","kind":"solid"}],"h":7,"w":7}}
+,{"id":"n_xgutnq","kind":"text","name":"text","parent":"n_adpfje","order":"a1","props":{"content":"Journal","fills":[{"color":"#3E7C6B","kind":"solid"}],"size":12,"weight":600}}
+,{"id":"n_iwle37","kind":"rect","name":"Divider","parent":"n_3nwqjz","order":"a1","props":{"fills":[{"color":"#EFEAE2","kind":"solid"}],"h":1,"w":"fill"}}
+,{"id":"n_h2yucm","kind":"frame","name":"Note 2","parent":"n_3nwqjz","order":"a2","props":{"gap":4,"h":"hug","layout":"column","padding":[14,16,14,16],"w":"fill"}}
+,{"id":"n_47v5s6","kind":"frame","name":"frame","parent":"n_h2yucm","order":"a0","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"n_2c4jtf","kind":"text","name":"text","parent":"n_47v5s6","order":"a0","props":{"content":"Recipe: smoky lentil soup","fills":[{"color":"#1F1B16","kind":"solid"}],"size":16,"weight":700}}
+,{"id":"n_7kizrl","kind":"text","name":"text","parent":"n_47v5s6","order":"a1","props":{"content":"Yesterday","fills":[{"color":"#A39A8E","kind":"solid"}],"size":12}}
+,{"id":"n_7hbusb","kind":"text","name":"text","parent":"n_h2yucm","order":"a1","props":{"content":"Double the paprika, finish with lemon zest.","fills":[{"color":"#6B6358","kind":"solid"}],"size":14}}
+,{"id":"n_77tr3r","kind":"frame","name":"frame","parent":"n_h2yucm","order":"a2","props":{"crossAlign":"center","gap":6,"h":"hug","layout":"row","padding":[4,0,0,0],"w":"hug"}}
+,{"id":"n_uelg2s","kind":"ellipse","name":"ellipse","parent":"n_77tr3r","order":"a0","props":{"fills":[{"color":"#C08A1E","kind":"solid"}],"h":7,"w":7}}
+,{"id":"n_xppc4j","kind":"text","name":"text","parent":"n_77tr3r","order":"a1","props":{"content":"Ideas","fills":[{"color":"#A87612","kind":"solid"}],"size":12,"weight":600}}
+,{"id":"n_23qra3","kind":"rect","name":"Divider","parent":"n_3nwqjz","order":"a3","props":{"fills":[{"color":"#EFEAE2","kind":"solid"}],"h":1,"w":"fill"}}
+,{"id":"n_zyukoi","kind":"frame","name":"Note 3","parent":"n_3nwqjz","order":"a4","props":{"gap":4,"h":"hug","layout":"column","padding":[14,16,14,16],"w":"fill"}}
+,{"id":"n_ma5cgu","kind":"frame","name":"frame","parent":"n_zyukoi","order":"a0","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"n_kwsoyy","kind":"text","name":"text","parent":"n_ma5cgu","order":"a0","props":{"content":"Q1 planning sync","fills":[{"color":"#1F1B16","kind":"solid"}],"size":16,"weight":700}}
+,{"id":"n_rrlyxf","kind":"text","name":"text","parent":"n_ma5cgu","order":"a1","props":{"content":"Mon","fills":[{"color":"#A39A8E","kind":"solid"}],"size":12}}
+,{"id":"n_rga26x","kind":"text","name":"text","parent":"n_zyukoi","order":"a1","props":{"content":"Roadmap themes due by Friday.","fills":[{"color":"#6B6358","kind":"solid"}],"size":14}}
+,{"id":"n_sqkoyh","kind":"frame","name":"frame","parent":"n_zyukoi","order":"a2","props":{"crossAlign":"center","gap":6,"h":"hug","layout":"row","padding":[4,0,0,0],"w":"hug"}}
+,{"id":"n_b322at","kind":"ellipse","name":"ellipse","parent":"n_sqkoyh","order":"a0","props":{"fills":[{"color":"#4C63A8","kind":"solid"}],"h":7,"w":7}}
+,{"id":"n_265kfx","kind":"text","name":"text","parent":"n_sqkoyh","order":"a1","props":{"content":"Work","fills":[{"color":"#4C63A8","kind":"solid"}],"size":12,"weight":600}}
+,{"id":"n_fenvpu","kind":"frame","name":"Tab bar","parent":"n_7gqvru","order":"a1","props":{"fills":[{"color":"#FBF9F5F2","kind":"solid"}],"h":84,"layout":"row","mainAlign":"space-between","padding":[10,40,0,40],"shadows":[{"blur":0,"color":"#E6DFD4","x":0,"y":-1}],"w":390,"x":0,"y":760}}
+,{"id":"n_bpfzhx","kind":"frame","name":"Tab Notes","parent":"n_fenvpu","order":"a0","props":{"crossAlign":"center","gap":4,"h":"hug","layout":"column","w":"hug"}}
+,{"id":"n_33m7ed","kind":"path","name":"path","parent":"n_bpfzhx","order":"a0","props":{"d":"M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9 8h6 M9 12h6 M9 16h4","h":24,"strokeWidth":2,"strokes":[{"color":"#C2552D","kind":"solid"}],"w":24}}
+,{"id":"n_jqunyg","kind":"text","name":"text","parent":"n_bpfzhx","order":"a1","props":{"content":"Notes","fills":[{"color":"#C2552D","kind":"solid"}],"size":11,"weight":600}}
+,{"id":"n_zeu3cq","kind":"frame","name":"Tab Folders","parent":"n_fenvpu","order":"a1","props":{"crossAlign":"center","gap":4,"h":"hug","layout":"column","w":"hug"}}
+,{"id":"n_d5pdjl","kind":"path","name":"path","parent":"n_zeu3cq","order":"a0","props":{"d":"M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z","h":24,"strokeWidth":2,"strokes":[{"color":"#9A9186","kind":"solid"}],"w":24}}
+,{"id":"n_xend4f","kind":"text","name":"text","parent":"n_zeu3cq","order":"a1","props":{"content":"Folders","fills":[{"color":"#9A9186","kind":"solid"}],"size":11,"weight":500}}
+,{"id":"n_6thwh5","kind":"frame","name":"Tab Search","parent":"n_fenvpu","order":"a2","props":{"crossAlign":"center","gap":4,"h":"hug","layout":"column","w":"hug"}}
+,{"id":"n_qrlvjo","kind":"path","name":"path","parent":"n_6thwh5","order":"a0","props":{"d":"M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M16 16l4 4","h":24,"strokeWidth":2,"strokes":[{"color":"#9A9186","kind":"solid"}],"w":24}}
+,{"id":"n_zrfnam","kind":"text","name":"text","parent":"n_6thwh5","order":"a1","props":{"content":"Search","fills":[{"color":"#9A9186","kind":"solid"}],"size":11,"weight":500}}
+,{"id":"n_egwtrh","kind":"frame","name":"Tab Profile","parent":"n_fenvpu","order":"a3","props":{"crossAlign":"center","gap":4,"h":"hug","layout":"column","w":"hug"}}
+,{"id":"n_ds5tmr","kind":"path","name":"path","parent":"n_egwtrh","order":"a0","props":{"d":"M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4 20c1-4 4.5-6 8-6s7 2 8 6","h":24,"strokeWidth":2,"strokes":[{"color":"#9A9186","kind":"solid"}],"w":24}}
+,{"id":"n_fsu4c3","kind":"text","name":"text","parent":"n_egwtrh","order":"a1","props":{"content":"Profile","fills":[{"color":"#9A9186","kind":"solid"}],"size":11,"weight":500}}
+,{"id":"n_urgjtf","kind":"rect","name":"Home indicator","parent":"n_7gqvru","order":"a2","props":{"fills":[{"color":"#1F1B16","kind":"solid"}],"h":5,"radius":3,"w":134,"x":128,"y":830}}
+,{"id":"n_rybpzw","kind":"frame","name":"Compose","parent":"n_7gqvru","order":"a3","props":{"crossAlign":"center","fills":[{"color":"#1F1B16","kind":"solid"}],"h":56,"layout":"row","mainAlign":"center","radius":28,"shadows":[{"blur":18,"color":"#1F1B1645","x":0,"y":8}],"w":56,"x":314,"y":684}}
+,{"id":"n_ppbvpe","kind":"path","name":"Quill icon","parent":"n_rybpzw","order":"a0","props":{"d":"M4 20l3-1L18 8l-3-3L4 16z M14 6l3 3 M4 20h8","h":24,"strokeWidth":2,"strokes":[{"color":"#FFFFFF","kind":"solid"}],"w":24}}
+,{"id":"n_uhhp33","kind":"scene","name":"Launch","parent":"doc","order":"a1","props":{"background":"#17130F","duration":18,"fps":60,"h":1080,"w":1920}}
+,{"id":"n_klnwuf","kind":"stage","name":"Stage","parent":"n_uhhp33","order":"a0","props":{"bloom":0.15,"environment":"soft","shadow":0.4}}
+,{"id":"n_we2goa","kind":"camera","name":"Camera","parent":"n_klnwuf","order":"a0","props":{"fov":30,"lookAt":[0,0.3,0],"position":[-22,9,38]}}
+,{"id":"n_rg6cbe","kind":"device","name":"Phone","parent":"n_klnwuf","order":"a1","props":{"finish":"sand","model":"phone","screen":"n_7gqvru"}}
+,{"id":"n_iyapxb","kind":"frame","name":"Features","parent":"n_uhhp33","order":"a1","props":{"gap":40,"h":"hug","layout":"column","w":820,"x":150,"y":290}}
+,{"id":"n_2r7umj","kind":"text","name":"Features eyebrow","parent":"n_iyapxb","order":"a0","props":{"content":"Built for the way you think","fills":[{"color":"#E0794F","kind":"solid"}],"opacity":0,"size":26,"weight":600}}
+,{"id":"n_otbfji","kind":"frame","name":"Feature 1","parent":"n_iyapxb","order":"a1","props":{"gap":26,"h":"hug","layout":"row","opacity":0,"w":"fill"}}
+,{"id":"n_ocilxi","kind":"rect","name":"rect","parent":"n_otbfji","order":"a0","props":{"fills":[{"color":"#C2552D","kind":"solid"}],"h":"fill","radius":3,"w":5}}
+,{"id":"n_xrxrig","kind":"frame","name":"frame","parent":"n_otbfji","order":"a1","props":{"gap":6,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"n_xcuh2j","kind":"text","name":"text","parent":"n_xrxrig","order":"a0","props":{"content":"Capture in one tap","fills":[{"color":"#F7F4EE","kind":"solid"}],"lineHeight":1.15,"size":46,"weight":700}}
+,{"id":"n_7hgibu","kind":"text","name":"text","parent":"n_xrxrig","order":"a1","props":{"content":"Jot it down before the thought slips away.","fills":[{"color":"#A89D8F","kind":"solid"}],"size":24}}
+,{"id":"n_uv4esu","kind":"frame","name":"Feature 2","parent":"n_iyapxb","order":"a2","props":{"gap":26,"h":"hug","layout":"row","opacity":0,"w":"fill"}}
+,{"id":"n_rp2qam","kind":"rect","name":"rect","parent":"n_uv4esu","order":"a0","props":{"fills":[{"color":"#C2552D","kind":"solid"}],"h":"fill","radius":3,"w":5}}
+,{"id":"n_uszytf","kind":"frame","name":"frame","parent":"n_uv4esu","order":"a1","props":{"gap":6,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"n_ghzvt4","kind":"text","name":"text","parent":"n_uszytf","order":"a0","props":{"content":"Find anything, instantly","fills":[{"color":"#F7F4EE","kind":"solid"}],"lineHeight":1.15,"size":46,"weight":700}}
+,{"id":"n_refh6q","kind":"text","name":"text","parent":"n_uszytf","order":"a1","props":{"content":"Search every word across every notebook.","fills":[{"color":"#A89D8F","kind":"solid"}],"size":24}}
+,{"id":"n_bip6jg","kind":"frame","name":"Feature 3","parent":"n_iyapxb","order":"a3","props":{"gap":26,"h":"hug","layout":"row","opacity":0,"w":"fill"}}
+,{"id":"n_6rkovt","kind":"rect","name":"rect","parent":"n_bip6jg","order":"a0","props":{"fills":[{"color":"#C2552D","kind":"solid"}],"h":"fill","radius":3,"w":5}}
+,{"id":"n_gcjksz","kind":"frame","name":"frame","parent":"n_bip6jg","order":"a1","props":{"gap":6,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"n_25gfr5","kind":"text","name":"text","parent":"n_gcjksz","order":"a0","props":{"content":"Tags that sort themselves","fills":[{"color":"#F7F4EE","kind":"solid"}],"lineHeight":1.15,"size":46,"weight":700}}
+,{"id":"n_o5m6vu","kind":"text","name":"text","parent":"n_gcjksz","order":"a1","props":{"content":"Notes find their place as you write.","fills":[{"color":"#A89D8F","kind":"solid"}],"size":24}}
+,{"id":"n_byyznn","kind":"frame","name":"Feature 4","parent":"n_iyapxb","order":"a4","props":{"gap":26,"h":"hug","layout":"row","opacity":0,"w":"fill"}}
+,{"id":"n_yoabgi","kind":"rect","name":"rect","parent":"n_byyznn","order":"a0","props":{"fills":[{"color":"#C2552D","kind":"solid"}],"h":"fill","radius":3,"w":5}}
+,{"id":"n_66rz6l","kind":"frame","name":"frame","parent":"n_byyznn","order":"a1","props":{"gap":6,"h":"hug","layout":"column","w":"fill"}}
+,{"id":"n_maylmw","kind":"text","name":"text","parent":"n_66rz6l","order":"a0","props":{"content":"Synced wherever you are","fills":[{"color":"#F7F4EE","kind":"solid"}],"lineHeight":1.15,"size":46,"weight":700}}
+,{"id":"n_yhr37e","kind":"text","name":"text","parent":"n_66rz6l","order":"a1","props":{"content":"Pick up on any screen, right where you left off.","fills":[{"color":"#A89D8F","kind":"solid"}],"size":24}}
+,{"id":"n_3g6ii6","kind":"frame","name":"Title card","parent":"n_uhhp33","order":"a2","props":{"crossAlign":"center","fills":[{"color":"#17130F","kind":"solid"},{"center":[0.5,0.42],"kind":"radial","radius":0.6,"stops":[{"at":0,"color":"#C2552D30"},{"at":1,"color":"#C2552D00"}]}],"gap":28,"h":1080,"layout":"column","mainAlign":"center","w":1920,"x":0,"y":0}}
+,{"id":"n_ah6cnn","kind":"frame","name":"Logo","parent":"n_3g6ii6","order":"a0","props":{"crossAlign":"center","fills":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#D2643A"},{"at":1,"color":"#A8431F"}],"to":[1,1]}],"h":112,"layout":"row","mainAlign":"center","opacity":0,"radius":30,"shadows":[{"blur":40,"color":"#C2552D55","x":0,"y":16}],"w":112}}
+,{"id":"n_iaeuhh","kind":"path","name":"Quill","parent":"n_ah6cnn","order":"a0","props":{"d":"M10 46l7-2L44 17l-6-6L11 38z M35 14l6 6 M10 46h20","h":56,"strokeWidth":4.5,"strokes":[{"color":"#FFFFFF","kind":"solid"}],"w":56}}
+,{"id":"n_e4vnxg","kind":"text","name":"Product name","parent":"n_3g6ii6","order":"a1","props":{"content":"Quillmark","fills":[{"color":"#F7F4EE","kind":"solid"}],"lineHeight":1.05,"opacity":0,"size":132,"weight":800}}
+,{"id":"n_hezr76","kind":"text","name":"Tagline","parent":"n_3g6ii6","order":"a2","props":{"content":"Notes that keep up with your thinking.","fills":[{"color":"#BFB4A6","kind":"solid"}],"opacity":0,"size":38,"weight":400}}
+,{"id":"n_ugqr4u","kind":"frame","name":"Closing card","parent":"n_uhhp33","order":"a3","props":{"crossAlign":"center","fills":[{"color":"#17130F","kind":"solid"},{"center":[0.5,0.45],"kind":"radial","radius":0.6,"stops":[{"at":0,"color":"#C2552D30"},{"at":1,"color":"#C2552D00"}]}],"gap":26,"h":1080,"layout":"column","mainAlign":"center","opacity":0,"w":1920,"x":0,"y":0}}
+,{"id":"n_4bxjke","kind":"frame","name":"Lockup","parent":"n_ugqr4u","order":"a0","props":{"crossAlign":"center","gap":28,"h":"hug","layout":"row","opacity":0,"w":"hug"}}
+,{"id":"n_d4cpm3","kind":"frame","name":"Logo","parent":"n_4bxjke","order":"a0","props":{"crossAlign":"center","fills":[{"from":[0,0],"kind":"linear","stops":[{"at":0,"color":"#D2643A"},{"at":1,"color":"#A8431F"}],"to":[1,1]}],"h":96,"layout":"row","mainAlign":"center","radius":26,"w":96}}
+,{"id":"n_tdn6pg","kind":"path","name":"Quill","parent":"n_d4cpm3","order":"a0","props":{"d":"M8 40l6-2L38 14l-5-5L9 33z M30 12l5 5 M8 40h17","h":48,"strokeWidth":4,"strokes":[{"color":"#FFFFFF","kind":"solid"}],"w":48}}
+,{"id":"n_xte3es","kind":"text","name":"Product name","parent":"n_4bxjke","order":"a1","props":{"content":"Quillmark","fills":[{"color":"#F7F4EE","kind":"solid"}],"lineHeight":1.05,"size":104,"weight":800}}
+,{"id":"n_ke5xex","kind":"text","name":"Closing line","parent":"n_ugqr4u","order":"a1","props":{"content":"Start writing today.","fills":[{"color":"#BFB4A6","kind":"solid"}],"opacity":0,"size":40,"weight":500}}
+,{"id":"n_4bqome","kind":"frame","name":"Availability","parent":"n_ugqr4u","order":"a2","props":{"h":"hug","layout":"row","opacity":0,"padding":[14,30,14,30],"radius":99,"strokeWidth":2,"strokes":[{"color":"#C2552D","kind":"solid"}],"w":"hug"}}
+,{"id":"n_pfiioo","kind":"text","name":"text","parent":"n_4bqome","order":"a0","props":{"content":"Free on phone, tablet and web","fills":[{"color":"#E0794F","kind":"solid"}],"size":24,"weight":600}}
+,{"id":"n_3pcjyt","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"a4","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":0.3,"t1":0.9,"target":"n_ah6cnn","to":1}}
+,{"id":"n_5uuhzu","kind":"block","name":"Move","parent":"n_uhhp33","order":"a5","props":{"ease":{"spring":{"bounce":0.3}},"from":30,"prop":"y","t0":0.3,"t1":1,"target":"n_ah6cnn","to":0}}
+,{"id":"n_bsgss3","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"a6","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":0.6,"t1":1.2,"target":"n_e4vnxg","to":1}}
+,{"id":"n_4tygar","kind":"block","name":"Move","parent":"n_uhhp33","order":"a7","props":{"ease":{"spring":{"bounce":0}},"from":36,"prop":"y","t0":0.6,"t1":1.3,"target":"n_e4vnxg","to":0}}
+,{"id":"n_pbxtph","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"a8","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":1.1,"t1":1.7,"target":"n_hezr76","to":1}}
+,{"id":"n_ftyues","kind":"block","name":"Move","parent":"n_uhhp33","order":"a9","props":{"ease":{"spring":{"bounce":0}},"from":24,"prop":"y","t0":1.1,"t1":1.8,"target":"n_hezr76","to":0}}
+,{"id":"n_ztjk4p","kind":"block","name":"Fade out","parent":"n_uhhp33","order":"aA","props":{"ease":{"cubic":[0.4,0,0.2,1]},"from":1,"prop":"opacity","t0":3.2,"t1":3.9,"target":"n_3g6ii6","to":0}}
+,{"id":"n_a3pr3w","kind":"block","name":"Camera move","parent":"n_uhhp33","order":"aB","props":{"ease":{"cubic":[0.25,0.1,0.25,1]},"from":[-22,9,38],"prop":"position","t0":3.2,"t1":8,"target":"n_we2goa","to":[-16,6.5,30]}}
+,{"id":"n_mb4n44","kind":"block","name":"Camera move","parent":"n_uhhp33","order":"aC","props":{"ease":{"cubic":[0.65,0,0.35,1]},"from":[-16,6.5,30],"prop":"position","t0":8,"t1":9.6,"target":"n_we2goa","to":[17,6,36]}}
+,{"id":"n_qy55dv","kind":"block","name":"Camera aim","parent":"n_uhhp33","order":"aD","props":{"ease":{"cubic":[0.65,0,0.35,1]},"from":[0,0.3,0],"prop":"lookAt","t0":8,"t1":9.6,"target":"n_we2goa","to":[-5.5,0,0]}}
+,{"id":"n_kam3da","kind":"block","name":"Camera move","parent":"n_uhhp33","order":"aE","props":{"ease":{"cubic":[0.3,0,0.7,1]},"from":[17,6,36],"prop":"position","t0":9.6,"t1":14.8,"target":"n_we2goa","to":[14,5,31]}}
+,{"id":"n_rhydyw","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aF","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":9.4,"t1":10,"target":"n_2r7umj","to":1}}
+,{"id":"n_7ndbo6","kind":"block","name":"Move","parent":"n_uhhp33","order":"aG","props":{"ease":{"spring":{"bounce":0}},"from":24,"prop":"y","t0":9.4,"t1":10,"target":"n_2r7umj","to":0}}
+,{"id":"n_st3bur","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aH","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":9.9,"t1":10.5,"target":"n_otbfji","to":1}}
+,{"id":"n_773zci","kind":"block","name":"Move","parent":"n_uhhp33","order":"aI","props":{"ease":{"spring":{"bounce":0}},"from":30,"prop":"y","t0":9.9,"t1":10.6,"target":"n_otbfji","to":0}}
+,{"id":"n_ul5dxr","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aJ","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":10.6,"t1":11.2,"target":"n_uv4esu","to":1}}
+,{"id":"n_ej43sz","kind":"block","name":"Move","parent":"n_uhhp33","order":"aK","props":{"ease":{"spring":{"bounce":0}},"from":30,"prop":"y","t0":10.6,"t1":11.3,"target":"n_uv4esu","to":0}}
+,{"id":"n_pebtem","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aL","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":11.3,"t1":11.9,"target":"n_bip6jg","to":1}}
+,{"id":"n_rfxa5u","kind":"block","name":"Move","parent":"n_uhhp33","order":"aM","props":{"ease":{"spring":{"bounce":0}},"from":30,"prop":"y","t0":11.3,"t1":12,"target":"n_bip6jg","to":0}}
+,{"id":"n_ubhhrl","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aN","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":12,"t1":12.6,"target":"n_byyznn","to":1}}
+,{"id":"n_7q5isg","kind":"block","name":"Move","parent":"n_uhhp33","order":"aO","props":{"ease":{"spring":{"bounce":0}},"from":30,"prop":"y","t0":12,"t1":12.7,"target":"n_byyznn","to":0}}
+,{"id":"n_stm6cu","kind":"block","name":"Fade out","parent":"n_uhhp33","order":"aP","props":{"ease":{"cubic":[0.4,0,1,1]},"from":1,"prop":"opacity","t0":14.2,"t1":14.7,"target":"n_iyapxb","to":0}}
+,{"id":"n_urugsl","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aQ","props":{"ease":{"cubic":[0.4,0,0.2,1]},"from":0,"prop":"opacity","t0":14.6,"t1":15.2,"target":"n_ugqr4u","to":1}}
+,{"id":"n_6xqpd6","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aR","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":15.1,"t1":15.7,"target":"n_4bxjke","to":1}}
+,{"id":"n_lozbkr","kind":"block","name":"Move","parent":"n_uhhp33","order":"aS","props":{"ease":{"spring":{"bounce":0}},"from":30,"prop":"y","t0":15.1,"t1":15.8,"target":"n_4bxjke","to":0}}
+,{"id":"n_ltemcq","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aT","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":15.5,"t1":16.1,"target":"n_ke5xex","to":1}}
+,{"id":"n_cxbgiz","kind":"block","name":"Move","parent":"n_uhhp33","order":"aU","props":{"ease":{"spring":{"bounce":0}},"from":24,"prop":"y","t0":15.5,"t1":16.2,"target":"n_ke5xex","to":0}}
+,{"id":"n_6ycdyp","kind":"block","name":"Fade in","parent":"n_uhhp33","order":"aV","props":{"ease":{"spring":{"bounce":0}},"from":0,"prop":"opacity","t0":15.9,"t1":16.5,"target":"n_4bqome","to":1}}
+,{"id":"n_2f3fh2","kind":"block","name":"Move","parent":"n_uhhp33","order":"aW","props":{"ease":{"spring":{"bounce":0}},"from":24,"prop":"y","t0":15.9,"t1":16.6,"target":"n_4bqome","to":0}}
+]}

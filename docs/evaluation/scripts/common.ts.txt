@@ -1,0 +1,49 @@
+// Shared helpers for the limits evaluation: a Klein of our own (temp daemon) plus a Chrome for the editor.
+import { chromium, type Page } from "@playwright/test";
+import { startKlein, ready } from "../../e2e/harness.ts";
+export { startKlein, ready };
+
+export const now = () => performance.now();
+export async function timed<T>(f: () => Promise<T>): Promise<[T, number]> {
+  const t = now();
+  const r = await f();
+  return [r, Math.round((now() - t) * 10) / 10];
+}
+export const browser = () =>
+  chromium.launch({
+    channel: "chrome",
+    args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
+  });
+
+/** Median frame time and fps over 240 wheel-pan frames, as e2e/perf.spec.ts measures it. */
+export async function panFps(page: Page, kind: "pan" | "zoom" = "pan") {
+  const frames: number[] = await page.evaluate(async (kind) => {
+    const canvas = document.querySelector("canvas") as HTMLCanvasElement;
+    const box = canvas.getBoundingClientRect();
+    const wheel = (init: WheelEventInit) =>
+      canvas.dispatchEvent(
+        new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, ...init }),
+      );
+    const out: number[] = [];
+    let last = 0;
+    await new Promise<void>((done) => {
+      let i = 0;
+      const tick = (t: number) => {
+        if (last) out.push(t - last);
+        last = t;
+        if (i >= 240) return done();
+        const phase = Math.sin((i / 240) * Math.PI * 4);
+        if (kind === "zoom") wheel({ deltaY: phase * 12, ctrlKey: true });
+        else wheel({ deltaX: phase * 40, deltaY: Math.cos((i / 240) * Math.PI * 4) * 24 });
+        i++;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    return out;
+  }, kind);
+  const s = [...frames].sort((a, b) => a - b);
+  const med = s[Math.floor(s.length / 2)] ?? 0;
+  const p95 = s[Math.floor(s.length * 0.95)] ?? 0;
+  return { median_ms: +med.toFixed(1), p95_ms: +p95.toFixed(1), fps: Math.round(1000 / med) };
+}

@@ -1,0 +1,186 @@
+// Shape limits: deep nesting, many instances, many variables, long text, many images, a very long scene.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { startKlein, timed } from "./common.ts";
+
+const OUT = process.argv[2] ?? "/tmp/limits.json";
+const res: Record<string, unknown> = {};
+const klein = await startKlein();
+const save = () => writeFileSync(OUT, JSON.stringify(res, null, 2));
+const err = (r: { isError?: boolean; content?: { text?: string }[] }) => (r.isError ? r.content?.[0]?.text?.slice(0, 500) : undefined);
+try {
+  const a = await klein.agent("limits");
+  const mk = async (doc: string) => (await a.call("klein_create_document", { doc })).page as string;
+  const measure = async (doc: string, target: string) => {
+    const [chk, check_ms] = await timed(() => a.raw("klein_check", { doc, target }));
+    const [img, render_ms] = await timed(() => a.raw("klein_render_image", { doc, target, max_px: 1024 }));
+    const [, set_ms] = await timed(() => a.raw("klein_apply", { doc, label: "nudge", ops: [{ op: "set", id: target, props: { x: 1 } }] }));
+    return { check_ms, check_err: err(chk), render_ms, render_err: err(img), set_ms, file_bytes: statSync(join(klein.root, doc)).size };
+  };
+
+  // 1. deep nesting: auto-layout frames nested to the limit, then one more
+  {
+    const doc = "deep.klein";
+    const page = await mk(doc);
+    const ops: unknown[] = [];
+    let parent = page;
+    for (let i = 0; i < 61; i++) {
+      ops.push({ op: "create", ref: `$f${i}`, kind: "frame", at: { parent }, props: { layout: "column", padding: [2, 2, 2, 2], w: "hug", h: "hug", fills: [{ kind: "solid", color: i % 2 ? "#5B7CFF" : "#FFFFFF" }] } });
+      parent = `$f${i}`;
+    }
+    ops.push({ op: "create", kind: "text", at: { parent }, props: { content: "bottom" } });
+    const [r, ms] = await timed(() => a.raw("klein_apply", { doc, label: "deep", ops }));
+    const top = r.structuredContent?.refs?.$f0;
+    const deepest = r.structuredContent?.refs?.$f60;
+    res.deep = { levels: 64, apply_ms: ms, apply_err: err(r), ...(top ? await measure(doc, top) : {}) };
+    const more = await a.raw("klein_apply", { doc, label: "deeper", ops: [{ op: "create", kind: "frame", at: { parent: deepest }, props: {} }, { op: "create", kind: "rect", at: { parent: deepest } }] });
+    const more2 = await a.raw("klein_apply", { doc, label: "deeper2", ops: [{ op: "create", ref: "$x", kind: "frame", at: { parent: deepest }, props: {} }, { op: "create", kind: "frame", ref: "$y", at: { parent: "$x" } }, { op: "create", kind: "rect", at: { parent: "$y" } }] });
+    (res.deep as Record<string, unknown>).past_limit = [err(more) ?? "accepted", err(more2) ?? "accepted"];
+    const outline = await a.raw("klein_get_outline", { doc, depth: 6 });
+    (res.deep as Record<string, unknown>).outline_max_depth_note = outline.isError ? err(outline) : `${outline.structuredContent.nodes.length} nodes at depth 6`;
+    console.log("deep", JSON.stringify(res.deep));
+    save();
+  }
+
+  // 2. many instances: a 10-node component, instances to the expansion limit
+  {
+    const doc = "instances.klein";
+    const page = await mk(doc);
+    const c = await a.apply(doc, "component", [
+      { op: "create", ref: "$c", kind: "frame", name: "Chip", at: { parent: page }, props: { component: true, layout: "row", gap: 4, padding: [4, 8, 4, 8], w: "hug", h: "hug", radius: 12, fills: [{ kind: "solid", color: "#EEF1FF" }] } },
+      ...Array.from({ length: 4 }, (_, i) => [
+        { op: "create", ref: `$g${i}`, kind: "frame", at: { parent: "$c" }, props: { layout: "row", w: "hug", h: "hug", gap: 2 } },
+        { op: "create", kind: "text", name: `Label ${i}`, at: { parent: `$g${i}` }, props: { content: `L${i}`, size: 11 } },
+      ]).flat(),
+      { op: "create", kind: "ellipse", at: { parent: "$c" }, props: { w: 8, h: 8, fills: [{ kind: "solid", color: "#5B7CFF" }] } },
+    ]);
+    const comp = c.refs.$c as string;
+    const grid = (await a.apply(doc, "grid", [{ op: "create", ref: "$g", kind: "frame", name: "Grid", at: { parent: page }, props: { layout: "row", w: 6000, h: "hug", gap: 4, fills: [{ kind: "solid", color: "#FFFFFF" }] } }])).refs.$g as string;
+    // wrap is not supported, so a 2D grid needs nested rows
+    const rows: Record<string, unknown>[] = [];
+    let count = 0;
+    for (const target of [500, 2000, 4000]) {
+      while (count < target) {
+        const ops: unknown[] = [{ op: "create", ref: "$r", kind: "frame", at: { parent: grid }, props: { layout: "column", w: "hug", h: "hug", gap: 4 } }];
+        for (let i = 0; i < 100 && count < target; i++, count++) ops.push({ op: "create", kind: "instance", at: { parent: "$r" }, props: { component: comp } });
+        const r = await a.raw("klein_apply", { doc, label: "instances", ops });
+        if (r.isError) { rows.push({ at: count, refused: err(r) }); count = target; break; }
+      }
+      rows.push({ instances: count, expanded_nodes_approx: count * 11, ...(await measure(doc, grid)) });
+      console.log("instances", JSON.stringify(rows.at(-1)));
+    }
+    // override one instance's nested text by NodeAddr: how many calls/ids does it take?
+    res.instances = rows;
+    save();
+  }
+
+  // 3. many variables: 1000 colour variables bound to 1000 rects, then change one
+  {
+    const doc = "vars.klein";
+    const page = await mk(doc);
+    const [, varsMs] = await timed(async () => {
+      for (let k = 0; k < 2; k++)
+        await a.apply(doc, "vars", Array.from({ length: 500 }, (_, i) => ({ op: "create", ref: `$v${i}`, kind: "variable", name: `color/${k * 500 + i}`, at: { parent: "doc" }, props: { value: "#5B7CFF" } })));
+    });
+    const vars = (await a.call("klein_find_nodes", { doc, where: { kind: "variable" }, limit: 200 }));
+    const all: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const r = await a.call("klein_find_nodes", { doc, where: { kind: "variable" }, limit: 200, ...(cursor ? { cursor } : {}) });
+      all.push(...r.matches.map((m: { id: string }) => m.id));
+      cursor = r.next_cursor;
+      pages++;
+    } while (cursor);
+    const board = (await a.apply(doc, "board", [{ op: "create", ref: "$b", kind: "frame", at: { parent: page }, props: { w: 1600, h: 1000 } }])).refs.$b as string;
+    const [, bindMs] = await timed(async () => {
+      for (let k = 0; k < 2; k++)
+        await a.apply(doc, "bound rects", Array.from({ length: 500 }, (_, i) => {
+          const n = k * 500 + i;
+          return { op: "create", kind: "rect", at: { parent: board }, props: { x: (n % 40) * 40, y: Math.floor(n / 40) * 40, w: 36, h: 36, fills: [{ kind: "solid", color: "#000000" }], bind: { "fills[0].color": all[n] } } };
+        }));
+    });
+    const [chg, changeMs] = await timed(() => a.raw("klein_apply", { doc, label: "recolour", ops: all.slice(0, 500).map((id) => ({ op: "set", id, props: { value: "#E0447C" } })) }));
+    res.variables = { count: all.length, find_pages: pages, first_page: vars.matches.length, create_ms: varsMs, bind_ms: bindMs, change_500_ms: changeMs, change_err: err(chg), ...(await measure(doc, board)) };
+    console.log("vars", JSON.stringify(res.variables));
+    save();
+  }
+
+  // 4. long text
+  {
+    const doc = "text.klein";
+    const page = await mk(doc);
+    const para = "The quick fictional fox writes another line of placeholder copy for the long-text test. ";
+    const rows: unknown[] = [];
+    for (const n of [10_000, 50_000, 120_000, 250_000]) {
+      const content = para.repeat(Math.ceil(n / para.length)).slice(0, n);
+      const [r, ms] = await timed(() => a.raw("klein_apply", { doc, label: `text ${n}`, ops: [{ op: "create", ref: "$t", kind: "text", at: { parent: page }, props: { w: 1200, content, size: 14 } }] }));
+      const id = r.structuredContent?.refs?.$t;
+      rows.push({ chars: n, apply_ms: ms, err: err(r), ...(id ? await measure(doc, id) : {}) });
+      if (id) await a.apply(doc, "clean", [{ op: "delete", id }]);
+      console.log("text", JSON.stringify(rows.at(-1)));
+    }
+    res.long_text = rows;
+    save();
+  }
+
+  // 5. many images: 200 distinct 512x512 PNGs
+  {
+    const doc = "images.klein";
+    const page = await mk(doc);
+    const dir = join(klein.root, "pics");
+    mkdirSync(dir);
+    const t = performance.now();
+    for (let i = 0; i < 200; i++)
+      execFileSync("magick", ["-size", "512x512", `plasma:fractal`, "-seed", String(i), join(dir, `p${i}.png`)]);
+    const genMs = Math.round(performance.now() - t);
+    const hashes: string[] = [];
+    const [, importMs] = await timed(async () => {
+      for (let i = 0; i < 200; i++) hashes.push((await a.call("klein_import_asset", { doc, path: `pics/p${i}.png` })).hash);
+    });
+    const board = (await a.apply(doc, "board", [{ op: "create", ref: "$b", kind: "frame", at: { parent: page }, props: { w: 2000, h: 1000 } }])).refs.$b as string;
+    const [ap, applyMs] = await timed(() => a.raw("klein_apply", { doc, label: "images", ops: hashes.map((h, i) => ({ op: "create", kind: "image", at: { parent: board }, props: { asset: h, x: (i % 20) * 100, y: Math.floor(i / 20) * 100, w: 96, h: 96 } })) }));
+    const big = await a.raw("klein_import_asset", { doc, path: "pics/p0.png" });
+    execFileSync("magick", ["-size", "8000x8000", "xc:#336699", join(dir, "huge.png")]);
+    const huge = await a.raw("klein_import_asset", { doc, path: "pics/huge.png" });
+    execFileSync("magick", ["-size", "9000x100", "xc:#336699", join(dir, "wide.png")]);
+    const wide = await a.raw("klein_import_asset", { doc, path: "pics/wide.png" });
+    execFileSync("magick", ["-size", "64x64", "xc:#336699", join(dir, "icon.svg")]);
+    const svg = await a.raw("klein_import_asset", { doc, path: "pics/icon.svg" }).catch((e: Error) => ({ isError: true, content: [{ text: String(e) }] }));
+    res.images = { count: 200, gen_ms: genMs, import_200_ms: importMs, apply_ms: applyMs, apply_err: err(ap), reimport_same: err(big) ?? "ok (dedup)", huge_8000: err(huge) ?? "ok", wide_9000: err(wide) ?? "ok", svg: err(svg) ?? "ok", ...(await measure(doc, board)) };
+    console.log("images", JSON.stringify(res.images));
+    save();
+  }
+
+  // 6. very long scene: an hour, 2000 blocks; filmstrip and export refusal
+  {
+    const doc = "scene.klein";
+    const page = await mk(doc);
+    void page;
+    const s = await a.apply(doc, "scene", [{ op: "create", ref: "$s", kind: "scene", name: "Long", at: { parent: "doc" }, props: { duration: 3600, fps: 60, w: 1920, h: 1080, background: "#101114" } }]);
+    const scene = s.refs.$s as string;
+    const ops: unknown[] = [];
+    for (let i = 0; i < 200; i++) ops.push({ op: "create", ref: `$t${i}`, kind: "text", at: { parent: scene }, props: { x: 100 + (i % 10) * 170, y: 100 + Math.floor(i / 10) * 45, content: `Line ${i}`, size: 28, fills: [{ kind: "solid", color: "#FFFFFF" }] } });
+    const tx = await a.apply(doc, "texts", ops);
+    const [, blocksMs] = await timed(async () => {
+      for (let k = 0; k < 4; k++)
+        await a.apply(doc, "blocks", Array.from({ length: 500 }, (_, j) => {
+          const i = k * 500 + j;
+          const t0 = (i * 1.8) % 3590;
+          return { op: "create", kind: "block", at: { parent: scene }, props: { target: tx.refs[`$t${i % 200}`], prop: "opacity", from: 0, to: 1, t0, t1: t0 + 1, ease: { spring: { bounce: 0.2 } } } };
+        }));
+    });
+    const [fs, filmMs] = await timed(() => a.raw("klein_render_filmstrip", { doc, scene, frames: 24 }));
+    const [st, stillMs] = await timed(() => a.raw("klein_render_image", { doc, target: scene, t: 1800 }));
+    const [ex, exMs] = await timed(() => a.raw("klein_export_video", { doc, scene, save_as: "hour.mp4" }));
+    const [chk, chkMs] = await timed(() => a.raw("klein_check", { doc, target: scene }));
+    res.long_scene = { duration_s: 3600, blocks: 2000, blocks_ms: blocksMs, filmstrip_ms: filmMs, filmstrip_err: err(fs), still_t1800_ms: stillMs, still_err: err(st), export_ms: exMs, export: err(ex) ?? JSON.stringify(ex.structuredContent), check_ms: chkMs, check: err(chk) ?? `${chk.structuredContent?.issues?.length} issues`, file_bytes: statSync(join(klein.root, doc)).size };
+    if (!ex.isError) await a.call("klein_job", { id: ex.structuredContent.job, cancel: true });
+    console.log("scene", JSON.stringify(res.long_scene));
+    save();
+  }
+} finally {
+  save();
+  await klein.stop();
+}
