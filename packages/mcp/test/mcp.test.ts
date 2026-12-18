@@ -15,8 +15,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Doc, emptyDoc, type Id, type Node, parse, serialize } from "@klein/core";
 import { readDiscovery, TOOLS, tokens } from "@klein/host";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 
 const cli = resolve("packages/mcp/src/cli.ts");
@@ -31,10 +31,14 @@ const env = () => ({
   KLEIN_BROWSER: join(run, "browser.sh"), // records the URL; never the person's real browser
   KLEIN_IDLE_MS: "60000",
 });
-async function connect(name = "test-client"): Promise<Client> {
-  const client = new Client({ name, version: "1" });
+/** A client of the current revision, 2026-07-28, unless `legacy` asks for the 2025-11-25 handshake. */
+async function connect(name = "test-client", legacy = false, args = ["mcp"], cwd = root): Promise<Client> {
+  const client = new Client(
+    { name, version: "1" },
+    legacy ? {} : { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+  );
   await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: [cli, "mcp"], cwd: root, env: env() }),
+    new StdioClientTransport({ command: process.execPath, args: [cli, ...args], cwd, env: env() }),
   );
   clients.push(client);
   return client;
@@ -146,6 +150,29 @@ test("tools/list: nineteen tools, described, annotated, and under the definition
   expect(size).toBeLessThan(5000);
 });
 
+test.each([
+  ["2026-07-28", false],
+  ["2025-11-25", true],
+])(
+  "protocol %s: the same tools in the table's order, every time, and Klein's own answers",
+  async (version, legacy) => {
+    const client = await connect(`v-${version}`, legacy as boolean);
+    expect(client.getNegotiatedProtocolVersion()).toBe(version);
+    const first = (await client.listTools()).tools;
+    const again = (await client.listTools()).tools;
+    expect(first.map((t) => t.name)).toEqual(Object.keys(TOOLS)); // deterministic, for prompt caching
+    expect(JSON.stringify(again)).toBe(JSON.stringify(first));
+    for (const t of first) {
+      expect(t, t.name).not.toHaveProperty("execution");
+      expect(t.inputSchema, t.name).not.toHaveProperty("$schema");
+    }
+    expect((await call(client, "klein_get_outline", { doc: "hello.klein" })).nodes.length).toBeGreaterThan(1);
+    const bad = await call(client, "klein_get_outline", { doc: 7 });
+    expect(bad).toMatchObject({ isError: true, codes: ["bad-value"] });
+    expect(JSON.parse(bad.text).problems[0]).toMatchObject({ path: "doc", hint: expect.stringMatching(/./) });
+  },
+);
+
 test("every tool answers through the client, and its answer matches its output schema", async () => {
   const client = await connect();
   const doc = "contract.klein";
@@ -237,6 +264,13 @@ test("refused through MCP: outside the root, a symlink out, .git, a non-image as
   ]);
   expect(readFileSync(join(outside, "secret.klein"), "utf8")).toContain("n_card");
   expect(readdirSync(outside)).toEqual(["secret.klein"]);
+});
+
+test("the workspace root is --root when given, else the folder klein mcp runs in", async () => {
+  const client = await connect("rooted", false, ["mcp", "--root", root], outside);
+  expect((await call(client, "klein_list_documents", {})).documents.map((d: Answer) => d.doc)).toContain(
+    "hello.klein",
+  );
 });
 
 test("klein mcp refuses to start in the home directory", () => {

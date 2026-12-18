@@ -42,8 +42,7 @@ import {
   type ToolResult,
   type Verdict,
 } from "@klein/host";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pkg from "../package.json" with { type: "json" };
 import { createServer } from "./server.ts";
 
@@ -58,7 +57,7 @@ const USAGE = `usage:
   klein open <file>                        show the document in the browser, live
   klein export video <file> --scene <id> -o <name.mp4> [--scale <n>] [--codec h264|hevc|av1]
                                            an MP4 in klein-out/ beside the file
-  klein mcp                                the MCP server for agents, on stdio; run it in the project folder
+  klein mcp [--root <dir>]                 the MCP server for agents, on stdio; the workspace is --root or the folder it runs in
   klein daemon                             the background process that owns open documents (started by klein mcp)`;
 
 // Exit codes: 0 done, 1 the document or the transaction has problems, 2 usage or I/O error.
@@ -386,55 +385,37 @@ async function exportVideo(
   }
 }
 
-/** The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. */
-async function mcp(): Promise<void> {
-  let roots: string[];
+/**
+ * The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. The
+ * workspace root is `--root`, else the folder it was started in; MCP roots are not used (deprecated in 2026-07-28).
+ */
+async function mcp(dir: string): Promise<void> {
+  let root: string;
   try {
-    roots = [checkRoot(process.cwd())];
+    root = checkRoot(dir);
   } catch (e) {
     throw new Failure(2, `klein mcp: ${(e as Error).message}`);
   }
   let client: Promise<DaemonClient> | undefined;
-  /** The client's own roots if it offers any we accept; otherwise the folder we were started in. */
-  const clientRoots = async (): Promise<string[]> => {
-    if (!server.server.getClientCapabilities()?.roots) return roots;
-    const listed = await server.server.listRoots(undefined, { timeout: 2000 }).catch(() => ({ roots: [] }));
-    const usable = listed.roots.flatMap((r) => {
-      try {
-        return [checkRoot(fileURLToPath(r.uri))];
-      } catch (e) {
-        console.error(`klein mcp: root ${r.uri} not used: ${(e as Error).message}`);
-        return [];
-      }
-    });
-    return usable.length ? usable : roots;
-  };
   // connects on the first call, when the client has said who it is
-  const connect = async () => {
-    roots = await clientRoots();
-    return connectDaemon({
+  const call = async (tool: string, args: unknown, name: string) => {
+    client ??= connectDaemon({
       runtimeDir: runtimeDir(),
       version: pkg.version,
-      name: server.server.getClientVersion()?.name ?? "client",
-      roots,
+      name,
+      roots: [root],
       spawn: spawnDaemon,
     });
-  };
-  const server = createServer(async (tool, args) => {
-    client ??= connect();
     client.catch(() => {
       client = undefined; // try again on the next call
     });
     return (await client).call(tool, args);
-  }, pkg.version);
-  server.server.setNotificationHandler(RootsListChangedNotificationSchema, async () => {
-    if (client)
-      await (await client)
-        .setRoots(await clientRoots())
-        .catch((e) => console.error(`klein mcp: ${e.message}`));
-  });
+  };
   process.stdin.on("close", () => process.exit(0)); // the client has gone
-  await server.connect(new StdioServerTransport());
+  // one server per connection, answering 2026-07-28 and the 2025 handshake alike
+  serveStdio(() => createServer(call, pkg.version), {
+    onerror: (e) => console.error(`klein mcp: ${e.message}`),
+  });
 }
 
 /**
@@ -475,6 +456,7 @@ async function main(argv: string[]): Promise<void> {
       scale: { type: "string" },
       scene: { type: "string" },
       codec: { type: "string" },
+      root: { type: "string" },
     },
   });
   const [command, file, txFile, ...rest] = positionals;
@@ -492,7 +474,7 @@ async function main(argv: string[]): Promise<void> {
   }[command ?? ""];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
   if (command === "daemon") return daemon();
-  if (command === "mcp") return mcp();
+  if (command === "mcp") return mcp(values.root ?? process.cwd());
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);
   if (command === "diff") return diff(file, txFile as string, values.node, values.out);

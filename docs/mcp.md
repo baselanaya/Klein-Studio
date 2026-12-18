@@ -51,8 +51,9 @@ agent --stdio--> klein mcp --loopback RPC--> klein daemon (owns the Session) --W
   commit. Opening or closing the editor changes nothing for the agent: same revisions, same undo stack.
 - Every tool takes `doc`: a path relative to a workspace root, for example `design/app.klein`. Paths are the
   identifier; there are no opaque handles [R-C13]. The daemon keys documents by real path.
-- Workspace roots belong to the connection: the MCP client's `roots` if it sends them, otherwise the directory
-  `klein mcp` was started in. `klein mcp` refuses to start with the home directory or `/` as a root.
+- The workspace root belongs to the connection: `klein mcp --root <dir>`, otherwise the directory `klein mcp` was
+  started in. MCP roots are not used (deprecated in 2026-07-28; M11). `klein mcp` refuses to start with the home
+  directory or `/` as a root.
 - Each connection is one actor, `agent:<client name>:<connection id>`, with its own undo stack and its own tint in
   the editor. A restarted client is a new actor: it can still `klein_revert` to a revision, but `steps` undo applies
   only to its own transactions.

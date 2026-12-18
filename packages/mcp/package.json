@@ -24,7 +24,7 @@
     "build": "tsdown && node scripts/copy-assets.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.6.0",
     "canvaskit-wasm": "0.42.0",
     "fractional-indexing": "4.0.0",
     "yoga-layout": "3.2.1",

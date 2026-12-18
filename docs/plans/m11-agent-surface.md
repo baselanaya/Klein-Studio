@@ -85,11 +85,11 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 **Files:** `packages/mcp/src/server.ts`, `cli.ts`, `package.json`, `e2e/harness.ts`, contract tests.
 
-- [ ] Replace `@modelcontextprotocol/sdk` with the v2 packages; register Klein's own `tools/list` (no `$schema`,
+- [x] Replace `@modelcontextprotocol/sdk` with the v2 packages; register Klein's own `tools/list` (no `$schema`,
   no `execution`) and `tools/call` (Klein's `problems` for invalid input) through public API; delete the
   `_requestHandlers` override.
-- [ ] Contract tests against 2026-07-28 and 2025-11-25; a test that tools/list order is stable.
-- [ ] Roots no longer used: the workspace root is the server's working directory or `--root`.
+- [x] Contract tests against 2026-07-28 and 2025-11-25; a test that tools/list order is stable.
+- [x] Roots no longer used: the workspace root is the server's working directory or `--root`.
 
 ### Task 3: Fold the tools (19 → 16), `outputSchema`, `fit`
 
