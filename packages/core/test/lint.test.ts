@@ -1,3 +1,5 @@
+import * as fc from "fast-check";
+import { evaluate } from "../src/evaluate.ts";
 import { MAX_EXPORT_SECONDS } from "../src/limits.ts";
 import { lint } from "../src/lint.ts";
 import type { Id } from "../src/types.ts";
@@ -36,6 +38,58 @@ test("clipped text: a box lower than its lines, or a line wider than its box", (
   expect(issues([frame({}, [["text", "t", { content: "unbreakable", w: 40 }]])])).toEqual([
     ["t", "clipped-text"],
   ]);
+});
+
+test("overlap among many texts names the first one each sits on, as a check of every pair would (M10 fix 8)", () => {
+  const SLACK = 0.5;
+  fc.assert(
+    fc.property(
+      fc.array(
+        fc.record({
+          x: fc.integer({ min: -50, max: 3000 }),
+          y: fc.integer({ min: -50, max: 3000 }),
+          w: fc.integer({ min: 0, max: 600 }),
+          h: fc.integer({ min: 0, max: 300 }),
+          // now and then one that covers more than 64 cells of the lint's grid
+          big: fc.oneof({ arbitrary: fc.constant(false), weight: 7 }, fc.constant(true)),
+        }),
+        { maxLength: 60 },
+      ),
+      (boxes) => {
+        const top: T[] = [
+          [
+            "frame",
+            "f",
+            { w: 4000, h: 4000 },
+            boxes.map(
+              ({ big, ...b }, i): T => [
+                "text",
+                `t${i}`,
+                { content: "x", ...b, ...(big ? { w: 2600, h: 2600 } : {}), size: 10 },
+              ],
+            ),
+          ],
+        ];
+        const doc = docOf(...top);
+        const texts = evaluate(doc, "f" as Id, 0, fakeEnv).layers.filter((l) => l.text);
+        const want: string[] = [];
+        texts.forEach((l, i) => {
+          const under = texts
+            .slice(0, i)
+            .find(
+              (o) =>
+                Math.min(o.rect.x + o.rect.w, l.rect.x + l.rect.w) - Math.max(o.rect.x, l.rect.x) > SLACK &&
+                Math.min(o.rect.y + o.rect.h, l.rect.y + l.rect.h) - Math.max(o.rect.y, l.rect.y) > SLACK,
+            );
+          if (under) want.push(`${l.addr} overlaps the text "${under.addr}"`);
+        });
+        const got = lint(doc, "f" as Id, fakeEnv)
+          .filter((i) => i.code === "overlap")
+          .map((i) => `${i.id} ${i.message}`);
+        expect(got).toEqual(want);
+      },
+    ),
+  );
 });
 
 test("overlap: two texts on top of each other", () => {

@@ -14,6 +14,7 @@ const SLACK = 0.5; // pixels; below this a difference is rounding, not a mistake
 const px = (n: number) => `${Math.round(n * 10) / 10}px`;
 const SHOWN = 0.01; // an opacity at or below this is not seen
 const MOMENTS = 64; // at most this many times of a scene are compared
+const CELL = 256; // pixels: the side of a cell of the grid that texts are found by
 
 /** The scene a node is in, if it is in one. */
 function sceneOf(doc: Doc, id: Id): Node | undefined {
@@ -91,7 +92,22 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
       }
       return;
     };
+    // texts placed so far, by the 256 px cells of a grid their bounds touch, so each text is held only against its
+    // neighbours (eval bug 6: every text against every other is 12 million checks on a board of 5,000)
+    const cells = new Map<string, number[]>();
     const texts: ResolvedLayer[] = [];
+    const cellsOf = (r: Rect) => {
+      const keys: string[] = [];
+      const [x0, x1] = [Math.floor(r.x / CELL), Math.floor((r.x + r.w) / CELL)];
+      const [y0, y1] = [Math.floor(r.y / CELL), Math.floor((r.y + r.h) / CELL)];
+      // a text larger than the grid is many cells; past 64 of them, one cell for all such texts is cheaper
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) return ["big"];
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) keys.push(`${x} ${y}`);
+      return keys;
+    };
+    const overlaps = (o: Rect, l: Rect) =>
+      Math.min(o.x + o.w, l.x + l.w) - Math.max(o.x, l.x) > SLACK &&
+      Math.min(o.y + o.h, l.y + l.h) - Math.max(o.y, l.y) > SLACK;
     for (const l of shown) {
       const frame = frameOf(l.addr as Id);
       if (frame) {
@@ -102,14 +118,22 @@ export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
           report(l, "overflow", `reaches ${px(over)} outside its frame ${name(frame.source)}`);
       }
       if (!l.text) continue;
-      // shortcut: every text against every earlier text, on bounds; index them when a page has thousands.
-      const under = texts.find(
-        (o) =>
-          Math.min(o.rect.x + o.rect.w, l.rect.x + l.rect.w) - Math.max(o.rect.x, l.rect.x) > SLACK &&
-          Math.min(o.rect.y + o.rect.h, l.rect.y + l.rect.h) - Math.max(o.rect.y, l.rect.y) > SLACK,
-      );
-      if (under) report(l, "overlap", `overlaps the text ${name(under.source)}`);
+      // the earliest text it overlaps, as when every earlier text was checked in order; a big text meets them all
+      const mine = cellsOf(l.rect);
+      const near =
+        mine[0] === "big" ? [...cells.values()] : [...mine, "big"].map((key) => cells.get(key) ?? []);
+      let first = -1;
+      for (const list of near)
+        for (const i of list)
+          if ((first < 0 || i < first) && overlaps((texts[i] as ResolvedLayer).rect, l.rect)) first = i;
+      if (first >= 0)
+        report(l, "overlap", `overlaps the text ${name((texts[first] as ResolvedLayer).source)}`);
       texts.push(l);
+      for (const key of mine) {
+        const list = cells.get(key);
+        if (list) list.push(texts.length - 1);
+        else cells.set(key, [texts.length - 1]);
+      }
     }
   }
 
