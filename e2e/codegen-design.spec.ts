@@ -157,3 +157,82 @@ test("an exported responsive page at 390 px has the 390 breakpoint's boxes, with
     expect(d, `${id}: Klein ${JSON.stringify(l.rect)}, Chrome ${JSON.stringify(b)}`).toBeLessThanOrEqual(2);
   }
 });
+
+test("each layout primitive, exported, has Klein's boxes within 1 px", async ({ page }) => {
+  const rect = (id: string, props: Record<string, unknown> = {}) =>
+    ["rect", id, { w: 40, h: 30, fills: solid("#3358F0"), ...props }] as never;
+  const label = (id: string, content: string, props: Record<string, unknown> = {}) =>
+    ["text", id, { content, fills: solid("#ECEEF1"), ...props }] as never;
+  const doc: Doc = docOf([
+    "frame",
+    "screen",
+    { w: 500, h: "hug", layout: "column", gap: 16, padding: [16, 16, 16, 16], fills: solid("#16171B") },
+    [
+      [
+        "frame",
+        "abs",
+        { w: "fill", h: 60, layout: "row", gap: 8 },
+        [rect("a1"), rect("pin", { absolute: true, x: 200, y: 10 }), rect("a2")],
+      ],
+      [
+        "frame",
+        "wrap",
+        { w: 200, h: "hug", layout: "row", wrap: true, gap: 8 },
+        [rect("w1"), rect("w2"), rect("w3"), rect("w4"), rect("w5")],
+      ],
+      [
+        "frame",
+        "minmax",
+        { w: "fill", h: "hug", layout: "row", gap: 8 },
+        [rect("m1", { w: "fill", maxW: 120 }), rect("m2", { w: 20, minW: 60 })],
+      ],
+      ["frame", "neg", { w: "hug", h: "hug", layout: "row", gap: -12 }, [rect("n1"), rect("n2"), rect("n3")]],
+      [
+        "frame",
+        "base",
+        { w: "hug", h: "hug", layout: "row", gap: 8, crossAlign: "baseline" },
+        [label("big", "Big", { size: 32 }), label("small", "small", { size: 14 })],
+      ],
+      [
+        "frame",
+        "free",
+        { w: 300, h: 100 },
+        [
+          rect("br", { x: 250, y: 60, constraints: { h: "right", v: "bottom" } }),
+          rect("mid", { x: 130, y: 35, constraints: { h: "center", v: "center" } }),
+        ],
+      ],
+      rect("sides", { w: 100, strokes: solid("#FFFFFF"), strokeWidths: [0, 0, 3, 0] }),
+      label("spaced", "Letter spacing", { letterSpacing: 2 }),
+    ],
+  ]);
+  const env = await stillEnv(resolve("fixtures"));
+  server = await serve(generate(doc, "screen" as Id, env, { trace: true }), "Screen");
+  await page.goto(server.url);
+  await page.locator("[data-klein]").first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const browser: Record<string, { x: number; y: number; w: number; h: number }> = await page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>("[data-klein]")];
+    const origin = all[0]?.getBoundingClientRect() ?? new DOMRect();
+    return Object.fromEntries(
+      all.map((el) => {
+        const r = el.getBoundingClientRect();
+        return [el.dataset.klein, { x: r.x - origin.x, y: r.y - origin.y, w: r.width, h: r.height }];
+      }),
+    );
+  });
+  for (const l of evaluate(doc, "screen" as Id, 0, env).layers) {
+    const b = browser[l.addr];
+    const d =
+      b &&
+      Math.max(
+        Math.abs(b.x - l.rect.x),
+        Math.abs(b.y - l.rect.y),
+        Math.abs(b.w - l.rect.w),
+        Math.abs(b.h - l.rect.h),
+      );
+    expect(d, `${l.addr}: Klein ${JSON.stringify(l.rect)}, Chrome ${JSON.stringify(b)}`).toBeLessThanOrEqual(
+      1,
+    );
+  }
+});
