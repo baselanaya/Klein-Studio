@@ -428,6 +428,59 @@ describe("write tools", () => {
     ]);
   });
 
+  test("render_image compare_to: a colour change is exactly one changed box, the card's", async () => {
+    const paint = (color: string) => ({
+      doc,
+      label: color,
+      ops: [{ op: "set", id: "n_card", props: { fills: [{ kind: "solid", color }] } }],
+    });
+    const first = (await ok("klein_apply", paint("#333333"))).rev;
+    await ok("klein_apply", paint("#FF0000"));
+    const card = (await ok("klein_get_nodes", { doc, ids: ["n_card"] })).nodes[0].box;
+    const r = await ok("klein_render_image", { doc, target: "n_home", compare_to: first });
+    // one box, the card's, give or take the pixel antialiasing and rounding outward add at a scale below 1
+    expect(r.changed).toHaveLength(1);
+    const [x, y, w, h] = r.changed[0];
+    for (const [edge, want] of [
+      [x, card[0]],
+      [y, card[1]],
+      [x + w, card[0] + card[2]],
+      [y + h, card[1] + card[3]],
+    ])
+      expect(Math.abs(edge - want)).toBeLessThanOrEqual(2);
+    // before, after and the heat map side by side
+    expect(r.width).toBeGreaterThan(r.height);
+    expect(sniff(new Uint8Array(Buffer.from(r.image.data, "base64")))).toMatchObject({ w: r.width });
+    expect((await ok("klein_render_image", { doc, target: "n_home", compare_to: r.rev })).changed).toEqual(
+      [],
+    );
+    // against another file; on a page, a node added far off moves nothing else
+    cpSync(join(root, doc), join(root, "before.klein"));
+    await ok("klein_apply", {
+      doc,
+      label: "Far",
+      ops: [
+        create("Far", { x: -300, y: -200, w: 20, h: 10, fills: [{ kind: "solid", color: "#00FF00" }] }),
+      ].map((op) => ({ ...op, at: { parent: "p1" } })),
+    });
+    const page = await ok("klein_render_image", { doc, target: "p1", compare_to: "before.klein" });
+    expect(page.changed).toHaveLength(1);
+    const [px, py, pw, ph] = page.changed[0];
+    expect([px, py]).toEqual([-300, -200]);
+    expect(Math.max(Math.abs(pw - 20), Math.abs(ph - 10))).toBeLessThanOrEqual(2);
+    for (const compare_to of [99, "nope.klein"])
+      expect(await codes("klein_render_image", { doc, target: "n_home", compare_to })).not.toEqual(["ok"]);
+    expect(
+      await codes("klein_render_image", {
+        doc,
+        target: "n_home",
+        compare_to: first,
+        format: "svg",
+        save_as: "a.svg",
+      }),
+    ).toEqual(["bad-value"]);
+  });
+
   test("render_image: size cap, save_as inside klein-out only, svg as an export", async () => {
     const r = await ok("klein_render_image", { doc, target: "n_home", max_px: 100 });
     expect(sniff(new Uint8Array(Buffer.from(r.image.data, "base64")))).toMatchObject({ h: 100 });

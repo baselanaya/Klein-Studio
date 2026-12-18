@@ -19,6 +19,7 @@ import type {
   SkPicture,
   Surface,
 } from "canvaskit-wasm";
+import { diffPixels, type Pixels } from "./diff.ts";
 import type { FontData } from "./fonts.ts";
 
 /** The bytes of an image asset, or null. The caller has already checked that they are a safe image. */
@@ -50,6 +51,16 @@ export interface Renderer {
     scale: number,
     pictures?: readonly (Uint8Array | undefined)[],
   ): Uint8Array;
+  /**
+   * Two pictures of one target at `scale`, compared (`diffPixels`): before, after and the heat map side by side
+   * on one PNG, the changed boxes outlined on the last two. A null scene is a target that did not exist. `boxes`
+   * are [x, y, w, h] in the scenes' own units.
+   */
+  toDiff(
+    before: ResolvedScene | null,
+    after: ResolvedScene | null,
+    scale: number,
+  ): { png: Uint8Array; width: number; height: number; boxes: [number, number, number, number][] };
   /** Paints layers on a canvas the caller owns (any surface, any transform already on it). */
   draw(canvas: Canvas, layers: readonly ResolvedLayer[]): void;
   /** The layers as one picture to replay with `canvas.drawPicture`. `bounds` is what it may cover. The caller deletes it. */
@@ -486,6 +497,79 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     }
   }
 
+  function pixelsOf(scene: ResolvedScene | null, scale: number): Pixels {
+    if (!scene) return { w: 0, h: 0, data: new Uint8Array(0) };
+    const w = Math.ceil(scene.size.w * scale);
+    const h = Math.ceil(scene.size.h * scale);
+    const data = paintScene(scene, scale, w, h, undefined, (surface) => {
+      const pixels = surface.getCanvas().readPixels(0, 0, rgbaInfo(w, h));
+      if (!pixels) throw new Error("reading the picture's pixels failed");
+      return pixels as Uint8Array;
+    });
+    return { w, h, data };
+  }
+
+  function toDiff(before: ResolvedScene | null, after: ResolvedScene | null, scale: number) {
+    const a = pixelsOf(before, scale);
+    const b = pixelsOf(after, scale);
+    const d = diffPixels(a, b);
+    if (!(d.w > 0 && d.h > 0)) throw new Error("nothing to draw: the target has no area");
+    const { pad, gap, label: band } = SHEET;
+    const width = 2 * pad + 3 * d.w + 2 * gap;
+    const height = 2 * pad + d.h + band;
+    const surface = ck.MakeSurface(width, height);
+    if (!surface) throw new Error(`cannot make a ${width} x ${height} surface`);
+    const stroke = new ck.Paint();
+    stroke.setStyle(ck.PaintStyle.Stroke);
+    stroke.setStrokeWidth(2);
+    stroke.setColor(color("#FF453AFF"));
+    try {
+      const canvas = surface.getCanvas();
+      canvas.clear(color("#121316FF")); // the editor's pasteboard, as on a contact sheet
+      const panels: [Pixels, string][] = [
+        [a, "before"],
+        [b, "after"],
+        [{ w: d.w, h: d.h, data: d.heat }, `${d.boxes.length} changed`],
+      ];
+      panels.forEach(([p, name], i) => {
+        const x = pad + i * (d.w + gap);
+        if (p.w && p.h) {
+          const picture = ck.MakeImage(rgbaInfo(p.w, p.h), p.data, p.w * 4);
+          if (!picture) throw new Error("a compared picture could not be drawn");
+          canvas.drawImage(picture, x, pad, null);
+          picture.delete();
+        }
+        if (i > 0)
+          for (const [bx, by, bw, bh] of d.boxes)
+            canvas.drawRect(ck.XYWHRect(x + bx - 1, pad + by - 1, bw + 2, bh + 2), stroke);
+        const run = {
+          content: name,
+          font: "Commit Mono",
+          size: 11,
+          weight: 400,
+          align: "left" as const,
+          lineHeight: 1.3,
+        };
+        const text = label(run, "#B3B7BF");
+        canvas.drawParagraph(text, x, pad + d.h + 4);
+        text.delete();
+      });
+      const image = surface.makeImageSnapshot();
+      const png = image.encodeToBytes();
+      image.delete();
+      if (!png) throw new Error("PNG encoding failed");
+      // outward to whole units of the scene
+      const boxes = d.boxes.map(([x, y, w, h]): [number, number, number, number] => {
+        const [x0, y0] = [Math.floor(x / scale), Math.floor(y / scale)];
+        return [x0, y0, Math.ceil((x + w) / scale) - x0, Math.ceil((y + h) / scale) - y0];
+      });
+      return { png: png.slice(), width, height, boxes };
+    } finally {
+      stroke.delete();
+      surface.dispose(); // delete() alone keeps the pixels MakeSurface allocated
+    }
+  }
+
   function record(layers: readonly ResolvedLayer[], bounds: Rect): SkPicture {
     const recorder = new ck.PictureRecorder();
     // `true`: Skia indexes the draws by their bounds, so replaying a clipped picture skips what is outside
@@ -509,6 +593,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     toFrame,
     toRgba,
     toSheet,
+    toDiff,
     draw,
     record,
     label,

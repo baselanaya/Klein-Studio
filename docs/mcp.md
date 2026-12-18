@@ -270,8 +270,10 @@ in:  { doc; target: Id | NodeAddr /* node, frame, page or scene */; t?: number /
        format?: "png" | "svg" /* svg: 2D only */; max_px?: number /* long edge, default 1024, max 2048 */;
        background?: "transparent" | "checker" | "document";
        annotate?: boolean /* draw ids and boxes of direct children on the image */;
-       save_as?: string /* file name inside the export directory */ }
-out: content: [image]; structuredContent: { width; height; rev; t?; path? }
+       save_as?: string /* file name inside the export directory */;
+       compare_to?: number | string /* a rev, or another .klein path: the image is before, after and a heat map */ }
+out: content: [image]; structuredContent: { width; height; rev; t?; path?;
+                                          changed?: [x, y, w, h][] /* with compare_to, in the target's coordinates */ }
 ```
 
 **`klein_render_filmstrip`**: one contact sheet of a scene over time, with the time printed under each frame.
@@ -563,4 +565,5 @@ No tool or input was added: the tool list is at 4,981 of its 5,000 tokens until 
 | | As built | Why |
 |---|---|---|
 | Bind values | a variable id, a `$ref` made earlier in the call, or `name:<variable name>`; a name no variable has, or one two variables share, is `unknown-variable` | run 4 needed two calls and 36 hand-tracked ids |
+| `klein_render_image compare_to` | a rev this session remembers (the last 500) or a `.klein` path in the workspace. One PNG: before, after and a heat map side by side, fitting `max_px` together; `changed` lists one box per group of changed pixels (changes within about 8 px join), outward to whole units. A page is compared in its own coordinates. 2D only: a stage or `svg` is `bad-value`. `klein diff a.klein b.klein [-o diff.png] [--node id]` is the same on the command line, exiting 1 when anything changed. | agents verified a change by rendering twice and comparing by eye |
 | `klein_get_nodes resolved` | the resolved document: instances expanded (ids inside them are `<instance>/<node>` addresses, and an instance reads as a `frame`), overrides and bindings applied, and `x`, `y`, `w`, `h` the laid-out box. Scenes are read at rest, not at a time | agents verified tokens by change, render, revert |

@@ -31,6 +31,7 @@ import {
   PERSON,
   type RenderRequest,
   readDiscovery,
+  renderDiff,
   renderStill,
   runtimeDir,
   saveFile,
@@ -52,6 +53,8 @@ const USAGE = `usage:
   klein new <file> [--name <name>]
   klein render <file> --node <id> -o <out.png|out.svg> [--scale <n>]
   klein check <file> [--node <id>]
+  klein diff <a.klein> <b.klein> [-o <diff.png>] [--node <id>]
+                                           compare the pictures: exit 0 the same, 1 changed, 2 error
   klein open <file>                        show the document in the browser, live
   klein export video <file> --scene <id> -o <name.mp4> [--scale <n>] [--codec h264|hevc|av1]
                                            an MP4 in klein-out/ beside the file
@@ -434,6 +437,32 @@ async function mcp(): Promise<void> {
   await server.connect(new StdioServerTransport());
 }
 
+/**
+ * Compares two documents' pictures of one node (default: b's first page) and prints the changed boxes. Exit 1
+ * means changed, as `diff` does, so a failure to compare is 2.
+ */
+async function diff(a: string, b: string, node: string | undefined, out: string | undefined) {
+  let boxes: number[][];
+  let target: Id;
+  try {
+    const [before, after] = [load(a), load(b)];
+    const page = [...after.nodes.values()]
+      .filter((n) => n.kind === "page")
+      .sort((x, y) => (x.order < y.order ? -1 : 1))[0];
+    target = node ? nodeIn(after, node) : (page?.id as Id);
+    // shortcut: images are looked up beside b only; content-addressed, so a's are usually there too
+    const r = await renderDiff(before, after, target, { assetsDir: `${b}.assets` });
+    if (out) writeFileSync(out, r.png);
+    boxes = r.boxes;
+  } catch (e) {
+    throw new Failure(2, e instanceof Failure ? e.message : `klein diff: ${(e as Error).message}`);
+  }
+  console.log(
+    `${target}: ${boxes.length ? `${boxes.length} changed: ${boxes.map((x) => JSON.stringify(x)).join(" ")}` : "no change"}`,
+  );
+  if (boxes.length) process.exitCode = 1;
+}
+
 async function main(argv: string[]): Promise<void> {
   const { positionals, values } = parseArgs({
     args: argv,
@@ -459,12 +488,14 @@ async function main(argv: string[]): Promise<void> {
     mcp: 1,
     daemon: 1,
     export: 3,
+    diff: 3,
   }[command ?? ""];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
   if (command === "daemon") return daemon();
   if (command === "mcp") return mcp();
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);
+  if (command === "diff") return diff(file, txFile as string, values.node, values.out);
   if (command === "export") {
     if (file !== "video" || !txFile || !values.scene || !values.out) throw new Failure(2, USAGE);
     return exportVideo(txFile, {

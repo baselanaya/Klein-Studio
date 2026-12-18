@@ -1,6 +1,17 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type Doc, type Env, evaluate, type Id, type LintIssue, lint } from "@klein/core";
+import {
+  childrenOf,
+  type Doc,
+  type Env,
+  evaluate,
+  type Id,
+  type LintIssue,
+  lint,
+  type Mat2D,
+  type ResolvedLayer,
+  type ResolvedScene,
+} from "@klein/core";
 import { createRenderer, FONT_FILES, fontUrl, type Renderer, SHEET, toSvg } from "@klein/render";
 import CanvasKitInit from "canvaskit-wasm";
 import { type AssetStore, assetStore } from "./assets.ts";
@@ -58,6 +69,89 @@ export async function renderStill(
   if (w > MAX_STILL_SIDE || h > MAX_STILL_SIDE)
     throw new Error(`the still would be ${w} x ${h}; the limit is ${MAX_STILL_SIDE} on a side`);
   return opts.format === "svg" ? toSvg(scene, read) : renderer.toPng(scene, scale);
+}
+
+type Box = [number, number, number, number];
+const moved = (m: Mat2D, dx: number, dy: number): Mat2D => [m[0], m[1], m[2], m[3], m[4] + dx, m[5] + dy];
+const shifted = (l: ResolvedLayer, dx: number, dy: number): ResolvedLayer => ({
+  ...l,
+  transform: moved(l.transform, dx, dy),
+  rect: { ...l.rect, x: l.rect.x + dx, y: l.rect.y + dy },
+  clips: l.clips.map((c) => ({ ...c, transform: moved(c.transform, dx, dy) })),
+});
+
+/**
+ * A target at two versions, compared: before, after and a heat map side by side on one PNG whose long edge fits
+ * `maxSide`, and the boxes that changed, [x, y, w, h] in the target's coordinates. A target missing from `before`
+ * counts as empty. A page is drawn in its own coordinates, not from its content's corner as a still is, so
+ * content added at an edge does not move everything else. Throws an Error with a plain message.
+ */
+export async function renderDiff(
+  before: Doc,
+  after: Doc,
+  target: Id,
+  opts: { assetsDir: string; scale?: number; maxSide?: number; t?: number },
+): Promise<{ png: Uint8Array; width: number; height: number; boxes: Box[] }> {
+  const { renderer, env } = await open(opts.assetsDir);
+  const t = opts.t ?? 0;
+  let origin = [0, 0];
+  let scenes: (ResolvedScene | null)[];
+  if (after.nodes.get(target)?.kind === "page") {
+    const layers = [before, after].map((doc) =>
+      doc.nodes.get(target)?.kind !== "page"
+        ? []
+        : childrenOf(doc, target).flatMap((c) => {
+            try {
+              return evaluate(doc, c.id, t, env, { inPlace: true }).layers;
+            } catch {
+              return []; // hidden, or nothing to draw
+            }
+          }),
+    );
+    const all = layers.flat();
+    if (!all.length) throw new Error(`nothing to draw: "${target}" is empty`);
+    const [x, y] = [Math.min(...all.map((l) => l.rect.x)), Math.min(...all.map((l) => l.rect.y))];
+    const w = Math.max(...all.map((l) => l.rect.x + l.rect.w)) - x;
+    const h = Math.max(...all.map((l) => l.rect.y + l.rect.h)) - y;
+    origin = [x, y];
+    scenes = layers.map((list) => ({
+      size: { w, h },
+      t,
+      duration: 0,
+      fps: 0,
+      background: "#00000000",
+      stage: null,
+      layers: list.map((l) => shifted(l, -x, -y)),
+    }));
+  } else {
+    const was = (() => {
+      try {
+        return before.nodes.has(target) ? evaluate(before, target, t, env) : null;
+      } catch {
+        return null; // hidden before
+      }
+    })();
+    scenes = [was, evaluate(after, target, t, env)];
+  }
+  if (scenes.some((s) => s?.stage)) throw new Error("a stage is 3D: a comparison draws 2D only");
+  const w = Math.max(...scenes.map((s) => s?.size.w ?? 0));
+  const h = Math.max(...scenes.map((s) => s?.size.h ?? 0));
+  if (!(w > 0 && h > 0)) throw new Error(`nothing to draw: "${target}" has no area`);
+  // three pictures in a row, with the sheet's edges, gutters and labels, fit maxSide
+  const max = Math.min(opts.maxSide ?? 1024, MAX_STILL_SIDE);
+  const scale = Math.min(
+    opts.scale ?? 1,
+    (max - 2 * SHEET.pad - 2 * SHEET.gap) / (3 * w),
+    (max - 2 * SHEET.pad - SHEET.label) / h,
+  );
+  if (!(scale * Math.min(w, h) >= 1))
+    throw new Error("the comparison would be too small to see: raise max_px");
+  const d = renderer.toDiff(scenes[0] ?? null, scenes[1] ?? null, scale);
+  const [ox, oy] = origin as [number, number];
+  return {
+    ...d,
+    boxes: d.boxes.map(([x, y, bw, bh]): Box => [x + Math.floor(ox), y + Math.floor(oy), bw, bh]),
+  };
 }
 
 /** What `evaluate`, `layout` and `lint` need for a document: real text measurement and the assets beside it. */

@@ -121,10 +121,10 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 7: Rendered diff per transaction
 
-- [ ] `klein_render_image compare_to: <rev> | <path>` returns before, after, a heat map and the changed boxes.
-- [ ] `klein diff a.klein b.klein -o diff.png`, exit 1 when the images differ.
+- [x] `klein_render_image compare_to: <rev> | <path>` returns before, after, a heat map and the changed boxes.
+- [x] `klein diff a.klein b.klein -o diff.png`, exit 1 when the images differ.
 - [ ] The editor's lane chip shows the thumbnail.
-- [ ] Golden test: a colour change gives exactly one changed box.
+- [x] Golden test: a colour change gives exactly one changed box.
 
 ### Task 8: Resources and prompts
 

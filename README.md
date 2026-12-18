@@ -121,6 +121,7 @@ node scripts/demo-m2.ts       # the agent session that drew the picture above
 | `klein apply <file> <tx.json> [--dry-run]` | applies one transaction of ops |
 | `klein render <file> --node <id> -o out.png` | draws a page or a node to PNG or SVG, with no browser |
 | `klein check <file> [--node <id>]` | lint: overflow, clipped text, overlapping text, missing fonts and assets |
+| `klein diff a.klein b.klein [-o diff.png] [--node <id>]` | compares the two pictures of a node (default: the first page): before, after and a heat map, and the changed boxes; exits 1 when they differ, for CI |
 | `klein mcp` | the MCP server, on stdio |
 | `klein daemon` | the background process that owns open documents; `klein mcp` starts it |
 

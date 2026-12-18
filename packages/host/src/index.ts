@@ -13,6 +13,7 @@ export {
   check,
   MAX_FILMSTRIP_FRAMES,
   MAX_STILL_SIDE,
+  renderDiff,
   renderFilmstrip,
   renderStill,
   stillEnv,

@@ -41,7 +41,7 @@ import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import type { Approval, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
 import type { Job, Jobs } from "./jobs.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
-import { MAX_FILMSTRIP_FRAMES, renderFilmstrip, renderStill, stillEnv } from "./still.ts";
+import { MAX_FILMSTRIP_FRAMES, renderDiff, renderFilmstrip, renderStill, stillEnv } from "./still.ts";
 import {
   encodeVideo,
   MAX_VIDEO_AREA,
@@ -321,6 +321,21 @@ async function stagePicture(ctx: Ctx, o: OpenDoc, req: RenderRequest) {
   }
   const size = sniff(bytes);
   return { bytes, width: size?.w ?? 0, height: size?.h ?? 0 };
+}
+/** What `compare_to` names: a revision this session remembers, or another .klein file in the workspace. */
+function docBefore(ctx: Ctx, o: OpenDoc, to: number | string): Doc {
+  if (typeof to === "number") {
+    const doc = to <= o.session.rev ? o.session.at(to) : null;
+    if (!doc) throw new Refused("bad-value", `Klein does not remember rev ${to} of this document`);
+    return doc;
+  }
+  const { real } = resolveInside(ctx.roots, to, { mustExist: true });
+  if (!real.endsWith(".klein")) throw new Refused("bad-path", `${to} is not a .klein document`);
+  try {
+    const r = parse(JSON.parse(readFileSync(real, "utf8")));
+    if (r.ok) return r.doc;
+  } catch {}
+  throw new Refused("bad-file", `${to} is not a valid .klein document`);
 }
 const image = (bytes: Uint8Array) => ({ data: Buffer.from(bytes).toString("base64"), mimeType: "image/png" });
 
@@ -993,6 +1008,10 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       format: z.enum(["png", "svg"]).optional().describe("Default png; svg needs save_as"),
       ...stillIn,
       save_as: z.string().optional().describe("File name in klein-out/, e.g. settings.png"),
+      compare_to: z
+        .union([z.number().int().min(0), z.string()])
+        .optional()
+        .describe("A rev or .klein path: adds before, a heat map and changed boxes"),
     },
     output: {
       width: z.number(),
@@ -1000,6 +1019,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       rev: z.number(),
       t: z.number().optional(),
       path: z.string().optional(),
+      changed: z.array(z.array(z.number())).optional(),
     },
     annotations: ADD,
     async run(
@@ -1012,6 +1032,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
         max_px?: number;
         save_as?: string;
         t?: number;
+        compare_to?: number | string;
       },
     ) {
       const o = openDoc(ctx, args.doc);
@@ -1027,6 +1048,34 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
         throw new Refused("bad-path", `save_as must end in .${format}`);
       const file = args.save_as === undefined ? undefined : exportPath(o.root, args.save_as);
       const saved = file ? { path: posix(relative(o.root, file)) } : {};
+      if (args.compare_to !== undefined) {
+        if (format === "svg" || hasStage(d, target))
+          throw new Refused("bad-value", "compare_to draws a 2D png: not an svg, not a stage");
+        const before = docBefore(ctx, o, args.compare_to);
+        let diff: Awaited<ReturnType<typeof renderDiff>>;
+        try {
+          diff = await renderDiff(before, d, target, {
+            assetsDir: o.assetsDir,
+            scale: args.scale ?? 1,
+            maxSide: args.max_px ?? 1024,
+            ...(args.t === undefined ? {} : { t: args.t }),
+          });
+        } catch (e) {
+          throw new Refused("bad-value", (e as Error).message);
+        }
+        if (file) writeFileSync(file, diff.png);
+        return {
+          structured: {
+            width: diff.width,
+            height: diff.height,
+            rev: o.session.rev,
+            ...(args.t === undefined ? {} : { t: args.t }),
+            changed: diff.boxes,
+            ...saved,
+          },
+          image: image(diff.png),
+        };
+      }
       if (format === "svg") {
         if (hasStage(d, target)) throw new Refused("bad-value", "a stage is 3D: render it as png");
         if (!file)

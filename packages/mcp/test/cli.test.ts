@@ -295,6 +295,35 @@ test("render refuses what it cannot draw with one line and writes nothing", () =
   expect(exists("no.png")).toBe(false);
 });
 
+test("diff exits 0 when the pictures are the same, 1 when they differ, 2 when it cannot compare", () => {
+  const same = run(["diff", "hello.klein", "hello.klein", "-o", "same.png"]);
+  expect([same.status, same.stderr]).toEqual([0, ""]);
+  expect(same.stdout).toMatch(/^p1: no change/);
+  write(
+    "red.klein",
+    read("hello.klein").replace(
+      '"a1","props":{}',
+      '"a1","props":{"fills":[{"kind":"solid","color":"#FF0000"}]}',
+    ),
+  );
+  const r = run(["diff", "hello.klein", "red.klein", "-o", "diff.png", "--node", "n_home"]);
+  expect([r.status, r.stderr]).toEqual([1, ""]);
+  expect(r.stdout).toMatch(/^n_home: 1 changed: \[\d+,\d+,\d+,\d+\]\n$/);
+  const [w, h] = pngSize("diff.png") as [number, number];
+  expect(w).toBeGreaterThan(h); // before, after and the heat map in a row
+  expect(run(["diff", "hello.klein", "red.klein"]).status).toBe(1); // -o is optional
+  for (const args of [
+    ["diff", "hello.klein"],
+    ["diff", "hello.klein", "missing.klein"],
+    ["diff", "hello.klein", "bad-version.klein"],
+    ["diff", "hello.klein", "red.klein", "--node", "nope"],
+  ]) {
+    const e = run(args);
+    expect(e.status, args.join(" ")).toBe(2);
+    noStack(e);
+  }
+});
+
 test("check reports a text node that overflows its parent", () => {
   const r = run(["check", "overflow.klein"]);
   expect(r.status).toBe(1);
