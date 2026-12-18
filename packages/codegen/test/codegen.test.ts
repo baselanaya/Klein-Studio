@@ -179,3 +179,64 @@ describe("the document is untrusted input", () => {
     expect(html).toContain("a&amp;amp;b");
   });
 });
+
+describe("boxes match the render (eval bug 6)", () => {
+  /** Lines laid out as Skia does: each line's height is rounded up to a whole pixel. */
+  const skiaLike = {
+    ...fakeEnv,
+    text: {
+      ...fakeEnv.text,
+      measure: (run: Parameters<typeof fakeEnv.text.measure>[0], max: number | null) => {
+        const m = fakeEnv.text.measure(run, max);
+        const line = Math.ceil(run.size * run.lineHeight);
+        return {
+          ...m,
+          h: m.lines.length * line,
+          lines: m.lines.map((l, i) => ({ ...l, baseline: i * line + run.size })),
+        };
+      },
+    },
+  };
+  const text = (props: Record<string, unknown>) =>
+    byPath(
+      generate(
+        docOf(["frame", "f", { w: 300, h: 600, layout: "column" }, [["text", "t", { w: "fill", ...props }]]]),
+        "f" as Id,
+        skiaLike,
+      ),
+    )["F.tsx"] as string;
+
+  test("repeated, leading and trailing spaces are kept", () => {
+    expect(text({ content: "a  ·  b" })).toMatch(
+      /whitespace-pre-wrap[^"]*">\{"a {2}· {2}b"\}|whitespace-pre-wrap[^"]*">a {2}· {2}b</,
+    );
+    expect(text({ content: "plain words" })).not.toMatch(/whitespace-pre/);
+    expect(
+      byPath(
+        generate(
+          docOf(["frame", "f", { layout: "row" }, [["text", "t", { content: " x  y" }]]]),
+          "f" as Id,
+          skiaLike,
+        ),
+      )["F.tsx"],
+    ).toMatch(/whitespace-pre[ "]/);
+  });
+  test("the line height is the one each line is laid out at, so 20 lines end where Klein's do", () => {
+    const content = Array.from({ length: 20 }, (_, i) => `line${i}`).join("\n");
+    // 15 px × 1.3 is 19.5 px; Skia lays each line at 20 px, so line 20 starts 9.5 px lower than 1.3 would put it
+    expect(text({ content, size: 15, lineHeight: 1.3 })).toMatch(/leading-\[20px\]/);
+  });
+  test("hidden layers are not exported", () => {
+    const files = generate(
+      docOf(["frame", "f", { layout: "column" }, [["text", "gone", { content: "secret", visible: false }]]]),
+      "f" as Id,
+      fakeEnv,
+    );
+    expect(byPath(files)["F.tsx"]).not.toMatch(/secret/);
+  });
+  test("an instance written out in full is a warning; run 1's PricingCard is listed", () => {
+    const warnings: string[] = [];
+    generate(load("docs/evaluation/samples/run1-landing.klein"), "n_kafkhj" as Id, fakeEnv, { warnings });
+    expect(warnings.some((w) => /Pricing Card/.test(w) && /in full/.test(w))).toBe(true);
+  });
+});

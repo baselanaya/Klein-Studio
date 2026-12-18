@@ -6,7 +6,7 @@ exports[`settings.klein > snapshot 1`] = `
   return (
     <div className="w-[390px] h-[844px] flex flex-col items-start overflow-hidden bg-[#1E2024]">
       <div className="self-stretch h-[47px] shrink-0 flex pt-[14px] pr-[28px] pl-[32px] justify-between items-center">
-        <span className="whitespace-nowrap shrink-0 text-[#ECEEF1] font-hanken-grotesk text-[16px] font-[600] leading-[1.3]">9:41</span>
+        <span className="whitespace-nowrap shrink-0 text-[#ECEEF1] font-hanken-grotesk text-[16px] font-[600] leading-[20.8px]">9:41</span>
         <div className="shrink-0 flex gap-[6px] items-center">
           <div className="shrink-0 flex gap-[2px] items-end">
             <div className="w-[3px] h-[4px] shrink-0 rounded-[1px] bg-[#ECEEF1]" />
@@ -21,18 +21,18 @@ exports[`settings.klein > snapshot 1`] = `
       </div>
       <div className="self-stretch flex-1 basis-0 min-h-0 flex flex-col gap-[20px] pt-[8px] pr-[16px] pl-[16px] items-start">
         <header className="self-stretch shrink-0 flex px-[4px] items-start">
-          <h1 className="whitespace-nowrap shrink-0 text-[#ECEEF1] font-hanken-grotesk text-[32px] font-[700] leading-[1.15]">Settings</h1>
+          <h1 className="whitespace-nowrap shrink-0 text-[#ECEEF1] font-hanken-grotesk text-[32px] font-[700] leading-[36.8px]">Settings</h1>
         </header>
         <div className="self-stretch shrink-0 flex gap-[12px] p-[16px] items-center rounded-[12px] bg-[#282A30] outline-solid outline-[1px] -outline-offset-[0.5px] outline-[#FFFFFF14] shadow-[0px_1px_2px_#0000004D]">
           <div className="w-[48px] h-[48px] shrink-0 flex justify-center items-center rounded-[24px] bg-[#3358F0]">
-            <span className="whitespace-nowrap shrink-0 text-[#FFFFFF] font-hanken-grotesk text-[17px] font-[600] leading-[1.3]">S</span>
+            <span className="whitespace-nowrap shrink-0 text-[#FFFFFF] font-hanken-grotesk text-[17px] font-[600] leading-[22.1px]">S</span>
           </div>
           <div className="flex-1 basis-0 min-w-0 flex flex-col gap-[2px] items-start">
-            <span className="whitespace-nowrap shrink-0 text-[#ECEEF1] font-hanken-grotesk text-[17px] font-[600] leading-[1.3]">Studio account</span>
-            <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[13px] font-[400] leading-[1.3]">studio@example.com</span>
+            <span className="whitespace-nowrap shrink-0 text-[#ECEEF1] font-hanken-grotesk text-[17px] font-[600] leading-[22.1px]">Studio account</span>
+            <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[13px] font-[400] leading-[16.9px]">studio@example.com</span>
           </div>
           <div className="h-[22px] shrink-0 flex px-[8px] items-center rounded-[11px] bg-[#5B7CFF33]">
-            <span className="whitespace-nowrap shrink-0 text-[#8AA2FF] font-hanken-grotesk text-[12px] font-[600] leading-[1.3]">Pro</span>
+            <span className="whitespace-nowrap shrink-0 text-[#8AA2FF] font-hanken-grotesk text-[12px] font-[600] leading-[15.6px]">Pro</span>
           </div>
           <svg className="w-[16px] h-[16px] shrink-0 fill-none stroke-[#9DA2AC] stroke-[1.5]" viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
             <path d="M6 3 L11 8 L6 13" />
@@ -40,7 +40,7 @@ exports[`settings.klein > snapshot 1`] = `
         </div>
         <div className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <h2 className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-hanken-grotesk text-[13px] font-[600] leading-[1.3]">Preferences</h2>
+            <h2 className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-hanken-grotesk text-[13px] font-[600] leading-[16.9px]">Preferences</h2>
           </div>
           <section className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-[12px] bg-[#282A30] outline-solid outline-[1px] -outline-offset-[0.5px] outline-[#FFFFFF14] shadow-[0px_1px_2px_#0000004D]">
             <div className="self-stretch h-[52px] shrink-0 flex gap-[12px] pr-[16px] pl-[12px] items-center">
@@ -49,8 +49,8 @@ exports[`settings.klein > snapshot 1`] = `
                   <path d="M8 5 a3 3 0 1 0 0 6 a3 3 0 1 0 0 -6 Z M8 1 V2.5 M8 13.5 V15 M1 8 H2.5 M13.5 8 H15 M3 3 L4.1 4.1 M11.9 11.9 L13 13 M3 13 L4.1 11.9 M11.9 4.1 L13 3" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Appearance</p>
-              <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">Dark</span>
+              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Appearance</p>
+              <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[15px] font-[400] leading-[19.5px]">Dark</span>
               <svg className="w-[16px] h-[16px] shrink-0 fill-none stroke-[#9DA2AC] stroke-[1.5]" viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
                 <path d="M6 3 L11 8 L6 13" />
               </svg>
@@ -64,7 +64,7 @@ exports[`settings.klein > snapshot 1`] = `
                   <path d="M4 11.5 V7.5 a4 4 0 0 1 8 0 V11.5 L13 12.5 H3 Z M6.5 14.5 H9.5" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Notifications</p>
+              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Notifications</p>
               <div className="w-[44px] h-[26px] shrink-0 flex p-[2px] justify-end items-start rounded-[13px] bg-[#3358F0]">
                 <div className="w-[22px] h-[22px] shrink-0 rounded-full bg-[#FFFFFF] shadow-[0px_1px_2px_#0000004D]" />
               </div>
@@ -78,8 +78,8 @@ exports[`settings.klein > snapshot 1`] = `
                   <path d="M8 2 a6 6 0 1 0 0 12 a6 6 0 1 0 0 -12 Z M2 8 H14 M8 2 C5.5 4 5.5 12 8 14 M8 2 C10.5 4 10.5 12 8 14" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Language</p>
-              <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">English</span>
+              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Language</p>
+              <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[15px] font-[400] leading-[19.5px]">English</span>
               <svg className="w-[16px] h-[16px] shrink-0 fill-none stroke-[#9DA2AC] stroke-[1.5]" viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
                 <path d="M6 3 L11 8 L6 13" />
               </svg>
@@ -88,7 +88,7 @@ exports[`settings.klein > snapshot 1`] = `
         </div>
         <div className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <h2 className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-hanken-grotesk text-[13px] font-[600] leading-[1.3]">Agents</h2>
+            <h2 className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-hanken-grotesk text-[13px] font-[600] leading-[16.9px]">Agents</h2>
           </div>
           <section className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-[12px] bg-[#282A30] outline-solid outline-[1px] -outline-offset-[0.5px] outline-[#FFFFFF14] shadow-[0px_1px_2px_#0000004D]">
             <div className="self-stretch h-[52px] shrink-0 flex gap-[12px] pr-[16px] pl-[12px] items-center">
@@ -97,7 +97,7 @@ exports[`settings.klein > snapshot 1`] = `
                   <path d="M8 1.5 L9.6 6.4 L14.5 8 L9.6 9.6 L8 14.5 L6.4 9.6 L1.5 8 L6.4 6.4 Z" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Let agents edit</p>
+              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Let agents edit</p>
               <div className="w-[44px] h-[26px] shrink-0 flex p-[2px] justify-end items-start rounded-[13px] bg-[#E0447C]">
                 <div className="w-[22px] h-[22px] shrink-0 rounded-full bg-[#FFFFFF] shadow-[0px_1px_2px_#0000004D]" />
               </div>
@@ -111,19 +111,19 @@ exports[`settings.klein > snapshot 1`] = `
                   <path d="M8 1.5 L13 3.5 V8 C13 11 10.8 13.3 8 14.5 C5.2 13.3 3 11 3 8 V3.5 Z" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Ask before deleting</p>
+              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Ask before deleting</p>
               <div className="w-[44px] h-[26px] shrink-0 flex p-[2px] items-start rounded-[13px] bg-[#787D88]">
                 <div className="w-[22px] h-[22px] shrink-0 rounded-full bg-[#FFFFFF] shadow-[0px_1px_2px_#0000004D]" />
               </div>
             </div>
           </section>
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <p className="flex-1 basis-0 min-w-0 text-[#9DA2AC] font-hanken-grotesk text-[12px] font-[400] leading-[1.35]">Agents connect over MCP. Every edit is a transaction you can review and undo.</p>
+            <p className="flex-1 basis-0 min-w-0 text-[#9DA2AC] font-hanken-grotesk text-[12px] font-[400] leading-[16.2px]">Agents connect over MCP. Every edit is a transaction you can review and undo.</p>
           </div>
         </div>
         <div className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <h2 className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-hanken-grotesk text-[13px] font-[600] leading-[1.3]">Account</h2>
+            <h2 className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-hanken-grotesk text-[13px] font-[600] leading-[16.9px]">Account</h2>
           </div>
           <section className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-[12px] bg-[#282A30] outline-solid outline-[1px] -outline-offset-[0.5px] outline-[#FFFFFF14] shadow-[0px_1px_2px_#0000004D]">
             <div className="self-stretch h-[52px] shrink-0 flex gap-[12px] pr-[16px] pl-[12px] items-center">
@@ -132,8 +132,8 @@ exports[`settings.klein > snapshot 1`] = `
                   <path d="M3 4.5 a5 2 0 0 0 10 0 a5 2 0 0 0 -10 0 V11.5 a5 2 0 0 0 10 0 V4.5 M3 8 a5 2 0 0 0 10 0" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Storage</p>
-              <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">2.4 of 5 GB</span>
+              <p className="flex-1 basis-0 min-w-0 text-[#ECEEF1] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Storage</p>
+              <span className="whitespace-nowrap shrink-0 text-[#B3B7BF] font-hanken-grotesk text-[15px] font-[400] leading-[19.5px]">2.4 of 5 GB</span>
               <svg className="w-[16px] h-[16px] shrink-0 fill-none stroke-[#9DA2AC] stroke-[1.5]" viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
                 <path d="M6 3 L11 8 L6 13" />
               </svg>
@@ -147,13 +147,13 @@ exports[`settings.klein > snapshot 1`] = `
                   <path d="M6.5 2.5 H3 V13.5 H6.5 M6.5 8 H14 M11 5 L14 8 L11 11" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#FF8A75] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Sign out</p>
+              <p className="flex-1 basis-0 min-w-0 text-[#FF8A75] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Sign out</p>
             </div>
           </section>
         </div>
       </div>
       <footer className="self-stretch shrink-0 flex flex-col gap-[12px] pb-[8px] items-center">
-        <span className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-commit-mono text-[11px] font-[400] leading-[1.3]">Klein Studio 0.1.0</span>
+        <span className="whitespace-nowrap shrink-0 text-[#9DA2AC] font-commit-mono text-[11px] font-[400] leading-[14.3px]">Klein Studio 0.1.0</span>
         <div className="w-[134px] h-[5px] shrink-0 rounded-[3px] bg-[#ECEEF1]" />
       </footer>
     </div>
@@ -181,7 +181,7 @@ export function Settings() {
   return (
     <div className="w-[390px] h-[844px] flex flex-col items-start overflow-hidden bg-background">
       <div className="self-stretch h-[47px] shrink-0 flex pt-[14px] pr-[28px] pl-[32px] justify-between items-center">
-        <span className="whitespace-nowrap shrink-0 text-text font-hanken-grotesk text-[16px] font-[600] leading-[1.3]">9:41</span>
+        <span className="whitespace-nowrap shrink-0 text-text font-hanken-grotesk text-[16px] font-[600] leading-[20.8px]">9:41</span>
         <div className="shrink-0 flex gap-[6px] items-center">
           <div className="shrink-0 flex gap-[2px] items-end">
             <div className="w-[3px] h-[4px] shrink-0 rounded-[1px] bg-text" />
@@ -196,18 +196,18 @@ export function Settings() {
       </div>
       <div className="self-stretch flex-1 basis-0 min-h-0 flex flex-col gap-[20px] pt-[8px] pr-[16px] pl-[16px] items-start">
         <header className="self-stretch shrink-0 flex px-[4px] items-start">
-          <h1 className="whitespace-nowrap shrink-0 text-text font-hanken-grotesk text-[32px] font-[700] leading-[1.15]">Settings</h1>
+          <h1 className="whitespace-nowrap shrink-0 text-text font-hanken-grotesk text-[32px] font-[700] leading-[36.8px]">Settings</h1>
         </header>
         <div className="self-stretch shrink-0 flex gap-(--row-gap) p-[16px] items-center rounded-(--radius-card) bg-surface outline-solid outline-[1px] -outline-offset-[0.5px] outline-border shadow-[0px_1px_2px_#0000004D]">
           <div className="w-[48px] h-[48px] shrink-0 flex justify-center items-center rounded-[24px] bg-accent">
-            <span className="whitespace-nowrap shrink-0 text-[#FFFFFF] font-hanken-grotesk text-[17px] font-[600] leading-[1.3]">S</span>
+            <span className="whitespace-nowrap shrink-0 text-[#FFFFFF] font-hanken-grotesk text-[17px] font-[600] leading-[22.1px]">S</span>
           </div>
           <div className="flex-1 basis-0 min-w-0 flex flex-col gap-[2px] items-start">
-            <span className="whitespace-nowrap shrink-0 text-text font-hanken-grotesk text-[17px] font-[600] leading-[1.3]">Studio account</span>
-            <span className="whitespace-nowrap shrink-0 text-text-muted font-hanken-grotesk text-[13px] font-[400] leading-[1.3]">studio@example.com</span>
+            <span className="whitespace-nowrap shrink-0 text-text font-hanken-grotesk text-[17px] font-[600] leading-[22.1px]">Studio account</span>
+            <span className="whitespace-nowrap shrink-0 text-text-muted font-hanken-grotesk text-[13px] font-[400] leading-[16.9px]">studio@example.com</span>
           </div>
           <div className="h-[22px] shrink-0 flex px-[8px] items-center rounded-[11px] bg-[#5B7CFF33]">
-            <span className="whitespace-nowrap shrink-0 text-[#8AA2FF] font-hanken-grotesk text-[12px] font-[600] leading-[1.3]">Pro</span>
+            <span className="whitespace-nowrap shrink-0 text-[#8AA2FF] font-hanken-grotesk text-[12px] font-[600] leading-[15.6px]">Pro</span>
           </div>
           <svg className="w-[16px] h-[16px] shrink-0 fill-none stroke-text-subtle stroke-[1.5]" viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
             <path d="M6 3 L11 8 L6 13" />
@@ -215,7 +215,7 @@ export function Settings() {
         </div>
         <div className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <h2 className="whitespace-nowrap shrink-0 text-text-subtle font-hanken-grotesk text-[13px] font-[600] leading-[1.3]">Preferences</h2>
+            <h2 className="whitespace-nowrap shrink-0 text-text-subtle font-hanken-grotesk text-[13px] font-[600] leading-[16.9px]">Preferences</h2>
           </div>
           <section className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-(--radius-card) bg-surface outline-solid outline-[1px] -outline-offset-[0.5px] outline-border shadow-[0px_1px_2px_#0000004D]">
             <SettingRow className="self-stretch h-[52px] shrink-0" />
@@ -228,7 +228,7 @@ export function Settings() {
                   <path d="M4 11.5 V7.5 a4 4 0 0 1 8 0 V11.5 L13 12.5 H3 Z M6.5 14.5 H9.5" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Notifications</p>
+              <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Notifications</p>
               <Toggle className="w-[44px] h-[26px] shrink-0" />
             </div>
             <div className="self-stretch h-[1px] shrink-0 flex pl-[52px] items-start">
@@ -239,7 +239,7 @@ export function Settings() {
         </div>
         <div className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <h2 className="whitespace-nowrap shrink-0 text-text-subtle font-hanken-grotesk text-[13px] font-[600] leading-[1.3]">Agents</h2>
+            <h2 className="whitespace-nowrap shrink-0 text-text-subtle font-hanken-grotesk text-[13px] font-[600] leading-[16.9px]">Agents</h2>
           </div>
           <section className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-(--radius-card) bg-surface outline-solid outline-[1px] -outline-offset-[0.5px] outline-border shadow-[0px_1px_2px_#0000004D]">
             <div className="self-stretch h-[52px] shrink-0 flex gap-(--row-gap) pr-[16px] pl-[12px] items-center">
@@ -248,7 +248,7 @@ export function Settings() {
                   <path d="M8 1.5 L9.6 6.4 L14.5 8 L9.6 9.6 L8 14.5 L6.4 9.6 L1.5 8 L6.4 6.4 Z" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Let agents edit</p>
+              <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Let agents edit</p>
               <Toggle className="w-[44px] h-[26px] shrink-0" toggleClass="p-[2px] justify-end rounded-[13px] bg-[#E0447C]" />
             </div>
             <div className="self-stretch h-[1px] shrink-0 flex pl-[52px] items-start">
@@ -260,17 +260,17 @@ export function Settings() {
                   <path d="M8 1.5 L13 3.5 V8 C13 11 10.8 13.3 8 14.5 C5.2 13.3 3 11 3 8 V3.5 Z" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Ask before deleting</p>
+              <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Ask before deleting</p>
               <Toggle className="w-[44px] h-[26px] shrink-0" toggleClass="p-[2px] rounded-[13px] bg-[#787D88]" />
             </div>
           </section>
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <p className="flex-1 basis-0 min-w-0 text-text-subtle font-hanken-grotesk text-[12px] font-[400] leading-[1.35]">Agents connect over MCP. Every edit is a transaction you can review and undo.</p>
+            <p className="flex-1 basis-0 min-w-0 text-text-subtle font-hanken-grotesk text-[12px] font-[400] leading-[16.2px]">Agents connect over MCP. Every edit is a transaction you can review and undo.</p>
           </div>
         </div>
         <div className="self-stretch shrink-0 flex flex-col gap-[8px] items-start">
           <div className="self-stretch shrink-0 flex px-[4px] items-start">
-            <h2 className="whitespace-nowrap shrink-0 text-text-subtle font-hanken-grotesk text-[13px] font-[600] leading-[1.3]">Account</h2>
+            <h2 className="whitespace-nowrap shrink-0 text-text-subtle font-hanken-grotesk text-[13px] font-[600] leading-[16.9px]">Account</h2>
           </div>
           <section className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-(--radius-card) bg-surface outline-solid outline-[1px] -outline-offset-[0.5px] outline-border shadow-[0px_1px_2px_#0000004D]">
             <SettingRow className="self-stretch h-[52px] shrink-0" value="2.4 of 5 GB" label="Storage" glyphPath="M3 4.5 a5 2 0 0 0 10 0 a5 2 0 0 0 -10 0 V11.5 a5 2 0 0 0 10 0 V4.5 M3 8 a5 2 0 0 0 10 0" glyphClass="fill-none stroke-text-muted stroke-[1.5]" iconClass="bg-[#18191D]" />
@@ -283,13 +283,13 @@ export function Settings() {
                   <path d="M6.5 2.5 H3 V13.5 H6.5 M6.5 8 H14 M11 5 L14 8 L11 11" />
                 </svg>
               </div>
-              <p className="flex-1 basis-0 min-w-0 text-[#FF8A75] font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">Sign out</p>
+              <p className="flex-1 basis-0 min-w-0 text-[#FF8A75] font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">Sign out</p>
             </div>
           </section>
         </div>
       </div>
       <footer className="self-stretch shrink-0 flex flex-col gap-(--row-gap) pb-[8px] items-center">
-        <span className="whitespace-nowrap shrink-0 text-text-subtle font-commit-mono text-[11px] font-[400] leading-[1.3]">Klein Studio 0.1.0</span>
+        <span className="whitespace-nowrap shrink-0 text-text-subtle font-commit-mono text-[11px] font-[400] leading-[14.3px]">Klein Studio 0.1.0</span>
         <div className="w-[134px] h-[5px] shrink-0 rounded-[3px] bg-text" />
       </footer>
     </div>
@@ -313,8 +313,8 @@ export function SettingRow({ className = "", value = "Dark", label = "Appearance
           <path d={glyphPath} />
         </svg>
       </div>
-      <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[1.3]">{label}</p>
-      <span className="whitespace-nowrap shrink-0 text-text-muted font-hanken-grotesk text-[15px] font-[400] leading-[1.3]">{value}</span>
+      <p className="flex-1 basis-0 min-w-0 text-text font-hanken-grotesk text-[15px] font-[500] leading-[19.5px]">{label}</p>
+      <span className="whitespace-nowrap shrink-0 text-text-muted font-hanken-grotesk text-[15px] font-[400] leading-[19.5px]">{value}</span>
       <svg className="w-[16px] h-[16px] shrink-0 fill-none stroke-text-subtle stroke-[1.5]" viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
         <path d="M6 3 L11 8 L6 13" />
       </svg>

@@ -118,12 +118,13 @@ scripts/bench-m10.ts                   the four timings of fix 8 on the 49,898-n
 **Files:** `packages/codegen/src/index.ts`, `packages/host/src/tools.ts` (`warnings` on `klein_export_code`),
 `packages/codegen/test/codegen.test.ts`.
 
-- [ ] Tests (red first): a text `"a  ·  b"` exports with `whitespace-pre-wrap` and keeps both spaces; a multi-line
+- [x] Tests (red first): a text `"a  ·  b"` exports with `whitespace-pre-wrap` and keeps both spaces; a multi-line
   text's line height is exported as the pixel value Skia lays each line at, so line `n` of a 20-line paragraph starts
-  where Klein draws it (unit test against `env.text.measure`); a hidden layer (`visible: false`) is not exported; a
+  where Klein draws it (unit test against `env.text.measure`); a hidden layer (`visible: false`) is not exported (it already was not: the test guards it); a
   component that is inlined and a frame with absolute children in auto layout produce `warnings`, and the eval's
-  run 1 landing page lists `PricingCard` as inlined.
-- [ ] Commit `fix(codegen): keep spaces, match Skia's line heights, skip hidden layers, return warnings`.
+  run 1 landing page lists `PricingCard` as inlined (it is written out in full
+  because it overrides nodes inside a nested instance). `klein_export_code` returns the list as `warnings`.
+- [x] Commit `fix(codegen): keep spaces, match Skia's line heights, skip hidden layers, return warnings`.
 - [ ] The box check (`scripts/boxes.ts` on run 1's landing page: ≥ 280 of 285 boxes within 1 px, max delta ≤ 2 px)
   needs a browser: run it when the machine is free and record the numbers in Deviations.
 

@@ -1056,6 +1056,11 @@ describe("klein_export_code", () => {
     expect(existsSync(join(root, "klein-out/settings-app/stale.txt"))).toBe(false);
     expect(readdirSync(join(root, "klein-out")).filter((f) => f.startsWith("."))).toEqual([]);
   });
+  test("says which instances are written out in full (eval: PricingCard was silently inlined)", async () => {
+    cpSync("docs/evaluation/samples/run1-landing.klein", join(root, "landing.klein"));
+    const r = await ok("klein_export_code", { doc: "landing.klein", node: "n_kafkhj", save_as: "landing" });
+    expect(r.warnings.join("\n")).toMatch(/Pricing Card.*in full/);
+  });
   test("refuses a path, a dot name, a link, and what is not a frame", async () => {
     const args = { doc: "settings.klein", node: "n_6lxnp4" };
     for (const save_as of ["../x", "a/b", ".git", ""])

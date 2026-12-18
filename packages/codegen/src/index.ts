@@ -29,7 +29,12 @@ export interface CodeFile {
 export interface Options {
   /** Puts `data-klein="<NodeAddr>"` on every element, so a test can match each one to its layer. */
   trace?: boolean;
+  /** Receives what the code does not carry over as designed (an instance written out in full, absolute layout). */
+  warnings?: string[];
 }
+const MAX_WARNINGS = 50;
+/** Text a browser would collapse: runs of spaces, spaces at an end, tabs, line breaks. Skia keeps them all. */
+const SPACED = /\s\s|^\s|\s$|[\t\n]/;
 
 type Props = Record<string, unknown> & {
   x: number;
@@ -114,6 +119,10 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   if (!top || !["frame", "instance"].includes(source.nodes.get(target)?.kind ?? ""))
     throw new Error(`"${target}" is not a frame or an instance`);
   const trace = opts.trace === true;
+  const warn = (message: string) => {
+    const list = opts.warnings;
+    if (list && list.length < MAX_WARNINGS && !list.includes(message)) list.push(message);
+  };
 
   // --- names --------------------------------------------------------------------------------------------
   const componentName = namer();
@@ -191,7 +200,8 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       else if (n.kind === "frame" && !flexBox && n.id !== target) {
         const box = boxOf(n.id); // a frame without auto-layout cannot hug in CSS: it gets its laid-out size
         if (box) add(side, `${side}-[${px(side === "w" ? box.w : box.h)}]`);
-      } else if (isText && side === "w" && v === "hug") add(side, "whitespace-nowrap");
+      } else if (isText && side === "w" && v === "hug")
+        add(side, SPACED.test(String(p.content)) ? "whitespace-pre" : "whitespace-nowrap");
     }
     if ((place === "row" || place === "column") && !out.get(place === "row" ? "w" : "h")?.includes("flex-1"))
       add("x", "shrink-0");
@@ -284,10 +294,9 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         `text-${variable(n, "size", "number") ? `(length:--${variable(n, "size", "number")})` : `[${px(p.size as number)}]`}`,
       );
       add("weight", `font-[${num(p.weight as number)}]`);
-      add("lineHeight", `leading-[${num(p.lineHeight as number)}]`);
+      add("lineHeight", `leading-[${leading(n, p)}]`);
       if (p.align !== "left") add("align", `text-${p.align === "center" ? "center" : "right"}`);
-      if (String(p.content).includes("\n"))
-        add("content", p.w === "hug" ? "whitespace-pre" : "whitespace-pre-wrap");
+      if (p.w !== "hug" && SPACED.test(String(p.content))) add("content", "whitespace-pre-wrap");
     }
     return out;
   }
@@ -295,6 +304,23 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     const v = variable(n, `shadows[${i}].color`, "string");
     return v ? `var(--color-${v})` : hex(c);
   };
+  /**
+   * The line height each line is laid out at, in pixels: Skia rounds every line's height to a whole pixel, so a
+   * multiple (1.3 of 15 px is 19.5) drifts half a pixel a line from what Klein draws. A bound size keeps the multiple.
+   */
+  function leading(n: Node, p: Props): string {
+    if (variable(n, "size", "number")) return num(p.lineHeight as number);
+    const run = {
+      content: String(p.content),
+      font: String(p.font),
+      size: p.size as number,
+      weight: p.weight as number,
+      align: p.align as "left" | "center" | "right",
+      lineHeight: p.lineHeight as number,
+    };
+    const m = env.text.measure(run, p.w === "hug" ? null : (boxOf(n.id)?.w ?? null));
+    return m.lines.length ? px(m.h / m.lines.length) : num(run.lineHeight);
+  }
   /** Paints as CSS background layers, top first; a solid is a gradient of one colour so it can be a layer. */
   const backgrounds = (fills: readonly Paint[]) =>
     fills
@@ -458,6 +484,17 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         : raw?.kind === "frame" && raw.props.component === true && n.id !== scope.root
           ? raw.id
           : undefined;
+    if (raw?.kind === "instance" && !comp) {
+      const of = source.nodes.get(raw.props.component as Id)?.name ?? "its component";
+      warn(
+        `"${raw.name}" (an instance of "${of}") is written out in full, not as a component: it overrides nodes inside a nested instance`,
+      );
+    }
+    if (place === "none" && p.visible && n.parent !== null) {
+      const parent = doc.nodes.get(n.parent);
+      if (parent?.kind === "frame")
+        warn(`"${parent.name}" has no auto layout: its children are placed absolutely and will not reflow`);
+    }
     if (comp && raw) {
       const c = componentOf(comp);
       const own = classes(n, place);

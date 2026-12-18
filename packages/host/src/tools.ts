@@ -1135,7 +1135,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
     title: "Export code",
     description: "Write a frame as React + Tailwind files to klein-out/<save_as>/, replacing that folder.",
     input: { doc, node: z.string(), save_as: z.string().describe("Folder name") },
-    output: { path: z.string(), files: z.array(z.string()) },
+    output: { path: z.string(), files: z.array(z.string()), warnings: z.array(z.string()).optional() },
     annotations: ADD,
     async run(ctx, args: { doc: string; node: string; save_as: string }) {
       const o = openDoc(ctx, args.doc);
@@ -1143,7 +1143,8 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       const node = nodeIn(d, args.node, "node");
       if (node.kind !== "frame" && node.kind !== "instance")
         throw new Refused("bad-value", `"${node.id}" is a ${node.kind}; export a frame or an instance`);
-      const files = generate(d, node.id, await stillEnv(o.assetsDir));
+      const warnings: string[] = [];
+      const files = generate(d, node.id, await stillEnv(o.assetsDir), { warnings });
       const dir = exportPath(o.root, args.save_as);
       // written whole into a hidden folder beside it, then put in its place: never half an export at the name
       const part = join(dirname(dir), `.${basename(dir)}.${randomBytes(6).toString("hex")}.part`);
@@ -1157,7 +1158,13 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       } finally {
         rmSync(part, { recursive: true, force: true });
       }
-      return { structured: { path: posix(relative(o.root, dir)), files: files.map((f) => f.path) } };
+      return {
+        structured: {
+          path: posix(relative(o.root, dir)),
+          files: files.map((f) => f.path),
+          ...(warnings.length ? { warnings } : {}),
+        },
+      };
     },
   },
 
