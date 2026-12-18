@@ -185,3 +185,28 @@ describe("__proto__ and malformed records", () => {
     expect(() => resolveDoc(doc)).not.toThrow();
   });
 });
+
+test("a swap written through a variant layer is counted when it is written", async () => {
+  const { applyBatch } = await import("../src/apply.ts");
+  const doc = build([
+    ["tiny", "frame", "p1", { component: true }],
+    ["deep", "frame", "p1", { component: true }],
+    ...chain("d", "deep", 40),
+    [
+      "c",
+      "frame",
+      "p1",
+      { component: true, axes: { tone: ["a", "b"] }, properties: { icon: { type: "swap", node: "slot" } } },
+    ],
+    ...chain("k", "c", 30),
+    ["slot", "instance", "k30", { component: "tiny" }],
+    ["i", "instance", "p1", { component: "c", variant: { tone: "b" } }],
+  ]);
+  let n = 0;
+  const r = applyBatch(
+    doc,
+    [{ op: "set", id: "c@tone=b" as Id, props: { properties: { icon: "deep" } } }],
+    () => `t${++n}` as Id,
+  );
+  expect(r.ok ? [] : r.problems.map((p) => p.code)).toEqual(["limit"]);
+});

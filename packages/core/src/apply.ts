@@ -536,6 +536,7 @@ export function applyBatch(
       }
       if (Object.keys(layer).length) all[key] = layer;
       else delete all[key];
+      structural = opIndex; // a layer may hold a swap
       run({ op: "set", id: component.id, prop: "variants", value: Object.keys(all).length ? all : null });
     } else if (op.op === "set" && op.id.includes("/")) {
       // a node inside an instance: the set is an override on the outermost instance (architecture §4.1)
@@ -583,7 +584,9 @@ export function applyBatch(
         (node.kind !== "instance" || "component" in given || "variant" in given || "properties" in given)
       )
         blocks.set(node.id, opIndex);
-      if ("component" in given || (node.kind === "instance" && "properties" in given)) structural = opIndex;
+      // anything that changes what an instance shows (a swap, in a value or a variant layer) is checked whole
+      if ("component" in given || "properties" in given || "variants" in given || "inSlot" in given)
+        structural = opIndex;
       if (op.name !== undefined) run({ op: "rename", id: node.id, name: op.name });
       for (const [prop, value] of Object.entries(given)) run({ op: "set", id: node.id, prop, value });
     } else if (op.op === "move") {
