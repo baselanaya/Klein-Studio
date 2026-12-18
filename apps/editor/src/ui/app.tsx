@@ -407,7 +407,7 @@ export function App(props: {
 
       <Inspector client={client} store={store} canvas={canvas} actions={ctx} />
       <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(false)} />
-      <Lane client={client} store={store} onNotice={setNotice} />
+      <Lane client={client} store={store} renderer={props.renderer} env={props.env} onNotice={setNotice} />
       <Timeline
         client={client}
         store={store}

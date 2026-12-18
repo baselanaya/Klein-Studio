@@ -13,6 +13,7 @@ import {
   agents,
   chips,
   collapsed,
+  diffTarget,
   dropTarget,
   keyMove,
   monogram,
@@ -342,4 +343,18 @@ test("a chip is applied until the person accepts it or its transaction is taken 
   // an agent's own undo is a chip too, and marks the chip it took back
   const undone = chips([entry(1, cc, "a"), { ...entry(2, cc, "Undo: a"), reverts: 1 }]);
   expect(undone.map((c) => c.state)).toEqual(["reverted", "applied"]);
+});
+
+test("a chip's comparison shows the screen it changed: the node on the page, or the scene, holding the change", () => {
+  const ids = (...list: string[]) => list as Id[];
+  expect(diffTarget(doc, doc, ids("n_card"))).toBe("n_home");
+  expect(diffTarget(doc, doc, ids("n_home"))).toBe("n_home");
+  expect(diffTarget(doc, doc, ids("gone", "n_title"))).toBe("n_home");
+  // a page, the document or nothing that exists: no single screen
+  expect(diffTarget(doc, doc, ids("p1"))).toBeNull();
+  expect(diffTarget(doc, doc, ids("doc"))).toBeNull();
+  expect(diffTarget(doc, doc, ids("gone"))).toBeNull();
+  // a node deleted by the change is found in the document before it
+  const without = { ...doc, nodes: new Map([...doc.nodes].filter(([id]) => id !== "n_card")) };
+  expect(diffTarget(doc, without, ids("n_card"))).toBe("n_home");
 });

@@ -104,6 +104,21 @@ test("accepting a chip makes it the person's; before shows the document as it wa
   await expect(lane.getByRole("button", { name: "Accept all" })).toBeHidden();
 });
 
+test("a chip's menu shows its transaction compared: before, after and what changed", async ({ page }) => {
+  const agent = await klein.agent("claude-code");
+  await show(page, agent);
+  await agent.apply(doc, "Paint card", [
+    { op: "set", id: "n_card", props: { fills: [{ kind: "solid", color: "#C2410C" }] } },
+  ]);
+  await page
+    .getByLabel("Agent lane")
+    .getByRole("button", { name: /Paint card/ })
+    .click();
+  const thumb = page.getByRole("menu").getByRole("img", { name: /Paint card.*before, after/ });
+  await expect(thumb).toBeVisible();
+  expect(await thumb.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+});
+
 test("a transaction deleting a page waits for approval and fails cleanly on denial", async ({ page }) => {
   const agent = await klein.agent("claude-code");
   await show(page, agent);

@@ -66,6 +66,26 @@ export type Chip = {
   /** What taking it back left alone, because something else wrote there since. */
   kept: readonly Skipped[];
 };
+/**
+ * What a chip's comparison draws: the screen holding the first changed node that exists after the change (or,
+ * for a deletion, before it): its ancestor directly on a page, or its scene. Null when a change has no one
+ * screen, such as a page, a variable or the document itself.
+ */
+export function diffTarget(before: Doc, after: Doc, ids: readonly Id[]): Id | null {
+  for (const doc of [after, before])
+    for (const id of ids) {
+      let n = doc.nodes.get(id);
+      if (n?.kind === "block") n = doc.nodes.get(n.props.target as Id);
+      while (n?.parent) {
+        const up = doc.nodes.get(n.parent);
+        if (up?.kind === "page") return n.id;
+        if (n.kind === "scene") return n.id;
+        n = up;
+      }
+    }
+  return null;
+}
+
 /** One chip per transaction an agent made, oldest first. What a person did is theirs and is not in the lane. */
 export function chips(history: readonly HistoryEntry[], accepted: ReadonlySet<number> = new Set()): Chip[] {
   const who = new Map(agents(history).map((a) => [a.id, a]));

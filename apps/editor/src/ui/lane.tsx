@@ -1,4 +1,5 @@
-import type { Id } from "@klein/core";
+import { type Doc, type Env, evaluate, type Id } from "@klein/core";
+import { type Renderer, SHEET } from "@klein/render";
 import { agentTint, springs } from "@klein/tokens";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, Undo2 } from "lucide-react";
@@ -6,7 +7,7 @@ import { AnimatePresence, type MotionStyle, motion, useReducedMotion } from "mot
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { DocClient } from "../doc-client.ts";
 import { propLabel } from "../labels.ts";
-import { agents, type Chip, chips, collapsed } from "../model.ts";
+import { agents, type Chip, chips, collapsed, diffTarget } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 import { Tip, tip } from "./tip.tsx";
 
@@ -26,11 +27,66 @@ export function tintStyle(index: number): CSSProperties {
   } as CSSProperties;
 }
 
+/** The most the comparison takes in a chip's menu: its width, and the height of its pictures, in CSS pixels. */
+const THUMB = { w: 280, h: 160 };
+
+/**
+ * The chip's transaction as before, after and a heat map with the changed boxes (`klein_render_image
+ * compare_to`), small. Drawn once the chip's menu opens, after the documents arrive: never in the lane's way.
+ */
+function DiffThumb(props: { client: DocClient; chip: Chip; renderer: Renderer; env: Env }) {
+  const { client, chip, renderer, env } = props;
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let made: string | undefined;
+    Promise.all([client.at(chip.rev - 1), client.at(chip.rev)])
+      .then(([before, after]) => {
+        const target = before && after && diffTarget(before, after, chip.ids);
+        if (!live || !before || !after || !target) return;
+        const scene = (doc: Doc) => {
+          try {
+            return doc.nodes.has(target) ? evaluate(doc, target, 0, env) : null;
+          } catch {
+            return null; // hidden
+          }
+        };
+        const [a, b] = [scene(before), scene(after)];
+        if (a?.stage || b?.stage) return; // 3D is painted elsewhere
+        const w = Math.max(a?.size.w ?? 0, b?.size.w ?? 0);
+        const h = Math.max(a?.size.h ?? 0, b?.size.h ?? 0);
+        if (!(w > 0 && h > 0)) return;
+        // three pictures in a row, with the sheet's edges and gutters
+        const scale = Math.min((THUMB.w - 2 * SHEET.pad - 2 * SHEET.gap) / (3 * w), THUMB.h / h);
+        const { png } = renderer.toDiff(a, b, scale);
+        made = URL.createObjectURL(new Blob([png as Uint8Array<ArrayBuffer>], { type: "image/png" }));
+        setUrl(made);
+      })
+      .catch(() => {}); // the menu works without it
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [client, chip.rev, chip.ids, renderer, env]);
+  // an item, as a menu holds only items (and groups of them); disabled, so the keys pass over it
+  return url ? (
+    <Menu.Item disabled className="lane-diff-item">
+      <img className="lane-diff" src={url} alt={`“${chip.label}”: before, after and what changed`} />
+    </Menu.Item>
+  ) : null;
+}
+
 /**
  * What agents did, one chip per transaction, newest at the right, and the person's review of it: a chip is
  * accepted (Enter), reverted (Backspace) or looked behind (B) from the keyboard or from its menu.
  */
-export function Lane(props: { client: DocClient; store: Store; onNotice(message: string): void }) {
+export function Lane(props: {
+  client: DocClient;
+  store: Store;
+  renderer: Renderer;
+  env: Env;
+  onNotice(message: string): void;
+}) {
   const { client, store } = props;
   const still = useReducedMotion();
   const accepted = useUi(store, (s) => s.accepted);
@@ -186,6 +242,7 @@ export function Lane(props: { client: DocClient; store: Store; onNotice(message:
                       </Menu.Trigger>
                       <Menu.Portal>
                         <Menu.Content className="k-menu" align="start" side="top" sideOffset={6}>
+                          <DiffThumb client={client} chip={c} renderer={props.renderer} env={props.env} />
                           <Menu.Item className="k-menu-item" onSelect={() => select(c.ids)}>
                             Select what it changed
                           </Menu.Item>
