@@ -88,6 +88,8 @@ const WEIGHTS = [
   "Black",
 ] as const;
 
+const WRAP_SLACK = 0.01;
+
 export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images: ImageSource): Renderer {
   const provider = ck.TypefaceFontProvider.Make();
   for (const font of fonts) provider.registerFont(font.data, font.family);
@@ -131,14 +133,17 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       run.align
     ];
     const builder = ck.ParagraphBuilder.MakeFromFontProvider(
-      new ck.ParagraphStyle({ textStyle, textAlign: align }),
+      // exact widths: Skia's rounding hack rounds every line up to a whole pixel, which a browser does not
+      new ck.ParagraphStyle({ textStyle, textAlign: align, applyRoundingHack: false }),
       provider,
     );
     if (fill) builder.pushPaintStyle(new ck.TextStyle(textStyle), fill, clear);
     builder.addText(run.content);
     const p = builder.build();
     builder.delete();
-    p.layout(width);
+    // a hugging text's box is its shaped width to the fraction of a pixel (layout.ts); laid out at exactly that
+    // width, rounding inside Skia could break its last word onto a new line
+    p.layout(width + WRAP_SLACK);
     return p;
   };
 
@@ -194,7 +199,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     let p = paragraph(run, maxWidth ?? 1e7);
     if (maxWidth === null) {
       // lay out again at the natural width, so that alignment is within the text's own box
-      const natural = Math.ceil(p.getLongestLine());
+      const natural = p.getLongestLine();
       p.delete();
       p = paragraph(run, natural);
     }
