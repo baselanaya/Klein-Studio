@@ -67,3 +67,22 @@ export async function stillPng(
   painter.render(scene.stage, scene.background, w, h);
   return deps.renderer.toPng(scene, scale, painter.pixels());
 }
+
+/**
+ * One video frame, RGBA rows top first, w × h: the still's picture at `t` (stage under the layers), at the largest
+ * scale that fits. The frame stepper calls it at `t = i / fps` (architecture §9), here and in the render tab.
+ */
+export async function framePixels(
+  deps: { renderer: Renderer; env: Env },
+  doc: Doc,
+  target: Id,
+  t: number,
+  w: number,
+  h: number,
+): Promise<Uint8Array> {
+  const scene = evaluate(doc, target, t, deps.env);
+  if (!scene.stage) return deps.renderer.toFrame(scene, w, h);
+  const painter = await stagePainter(deps.renderer);
+  painter.render(scene.stage, scene.background, w, h);
+  return deps.renderer.toFrame(scene, w, h, painter.pixels());
+}

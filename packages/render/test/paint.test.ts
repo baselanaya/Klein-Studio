@@ -211,3 +211,26 @@ test("a recorded picture and a direct draw give the same pixels as a still", () 
   );
   expect(worst).toBeLessThanOrEqual(2);
 });
+
+test("a video frame is the still's pixels as RGBA, stage under, at an even size with background in the spare column", () => {
+  const blue = new Uint8Array(20 * 20 * 4).map((_, i) => [0, 0, 255, 255][i % 4] as number);
+  const s = {
+    ...scene([layer({ size: { w: 5, h: 10 }, rect: { x: 0, y: 0, w: 5, h: 10 } })]),
+    background: "#00FF00FF",
+  };
+  const frame = r.toFrame(s, 20, 20, blue);
+  const png = r.toPng(s, 2, blue);
+  expect(frame.length).toBe(20 * 20 * 4);
+  for (const [x, y] of [
+    [3, 3],
+    [15, 15],
+    [9, 0],
+    [10, 19],
+  ] as const)
+    expect([...frame.slice((y * 20 + x) * 4, (y * 20 + x) * 4 + 4)], `${x},${y}`).toEqual(pixel(png, x, y));
+  // 11 × 10 at 1 is painted at 1 on 12 × 10: the twelfth column is the background
+  const odd = { ...s, size: { w: 11, h: 10 } };
+  const even = r.toFrame(odd, 12, 10);
+  expect([...even.slice(0, 4)]).toEqual([255, 0, 0, 255]);
+  expect([...even.slice(11 * 4, 12 * 4)]).toEqual([0, 255, 0, 255]);
+});

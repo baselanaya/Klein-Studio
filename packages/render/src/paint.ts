@@ -17,6 +17,7 @@ import type {
   PathBuilder,
   Paint as SkPaint,
   SkPicture,
+  Surface,
 } from "canvaskit-wasm";
 import type { FontData } from "./fonts.ts";
 
@@ -30,6 +31,11 @@ export interface Renderer {
    * RGBA, rows top first, at the PNG's own size, drawn over the background and under the layers.
    */
   toPng(scene: ResolvedScene, scale: number, under?: Uint8Array): Uint8Array;
+  /**
+   * A video frame: what `toPng` paints, as RGBA rows top first, on a w × h picture at the largest scale that
+   * fits (an export rounds sides up to even; the spare pixels are background). `under` is w × h RGBA.
+   */
+  toFrame(scene: ResolvedScene, w: number, h: number, under?: Uint8Array): Uint8Array;
   /** A scene's layers as RGBA, rows top first, stretched to w × h: a device screen's texture. */
   toRgba(scene: ResolvedScene, w: number, h: number): Uint8Array;
   /**
@@ -325,9 +331,15 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     }
   }
 
-  function toPng(scene: ResolvedScene, scale: number, under?: Uint8Array): Uint8Array {
-    const width = Math.ceil(scene.size.w * scale);
-    const height = Math.ceil(scene.size.h * scale);
+  /** The scene at `scale` on a `width` × `height` surface: background, the stage's pixels, the layers. */
+  function paintScene<T>(
+    scene: ResolvedScene,
+    scale: number,
+    width: number,
+    height: number,
+    under: Uint8Array | undefined,
+    out: (surface: Surface) => T,
+  ): T {
     if (!(width > 0 && height > 0)) throw new Error("nothing to draw: the target has no area");
     const surface = ck.MakeSurface(width, height);
     if (!surface) throw new Error(`cannot make a ${width} x ${height} surface`);
@@ -336,20 +348,37 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       canvas.clear(color(scene.background));
       if (under) {
         const stage = ck.MakeImage(rgbaInfo(width, height), under, width * 4);
-        if (!stage) throw new Error("the stage's pixels are not the still's size");
+        if (!stage) throw new Error("the stage's pixels are not the picture's size");
         canvas.drawImage(stage, 0, 0, null);
         stage.delete();
       }
       canvas.scale(scale, scale);
       draw(canvas, scene.layers);
+      return out(surface);
+    } finally {
+      surface.delete();
+    }
+  }
+
+  function toPng(scene: ResolvedScene, scale: number, under?: Uint8Array): Uint8Array {
+    const width = Math.ceil(scene.size.w * scale);
+    const height = Math.ceil(scene.size.h * scale);
+    return paintScene(scene, scale, width, height, under, (surface) => {
       const image = surface.makeImageSnapshot();
       const png = image.encodeToBytes();
       image.delete();
       if (!png) throw new Error("PNG encoding failed");
       return png.slice();
-    } finally {
-      surface.delete();
-    }
+    });
+  }
+
+  function toFrame(scene: ResolvedScene, w: number, h: number, under?: Uint8Array): Uint8Array {
+    const scale = Math.min(w / scene.size.w, h / scene.size.h);
+    return paintScene(scene, scale, w, h, under, (surface) => {
+      const pixels = surface.getCanvas().readPixels(0, 0, rgbaInfo(w, h));
+      if (!pixels) throw new Error("reading the frame's pixels failed");
+      return pixels as Uint8Array;
+    });
   }
 
   function toSheet(
@@ -425,6 +454,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
   return {
     text,
     toPng,
+    toFrame,
     toRgba,
     toSheet,
     draw,

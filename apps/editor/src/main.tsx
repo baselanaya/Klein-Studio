@@ -8,9 +8,9 @@ import CanvasKitInit from "canvaskit-wasm";
 import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
 import { createAssets } from "./assets.ts";
-import { type RenderHook, recording, remoteDoc } from "./doc-client.ts";
+import { type FramesHook, type RenderHook, recording, remoteDoc } from "./doc-client.ts";
 import { remember } from "./measure.ts";
-import { stillPng } from "./stage.ts";
+import { framePixels, stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
 import { App, Stopped } from "./ui/app.tsx";
 
@@ -48,10 +48,30 @@ async function start(doc: string) {
         if (!r.ok) fail(`the picture was refused (${r.status})`);
       })
       .catch((e: unknown) => fail(e instanceof Error ? e.message : "the still could not be painted"));
+  // a video's frames, for the daemon's encoder: each posted in order, the next painted while one uploads
+  const onFrames: FramesHook = async (ask, d, fail) => {
+    const paint = (i: number) =>
+      framePixels({ renderer, env }, d, ask.target as Id, i / ask.fps, ask.w, ask.h);
+    try {
+      let next = paint(0);
+      for (let i = 0; i < ask.frames; i++) {
+        const sent = fetch(`/frames/${ask.id}/${i}`, {
+          method: "POST",
+          body: (await next) as BufferSource,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+        if (i + 1 < ask.frames) next = paint(i + 1);
+        if (!(await sent).ok) return void next.catch(() => {}); // cancelled: the daemon knows
+      }
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "the frames could not be painted");
+    }
+  };
   const remote = remoteDoc(
     `${location.origin.replace(/^http/, "ws")}/ws?doc=${encodeURIComponent(doc)}`,
     WebSocket,
     onRender,
+    onFrames,
   );
   if (renderMode) {
     root.render(<Stopped title="Klein render" body="This tab paints stills for the Klein daemon." />);

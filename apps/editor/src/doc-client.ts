@@ -205,11 +205,15 @@ function overlay(deps: {
 /** The daemon asks a tab for a still it cannot paint itself (a stage): see host/editor.ts `render`. */
 export type RenderAsk = { id: string; target: string; t: number; maxSide: number };
 export type RenderHook = (ask: RenderAsk, doc: Doc, fail: (message: string) => void) => void;
+/** The daemon asks its render tab for a video's frames: see host/editor.ts `frames`. */
+export type FramesAsk = { id: string; target: string; fps: number; frames: number; w: number; h: number };
+export type FramesHook = (ask: FramesAsk, doc: Doc, fail: (message: string) => void) => void;
 
 export function remoteDoc(
   url: string,
   Socket: typeof WebSocket = WebSocket,
   onRender?: RenderHook,
+  onFrames?: FramesHook,
 ): DocClient {
   const replica = openReplica();
   const listeners = new Set<(change: DocChange) => void>();
@@ -274,6 +278,7 @@ export function remoteDoc(
         | ({ type: "approval" } & ApprovalRequest)
         | { type: "approval-done"; id: string }
         | ({ type: "render" } & RenderAsk)
+        | ({ type: "frames" } & FramesAsk)
         | { type: "result"; n: number; result: Wire };
       try {
         m = JSON.parse(String(e.data));
@@ -291,6 +296,13 @@ export function remoteDoc(
         // painted from the daemon's document as it is: every transaction before this message has arrived
         if (!replica.doc || !onRender) return fail("this tab cannot paint: it has no document yet");
         return onRender(m, replica.doc, fail);
+      }
+      if (m.type === "frames") {
+        const { id } = m;
+        const fail = (message: string) => say({ type: "frames-failed", id, message });
+        // the document as it is now, kept for the whole video: later edits do not reach it
+        if (!replica.doc || !onFrames) return fail("this tab cannot paint: it has no document yet");
+        return onFrames(m, replica.doc, fail);
       }
       if (m.type === "settings") {
         approvals = m.approvals === "auto" ? "auto" : "ask";

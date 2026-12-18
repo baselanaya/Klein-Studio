@@ -42,6 +42,17 @@ export interface EditorServer {
     from: "visible" | "render",
     waitMs: number,
   ): Promise<Uint8Array | null>;
+  /**
+   * Video frames painted by the document's render tab: frame `i` at `t = i / fps`, RGBA `w × h × 4`, handed to
+   * `put` in order; the next is accepted once `put` resolves. Resolves after the last frame, or when `signal`
+   * aborts; rejects if there is no render tab, the tab fails or goes away, or no frame comes for 60 s.
+   */
+  frames(
+    real: string,
+    spec: FrameSpec,
+    put: (rgba: Uint8Array, i: number) => Promise<void>,
+    signal: AbortSignal,
+  ): Promise<void>;
   /** True if a render tab shows the document. */
   rendering(real: string): boolean;
   attached(real: string): boolean;
@@ -67,6 +78,8 @@ export type Approval = {
 export type Verdict = "none" | "allowed" | "denied" | "pending";
 /** What a tab is asked to paint: a target at a time, its long edge at most `maxSide`. */
 export type RenderRequest = { target: string; t: number; maxSide: number };
+/** What a render tab is asked to paint for a video: `frames` frames of `target` at `fps`, each w × h. */
+export type FrameSpec = { target: string; fps: number; frames: number; w: number; h: number };
 
 const ADDRESS = "127.0.0.1";
 const APPROVAL_WAIT_MS = 25_000; // inside common MCP client tool timeouts (mcp.md §6)
@@ -117,6 +130,7 @@ const REASONS: Record<number, string> = {
   404: "Not found.",
   405: "Method not allowed.",
   413: "Refused: an image may be at most 32 MiB.",
+  409: "Refused: not the frame expected next.",
   421: "Refused: this server answers only as 127.0.0.1 or localhost.",
 };
 
@@ -160,6 +174,15 @@ export async function startEditorServer(opts: {
   const sessions = new Map<string, { render: boolean }>();
   /** Stills asked of tabs and not yet posted back: by a random id, used once. */
   const pictures = new Map<string, { key: string; done: (r: Uint8Array | Error | null) => void }>();
+  /** Video frames asked of render tabs: by a random id, while the export runs. */
+  type Frames = {
+    key: string;
+    spec: FrameSpec;
+    next: number;
+    put: (rgba: Uint8Array, i: number) => Promise<void>;
+    end: (e?: Error) => void;
+  };
+  const filming = new Map<string, Frames>();
   const docs = new Map<string, string>(); // key → real path
   type Tab = { ws: WebSocket; state?: EditorState; render: boolean };
   const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
@@ -285,6 +308,44 @@ export async function startEditorServer(opts: {
       answer(res, 204);
     });
   };
+  /**
+   * One video frame from a render tab: only the daemon's own browser, only for a job it was asked for, only the
+   * frame expected next and only exactly its size. Answered once the encoder has taken it: the tab waits.
+   */
+  const frame = (req: IncomingMessage, res: ServerResponse, [id = "", index = "", ...more]: string[]) => {
+    if (req.method !== "POST") return refuse(res, 405);
+    if (req.headers.origin === undefined || sessionOf(req)?.render !== true) return refuse(res, 403);
+    const job = filming.get(id);
+    if (!job || more.length) return refuse(res, 404);
+    if (index !== String(job.next)) return refuse(res, 409);
+    const size = job.spec.w * job.spec.h * 4;
+    if (Number(req.headers["content-length"]) > size)
+      return res.writeHead(413, { ...HEADERS, Connection: "close" }).end("Refused: larger than a frame.\n");
+    const bytes = Buffer.allocUnsafe(size);
+    let got = 0;
+    req.on("data", (chunk: Buffer) => {
+      if (got + chunk.length > size) {
+        res.writeHead(413, { ...HEADERS, Connection: "close" }).end("Refused: larger than a frame.\n");
+        req.destroy();
+      } else got += chunk.copy(bytes, got);
+    });
+    req.on("end", () => {
+      if (res.headersSent) return;
+      if (got !== size || filming.get(id) !== job || index !== String(job.next))
+        return answer(res, 400, {}, "Refused: not a whole frame.\n");
+      const i = job.next++;
+      job
+        .put(new Uint8Array(bytes.buffer, bytes.byteOffset, size), i)
+        .then(() => {
+          answer(res, 204);
+          if (i === job.spec.frames - 1) job.end();
+        })
+        .catch((e: Error) => {
+          answer(res, 410, {}, "The export has stopped.\n");
+          job.end(e);
+        });
+    });
+  };
   /** Bought device models (docs/devices.md): files directly in the devices folder, read-only. */
   const device = (req: IncomingMessage, res: ServerResponse, name: string) => {
     if (req.method !== "GET") return refuse(res, 405);
@@ -322,6 +383,7 @@ export async function startEditorServer(opts: {
     if (url.pathname.startsWith("/asset/")) return asset(req, res, url.pathname.split("/").slice(2));
     if (url.pathname.startsWith("/rendered/"))
       return rendered(req, res, url.pathname.slice("/rendered/".length));
+    if (url.pathname.startsWith("/frames/")) return frame(req, res, url.pathname.split("/").slice(2));
     if (url.pathname.startsWith("/devices/")) return device(req, res, url.pathname.slice("/devices/".length));
     if (req.method !== "GET") return refuse(res, 405);
     const file = bundled(url.pathname);
@@ -500,12 +562,14 @@ export async function startEditorServer(opts: {
       for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
       ws.on("error", () => {});
-      ws.on("close", () =>
+      ws.on("close", () => {
         tabs.set(
           key,
           (tabs.get(key) ?? []).filter((t) => t !== tab),
-        ),
-      );
+        );
+        for (const job of filming.values())
+          if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
+      });
       ws.on("message", (data) => {
         let m: Record<string, unknown>;
         try {
@@ -522,6 +586,12 @@ export async function startEditorServer(opts: {
           if (!waiting || waiting.key !== key) return;
           pictures.delete(m.id);
           return waiting.done(new Error(String(m.message ?? "the tab could not paint it").slice(0, 300)));
+        }
+        if (m?.type === "frames-failed" && typeof m.id === "string") {
+          const job = filming.get(m.id);
+          if (job?.key === key)
+            job.end(new Error(String(m.message ?? "the tab could not paint the frames").slice(0, 300)));
+          return;
         }
         if (m?.type === "approvals" && (m.value === "ask" || m.value === "auto")) {
           approvals = m.value;
@@ -589,12 +659,50 @@ export async function startEditorServer(opts: {
         send(tab.ws, { type: "render", id, ...req });
       });
     },
+    frames(real, spec, put, signal) {
+      const key = keyOf(real);
+      const tab = (tabs.get(key) ?? []).findLast((t) => t.render);
+      if (!tab) return Promise.reject(new Error("there is no render tab to paint the frames"));
+      const id = randomBytes(16).toString("hex");
+      return new Promise<void>((done, fail) => {
+        let stall: ReturnType<typeof setTimeout> | undefined;
+        const end = (e?: Error) => {
+          if (filming.get(id) !== job) return;
+          filming.delete(id);
+          clearTimeout(stall);
+          signal.removeEventListener("abort", aborted);
+          if (e) fail(e);
+          else done();
+        };
+        const wait = () => {
+          clearTimeout(stall);
+          stall = setTimeout(() => end(new Error("the render tab stopped sending frames")), 60_000);
+        };
+        const aborted = () => end();
+        const job: Frames = {
+          key,
+          spec,
+          next: 0,
+          put: async (rgba, i) => {
+            wait();
+            await put(rgba, i);
+          },
+          end,
+        };
+        filming.set(id, job);
+        signal.addEventListener("abort", aborted, { once: true });
+        if (signal.aborted) return end();
+        wait();
+        send(tab.ws, { type: "frames", id, ...spec });
+      });
+    },
     state: (real) => tabsOf(real).findLast((t) => t.state)?.state,
     approve,
     close() {
       clearInterval(poll);
       for (const r of [...requests.values()]) settle(r, "pending");
       for (const p of pictures.values()) p.done(null);
+      for (const job of [...filming.values()]) job.end(new Error("Klein is stopping"));
       pictures.clear();
       unwatch();
       for (const list of tabs.values()) for (const t of list) t.ws.terminate();

@@ -661,6 +661,75 @@ describe("stills painted in a tab", () => {
     expect(await painted).not.toBeNull();
   });
 
+  describe("video frames", () => {
+    const spec = { target: "n_home", fps: 30, frames: 3, w: 4, h: 2 };
+    const frame = (v: number) => new Uint8Array(4 * 2 * 4).fill(v);
+    const postFrame = (id: string, i: number, headers: Record<string, string>, body = frame(i)) =>
+      get(`/frames/${id}/${i}`, headers, "POST", body);
+    /** A render tab, asked for frames; `got` collects what reaches the encoder. */
+    async function asked(signal = new AbortController().signal) {
+      const { cookie, key } = await signInRender();
+      const t = await tab(cookie, key);
+      const got: number[][] = [];
+      const done = server.frames(
+        file,
+        spec,
+        async (rgba, i) => void got.push([i, rgba[0] as number]),
+        signal,
+      );
+      await t.until(() => t.notes.some((m) => m.type === "frames"));
+      return { t, cookie, got, done, id: t.notes.find((m) => m.type === "frames").id as string };
+    }
+
+    test("a render tab is asked for frames and they reach the encoder in order", async () => {
+      const { t, cookie, got, done, id } = await asked();
+      expect(t.notes.find((m) => m.type === "frames")).toMatchObject(spec);
+      for (const i of [0, 1, 2]) expect((await postFrame(id, i, { cookie, origin })).status).toBe(204);
+      await done;
+      expect(got).toEqual([
+        [0, 0],
+        [1, 1],
+        [2, 2],
+      ]);
+      expect((await postFrame(id, 2, { cookie, origin })).status).toBe(404); // the job is over
+    });
+
+    test("a frame without the cookie, from elsewhere, from the person's tab, out of order or the wrong size is refused", async () => {
+      const { cookie, got, done, id } = await asked();
+      const person = (await signIn()).cookie;
+      expect((await postFrame(id, 0, { origin })).status).toBe(401);
+      expect((await postFrame(id, 0, { cookie })).status).toBe(403);
+      expect((await postFrame(id, 0, { cookie, origin: "http://evil.example" })).status).toBe(403);
+      expect((await postFrame(id, 0, { cookie: person, origin })).status).toBe(403);
+      expect((await postFrame("f".repeat(32), 0, { cookie, origin })).status).toBe(404);
+      expect((await postFrame(id, 1, { cookie, origin })).status).toBe(409);
+      expect((await postFrame(id, 0, { cookie, origin }, new Uint8Array(5))).status).toBe(400);
+      expect(got).toEqual([]);
+      for (const i of [0, 1, 2]) expect((await postFrame(id, i, { cookie, origin })).status).toBe(204);
+      await done;
+    });
+
+    test("aborting ends the job and refuses its next frame; a tab that fails rejects with its reason", async () => {
+      const stop = new AbortController();
+      const first = await asked(stop.signal);
+      expect((await postFrame(first.id, 0, { cookie: first.cookie, origin })).status).toBe(204);
+      stop.abort();
+      await first.done;
+      expect((await postFrame(first.id, 1, { cookie: first.cookie, origin })).status).toBe(404);
+      const again = server.frames(file, spec, async () => {}, new AbortController().signal);
+      await first.t.until(() => first.t.notes.filter((m) => m.type === "frames").length === 2);
+      const id = first.t.notes.filter((m) => m.type === "frames")[1].id;
+      first.t.ws.send(JSON.stringify({ type: "frames-failed", id, message: "no WebGL" }));
+      await expect(again).rejects.toThrow("no WebGL");
+    });
+
+    test("with no render tab, asking for frames rejects", async () => {
+      await expect(server.frames(file, spec, async () => {}, new AbortController().signal)).rejects.toThrow(
+        /render tab/,
+      );
+    });
+  });
+
   test("a render nobody answers is null when its time is up", async () => {
     expect(await server.render(file, request, "render", 50)).toBeNull();
   });
