@@ -606,17 +606,19 @@ export function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; 
           follows. A collection gives its variables a value per mode, such as light and dark.
         </p>
       )}
-      {loose.map((v) => (
-        <div key={v.id} className="k-row k-row--var">
+      {loose.map((v, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a new row is drawn under a draft id first; keyed by id, it remounts when the real id lands and drops what is being typed
+        <div key={i} className="k-row k-row--var">
           {rename(v)}
           {value(v, null, v.name)}
           {remove(v)}
         </div>
       ))}
-      {collections.map((c) => {
+      {collections.map((c, ci) => {
         const modes = (c.props.modes ?? ["Default"]) as string[];
         return (
-          <div key={c.id} style={{ marginTop: 12 }}>
+          // biome-ignore lint/suspicious/noArrayIndexKey: keyed by place, as the rows above
+          <div key={ci} style={{ marginTop: 12 }}>
             <div className="k-row k-row--var">
               {rename(c)}
               <span style={{ display: "flex", justifyContent: "flex-end" }}>
@@ -646,8 +648,9 @@ export function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; 
                 }}
               />
             </div>
-            {childrenOf(doc, c.id).map((v) => (
-              <div key={v.id} style={{ marginTop: 8 }}>
+            {childrenOf(doc, c.id).map((v, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: keyed by place, as the rows above
+              <div key={i} style={{ marginTop: 8 }}>
                 <div className="k-row k-row--var">
                   {rename(v)}
                   <span />
@@ -759,8 +762,9 @@ export function Styles({ doc, client }: { doc: Doc; client: DocClient }) {
   return (
     <div className="k-section">
       <div className="k-section-head">Styles</div>
-      {styles.map((s) => (
-        <div key={s.id} className="k-row k-row--var">
+      {styles.map((s, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a new row is drawn under a draft id first; keyed by id, it remounts when the real id lands and drops what is being typed
+        <div key={i} className="k-row k-row--var">
           <input
             className="k-field"
             aria-label={`Name of ${s.name}`}

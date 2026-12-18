@@ -181,11 +181,8 @@ test("a collection with light and dark: a value per mode, and a frame shown in d
     .click();
   await until((all) => all.some((n) => n.kind === "variable"));
   const variable = nodes().find((n) => n.kind === "variable") as FileNode;
-  // the new variable's row may be drawn again as the replica catches up (seen on CI): type until it lands
-  await expect(async () => {
-    await field(`${variable.name} dark hex`, "101214");
-    expect((node(variable.id).props.values as Record<string, string>)?.dark).toBe("#101214");
-  }).toPass({ timeout: 15_000 });
+  await field(`${variable.name} dark hex`, "101214");
+  await until(() => (node(variable.id).props.values as Record<string, string>)?.dark === "#101214");
 
   await page.getByRole("treeitem", { name: /^Home/ }).click();
   await props().getByLabel("Mode", { exact: true }).selectOption("dark");
