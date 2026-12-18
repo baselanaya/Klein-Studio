@@ -222,14 +222,17 @@ tests in `evaluate.property.test.ts`, `lint.test.ts`, `packages/render/test/`; `
   without the cache, and a second measure of the same run does not shape again. As built it caches the measure
   (sizes and lines), not the Skia paragraph, and replaces the editor's own `remember` wrapper, which held the
   same cache for the editor only.
-- [ ] (b) Incremental evaluate: evaluate memoises each top-level subtree's layers per `Doc`; a new `Doc` reuses the
+- [ ] (b) Deferred until the bench has run (see Deviations). Incremental evaluate: evaluate memoises each top-level subtree's layers per `Doc`; a new `Doc` reuses the
   previous one's entries for subtrees no transaction touched (touched ids and their ancestors invalidate). Property
   test: after any random sequence of transactions, incremental equals full evaluate.
-- [ ] (c) `apply` lints only the subtrees it touched (it already picks screens; it stops re-evaluating untouched
+- [x] (c) `apply` lints only the subtrees it touched (it already picks screens; it stops re-evaluating untouched
   ones); `klein_check` lints everything from the same caches. Test: scoped lint equals full lint on the touched
-  screens.
-- [ ] `scripts/bench-m10.ts` builds the eval's 49,898-node board and records: one-`set` apply p50 and p95, a 500-op
-  batch, `klein_check`, and agent edit to tab paint at 10,000 nodes. Targets: ≤ 100 ms and ≤ 250 ms, ≤ 1 s, ≤ 2 s,
+  screens. As built: apply already linted only the screens and scenes a transaction touched; what grew with the
+  document inside lint was the text overlap check, every text against every other. It now uses a grid, with a
+  property test that it gives the same issues as the check of every pair.
+- [x] `scripts/bench-m10.ts` (written; smoke-run at 60 nodes only, numbers not kept) builds the eval's 49,898-node board and records: one-`set` apply p50 and p95, a 500-op
+  batch, `klein_check` (in-process, no daemon), and agent edit to tab paint at 10,000 nodes (that one with the
+  browser, `docs/evaluation/scripts/scale.ts.txt`). Targets: ≤ 100 ms and ≤ 250 ms, ≤ 1 s, ≤ 2 s,
   ≤ 300 ms. Measured only on a free machine; the numbers go into Deviations.
 - [ ] Commit per part (a), (b), (c), then the bench script.
 
@@ -256,3 +259,25 @@ Filled in as the tasks land.
   sub-folders are made inside `klein-out/` and a symlink on the way is refused.
 - **Task 8:** the CPU fallback draws on a second canvas laid over the GPU one, because a canvas that has given a
   WebGL context cannot give a 2D one. Shader failures are caught by the readback, not a console hook.
+- **Task 9:** (b), incremental evaluate per top-level subtree, is not built yet. The eval measured text shaping
+  as 2,318 of the ~2,400 ms of an evaluate of 5,000 nodes (rects alone: 13 ms), and the eval's board is a single
+  top-level frame, so a per-top-level memo would not help it; (a) removes the shaping and the grid removes lint's
+  quadratic step. Whether anything still misses the targets is for `scripts/bench-m10.ts` to say on a free machine;
+  (b) is built only if it does, at the granularity the profile points to.
+
+### Deferred until the machine is free
+
+The owner's machine was busy (another heavy program running) for all of this phase's work, so nothing heavy ran. Each line is
+still to do, in this order, with the command:
+
+1. The full e2e suite: `npm run e2e`. It includes the specs written in this phase and not yet run:
+   `npx playwright test e2e/stage-render.spec.ts e2e/blank-canvas.spec.ts --workers=1` (fixes 1, 2 and 6).
+2. Fix 7 against run 1: `node docs/evaluation/scripts/boxes.ts.txt` (copy to `.ts` first, as the eval did); every
+   box within 1 px.
+3. Fix 5 against a crash: `docs/evaluation/scripts/robust.ts.txt` (the kill -9 case); revisions and undo
+   survive, an apply after the restart gets a new rev.
+4. Fix 6 at scale: `docs/evaluation/scripts/watch.ts.txt` with 20 tabs; no white canvas without the message.
+   The root-cause hunt for the eval's 5 of 7 white tabs stays its own half-day task.
+5. Fix 8 numbers: `node scripts/bench-m10.ts 1000,10000,49900 /tmp/bench-m10.json`, then the editor column with
+   `docs/evaluation/scripts/scale.ts.txt`; the table goes here, and (b) is decided from it.
+6. The eval's repro script for the fixed bugs: `docs/evaluation/scripts/repro.ts.txt`.
