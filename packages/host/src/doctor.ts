@@ -78,7 +78,7 @@ export async function doctor(p: DoctorProbes): Promise<Check[]> {
           name: "webgl2",
           status: "warn",
           detail: `drawn in software (${b.webgl2}): 3D and video export will be slow`,
-          fix: "install the GPU's driver with desktop OpenGL; Klein asks Chrome for ANGLE on GL",
+          fix: "install or update the GPU's driver (on Linux, one with desktop OpenGL: Klein asks Chrome for ANGLE on GL)",
         });
       else
         checks.push({
