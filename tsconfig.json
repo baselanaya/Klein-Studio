@@ -4,6 +4,7 @@
     "packages/*/src",
     "packages/*/test",
     "scripts",
+    "bench",
     "e2e",
     "vitest.config.ts",
     "playwright.config.ts"

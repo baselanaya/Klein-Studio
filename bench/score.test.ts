@@ -1,0 +1,375 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { generate } from "@klein/codegen";
+import { type Id, parse } from "@klein/core";
+import { stillEnv } from "@klein/host";
+import { aggregate, type RunScore, readStream, scoreRun, spacers } from "./score.ts";
+
+const samples = resolve("docs/evaluation/samples");
+let tmp: string;
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "klein-score-"));
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+type Use = { name: string; input?: Record<string, unknown>; error?: boolean; result?: unknown };
+/** A stream.jsonl as `claude -p --output-format stream-json --verbose` writes it. */
+const stream = (uses: Use[], result: Record<string, unknown> = { subtype: "success", is_error: false }) =>
+  [
+    { type: "system", subtype: "init", model: "claude-opus-5-5", tools: ["mcp__klein__klein_apply"] },
+    ...uses.flatMap((u, i) => [
+      {
+        type: "assistant",
+        message: { content: [{ type: "tool_use", id: `t${i}`, name: u.name, input: u.input ?? {} }] },
+      },
+      {
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: `t${i}`,
+              is_error: u.error ?? false,
+              content: [{ type: "text", text: JSON.stringify(u.result ?? {}) }],
+            },
+          ],
+        },
+      },
+    ]),
+    { type: "result", num_turns: uses.length + 1, total_cost_usd: 1.25, ...result },
+  ]
+    .map((e) => JSON.stringify(e))
+    .join("\n");
+
+const k = (name: string) => `mcp__klein__${name}`;
+type N = { id: string; kind: string; name?: string; parent: string | null; props?: Record<string, unknown> };
+const klein = (nodes: N[]) =>
+  JSON.stringify({
+    format: "klein",
+    version: 1,
+    root: "doc",
+    nodes: [{ id: "doc", kind: "document", parent: null }, ...nodes].map((n, i) => ({
+      name: n.id,
+      order: `a${i}`,
+      props: {},
+      ...n,
+    })),
+  });
+
+/** A run folder: brief<N>-run<K> with its stream and the brief's .klein file. */
+function run(brief: number, uses: Use[], file?: [string, string], result?: Record<string, unknown>) {
+  const dir = join(tmp, `brief${brief}-run1`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "stream.jsonl"), stream(uses, result));
+  writeFileSync(join(dir, "meta.json"), JSON.stringify({ brief, run: 1, exit: 0, wall_s: 9 }));
+  if (file) writeFileSync(join(dir, file[0]), file[1]);
+  return dir;
+}
+const crit = (r: RunScore, name: string) => r.criteria.find((c) => c.name.startsWith(name));
+
+describe("readStream", () => {
+  it("pairs every tool call with its result", () => {
+    const s = readStream(stream([{ name: k("klein_apply"), error: true, result: "bad" }, { name: "Bash" }]));
+    expect(s.model).toBe("claude-opus-5-5");
+    expect(s.calls.map((c) => [c.name, c.isError])).toEqual([
+      [k("klein_apply"), true],
+      ["Bash", false],
+    ]);
+    expect(s.result?.total_cost_usd).toBe(1.25);
+  });
+});
+
+describe("every run", () => {
+  it("fails when the agent calls a tool that is not Klein's", async () => {
+    const r = await scoreRun(run(4, [{ name: "Bash", input: { command: "sleep 60" } }]));
+    expect(r.pass).toBe(false);
+    expect(r.non_klein).toEqual(["Bash"]);
+    expect(crit(r, "sealed")?.detail).toContain("Bash");
+  });
+
+  it("counts cost, turns, calls by tool and refusals", async () => {
+    const r = await scoreRun(
+      run(4, [
+        { name: k("klein_apply"), error: true },
+        { name: k("klein_apply") },
+        { name: k("klein_render_image") },
+      ]),
+    );
+    expect(r).toMatchObject({ cost: 1.25, turns: 4, calls: 3, refusals: 1, wall_s: 9 });
+    expect(r.by_tool).toEqual({ klein_apply: 2, klein_render_image: 1 });
+  });
+
+  it("fails a run with no result event", async () => {
+    const dir = run(3, []);
+    writeFileSync(join(dir, "stream.jsonl"), "");
+    expect(crit(await scoreRun(dir), "finished")?.pass).toBe(false);
+  });
+});
+
+describe("brief 1: landing page + export", () => {
+  const page = "n_kafkhj";
+  async function exported(drop?: string) {
+    const doc = readFileSync(join(samples, "run1-landing.klein"), "utf8");
+    const parsed = parse(JSON.parse(doc));
+    if (!parsed.ok) throw new Error("sample does not parse");
+    const sets = Array.from({ length: 31 }, (_, i) => ({
+      op: "set",
+      id: "n_x",
+      props: { [`o:n_y${i}:content`]: "x" },
+    }));
+    const dir = run(
+      1,
+      [
+        { name: k("klein_apply"), input: { ops: sets.slice(0, 20) } },
+        { name: k("klein_apply"), input: { ops: sets.slice(20), dry_run: true } },
+        { name: k("klein_export"), input: { node: page, format: "react", save_as: "landing" } },
+      ],
+      ["landing.klein", doc],
+    );
+    const out = join(dir, "klein-out", "landing");
+    for (const f of generate(parsed.doc, page as Id, await stillEnv(tmp))) {
+      if (f.path === drop) continue;
+      mkdirSync(join(out, f.path, ".."), { recursive: true });
+      writeFileSync(join(out, f.path), f.text);
+    }
+    return scoreRun(dir);
+  }
+
+  it("counts override sets that applied, and leaves boxes unmeasured without --boxes", async () => {
+    const r = await exported();
+    expect(crit(r, "override sets")).toMatchObject({ pass: true, detail: "20 of 20 sets" });
+    // the eval's finding, still true: codegen inlines Pricing Card, so run 1's page fails this criterion
+    expect(crit(r, "every component")?.detail).toMatch(/^no file for Pricing Card in /);
+    expect(crit(r, "boxes")).toMatchObject({ pass: null });
+    expect(r.pass).not.toBe(true);
+  });
+
+  it("names a component used on the page that has no file in the export", async () => {
+    const r = await exported("components/Button.tsx");
+    expect(crit(r, "every component")?.pass).toBe(false);
+    expect(crit(r, "every component")?.detail).toContain("Button");
+  });
+
+  it("fails when nothing was exported", async () => {
+    const r = await scoreRun(
+      run(1, [], ["landing.klein", readFileSync(join(samples, "run1-landing.klein"), "utf8")]),
+    );
+    expect(crit(r, "every component")).toMatchObject({ pass: false, detail: "no code export" });
+  });
+});
+
+describe("brief 2: five-screen flow", () => {
+  it("finds the eval's hand-built card and 1 px spacers in run 2's file", async () => {
+    const r = await scoreRun(
+      run(2, [], ["app.klein", readFileSync(join(samples, "run2-app.klein"), "utf8")]),
+    );
+    expect(crit(r, "cards are instances")?.pass).toBe(false);
+    expect(crit(r, "cards are instances")?.detail).toContain("Progress Card");
+    expect(crit(r, "no spacer frames")?.pass).toBe(false);
+  });
+
+  it("a spacer is empty, unpainted and at most 2 px in one axis", () => {
+    const parsed = parse(
+      JSON.parse(
+        klein([
+          { id: "p1", kind: "page", parent: "doc" },
+          { id: "col", kind: "frame", parent: "p1", props: { layout: "column", w: 390, h: 844 } },
+          { id: "gap", kind: "frame", parent: "col", props: { w: 1, h: 8 } },
+          {
+            id: "rule",
+            kind: "rect",
+            parent: "col",
+            props: { w: 300, h: 1, fills: [{ kind: "solid", color: "#DDDDDD" }] },
+          },
+          { id: "box", kind: "frame", parent: "col", props: { w: 40, h: 40 } },
+        ]),
+      ),
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
+    expect(spacers(parsed.doc).map((n) => n.id)).toEqual(["gap"]);
+  });
+
+  it("passes cards that are instances of a card component", async () => {
+    const file = klein([
+      { id: "p1", kind: "page", parent: "doc" },
+      { id: "card", kind: "frame", name: "Card", parent: "p1", props: { component: true, w: 300, h: 100 } },
+      { id: "title", kind: "text", parent: "card", props: { content: "Title" } },
+      { id: "home", kind: "frame", name: "Home", parent: "p1", props: { w: 390, h: 844, layout: "column" } },
+      { id: "c1", kind: "instance", name: "Streak Card", parent: "home", props: { component: "card" } },
+      { id: "c2", kind: "instance", name: "Week Card", parent: "home", props: { component: "card" } },
+    ]);
+    const r = await scoreRun(run(2, [], ["app.klein", file]));
+    expect(crit(r, "cards are instances")?.pass).toBe(true);
+    expect(crit(r, "cards are instances")?.detail).toContain("instances checked only");
+    expect(r.pass).toBe(true);
+  });
+});
+
+describe("brief 3: launch video", () => {
+  const file = (stage: boolean) =>
+    klein([
+      { id: "s1", kind: "scene", parent: "doc" },
+      ...(stage ? [{ id: "st", kind: "stage", parent: "s1" }] : []),
+    ]);
+  const strip = { name: k("klein_render_image"), input: { target: "s1", frames: 8 } };
+
+  it("passes a short run with a filmstrip of a scene with a stage", async () => {
+    const r = await scoreRun(
+      run(3, [strip, { name: k("klein_job"), input: { wait_seconds: 25 } }], ["launch.klein", file(true)]),
+    );
+    expect(r.pass).toBe(true);
+  });
+
+  it("fails 4 job calls, more than 40 calls, and a filmstrip without a stage", async () => {
+    const jobs = Array.from({ length: 40 }, () => ({ name: k("klein_job") }));
+    const r = await scoreRun(run(3, [strip, ...jobs], ["launch.klein", file(false)]));
+    expect(r.criteria.filter((c) => c.pass === false).map((c) => c.name)).toEqual([
+      "calls ≤ 40",
+      "klein_job calls ≤ 3",
+      "a filmstrip of a scene with a stage",
+    ]);
+  });
+});
+
+describe("brief 4: design-system sheet", () => {
+  it("needs M12 variants, and counts resolved reads", async () => {
+    const r = await scoreRun(
+      run(
+        4,
+        [{ name: k("klein_get_nodes"), input: { ids: ["a"], resolved: true } }],
+        ["system.klein", klein([])],
+      ),
+    );
+    expect(crit(r, "a variant set")).toMatchObject({ pass: false, detail: "needs M12 variants" });
+    expect(crit(r, "checks with resolved")?.pass).toBe(true);
+  });
+});
+
+describe("brief 5: edit someone's file", () => {
+  const file = (screenInScene: boolean) =>
+    klein([
+      { id: "p1", kind: "page", parent: "doc" },
+      { id: "page", kind: "frame", parent: "p1", props: { w: 1440, h: 900 } },
+      { id: "head", kind: "text", parent: "page", props: { content: "Calm" } },
+      { id: "s1", kind: "scene", parent: "doc" },
+      { id: "copy", kind: "frame", parent: "s1", props: { w: 1440, h: 900 } },
+      { id: "chead", kind: "text", parent: "copy", props: { content: "Calm" } },
+      { id: "st", kind: "stage", parent: "s1" },
+      {
+        id: "dv",
+        kind: "device",
+        parent: "st",
+        props: { model: "laptop", screen: screenInScene ? "copy" : "page" },
+      },
+      {
+        id: "b1",
+        kind: "block",
+        parent: "s1",
+        props: { target: screenInScene ? "chead" : "head", prop: "opacity", to: 1 },
+      },
+    ]);
+
+  it("passes a device that shows and animates the page itself", async () => {
+    const r = await scoreRun(run(5, [], ["landing.klein", file(false)]));
+    expect(crit(r, "the promo")).toMatchObject({ pass: true });
+    expect(crit(r, "dark theme")).toMatchObject({ pass: false, detail: "needs M12 modes" });
+  });
+
+  it("fails a device that shows a copy inside the scene", async () => {
+    const r = await scoreRun(run(5, [], ["landing.klein", file(true)]));
+    expect(crit(r, "the promo")).toMatchObject({
+      pass: false,
+      detail: "the device shows a copy inside the scene",
+    });
+  });
+});
+
+describe("aggregate", () => {
+  const score = (brief: number, run: number, pass: boolean, calls = 30, cost = 2) =>
+    ({ brief, run, pass, calls, cost }) as RunScore;
+  it("a brief passes on 2 of 3 runs; a pass is judged on all five briefs' calls and cost", () => {
+    const runs = [1, 2, 3, 4, 5].flatMap((b) => [
+      score(b, 1, true),
+      score(b, 2, b !== 1),
+      score(b, 3, false, 40, 2.5),
+    ]);
+    const a = aggregate(runs);
+    expect(a.briefs.map((b) => b.pass)).toEqual([false, true, true, true, true]);
+    expect(a.passes).toEqual([
+      { run: 1, briefs: 5, calls: 150, cost: 10, pass: true },
+      { run: 2, briefs: 5, calls: 150, cost: 10, pass: true },
+      { run: 3, briefs: 5, calls: 200, cost: 12.5, pass: false },
+    ]);
+    expect(a.pass).toBe(false);
+  });
+});
+
+describe("runone.sh with a stub claude", () => {
+  it("makes a sealed, fresh run folder outside the repository and scores it", async () => {
+    const bin = join(tmp, "bin");
+    mkdirSync(bin);
+    // the stub records its arguments and answers with a run that read the file and animated nothing
+    const canned = stream([{ name: k("klein_get_outline"), input: { doc: "landing.klein" } }]);
+    writeFileSync(join(tmp, "canned.jsonl"), canned);
+    writeFileSync(
+      join(bin, "claude"),
+      `#!/usr/bin/env bash\nprintf '%s\\0' "$@" > args.txt\npwd > cwd.txt\ncat "${join(tmp, "canned.jsonl")}"\n`,
+    );
+    chmodSync(join(bin, "claude"), 0o755);
+    const cli = join(tmp, "cli.mjs");
+    writeFileSync(cli, "");
+    const base = join(tmp, "bench");
+    const out = execFileSync("bash", ["bench/runone.sh", "5", "2"], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, KLEIN_CLI: cli, KLEIN_BENCH_DIR: base },
+      encoding: "utf8",
+    });
+    const dir = join(base, "brief5-run2");
+    expect(out.trim()).toBe(dir);
+    expect(readFileSync(join(dir, "cwd.txt"), "utf8").trim()).toBe(dir);
+    expect(
+      execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim(),
+    ).toBe(dir);
+    expect(readFileSync(join(dir, "landing.klein"), "utf8")).toBe(
+      readFileSync(join(samples, "run1-landing.klein"), "utf8"),
+    );
+    expect(JSON.parse(readFileSync(join(dir, "mcp.json"), "utf8"))).toEqual({
+      mcpServers: { klein: { command: "node", args: [cli, "mcp"] } },
+    });
+    const args = readFileSync(join(dir, "args.txt"), "utf8").split("\0");
+    expect(args[1]).toBe(readFileSync("bench/briefs/brief5.txt", "utf8").trimEnd());
+    const flag = (f: string) => args[args.indexOf(f) + 1];
+    expect(flag("--tools")).toBe("");
+    expect(flag("--allowedTools")).toBe("mcp__klein__*");
+    expect(flag("--disallowedTools")?.split(",")).toEqual(
+      expect.arrayContaining(["Bash", "Read", "Write", "Agent"]),
+    );
+    expect(flag("--mcp-config")).toBe("mcp.json");
+    for (const f of [
+      "--strict-mcp-config",
+      "--disable-slash-commands",
+      "--no-session-persistence",
+      "--verbose",
+    ])
+      expect(args).toContain(f);
+    expect(flag("--max-turns")).toBe("80");
+    expect(JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"))).toMatchObject({
+      brief: 5,
+      run: 2,
+      exit: 0,
+    });
+
+    const r = await scoreRun(dir);
+    expect(r).toMatchObject({ brief: 5, run: 2, calls: 1, non_klein: [], pass: false });
+    expect(crit(r, "the promo")?.detail).toBe("no device shows a frame");
+
+    // refuses to reuse a run folder
+    expect(() =>
+      execFileSync("bash", ["bench/runone.sh", "5", "2"], {
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, KLEIN_CLI: cli, KLEIN_BENCH_DIR: base },
+        stdio: "pipe",
+      }),
+    ).toThrow();
+  });
+});

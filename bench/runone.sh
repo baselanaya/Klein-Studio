@@ -1,7 +1,59 @@
-#!/bin/bash
-# usage: runone.sh N
-S=<scratch>/klein-limits
-cd $S/run$1
+#!/usr/bin/env bash
+# The agent benchmark (v1-product §4.3): one brief, one run, headless Claude Code sealed to Klein's MCP tools.
+#
+#   bench/runone.sh <brief 1-5> <run>       one run; prints the run folder
+#   npm run bench                           all 5 briefs × 3 runs, then bench/score.ts on the lot
+#   BRIEFS="1 3" RUNS="1" npm run bench     a subset
+#
+# A run costs real money (about $3 on Opus): the owner triggers it, and runs it on an idle machine. Build first
+# (`npm run build`): the run starts the built server, packages/mcp/dist/cli.mjs.
+#
+# Each run gets a fresh, empty git folder OUTSIDE the repository, so the agent sees no project files:
+#   $KLEIN_BENCH_DIR/brief<N>-run<K>     KLEIN_BENCH_DIR defaults to ${TMPDIR:-/tmp}/klein-bench/<stamp>
+# holding the brief's fixtures (brief 5 edits samples/run1-landing.klein as landing.klein), mcp.json, brief.txt,
+# and after the run stream.jsonl, stderr.txt and meta.json (brief, run, exit, wall seconds).
+#
+# Sealing: `--tools ""` removes every built-in tool and --disallowedTools denies them by name as well (in the eval,
+# --allowedTools alone let run 5 call Bash). bench/score.ts fails any run that still calls a non-Klein tool.
+# Env: KLEIN_CLI (the server to start), KLEIN_BENCH_BUDGET (USD cap per run, default 8), KLEIN_BENCH_MODEL
+# (default opus), KLEIN_BENCH_DIR.
+set -euo pipefail
+
+brief=${1:?usage: runone.sh <brief 1-5> <run>}
+run=${2:?usage: runone.sh <brief 1-5> <run>}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(dirname "$here")
+cli=${KLEIN_CLI:-$repo/packages/mcp/dist/cli.mjs}
+[ -f "$here/briefs/brief$brief.txt" ] || { echo "runone: no brief $brief" >&2; exit 2; }
+[ -f "$cli" ] || { echo "runone: $cli is missing: run npm run build first" >&2; exit 2; }
+
+base=${KLEIN_BENCH_DIR:-${TMPDIR:-/tmp}/klein-bench/$(date +%Y%m%d-%H%M%S)}
+dir=$base/brief$brief-run$run
+case "$(realpath -m "$dir")/" in "$repo"/*) echo "runone: $dir is inside the repository" >&2; exit 2 ;; esac
+[ -e "$dir" ] && { echo "runone: $dir exists" >&2; exit 2; }
+mkdir -p "$dir"
+git -C "$dir" init -q
+
+cp "$here/briefs/brief$brief.txt" "$dir/brief.txt"
+if [ "$brief" = 5 ]; then cp "$repo/docs/evaluation/samples/run1-landing.klein" "$dir/landing.klein"; fi
+cat >"$dir/mcp.json" <<EOF
+{ "mcpServers": { "klein": { "command": "node", "args": [$(node -p 'JSON.stringify(process.argv[1])' "$cli"), "mcp"] } } }
+EOF
+
+# Every built-in tool Claude Code 2.1 has, denied by name on top of --tools "".
+builtins=Agent,Task,Bash,BashOutput,KillShell,Monitor,TaskOutput,TaskStop,Read,Write,Edit,MultiEdit,Glob,Grep,LS
+builtins+=,NotebookEdit,NotebookRead,WebFetch,WebSearch,TodoWrite,Skill,SlashCommand,ToolSearch,AskUserQuestion
+builtins+=,EnterPlanMode,ExitPlanMode,EnterWorktree,ExitWorktree,LSP,SendMessage,ListMcpResourcesTool
+builtins+=,ReadMcpResourceTool,CronCreate,CronDelete,CronList,Workflow
+
+cd "$dir"
 start=$(date +%s)
-claude -p "$(cat brief.txt)" --model opus --mcp-config $S/mcp.json --strict-mcp-config --allowedTools "mcp__klein__*" --max-turns 80 --output-format stream-json --verbose > stream.jsonl 2> stderr.txt
-echo "exit=$? wall=$(( $(date +%s) - start ))" > done.txt
+set +e
+claude -p "$(cat brief.txt)" --model "${KLEIN_BENCH_MODEL:-opus}" --mcp-config mcp.json --strict-mcp-config \
+  --tools "" --allowedTools "mcp__klein__*" --disallowedTools "$builtins" --setting-sources project \
+  --disable-slash-commands --no-session-persistence --max-turns 80 --max-budget-usd "${KLEIN_BENCH_BUDGET:-8}" \
+  --output-format stream-json --verbose </dev/null >stream.jsonl 2>stderr.txt
+code=$?
+set -e
+printf '{"brief":%s,"run":%s,"exit":%s,"wall_s":%s}\n' "$brief" "$run" "$code" "$(($(date +%s) - start))" >meta.json
+echo "$dir"

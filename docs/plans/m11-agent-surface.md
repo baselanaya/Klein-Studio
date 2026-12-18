@@ -160,7 +160,7 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 14: The agent benchmark
 
-- [ ] `bench/` with the five briefs, `runone.sh` (sealed: `--tools` limited to Klein, built-in tools disallowed),
+- [x] `bench/` with the five briefs, `runone.sh` (sealed: `--tools` limited to Klein, built-in tools disallowed),
   `analyze.py` and a script check per brief for the §4.3 pass criteria; `npm run bench`.
 - [ ] Smoke runs (1 brief, 1 run) while developing; the full benchmark (3 × 5, Opus) once, at the end.
 

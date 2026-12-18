@@ -1,0 +1,478 @@
+// Scores agent benchmark runs (v1-product §4.3) from what bench/runone.sh left in each run folder: stream.jsonl,
+// meta.json and the .klein file the brief asked for. No model is called.
+//
+//   node bench/score.ts <bench dir | run dir>... [--boxes]
+//
+// A bench dir holds brief<N>-run<K>/ folders. Prints one table row per run, then per brief (a brief passes when
+// 2 of 3 runs pass) and per pass (one run of each brief: calls ≤ 170, cost ≤ $10), and writes score.json beside
+// the runs. --boxes builds brief 1's export with Vite and compares boxes in Chrome (bench/boxes.ts); without it
+// that criterion is "not measured" and the run can pass only provisionally (shown as "pass?").
+//
+// A criterion is true, false or null (not measured). Any call to a tool other than mcp__klein__* fails the run.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { generate } from "@klein/codegen";
+import { type Doc, type Id, type Node, PROPS, parse } from "@klein/core";
+import { stillEnv } from "@klein/host";
+
+export type Call = { name: string; input: Record<string, unknown>; isError: boolean; result: string };
+export type Stream = {
+  model?: string;
+  tools: string[];
+  calls: Call[];
+  result?: {
+    num_turns?: number;
+    total_cost_usd?: number;
+    duration_ms?: number;
+    is_error?: boolean;
+    subtype?: string;
+  };
+};
+export type Criterion = { name: string; pass: boolean | null; detail: string };
+export type RunScore = {
+  dir: string;
+  brief: number;
+  run: number;
+  pass: boolean | null;
+  cost: number | null;
+  turns: number | null;
+  wall_s: number | null;
+  exit: number | null;
+  calls: number;
+  by_tool: Record<string, number>;
+  refusals: number;
+  non_klein: string[];
+  criteria: Criterion[];
+};
+export type Ctx = { dir: string; calls: Call[]; doc: Doc | null; boxes: boolean };
+
+const KLEIN = "mcp__klein__";
+const DOC_FILE: Record<number, string> = {
+  1: "landing.klein",
+  2: "app.klein",
+  3: "launch.klein",
+  4: "system.klein",
+  5: "landing.klein",
+};
+
+const textOf = (content: unknown): string =>
+  typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content
+          .map((c: { type?: string; text?: string }) => (c.type === "text" ? (c.text ?? "") : ""))
+          .join(" ")
+      : "";
+
+/** The tool calls of a `claude -p --output-format stream-json --verbose` transcript, with their results. */
+export function readStream(text: string): Stream {
+  const out: Stream = { tools: [], calls: [] };
+  const byId = new Map<string, Call>();
+  for (const line of text.split("\n")) {
+    // biome-ignore lint/suspicious/noExplicitAny: a transcript line, read field by field
+    let e: Record<string, any>;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (e.type === "system" && e.subtype === "init") {
+      out.model = e.model;
+      out.tools = e.tools ?? [];
+    } else if (e.type === "assistant") {
+      for (const c of e.message?.content ?? [])
+        if (c.type === "tool_use") {
+          const call: Call = { name: c.name, input: c.input ?? {}, isError: false, result: "" };
+          byId.set(c.id, call);
+          out.calls.push(call);
+        }
+    } else if (e.type === "user" && Array.isArray(e.message?.content)) {
+      for (const c of e.message.content) {
+        const call = c.type === "tool_result" ? byId.get(c.tool_use_id) : undefined;
+        if (call) Object.assign(call, { isError: c.is_error === true, result: textOf(c.content) });
+      }
+    } else if (e.type === "result") out.result = e;
+  }
+  return out;
+}
+
+type Op = { op?: string; id?: string; kind?: string; props?: Record<string, unknown> };
+const kleinCalls = (calls: Call[], name: string) =>
+  calls.filter((c) => c.name === KLEIN + name || c.name === name).filter((c) => !c.isError);
+
+/** Ops of the klein_apply calls that applied (not refused, not dry runs). */
+const appliedOps = (calls: Call[]) =>
+  kleinCalls(calls, "klein_apply")
+    .filter((c) => c.input.dry_run !== true)
+    .flatMap((c) => (Array.isArray(c.input.ops) ? (c.input.ops as Op[]) : []));
+
+// shortcut: M12 has not fixed the names of variants, slots and modes; these look for any property so named in the
+// schema. When M12 lands, replace each with the exact property and check its shape.
+const schemaHas = (re: RegExp) =>
+  Object.values(PROPS).some((k) => Object.keys(k.shape).some((p) => re.test(p)));
+const VARIANTS = /^(axes|variants?|variantAxes)$/;
+const SLOTS = /^slots?$/;
+const MODES = /^modes?$/;
+
+function tree(doc: Doc) {
+  const kids = new Map<Id, Node[]>();
+  for (const n of doc.nodes.values()) if (n.parent) kids.set(n.parent, [...(kids.get(n.parent) ?? []), n]);
+  const ancestors = (id: Id): Node[] => {
+    const out: Node[] = [];
+    for (let n = doc.nodes.get(id); n?.parent; n = doc.nodes.get(n.parent)) {
+      const p = doc.nodes.get(n.parent);
+      if (p) out.push(p);
+    }
+    return out;
+  };
+  const subtree = (id: Id): Node[] => {
+    const n = doc.nodes.get(id);
+    return n ? [n, ...(kids.get(id) ?? []).flatMap((k) => subtree(k.id))] : [];
+  };
+  return { kids, ancestors, subtree };
+}
+
+const isPaint = (v: unknown) => Array.isArray(v) && v.length > 0;
+
+/**
+ * A spacer: a frame or rect that is there only to take space. It has no children, no fills, strokes or shadows,
+ * and is at most 2 px in one axis (the eval's run 2 had 1 × 8 px frames between rows).
+ */
+export function spacers(doc: Doc): Node[] {
+  const { kids } = tree(doc);
+  return [...doc.nodes.values()].filter((n) => {
+    const p = n.props as Record<string, unknown>;
+    const thin = [p.w, p.h].some((v) => typeof v === "number" && v <= 2);
+    return (
+      (n.kind === "frame" || n.kind === "rect") &&
+      thin &&
+      !kids.get(n.id)?.length &&
+      !isPaint(p.fills) &&
+      !isPaint(p.strokes) &&
+      !isPaint(p.shadows)
+    );
+  });
+}
+
+const has = (pass: boolean, name: string, detail: string): Criterion => ({ name, pass, detail });
+
+async function brief1(x: Ctx): Promise<Criterion[]> {
+  const out: Criterion[] = [];
+  const sets = appliedOps(x.calls).filter((o) => o.op === "set");
+  const overrides = sets.filter(
+    (o) =>
+      Object.keys(o.props ?? {}).some((k) => k.startsWith("o:")) ||
+      x.doc?.nodes.get(o.id as Id)?.kind === "instance",
+  ).length;
+  out.push(has(overrides <= 30, "override sets ≤ 30", `${overrides} of ${sets.length} sets`));
+
+  const exports = [
+    ...kleinCalls(x.calls, "klein_export"),
+    ...kleinCalls(x.calls, "klein_export_code"),
+  ].filter((c) => c.name.endsWith("klein_export_code") || ["react", "html"].includes(String(c.input.format)));
+  const last = exports.at(-1);
+  if (!last || !x.doc) {
+    out.push(has(false, "every component has a file", last ? "no landing.klein" : "no code export"));
+    out.push({ name: "boxes ≥ 95 % within 1 px", pass: false, detail: "nothing exported" });
+    return out;
+  }
+  const node = String(last.input.node) as Id;
+  const used = new Set<Id>();
+  const { subtree } = tree(x.doc);
+  const visit = (id: Id) => {
+    for (const n of subtree(id))
+      if (n.kind === "instance") {
+        const c = n.props.component as Id;
+        if (!used.has(c)) {
+          used.add(c);
+          visit(c);
+        }
+      }
+  };
+  visit(node);
+  // codegen run again with trace marks each component file with its component's id
+  const files = generate(x.doc, node, await stillEnv(join(x.dir, "landing.assets")), { trace: true });
+  const filed = new Map(
+    files.flatMap((f) => {
+      const m = /klein = "([^"]+)"/.exec(f.text);
+      return f.path.startsWith("components/") && m ? [[m[1] as Id, f.path] as const] : [];
+    }),
+  );
+  const dir = exportDir(x.dir, last);
+  const missing = [...used].filter((c) => !filed.has(c) || !existsSync(join(dir, filed.get(c) as string)));
+  const name = (id: Id) => x.doc?.nodes.get(id)?.name ?? id;
+  out.push(
+    has(
+      missing.length === 0,
+      "every component has a file",
+      missing.length ? `no file for ${missing.map(name).join(", ")} in ${dir}` : `${used.size} components`,
+    ),
+  );
+  if (!x.boxes) out.push({ name: "boxes ≥ 95 % within 1 px", pass: null, detail: "not measured (--boxes)" });
+  else {
+    const { measureBoxes } = await import("./boxes.ts");
+    const b = await measureBoxes(join(x.dir, DOC_FILE[1] as string), node);
+    const share = b.within_1px / Math.max(1, b.layers);
+    out.push(
+      has(share >= 0.95, "boxes ≥ 95 % within 1 px", `${(share * 100).toFixed(1)} % of ${b.layers} layers`),
+    );
+  }
+  return out;
+}
+
+/** Where an export call wrote: the path its answer names, else klein-out/<save_as>. */
+function exportDir(dir: string, call: Call): string {
+  const path = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(call.result)?.[1];
+  return path ? JSON.parse(`"${path}"`) : join(dir, "klein-out", String(call.input.save_as));
+}
+
+function brief2(x: Ctx): Criterion[] {
+  if (!x.doc) return [has(false, "app.klein", "no app.klein")];
+  const doc = x.doc;
+  const { ancestors } = tree(doc);
+  const inComponent = (n: Node) =>
+    n.props.component === true || ancestors(n.id).some((a) => a.props.component);
+  const card = (n: Node | undefined) => !!n && /card/i.test(n.name);
+  const handmade = [...doc.nodes.values()].filter((n) => n.kind === "frame" && card(n) && !inComponent(n));
+  const instances = [...doc.nodes.values()].filter(
+    (n) => n.kind === "instance" && card(doc.nodes.get(n.props.component as Id)),
+  );
+  const slots = schemaHas(SLOTS) ? "" : "; slots are not in the schema (M12): instances checked only";
+  const gaps = spacers(doc);
+  return [
+    has(
+      handmade.length === 0 && instances.length >= 2,
+      "cards are instances",
+      `${instances.length} card instances, hand-built: ${handmade.map((n) => n.name).join(", ") || "none"}${slots}`,
+    ),
+    has(gaps.length === 0, "no spacer frames", gaps.map((n) => `${n.name} (${n.id})`).join(", ") || "none"),
+  ];
+}
+
+function brief3(x: Ctx): Criterion[] {
+  const jobs = x.calls.filter((c) => c.name === `${KLEIN}klein_job`).length;
+  const scene = (id: unknown) => {
+    const n = x.doc?.nodes.get(id as Id);
+    return (
+      n?.kind === "scene" &&
+      [...(x.doc?.nodes.values() ?? [])].some((k) => k.parent === n.id && k.kind === "stage")
+    );
+  };
+  const strips = kleinCalls(x.calls, "klein_render_image").filter(
+    (c) =>
+      (c.input.frames !== undefined || c.input.times !== undefined) && scene(c.input.target ?? c.input.scene),
+  );
+  return [
+    has(x.calls.length <= 40, "calls ≤ 40", `${x.calls.length}`),
+    has(jobs <= 3, "klein_job calls ≤ 3", `${jobs}`),
+    has(strips.length > 0, "a filmstrip of a scene with a stage", `${strips.length}`),
+  ];
+}
+
+function brief4(x: Ctx): Criterion[] {
+  const resolved = kleinCalls(x.calls, "klein_get_nodes").filter((c) => c.input.resolved === true).length;
+  let variants: Criterion;
+  if (!schemaHas(VARIANTS)) variants = has(false, "a variant set with ≥ 2 axes", "needs M12 variants");
+  else {
+    const sets = [...(x.doc?.nodes.values() ?? [])].filter((n) =>
+      Object.entries(n.props).some(
+        ([k, v]) => VARIANTS.test(k) && typeof v === "object" && v !== null && Object.keys(v).length >= 2,
+      ),
+    );
+    variants = has(
+      sets.length > 0,
+      "a variant set with ≥ 2 axes",
+      sets.map((n) => n.name).join(", ") || "none",
+    );
+  }
+  return [variants, has(resolved > 0, "checks with resolved reads", `${resolved} resolved klein_get_nodes`)];
+}
+
+function brief5(x: Ctx): Criterion[] {
+  const out: Criterion[] = [];
+  if (!schemaHas(MODES)) out.push(has(false, "dark theme through a mode in ≤ 20 ops", "needs M12 modes"));
+  else {
+    // shortcut: theme ops are the binds, mode sets and new variables; refine when M12 names the mode property.
+    const ops = appliedOps(x.calls).filter(
+      (o) =>
+        (o.op === "create" && o.kind === "variable") ||
+        (o.op === "set" &&
+          Object.keys(o.props ?? {}).some((k) => k === "bind" || MODES.test(k) || k === "mode")),
+    ).length;
+    const moded = [...(x.doc?.nodes.values() ?? [])].some((n) =>
+      Object.keys(n.props).some((k) => MODES.test(k) || k === "mode"),
+    );
+    out.push(
+      has(moded && ops <= 20, "dark theme through a mode in ≤ 20 ops", `mode set: ${moded}; ${ops} ops`),
+    );
+  }
+  if (!x.doc) return [...out, has(false, "the promo animates the real page", "no landing.klein")];
+  const doc = x.doc;
+  const { ancestors, subtree } = tree(doc);
+  const nodes = [...doc.nodes.values()];
+  const screens = nodes.filter((n) => n.kind === "device" && typeof n.props.screen === "string");
+  const real = screens
+    .map((d) => doc.nodes.get(d.props.screen as Id))
+    .filter((f): f is Node => !!f && !ancestors(f.id).some((a) => a.kind === "scene"));
+  const shown = new Set(real.flatMap((f) => subtree(f.id).map((n) => n.id as string)));
+  // a block target may be an id or (M14) an address through the device: any segment on the page counts
+  const animated = nodes.filter(
+    (b) =>
+      b.kind === "block" &&
+      String(b.props.target ?? "")
+        .split("/")
+        .some((s) => shown.has(s)),
+  );
+  out.push(
+    has(
+      real.length > 0 && animated.length > 0,
+      "the promo animates the real page",
+      !screens.length
+        ? "no device shows a frame"
+        : !real.length
+          ? "the device shows a copy inside the scene"
+          : `${animated.length} blocks animate the page on the device`,
+    ),
+  );
+  return out;
+}
+
+const CHECKS: Record<number, (x: Ctx) => Criterion[] | Promise<Criterion[]>> = {
+  1: brief1,
+  2: brief2,
+  3: brief3,
+  4: brief4,
+  5: brief5,
+};
+
+export const verdict = (cs: Criterion[]): boolean | null =>
+  cs.some((c) => c.pass === false) ? false : cs.some((c) => c.pass === null) ? null : true;
+
+export async function scoreRun(dir: string, opts: { boxes?: boolean } = {}): Promise<RunScore> {
+  const meta = existsSync(join(dir, "meta.json"))
+    ? JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"))
+    : {};
+  const m = /brief(\d)-run(\d+)/.exec(basename(dir));
+  const brief = Number(meta.brief ?? m?.[1]);
+  const run = Number(meta.run ?? m?.[2]);
+  const s = readStream(
+    existsSync(join(dir, "stream.jsonl")) ? readFileSync(join(dir, "stream.jsonl"), "utf8") : "",
+  );
+  const file = join(dir, DOC_FILE[brief] ?? "");
+  let doc: Doc | null = null;
+  if (existsSync(file)) {
+    const parsed = parse(JSON.parse(readFileSync(file, "utf8")));
+    if (parsed.ok) doc = parsed.doc;
+  }
+  const by_tool: Record<string, number> = {};
+  for (const c of s.calls) {
+    const n = c.name.replace(KLEIN, "");
+    by_tool[n] = (by_tool[n] ?? 0) + 1;
+  }
+  const non_klein = s.calls.filter((c) => !c.name.startsWith(KLEIN)).map((c) => c.name);
+  const loose = s.tools.filter((t) => !t.startsWith(KLEIN));
+  const check = CHECKS[brief];
+  const criteria: Criterion[] = [
+    has(
+      non_klein.length === 0,
+      "sealed",
+      non_klein.length
+        ? `called ${non_klein.join(", ")}`
+        : loose.length
+          ? `offered ${loose.join(", ")}`
+          : "klein only",
+    ),
+    has(
+      !!s.result && !s.result.is_error,
+      "finished",
+      s.result ? String(s.result.subtype) : "no result event",
+    ),
+    ...(check
+      ? await check({ dir, calls: s.calls, doc, boxes: !!opts.boxes })
+      : [has(false, "brief", `unknown brief ${brief}`)]),
+  ];
+  return {
+    dir,
+    brief,
+    run,
+    pass: verdict(criteria),
+    cost: s.result?.total_cost_usd ?? null,
+    turns: s.result?.num_turns ?? null,
+    wall_s: meta.wall_s ?? null,
+    exit: meta.exit ?? null,
+    calls: s.calls.length,
+    by_tool,
+    refusals: s.calls.filter((c) => c.isError).length,
+    non_klein,
+    criteria,
+  };
+}
+
+/** Per brief (2 of 3 runs pass) and per pass (run K of every brief: calls ≤ 170, cost ≤ $10). */
+export function aggregate(runs: RunScore[]) {
+  const briefs = [...new Set(runs.map((r) => r.brief))].sort().map((brief) => {
+    const rs = runs.filter((r) => r.brief === brief);
+    const passed = rs.filter((r) => r.pass === true).length;
+    return { brief, runs: rs.length, passed, pass: passed * 3 >= rs.length * 2 };
+  });
+  const passes = [...new Set(runs.map((r) => r.run))].sort().map((run) => {
+    const rs = runs.filter((r) => r.run === run);
+    const calls = rs.reduce((a, r) => a + r.calls, 0);
+    const cost = +rs.reduce((a, r) => a + (r.cost ?? 0), 0).toFixed(2);
+    const whole = rs.length === 5;
+    return { run, briefs: rs.length, calls, cost, pass: whole ? calls <= 170 && cost <= 10 : null };
+  });
+  return {
+    briefs,
+    passes,
+    pass: briefs.length === 5 && briefs.every((b) => b.pass) && passes.every((p) => p.pass),
+  };
+}
+
+const mark = (p: boolean | null) => (p === true ? "pass" : p === false ? "FAIL" : "pass?");
+
+export function table(runs: RunScore[]): string {
+  const rows = runs.map(
+    (r) =>
+      `| ${r.brief} | ${r.run} | ${mark(r.pass)} | ${r.cost?.toFixed(2) ?? "-"} | ${r.turns ?? "-"} | ${r.wall_s ?? "-"} | ${r.calls} | ${r.refusals} | ${r.non_klein.length} | ${r.criteria
+        .filter((c) => c.pass !== true)
+        .map((c) => `${c.name}: ${c.detail}`)
+        .join("; ")} |`,
+  );
+  return [
+    "| Brief | Run | Result | Cost $ | Turns | Wall s | Calls | Refused | Non-Klein | Failing or unmeasured |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+    ...rows,
+  ].join("\n");
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const boxes = args.includes("--boxes");
+  const roots = args.filter((a) => !a.startsWith("--"));
+  if (!roots.length) {
+    console.error("usage: node bench/score.ts <bench dir | run dir>... [--boxes]");
+    process.exit(2);
+  }
+  const dirs = roots.flatMap((r) =>
+    existsSync(join(r, "stream.jsonl"))
+      ? [r]
+      : readdirSync(r)
+          .filter((d) => /^brief\d-run\d+$/.test(d))
+          .sort()
+          .map((d) => join(r, d)),
+  );
+  const runs: RunScore[] = [];
+  for (const d of dirs) runs.push(await scoreRun(d, { boxes }));
+  const agg = aggregate(runs);
+  console.log(table(runs));
+  console.log(
+    `\n${agg.briefs.map((b) => `brief ${b.brief}: ${b.passed}/${b.runs} ${b.pass ? "pass" : "FAIL"}`).join(", ")}`,
+  );
+  for (const p of agg.passes)
+    console.log(
+      `pass ${p.run}: ${p.briefs} briefs, ${p.calls} calls, $${p.cost} ${p.pass === null ? "(not judged: needs all 5 briefs)" : mark(p.pass)}`,
+    );
+  console.log(`benchmark: ${agg.pass ? "pass" : "FAIL"}`);
+  writeFileSync(join(roots[0] as string, "score.json"), JSON.stringify({ runs, ...agg }, null, 2));
+}
