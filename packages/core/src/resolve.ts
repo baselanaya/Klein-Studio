@@ -5,7 +5,7 @@
  * sampler and the flattener need nothing new.
  */
 import { childrenOf } from "./index-derived.ts";
-import { MAX_DEPTH } from "./limits.ts";
+import { MAX_DEPTH, MAX_NODES } from "./limits.ts";
 import { BIND_PATH, DEFAULTS, OVERRIDE, validateProps } from "./schema.ts";
 import type { Doc, Id, Kind, Node } from "./types.ts";
 
@@ -46,7 +46,21 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
   const report = (id: string, message: string) => orphans.push({ id, message });
 
   /** Puts `addr`, an instance with these props (its overrides included), and its copied subtree into `nodes`. */
-  const expand = (addr: string, source: Node, props: Props, parent: Id, stack: readonly Id[]) => {
+  // a backstop: parse and apply refuse documents that expand past the limits (limits.ts), so this throws only on
+  // a Doc that was built some other way. It stops at the limit instead of drawing part of the document.
+  const level = (id: Id) => {
+    let l = 0;
+    for (let n = doc.nodes.get(id); n; n = n.parent === null ? undefined : doc.nodes.get(n.parent)) l++;
+    return l;
+  };
+  const expand = (
+    addr: string,
+    source: Node,
+    props: Props,
+    parent: Id,
+    stack: readonly Id[],
+    depth: number,
+  ) => {
     const own: Props = {};
     const overrides = new Map<string, Props>();
     for (const [key, value] of Object.entries(props)) {
@@ -62,7 +76,11 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
       component.props.component === true &&
       !stack.includes(component.id) &&
       stack.length < MAX_DEPTH;
-    const put = (id: string, from: Node, kind: Kind, p: Props, under: Id) =>
+    const put = (id: string, from: Node, kind: Kind, p: Props, under: Id, at: number) => {
+      if (at > MAX_DEPTH)
+        throw new Error(
+          `a document is at most ${MAX_DEPTH} levels deep; inside "${addr}" it reaches level ${at}`,
+        );
       nodes.set(id as Id, {
         id: id as Id,
         kind,
@@ -71,16 +89,19 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
         order: from.order,
         props: p,
       });
+      if (nodes.size > MAX_NODES)
+        throw new Error(`a document holds at most ${MAX_NODES} nodes, counting what instances expand to`);
+    };
     if (!usable) {
       if (component?.kind !== "frame" || component.props.component !== true)
         report(addr.split("/")[0] as string, `its component "${String(props.component)}" is gone`);
-      put(addr, source, "frame", own, parent);
+      put(addr, source, "frame", own, parent, depth);
       return;
     }
     const { x: _x, y: _y, component: _c, ...shared } = component.props;
-    put(addr, source, "frame", { ...shared, ...own }, parent);
+    put(addr, source, "frame", { ...shared, ...own }, parent, depth);
     const used = new Set<string>();
-    const copy = (n: Node, under: Id) => {
+    const copy = (n: Node, under: Id, at: number) => {
       const id = `${addr}/${n.id}`;
       const plain: Props = {};
       const deeper: Props = {};
@@ -98,11 +119,11 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
         if (fits(n.kind, prop, value)) props[prop] = value;
         else report(addr.split("/")[0] as string, `the override of ${prop} on "${n.name}" does not fit it`);
       if (n.kind === "instance")
-        return expand(id, n, { ...props, ...deeper }, under, [...stack, component.id]);
-      put(id, n, n.kind, props, under);
-      for (const child of childrenOf(doc, n.id)) copy(child, id as Id);
+        return expand(id, n, { ...props, ...deeper }, under, [...stack, component.id], at);
+      put(id, n, n.kind, props, under, at);
+      for (const child of childrenOf(doc, n.id)) copy(child, id as Id, at + 1);
     };
-    for (const child of childrenOf(doc, component.id)) copy(child, addr as Id);
+    for (const child of childrenOf(doc, component.id)) copy(child, addr as Id, depth + 1);
     for (const path of overrides.keys())
       if (!used.has(path) && !path.includes("/"))
         report(addr.split("/")[0] as string, `it overrides "${path}", which is no longer in its component`);
@@ -111,7 +132,7 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
   for (const n of doc.nodes.values())
     if (n.kind === "instance" && n.parent !== null) {
       nodes.delete(n.id);
-      expand(n.id, n, n.props, n.parent, []);
+      expand(n.id, n, n.props, n.parent, [], level(n.id));
     }
 
   for (const [id, n] of nodes) {

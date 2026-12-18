@@ -1,4 +1,5 @@
-import type { Id, Node } from "./types.ts";
+import { childrenOf } from "./index-derived.ts";
+import type { Doc, Id, Node } from "./types.ts";
 
 /** Layout and flattening recurse once per level, so depth is bounded; the count bounds memory and time. */
 export const MAX_NODES = 50_000;
@@ -25,5 +26,54 @@ export function limitProblem(nodes: ReadonlyMap<Id, Node>): string | undefined {
     if (d > MAX_DEPTH)
       return `a document is at most ${MAX_DEPTH} levels deep; "${start.id}" would be at level ${d}`;
   }
+  return expansionProblem(nodes, depth);
+}
+
+/**
+ * Instances expand into copies of their components (resolve.ts), so they count as the nodes and levels they
+ * become: a few components that each hold many instances of the one before would otherwise multiply into
+ * billions of nodes. Each component's expanded size and height is worked out once. `depth` is every node's level.
+ */
+function expansionProblem(nodes: ReadonlyMap<Id, Node>, depth: ReadonlyMap<Id, number>): string | undefined {
+  const doc: Doc = { version: 0, root: "" as Id, nodes };
+  type Size = { size: number; height: number };
+  const known = new Map<Id, Size>();
+  const open = new Set<Id>();
+  /** What an instance of `id` adds below itself; a component inside its own chain adds nothing (resolve draws it empty). */
+  const component = (id: Id, chain: number): Size => {
+    const c = nodes.get(id);
+    if (c?.kind !== "frame" || c.props.component !== true || open.has(id)) return { size: 0, height: 0 };
+    if (chain > MAX_DEPTH) return { size: 0, height: Number.POSITIVE_INFINITY };
+    const seen = known.get(id);
+    if (seen) return seen;
+    open.add(id);
+    const out = below(c, chain);
+    open.delete(id);
+    known.set(id, out);
+    return out;
+  };
+  /** The nodes under `n` once expanded, and how many levels they span. */
+  const below = (n: Node, chain: number): Size => {
+    let size = 0;
+    let height = 0;
+    for (const child of childrenOf(doc, n.id)) {
+      const inner =
+        child.kind === "instance" ? component(child.props.component as Id, chain + 1) : below(child, chain);
+      size += 1 + inner.size;
+      height = Math.max(height, 1 + inner.height);
+    }
+    return { size, height };
+  };
+  let total = nodes.size;
+  for (const n of nodes.values()) {
+    if (n.kind !== "instance") continue;
+    const e = component(n.props.component as Id, 1);
+    total += e.size;
+    const level = (depth.get(n.id) ?? 0) + e.height;
+    if (level > MAX_DEPTH)
+      return `a document is at most ${MAX_DEPTH} levels deep; inside instance "${n.id}" it would reach level ${level}`;
+  }
+  if (total > MAX_NODES)
+    return `a document holds at most ${MAX_NODES} nodes, counting what instances expand to; this would be ${total}`;
   return;
 }
