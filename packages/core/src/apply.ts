@@ -516,7 +516,10 @@ export function applyBatch(
       if (op.name !== undefined) bad("bad-value", "name", "a variant takes its component's name");
       if (!op.props) bad("bad-value", "op", "set needs props");
       if (failed()) continue;
-      const path = rest.join("/");
+      // a node made earlier in the same call may be named by its $ref
+      const segs = rest.map((s) => (s.startsWith("$") ? (resolve(s, "id")?.id ?? s) : s));
+      if (failed()) continue;
+      const path = segs.join("/");
       const kind = path ? nodes.get(sourceOf(path))?.kind : "instance";
       if (!kind || (path && !contains(nodes, component.id, sourceOf(path)))) {
         bad("unknown-node", "id", `"${component.name}" holds nothing at "${path}"`);

@@ -310,3 +310,47 @@ describe("references by $ref and name", () => {
     expect(resolveDoc(r.doc).nodes.get(r.refs.$k as Id)?.parent).toBe(`${r.refs.$i}/${r.refs.$s}`);
   });
 });
+
+test("brief 5's mobile page: a width axis and a 390 breakpoint in one call; editing the source text changes every width", () => {
+  const r = apply([
+    {
+      op: "create",
+      ref: "$page",
+      kind: "frame",
+      name: "Landing",
+      at: { parent: "p1" },
+      props: {
+        component: true,
+        w: 1440,
+        h: "hug",
+        layout: "column",
+        padding: [64, 120, 64, 120],
+        axes: { width: ["1440", "390"] },
+      },
+    },
+    {
+      op: "create",
+      ref: "$title",
+      kind: "text",
+      at: { parent: "$page" },
+      props: { content: "Find your tide", size: 64 },
+    },
+    { op: "set", id: "$page@width=390", props: { w: 390, padding: [32, 16, 32, 16] } },
+    { op: "set", id: "$page@width=390/$title", props: { size: 36 } },
+    {
+      op: "create",
+      ref: "$mobile",
+      kind: "instance",
+      at: { parent: "p1" },
+      props: { component: "$page", variant: { width: "390" }, x: 1500 },
+    },
+  ]);
+  const [page, title, mobile] = (["$page", "$title", "$mobile"] as const).map((k) => r.refs[k] as Id);
+  const shown = (doc: Doc) => resolveDoc(doc).nodes.get(`${mobile}/${title}` as Id)?.props;
+  expect(shown(r.doc)).toMatchObject({ content: "Find your tide", size: 36 });
+  expect(resolveDoc(r.doc).nodes.get(mobile as Id)?.props).toMatchObject({ w: 390 });
+  // the second call: one edit of the source
+  const edited = apply([{ op: "set", id: title, props: { content: "Ride the tide" } }], r.doc).doc;
+  expect(shown(edited)).toMatchObject({ content: "Ride the tide", size: 36 });
+  expect(edited.nodes.get(page as Id)?.props.w).toBe(1440);
+});
