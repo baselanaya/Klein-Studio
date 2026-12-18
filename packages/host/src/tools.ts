@@ -130,6 +130,7 @@ const HINTS: Record<string, string> = {
     "A document path ends in .klein; an export name is a plain file name with the format's extension.",
   "bad-asset": "Only PNG, JPEG and WebP images up to 32 MiB and 8192 px a side can be imported.",
   "too-large": "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
+  busy: "Wait for that job with klein_job (or cancel it there), then export again.",
   "approval-denied": "Do not retry. Tell the person what you wanted to do and why, and go on without it.",
   "approval-stale":
     "Read the document again, then make the call again: the person will be asked about what it does now.",
@@ -1096,8 +1097,14 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       // frames 0 … ceil(duration × fps) - 1 at t = frame / fps (architecture §9)
       const frames = Math.max(1, Math.ceil(duration * fps - 1e-9));
       const spec = { target: scene.id, fps, frames, w: width, h: height };
+      const running = ctx.video.jobs.of(o.path);
+      if (running)
+        throw new Refused(
+          "busy",
+          `this document already has an export job: "${running.id}" (${running.state}, ${running.path})`,
+        );
       const job = ctx.video.jobs.start(
-        { frames, root: o.root, path: posix(relative(o.root, file)) },
+        { frames, root: o.root, path: posix(relative(o.root, file)), doc: o.path },
         async (signal, progress) => {
           const encoding = encodeVideo({
             binary,
@@ -1171,7 +1178,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       if (!seen || !ctx.roots.includes(seen.root))
         throw new Refused("unknown-node", `there is no job "${cut(args.id, 40)}"`);
       const job = (args.cancel ? ctx.video?.jobs.cancel(args.id) : seen) as Job;
-      const { root: _, ...out } = job;
+      const { root: _, doc: __, ...out } = job;
       return { structured: out };
     },
   },

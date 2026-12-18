@@ -12,6 +12,8 @@ export interface Job {
   root: string;
   /** Where the result lands, relative to the root, posix. */
   path: string;
+  /** The real path of the document it exports: one queued or running job per document (mcp.md §6). */
+  doc?: string;
   encoder?: string;
   error?: string;
   /** From start to end, once it has ended. */
@@ -24,8 +26,10 @@ export type JobRun = (
 
 export interface Jobs {
   /** Queues the job; it runs when every job before it has ended. Returns a copy, as every method does. */
-  start(spec: { frames: number; root: string; path: string }, run: JobRun): Job;
+  start(spec: { frames: number; root: string; path: string; doc?: string }, run: JobRun): Job;
   get(id: string): Job | undefined;
+  /** The queued or running job of a document, if there is one. */
+  of(doc: string): Job | undefined;
   /** Cancels a queued or running job; one that has ended stays as it ended. */
   cancel(id: string): Job | undefined;
   onChange(fn: (job: Job) => void): () => void;
@@ -87,6 +91,7 @@ export function createJobs(): Jobs {
       return { ...job };
     },
     get: (id) => copy(all.get(id)),
+    of: (doc) => copy([...all.values()].find((j) => j.doc === doc && controls.has(j.id))),
     cancel(id) {
       const job = all.get(id);
       const control = controls.get(id);

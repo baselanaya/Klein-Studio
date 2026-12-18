@@ -894,6 +894,25 @@ exit ${o.encoderExit ?? 0}
       expect(readdirSync(join(root, "klein-out"))).toEqual([]);
     });
 
+    test("a second export of the same document while one is queued or running is refused as busy, naming it", async () => {
+      const id = await scene();
+      const { c, jobs } = exporting({ slow: true });
+      const first = await ok("klein_export_video", { doc, scene: id, save_as: "a.mp4" }, c);
+      const second = await callTool(c, "klein_export_video", { doc, scene: id, save_as: "b.mp4" });
+      const refused = "problems" in second ? second.problems : [];
+      expect(refused.map((p) => p.code)).toEqual(["busy"]);
+      expect(refused[0]?.message).toContain(first.job);
+      expect(refused[0]?.hint).toMatch(/klein_job/);
+      // the job answer never shows the document's absolute path
+      expect(JSON.stringify(await ok("klein_job", { id: first.job }, c))).not.toContain(root);
+      await ok("klein_job", { id: first.job, cancel: true }, c);
+      await jobs.stopAll();
+      // once it has ended, the document may export again
+      const again = await ok("klein_export_video", { doc, scene: id, save_as: "b.mp4" }, c);
+      await ok("klein_job", { id: again.job, cancel: true }, c);
+      await jobs.stopAll();
+    });
+
     test("export_video refuses a non-scene, a bad name, a size over 4K, more than 120 s or 120 fps, and no encoder", async () => {
       const id = await scene();
       const { c } = exporting();
