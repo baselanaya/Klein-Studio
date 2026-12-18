@@ -1,6 +1,7 @@
 import { TOKEN_CAP, TOOLS, type ToolProblem, type ToolResult, tokens } from "@klein/host";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 
 const INSTRUCTIONS = `Klein Studio: design tools over .klein files in this workspace. No editor needs to be open.
 How to work: klein_get_outline to see what is there; klein_get_schema for the kinds you will use; klein_apply in batches (a screen is a frame on a page, built from nested auto-layout frames); read the issues each apply returns and fix them; klein_render_image to look at the result, then fix what looks wrong.
@@ -63,6 +64,26 @@ export function createServer(
   type Handler = (request: unknown, extra: unknown) => Promise<{ tools: Tool[] }>;
   const handlers = (server.server as unknown as { _requestHandlers: Map<string, Handler> })._requestHandlers;
   const list = handlers.get("tools/list") as Handler;
+  // The SDK answers arguments its schema refuses with one line of text; agents get Klein's problems instead
+  // (eval Part 2), checked here first against the same schema.
+  const call_ = handlers.get("tools/call") as (request: unknown, extra: unknown) => Promise<unknown>;
+  const inputs = new Map(Object.entries(TOOLS).map(([name, t]) => [name, z.object(t.input)]));
+  server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const r = inputs.get(request.params.name)?.safeParse(request.params.arguments ?? {});
+    if (r && !r.success)
+      return failure(
+        r.error.issues.slice(0, 20).map((i) => ({
+          op_index: i.path[0] === "ops" && typeof i.path[1] === "number" ? i.path[1] : -1,
+          code: "bad-value",
+          path: i.path
+            .map((k, n) => (typeof k === "number" ? `[${k}]` : n ? `.${String(k)}` : String(k)))
+            .join(""),
+          message: i.message,
+          hint: "The tool's input schema (tools/list) gives each argument's type and limits.",
+        })),
+      );
+    return (await call_(request, extra)) as Awaited<ReturnType<typeof list>>;
+  });
   server.server.setRequestHandler(ListToolsRequestSchema, async (request, extra) => ({
     tools: (await list(request, extra)).tools.map(({ execution: _, inputSchema, ...tool }) => {
       const { $schema: __, ...schema } = inputSchema as Tool["inputSchema"] & { $schema?: string };

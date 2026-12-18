@@ -201,6 +201,20 @@ test("a problem is an error result with codes and hints, not a protocol error", 
   });
 });
 
+test("arguments the input schema refuses come back as Klein problems, with paths and a hint", async () => {
+  const client = await connect();
+  const notArray = await call(client, "klein_apply", { doc: "hello.klein", label: "x", ops: "nope" });
+  expect(notArray).toMatchObject({ isError: true, codes: ["bad-value"] });
+  expect(JSON.parse(notArray.text).problems[0]).toMatchObject({
+    path: "ops",
+    hint: expect.stringMatching(/./),
+  });
+  const none = await call(client, "klein_apply", { doc: "hello.klein", label: "x", ops: [] });
+  expect(none).toMatchObject({ isError: true, codes: ["bad-value"] });
+  const missing = await call(client, "klein_render_image", { doc: "hello.klein" });
+  expect(JSON.parse(missing.text).problems[0]).toMatchObject({ code: "bad-value", path: "target" });
+});
+
 test("refused through MCP: outside the root, a symlink out, .git, a non-image asset", async () => {
   const client = await connect();
   writeFileSync(join(outside, "secret.klein"), readFileSync("fixtures/hello.klein"));
