@@ -1,8 +1,6 @@
 import {
   blockName,
-  childrenOf,
   DEFAULTS,
-  type Doc,
   type Id,
   type Kind,
   type Node,
@@ -24,12 +22,10 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   CornerUpRight,
-  Hash,
   type LucideIcon,
   Minus,
   MoveHorizontal,
   MoveVertical,
-  Palette,
   Plus,
   Scan,
   SquareDashed,
@@ -44,7 +40,7 @@ import { type Store, useUi } from "../store.ts";
 import { retargeted, variantAddr, variantKey, variantProps } from "../system.ts";
 import { Hex, Swatch } from "./picker.tsx";
 import { Scrub } from "./scrub.tsx";
-import { ComponentSection } from "./system.tsx";
+import { ComponentSection, type EditOf, Variables } from "./system.tsx";
 import { Tip, tip } from "./tip.tsx";
 import { BindMenu, Pill, type VarType, variablesOf } from "./variables.tsx";
 
@@ -719,6 +715,14 @@ export function Inspector({
     (shadows ?? []).map((s, j) => (j === i ? { ...s, ...change } : s));
   const only = nodes.length === 1 ? nodes[0] : undefined;
   const family = prop<string>("font");
+  /** Every mode of the document's collections: what a frame can show its subtree in. */
+  const modes = [
+    ...new Set(
+      [...(doc?.nodes.values() ?? [])].flatMap((n) =>
+        n.kind === "collection" ? ((n.props.modes ?? []) as string[]) : [],
+      ),
+    ),
+  ];
   const text = edit("Edit text", (content: string) => set("content", content));
 
   return (
@@ -895,6 +899,25 @@ export function Inspector({
               </div>
             </>
           )}
+        </div>
+      )}
+      {has("mode") && modes.length > 0 && (
+        <div className="k-section">
+          <div className="k-section-head">Mode</div>
+          <div className="k-row k-row--one">
+            <label className="k-field k-select">
+              <select
+                aria-label="Mode"
+                value={prop<string>("mode") ?? ""}
+                onChange={(e) => client.apply("Set mode", set("mode", e.target.value || null)).then(told)}
+              >
+                <option value="">Inherit</option>
+                {modes.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
       )}
       {only && (only.kind === "stage" || only.kind === "camera" || only.kind === "device") && (
@@ -1215,96 +1238,6 @@ function Stage3D(props: {
       {vec("Position", "position", "cm")}
       <div className="c-2 k-label">Rotation</div>
       {vec("Rotation", "rotation", "°")}
-    </div>
-  );
-}
-
-type Edit3<T> = { onPreview(v: T): void; onCommit(v: T): void; onCancel(): void };
-type EditOf = <T>(label: string, ops: (v: T) => Op[]) => Edit3<T>;
-
-/** With nothing selected: the document's variables, to add, rename, change and remove. */
-function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; edit: EditOf }) {
-  const all = childrenOf(doc, doc.root).filter((n) => n.kind === "variable");
-  const add = (type: VarType) => {
-    const word = type === "color" ? "Colour" : "Number";
-    const n = variablesOf(doc, type).length + 1;
-    client.apply(`Add ${word.toLowerCase()} variable`, [
-      {
-        op: "create",
-        kind: "variable",
-        name: `${word} ${n}`,
-        at: { parent: doc.root },
-        props: { value: type === "color" ? "#3358F0" : 8 },
-      },
-    ]);
-  };
-  const value = (v: Node) =>
-    edit(`Set ${v.name}`, (x: unknown): Op[] => [{ op: "set", id: v.id, props: { value: x } }]);
-  return (
-    <div className="k-section">
-      <div className="k-section-head">
-        Variables
-        <span style={{ display: "flex", marginLeft: "auto" }}>
-          <button
-            type="button"
-            className="k-iconbtn k-iconbtn--sm"
-            aria-label="Add colour variable"
-            {...tip("tip-add-colour-var")}
-            onClick={() => add("color")}
-          >
-            <Palette className="i" aria-hidden="true" />
-          </button>
-          <Tip id="tip-add-colour-var">Add colour variable</Tip>
-          <button
-            type="button"
-            className="k-iconbtn k-iconbtn--sm"
-            aria-label="Add number variable"
-            {...tip("tip-add-number-var")}
-            onClick={() => add("number")}
-          >
-            <Hash className="i" aria-hidden="true" />
-          </button>
-          <Tip id="tip-add-number-var">Add number variable</Tip>
-        </span>
-      </div>
-      {all.length === 0 && (
-        <p className="c-3">
-          A variable is a colour or number that layers share: change it once, and every layer bound to it
-          follows.
-        </p>
-      )}
-      {all.map((v) => (
-        <div key={v.id} className="k-row k-row--var">
-          <input
-            className="k-field"
-            aria-label={`Name of ${v.name}`}
-            defaultValue={v.name}
-            key={v.name}
-            maxLength={200}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            onBlur={(e) => {
-              const name = e.target.value.trim();
-              if (name && name !== v.name) client.apply(`Rename ${v.name}`, [{ op: "set", id: v.id, name }]);
-            }}
-          />
-          {typeof v.props.value === "string" ? (
-            <div className="k-field">
-              <Swatch color={v.props.value} label={`${v.name} colour`} {...value(v)} />
-              <Hex label={`${v.name} hex`} color={v.props.value} onCommit={(hex) => value(v).onCommit(hex)} />
-            </div>
-          ) : (
-            <Scrub label={`${v.name} value`} value={Number(v.props.value)} {...value(v)} />
-          )}
-          <button
-            type="button"
-            className="k-iconbtn k-iconbtn--sm"
-            aria-label={`Remove ${v.name}`}
-            onClick={() => client.apply(`Remove ${v.name}`, [{ op: "delete", id: v.id }])}
-          >
-            <Minus className="i" aria-hidden="true" />
-          </button>
-        </div>
-      ))}
     </div>
   );
 }

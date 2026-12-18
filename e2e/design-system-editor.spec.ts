@@ -169,3 +169,22 @@ test("a width axis adds a breakpoint: an instance at that width beside the compo
   );
   expect((node(ids.btn).props.axes as Record<string, string[]>).width).toEqual(["160", "120"]);
 });
+
+test("a collection with light and dark: a value per mode, and a frame shown in dark", async () => {
+  await open();
+  await props().getByRole("button", { name: "Add collection" }).click();
+  await until((all) => all.some((n) => n.kind === "collection"));
+  const collection = nodes().find((n) => n.kind === "collection") as FileNode;
+  expect(collection.props.modes).toEqual(["light", "dark"]);
+  await props()
+    .getByRole("button", { name: `Add colour variable to ${collection.name}` })
+    .click();
+  await until((all) => all.some((n) => n.kind === "variable"));
+  const variable = nodes().find((n) => n.kind === "variable") as FileNode;
+  await field(`${variable.name} dark hex`, "101214");
+  await until(() => (node(variable.id).props.values as Record<string, string>)?.dark === "#101214");
+
+  await page.getByRole("treeitem", { name: /^Home/ }).click();
+  await props().getByLabel("Mode", { exact: true }).selectOption("dark");
+  await until(() => node("n_home").props.mode === "dark");
+});

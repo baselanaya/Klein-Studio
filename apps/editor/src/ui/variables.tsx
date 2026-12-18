@@ -4,11 +4,16 @@ import { type CSSProperties, type KeyboardEvent, useId, useRef } from "react";
 import { Tip, tip } from "./tip.tsx";
 
 export type VarType = "color" | "number";
-/** The document's variables of one type, in their order. */
+const isColor = (v: unknown) => typeof v === "string" && /^#[0-9a-fA-F]{6,8}$/.test(v);
+/** The document's variables of one type, in their order, those in collections after the loose ones. */
 export const variablesOf = (doc: Doc, type: VarType): Node[] =>
-  childrenOf(doc, doc.root).filter(
-    (n) => n.kind === "variable" && (typeof n.props.value === "number") === (type === "number"),
-  );
+  childrenOf(doc, doc.root)
+    .flatMap((n) => (n.kind === "collection" ? childrenOf(doc, n.id) : [n]))
+    .filter(
+      (n) =>
+        n.kind === "variable" &&
+        (type === "number" ? typeof n.props.value === "number" : isColor(n.props.value)),
+    );
 
 /**
  * The button beside a field that binds it to a variable: a menu of the variables that fit, opened from the button

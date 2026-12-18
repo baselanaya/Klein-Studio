@@ -2,14 +2,17 @@
  * The design system in the inspector: a component's axes, properties, variants and breakpoints; an instance's
  * variant and property values; and what a layer inside a component can be (a property, a slot).
  */
-import { type Doc, type Id, type Node, type Op, variantOf } from "@klein/core";
-import { Minus } from "lucide-react";
+import { childrenOf, type Doc, type Id, type Node, type Op, variantOf } from "@klein/core";
+import { FolderPlus, Hash, Minus, Palette, Type } from "lucide-react";
 import type { Action } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import type { DocClient } from "../doc-client.ts";
 import { type Store, useUi } from "../store.ts";
 import { componentOf, propertyName, variantKey } from "../system.ts";
 import { Seg } from "./inspector.tsx";
+import { Hex, Swatch } from "./picker.tsx";
+import { Scrub } from "./scrub.tsx";
+import { Tip, tip } from "./tip.tsx";
 
 type Put = (label: string, ops: Op[]) => void;
 type Axes = Record<string, string[]>;
@@ -469,6 +472,198 @@ function InComponent({ node, owner, put }: { node: Node; owner: Node; put: Put }
           />
         </div>
       )}
+    </div>
+  );
+}
+
+type Edit3<T> = { onPreview(v: T): void; onCommit(v: T): void; onCancel(): void };
+export type EditOf = <T>(label: string, ops: (v: T) => Op[]) => Edit3<T>;
+type Kind = "color" | "number" | "string";
+const WORD: Record<Kind, string> = { color: "Colour", number: "Number", string: "Text" };
+const FIRST: Record<Kind, unknown> = { color: "#3358F0", number: 8, string: "Text" };
+const kindOf = (v: unknown): Kind =>
+  typeof v === "number"
+    ? "number"
+    : typeof v === "string" && /^#[0-9a-fA-F]{6,8}$/.test(v)
+      ? "color"
+      : "string";
+
+/** An icon button with its tip. */
+function Icon(props: { label: string; icon: typeof Palette; onClick(): void }) {
+  const id = `tip-${props.label.replace(/\W+/g, "-").toLowerCase()}`;
+  return (
+    <>
+      <button
+        type="button"
+        className="k-iconbtn k-iconbtn--sm"
+        aria-label={props.label}
+        {...tip(id)}
+        onClick={props.onClick}
+      >
+        <props.icon className="i" aria-hidden="true" />
+      </button>
+      <Tip id={id}>{props.label}</Tip>
+    </>
+  );
+}
+
+/**
+ * With nothing selected: the document's variables, and its collections with a value per mode, to add, rename,
+ * change and remove. A frame picks a mode for what is inside it in its own section.
+ */
+export function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; edit: EditOf }) {
+  const loose = childrenOf(doc, doc.root).filter((n) => n.kind === "variable");
+  const collections = childrenOf(doc, doc.root).filter((n) => n.kind === "collection");
+  const add = (kind: Kind, parent: Node) => {
+    const n = [...doc.nodes.values()].filter(
+      (v) => v.kind === "variable" && kindOf(v.props.value) === kind,
+    ).length;
+    client.apply(`Add ${WORD[kind].toLowerCase()} variable`, [
+      {
+        op: "create",
+        kind: "variable",
+        name: `${WORD[kind]} ${n + 1}`,
+        at: { parent: parent.id },
+        props: { value: FIRST[kind] },
+      },
+    ]);
+  };
+  const addCollection = () =>
+    client.apply("Add collection", [
+      {
+        op: "create",
+        kind: "collection",
+        name: `Collection ${collections.length + 1}`,
+        at: { parent: doc.root },
+        props: { modes: ["light", "dark"] },
+      },
+    ]);
+  const rename = (v: Node) => (
+    <input
+      className="k-field"
+      aria-label={`Name of ${v.name}`}
+      defaultValue={v.name}
+      key={v.name}
+      maxLength={200}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      onBlur={(e) => {
+        const name = e.target.value.trim();
+        if (name && name !== v.name) client.apply(`Rename ${v.name}`, [{ op: "set", id: v.id, name }]);
+      }}
+    />
+  );
+  const remove = (v: Node) => (
+    <button
+      type="button"
+      className="k-iconbtn k-iconbtn--sm"
+      aria-label={`Remove ${v.name}`}
+      onClick={() => client.apply(`Remove ${v.name}`, [{ op: "delete", id: v.id }])}
+    >
+      <Minus className="i" aria-hidden="true" />
+    </button>
+  );
+  /** The value of a variable in one mode: the first mode's is `value`, the others' are in `values`. */
+  const value = (v: Node, mode: string | null, label: string) => {
+    const values = (v.props.values ?? {}) as Record<string, unknown>;
+    const now = mode !== null && Object.hasOwn(values, mode) ? values[mode] : v.props.value;
+    const write = edit(`Set ${v.name}`, (x: unknown): Op[] => [
+      { op: "set", id: v.id, props: mode === null ? { value: x } : { values: { ...values, [mode]: x } } },
+    ]);
+    const kind = kindOf(v.props.value);
+    if (typeof now === "object") return <span className="c-3">Alias</span>;
+    return kind === "color" ? (
+      <div className="k-field">
+        <Swatch color={String(now)} label={`${label} colour`} {...write} />
+        <Hex label={`${label} hex`} color={String(now)} onCommit={(hex) => write.onCommit(hex)} />
+      </div>
+    ) : kind === "number" ? (
+      <Scrub label={`${label} value`} value={Number(now)} {...write} />
+    ) : (
+      <Field label={`${label} text`} value={String(now)} onCommit={(t) => write.onCommit(t)} />
+    );
+  };
+  return (
+    <div className="k-section">
+      <div className="k-section-head">
+        Variables
+        <span style={{ display: "flex", marginLeft: "auto" }}>
+          <Icon
+            label="Add colour variable"
+            icon={Palette}
+            onClick={() => add("color", doc.nodes.get(doc.root) as Node)}
+          />
+          <Icon
+            label="Add number variable"
+            icon={Hash}
+            onClick={() => add("number", doc.nodes.get(doc.root) as Node)}
+          />
+          <Icon label="Add collection" icon={FolderPlus} onClick={addCollection} />
+        </span>
+      </div>
+      {loose.length === 0 && collections.length === 0 && (
+        <p className="c-3">
+          A variable is a colour or number that layers share: change it once, and every layer bound to it
+          follows. A collection gives its variables a value per mode, such as light and dark.
+        </p>
+      )}
+      {loose.map((v) => (
+        <div key={v.id} className="k-row k-row--var">
+          {rename(v)}
+          {value(v, null, v.name)}
+          {remove(v)}
+        </div>
+      ))}
+      {collections.map((c) => {
+        const modes = (c.props.modes ?? ["Default"]) as string[];
+        return (
+          <div key={c.id} style={{ marginTop: 12 }}>
+            <div className="k-row k-row--var">
+              {rename(c)}
+              <span style={{ display: "flex", justifyContent: "flex-end" }}>
+                <Icon
+                  label={`Add colour variable to ${c.name}`}
+                  icon={Palette}
+                  onClick={() => add("color", c)}
+                />
+                <Icon
+                  label={`Add number variable to ${c.name}`}
+                  icon={Hash}
+                  onClick={() => add("number", c)}
+                />
+                <Icon label={`Add text variable to ${c.name}`} icon={Type} onClick={() => add("string", c)} />
+              </span>
+              {remove(c)}
+            </div>
+            <div className="k-row k-row--label" style={{ marginTop: 4 }}>
+              <span className="c-2">Modes</span>
+              <Field
+                label={`Modes of ${c.name}`}
+                value={modes.join(", ")}
+                onCommit={(text) => {
+                  const next = parseValues(text);
+                  if (next.length)
+                    client.apply(`Set modes of ${c.name}`, [{ op: "set", id: c.id, props: { modes: next } }]);
+                }}
+              />
+            </div>
+            {childrenOf(doc, c.id).map((v) => (
+              <div key={v.id} style={{ marginTop: 8 }}>
+                <div className="k-row k-row--var">
+                  {rename(v)}
+                  <span />
+                  {remove(v)}
+                </div>
+                {modes.map((m, i) => (
+                  <div key={m} className="k-row k-row--label" style={{ marginTop: 4 }}>
+                    <span className="c-3 trunc">{m}</span>
+                    {value(v, i ? m : null, `${v.name} ${m}`)}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
