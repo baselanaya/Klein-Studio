@@ -406,6 +406,12 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
       });
       continue;
     }
+    // zod's records step over a "__proto__" key, so one anywhere in a value is refused here, for every prop
+    const proto = protoPath(value, key);
+    if (proto) {
+      issues.push({ path: proto, message: "not a name a document may use", code: "bad-value" });
+      continue;
+    }
     if (key === "variants" && r_ok(schema, value)) {
       for (const [k, layer] of Object.entries(value as object)) {
         const bad = Object.keys(layer as object).find((p) => p === "component" || p === "variant");
@@ -422,10 +428,7 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
       }
       continue;
     }
-    if (key === "bind" && typeof value === "object" && value !== null && Object.hasOwn(value, "__proto__")) {
-      issues.push({ path: "bind.__proto__", message: "not a property path", code: "bad-value" });
-      continue; // zod's records step over this key, so it is refused here
-    }
+
     // the schemas are optional, which would let undefined through, and undefined cannot be saved
     const r = value === undefined ? undefined : schema.safeParse(value);
     if (!r) issues.push({ path: key, message: "value is undefined", code: "bad-value" });
@@ -434,6 +437,19 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
         issues.push({ path: pathOf([key, ...i.path]), message: i.message, code: "bad-value" });
   }
   return issues.length ? { ok: false, issues } : { ok: true };
+}
+
+/** The path of the first own "__proto__" key inside a value (JSON.parse makes them own keys), if there is one. */
+function protoPath(value: unknown, path: string, depth = 0): string | undefined {
+  if (typeof value !== "object" || value === null) return;
+  if (depth > 32) return path; // nothing a document holds is nested this deep
+  for (const k of Object.keys(value)) {
+    const at = Array.isArray(value) ? `${path}[${k}]` : `${path}.${k}`;
+    if (k === "__proto__") return at;
+    const inner = protoPath((value as Record<string, unknown>)[k], at, depth + 1);
+    if (inner) return inner;
+  }
+  return;
 }
 
 const r_ok = (schema: z.ZodType, value: unknown) =>

@@ -25,8 +25,12 @@ export function swapsOf(nodes: ReadonlyMap<Id, Node>, instance: Node): Id[] {
   add(instance.props.properties);
   for (const [k, v] of Object.entries(instance.props)) if (k.endsWith(":properties")) add(v);
   const c = nodes.get(instance.props.component as Id);
-  for (const layer of Object.values((c?.props.variants ?? {}) as Record<string, Record<string, unknown>>))
-    for (const [k, v] of Object.entries(layer)) if (k === "properties" || k.endsWith(":properties")) add(v);
+  const variants = c?.props.variants;
+  if (typeof variants === "object" && variants !== null)
+    for (const layer of Object.values(variants))
+      if (typeof layer === "object" && layer !== null)
+        for (const [k, v] of Object.entries(layer))
+          if (k === "properties" || k.endsWith(":properties")) add(v);
   return [...out];
 }
 
@@ -87,27 +91,45 @@ function expansionProblem(nodes: ReadonlyMap<Id, Node>, depth: ReadonlyMap<Id, n
     }
     return { size, height };
   };
-  /** An instance's component and every component it may swap in, with its own children (slot content). */
-  const shown = (n: Node, chain: number): Size => {
-    const all = [n.props.component as Id, ...swapsOf(nodes, n)].map((id) => component(id, chain));
-    const kids = below(n, chain);
+  /**
+   * What an instance adds below itself, not counting its own children: its component, plus every component it may
+   * swap in. A swapped-in component replaces an instance somewhere inside its component, so it is counted at the
+   * bottom of it (heights add), which can only over-count.
+   */
+  const expanded = (n: Node, chain: number): Size => {
+    const own = component(n.props.component as Id, chain);
+    const swaps = swapsOf(nodes, n).map((id) => component(id, chain));
     return {
-      size: all.reduce((a, s) => a + s.size, 0) + kids.size,
-      height: Math.max(...all.map((s) => s.height), 0) + kids.height,
+      size: own.size + swaps.reduce((a, s) => a + s.size, 0),
+      height: own.height + Math.max(0, ...swaps.map((s) => s.height)),
     };
+  };
+  /** An instance inside a component: what it expands to, and its children (slot content) below the deepest slot. */
+  const shown = (n: Node, chain: number): Size => {
+    const e = expanded(n, chain);
+    const kids = below(n, chain);
+    return { size: e.size + kids.size, height: e.height + kids.height };
   };
   const cycle = componentCycle(nodes);
   if (cycle) return cycle; // with none, each component's size below is the same wherever it is counted
+  // how far the instances above a node push it down once expanded: its slot is somewhere inside each of them
+  const lifts = new Map<Id, number>();
+  const lift = (n: Node): number => {
+    const known = lifts.get(n.id);
+    if (known !== undefined) return known;
+    const parent = n.parent === null ? undefined : nodes.get(n.parent);
+    const l = parent ? lift(parent) + (parent.kind === "instance" ? expanded(parent, 1).height : 0) : 0;
+    lifts.set(n.id, l);
+    return l;
+  };
   let total = nodes.size;
   for (const n of nodes.values()) {
-    if (n.kind !== "instance") continue;
-    // its own children (slot content) are real nodes, counted where they are
-    const all = [n.props.component as Id, ...swapsOf(nodes, n)].map((id) => component(id, 1));
-    const e = { size: all.reduce((a, s) => a + s.size, 0), height: Math.max(0, ...all.map((s) => s.height)) };
+    // an instance's own children (slot content) are real nodes, counted where they are
+    const e = n.kind === "instance" ? expanded(n, 1) : { size: 0, height: 0 };
     total += e.size;
-    const level = (depth.get(n.id) ?? 0) + e.height;
+    const level = (depth.get(n.id) ?? 0) + lift(n) + e.height;
     if (level > MAX_DEPTH)
-      return `a document is at most ${MAX_DEPTH} levels deep; inside instance "${n.id}" it would reach level ${level}`;
+      return `a document is at most ${MAX_DEPTH} levels deep; once instances expand, "${n.id}" would reach level ${level}`;
   }
   if (total > MAX_NODES)
     return `a document holds at most ${MAX_NODES} nodes, counting what instances expand to; this would be ${total}`;

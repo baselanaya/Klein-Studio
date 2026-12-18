@@ -38,23 +38,35 @@ const overlay = (base: unknown, over: unknown): unknown =>
 const layer = (base: Props, top: Props): Props => {
   const out = { ...base };
   for (const [k, v] of Object.entries(top))
-    out[k] = k === "bind" || k.endsWith(":bind") ? overlay(base[k], v) : v;
+    if (k !== "__proto__") out[k] = k === "bind" || k.endsWith(":bind") ? overlay(base[k], v) : v;
   return out;
 };
+
+/** A plain object's own entries, or none: a Doc built without parse may hold anything. */
+const record = (v: unknown): Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 /** A component's own props that an instance does not take: what makes it a component, not how it looks. */
 const DEFINING = new Set(["x", "y", "component", "axes", "variants", "properties", "slot"]);
 
 /** The axis values a variant picks, each axis's first value where it picks none (or one the axis lacks). */
 export function variantOf(component: Node, picked: unknown): Record<string, string> {
-  const axes = (component.props.axes ?? {}) as Record<string, string[]>;
-  const want = (typeof picked === "object" && picked !== null ? picked : {}) as Record<string, string>;
-  return Object.fromEntries(
-    Object.entries(axes).map(([axis, values]) => [
-      axis,
-      values.includes(want[axis] as string) ? (want[axis] as string) : (values[0] as string),
-    ]),
-  );
+  // a Doc may be built without parse: only entries that are a non-empty list of names count
+  const axes = record(component.props.axes);
+  const want = record(picked);
+  const out: Record<string, string> = {};
+  for (const [axis, values] of Object.entries(axes)) {
+    if (
+      axis === "__proto__" ||
+      !Array.isArray(values) ||
+      !values.length ||
+      !values.every((v) => typeof v === "string")
+    )
+      continue;
+    const w = Object.hasOwn(want, axis) ? want[axis] : undefined;
+    out[axis] = typeof w === "string" && values.includes(w) ? w : (values[0] as string);
+  }
+  return out;
 }
 
 /**
@@ -62,27 +74,37 @@ export function variantOf(component: Node, picked: unknown): Record<string, stri
  * combinations, fewer axes first. A layer naming an axis or value the component lacks never applies.
  */
 export function layersOf(component: Node, values: Record<string, string>): Props[] {
-  const variants = (component.props.variants ?? {}) as Record<string, Props>;
+  const variants = record(component.props.variants);
   const axes = Object.keys(values);
   const hits: { rank: number; order: number; props: Props }[] = [];
   for (const [key, props] of Object.entries(variants)) {
+    if (typeof props !== "object" || props === null || Array.isArray(props)) continue;
     const pairs = key.split(",").map((p) => p.split("=") as [string, string]);
-    if (!pairs.every(([a, v]) => values[a] === v)) continue;
-    hits.push({ rank: pairs.length, order: axes.indexOf(pairs[0]?.[0] as string), props });
+    if (!pairs.every(([a, v]) => Object.hasOwn(values, a) && values[a] === v)) continue;
+    hits.push({ rank: pairs.length, order: axes.indexOf(pairs[0]?.[0] as string), props: props as Props });
   }
   return hits.sort((a, b) => a.rank - b.rank || a.order - b.order).map((h) => h.props);
 }
 
 /** The overrides an instance's property values stand for, as `o:<path>:<prop>` keys. */
 function propertyOverrides(component: Node, values: unknown): Props {
-  const defs = (component.props.properties ?? {}) as Record<string, { type: string; node: string }>;
+  const defs = record(component.props.properties);
   const out: Props = {};
-  if (typeof values !== "object" || values === null) return out;
-  for (const [name, value] of Object.entries(values)) {
-    const def = Object.hasOwn(defs, name) ? defs[name] : undefined;
-    if (!def) continue;
+  for (const [name, value] of Object.entries(record(values))) {
+    const def = (Object.hasOwn(defs, name) ? defs[name] : undefined) as
+      | { type?: unknown; node?: unknown }
+      | undefined;
+    if (
+      typeof def !== "object" ||
+      def === null ||
+      typeof def.node !== "string" ||
+      typeof def.type !== "string"
+    )
+      continue;
     // a swap is its own key, so an override of `component` (which the schema refuses) can never swap anything
-    const prop = { text: "content", boolean: "visible", swap: "swapTo" }[def.type];
+    const prop = ({ text: "content", boolean: "visible", swap: "swapTo" } as Record<string, string>)[
+      def.type
+    ];
     const ok =
       def.type === "text"
         ? typeof value === "string"
@@ -140,6 +162,17 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
   /** Real children of an instance, moved into a slot: their new parent, applied once everything is expanded. */
   const moved = new Map<Id, { parent: Id; order: string }>();
 
+  /** The level of a node as expanded so far: what slot content goes under. */
+  const levelIn = (id: Id) => {
+    let l = 0;
+    for (
+      let n = nodes.get(id);
+      n && l <= MAX_DEPTH + 1;
+      n = n.parent === null ? undefined : nodes.get(n.parent)
+    )
+      l++;
+    return l;
+  };
   const level = (id: Id) => {
     let l = 0;
     for (let n = doc.nodes.get(id); n; n = n.parent === null ? undefined : doc.nodes.get(n.parent)) l++;
@@ -172,7 +205,7 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
       props = layersOf(component, values).reduce(layer, {} as Props);
       props = layer(props, propertyOverrides(component, given.properties));
       props = layer(props, given);
-      for (const [axis, value] of Object.entries((given.variant ?? {}) as Record<string, string>))
+      for (const [axis, value] of Object.entries(record(given.variant)))
         if (values[axis] !== value)
           report(addr.split("/")[0] as string, `its variant ${axis}=${value} is not in its component`);
     }
@@ -288,7 +321,7 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
           const under = (slots.get(k.id) ?? inst.id) as Id;
           // after the slot's own children, if it kept any (an instance whose component has no slot)
           const order = under === inst.id ? `~${k.order}` : k.order;
-          if (k.kind === "instance") top(k, under, depth + 1);
+          if (k.kind === "instance") top(k, under, levelIn(under) + 1);
           moved.set(k.id, { parent: under, order });
         }
       };
@@ -297,6 +330,23 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
   for (const [id, to] of moved) {
     const n = nodes.get(id);
     if (n) nodes.set(id, { ...n, parent: to.parent, order: to.order });
+  }
+  // slot content is now deeper than it was written; limitProblem allows for that, and this is the backstop
+  if (moved.size) {
+    const levels = new Map<Id, number>();
+    const at = (id: Id): number => {
+      const known = levels.get(id);
+      if (known !== undefined) return known;
+      const n = nodes.get(id);
+      const l = n?.parent ? at(n.parent) + 1 : 1;
+      levels.set(id, l);
+      return l;
+    };
+    for (const id of nodes.keys())
+      if (at(id) > MAX_DEPTH)
+        throw new Error(
+          `a document is at most ${MAX_DEPTH} levels deep; "${id}" reaches level ${at(id)} in its slot`,
+        );
   }
 
   // text and effect styles: the style's values win over the node's own, which stay as the fallback
