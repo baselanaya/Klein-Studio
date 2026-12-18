@@ -1036,6 +1036,27 @@ describe("the stage", () => {
   });
 });
 
+test("get_nodes with props keeps an instance's overrides of those props", async () => {
+  cpSync("fixtures/settings-system.klein", join(root, "settings.klein"));
+  const r = await ok("klein_get_nodes", {
+    doc: "settings.klein",
+    ids: ["n_dql7uf"],
+    props: ["fills", "component"],
+  });
+  expect(Object.keys(r.nodes[0].props).sort()).toEqual(["component", "fills"]);
+  const outer = (
+    await ok("klein_find_nodes", { doc: "settings.klein", where: { kind: "instance" } })
+  ).matches.map((n: { id: string }) => n.id);
+  const withOverrides = await ok("klein_get_nodes", {
+    doc: "settings.klein",
+    ids: outer,
+    props: ["content"],
+  });
+  const keys = withOverrides.nodes.flatMap((n: { props: object }) => Object.keys(n.props));
+  expect(keys.length).toBeGreaterThan(0);
+  expect(keys.every((k: string) => /^o:.+:content$/.test(k))).toBe(true);
+});
+
 describe("klein_export_code", () => {
   beforeEach(() => cpSync("fixtures/settings-system.klein", join(root, "settings.klein")));
   test("writes React and Tailwind files for a frame into klein-out/<save_as>/", async () => {

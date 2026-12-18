@@ -562,7 +562,8 @@ export const TOOLS: Record<string, Tool> = {
           const full = args.response_format === "detailed" ? { ...DEFAULTS[n.kind], ...n.props } : n.props;
           const props = Object.fromEntries(
             Object.entries(full)
-              .filter(([key]) => !args.props || args.props.includes(key))
+              // an instance's override o:<path>:<prop> counts as <prop>
+              .filter(([key]) => !args.props || args.props.includes(key.slice(key.lastIndexOf(":") + 1)))
               .map(([key, v]) => [
                 key,
                 typeof v === "string" && v.length > MAX_STRING
