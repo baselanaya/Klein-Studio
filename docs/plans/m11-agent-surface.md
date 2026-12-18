@@ -156,7 +156,7 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 13: White-canvas root cause (time-boxed: half a day)
 
-- [ ] Rerun the eval's separate-client scenario (5 of 7 tabs white); record what is found either way.
+- [x] Rerun the eval's separate-client scenario (5 of 7 tabs white); record what is found either way.
 
 ### Task 14: The agent benchmark
 

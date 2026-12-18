@@ -250,13 +250,15 @@ export function createCanvas(
   };
 
   // --- surface: WebGL if the browser gives a context, the CPU otherwise ---------------------------------
-  const context = ck.GetWebGLContext(el, { antialias: 0, stencil: 8, alpha: 0 });
+  const attrs = { antialias: 0, stencil: 8, alpha: 0 };
+  const context = ck.GetWebGLContext(el, attrs);
   let gr = context ? ck.MakeWebGLContext(context) : null;
   const gl = gr ? el.getContext("webgl2") : null;
-  if (gr) {
+  const onGpu = () => {
     const info = gl?.getExtension("WEBGL_debug_renderer_info");
     probe.gl = `webgl: ${(info && gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) || "unknown renderer"}`;
-  }
+  };
+  if (gr) onGpu();
   /**
    * The CPU's canvas, once the GPU's has failed (eval bug 5: a white canvas for a whole session, with no word).
    * A canvas that has given a WebGL context cannot give a 2D one, so this is a second one laid over it; the
@@ -291,7 +293,33 @@ export function createCanvas(
     );
     resize();
   };
-  el.addEventListener("webglcontextlost", () => fallBack("the browser took the GPU context away"));
+  const LOST = "the browser took the GPU context away";
+  el.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault(); // or the browser never gives it back
+    fallBack(LOST);
+  });
+  // Chrome gives a context back once its GPU process is up again (eval bug 5: a fresh Chrome lost every context
+  // made in its first second); the CPU's canvas goes and the GPU draws again
+  el.addEventListener("webglcontextrestored", () => {
+    if (!soft || probe.fallback !== LOST) return; // a GPU that failed its readback stays unused
+    // a new handle: CanvasKit enables the restored context's extensions again only on one it makes
+    const again = ck.GetWebGLContext(el, attrs);
+    const next = again ? ck.MakeWebGLContext(again) : null;
+    if (!next) return;
+    for (const top of tops.values()) dropImage(top); // the CPU's pixels
+    stageImage?.delete();
+    stageImage = null;
+    stageDrawn = null;
+    surface?.delete();
+    surface = null;
+    soft.remove();
+    soft = null;
+    gr = next;
+    onGpu();
+    probe.fallback = null;
+    api.onError("The GPU is back: Klein draws on it again.");
+    resize();
+  });
   /** True if the bottom-left pixel of what was just drawn is the pasteboard's colour, as it was cleared. */
   const shows = (hex: string) => {
     if (!gl) return true;

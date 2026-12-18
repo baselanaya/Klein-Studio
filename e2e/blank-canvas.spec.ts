@@ -55,6 +55,26 @@ test("a lost GPU context: the canvas says so and keeps drawing on the CPU", asyn
   ).toHaveAttribute("aria-selected", "true");
 });
 
+// M11 Task 13: the eval's white tabs were a context lost in Chrome's first second (its GPU process starting
+// over); Chrome gives such a context back a moment later, and the canvas goes back to the GPU
+test("a lost GPU context the browser gives back: drawing returns to the GPU", async ({ page }) => {
+  await open(page);
+  const canvases = await page.locator(".ed-canvas canvas").count();
+  await page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>(".ed-canvas canvas")?.getContext("webgl2");
+    const lose = gl?.getExtension("WEBGL_lose_context");
+    (window as unknown as { lose: unknown }).lose = lose;
+    lose?.loseContext();
+  });
+  await expect.poll(() => page.evaluate(() => window.__klein.gl)).toBe("software");
+  await page.evaluate(() => (window as unknown as { lose: WEBGL_lose_context }).lose.restoreContext());
+  await expect.poll(() => page.evaluate(() => window.__klein.gl)).toMatch(/^webgl: /);
+  expect(await page.evaluate(() => window.__klein.fallback)).toBeNull();
+  await expect(page.getByRole("alert")).toContainText("The GPU is back");
+  await expect(page.locator(".ed-canvas canvas")).toHaveCount(canvases);
+  await expect.poll(() => drawsHome(page)).toBe(true);
+});
+
 test("first frames that never reach the screen (a shader that failed): the CPU draws instead", async ({
   page,
 }) => {
