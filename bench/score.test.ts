@@ -148,8 +148,8 @@ describe("brief 1: landing page + export", () => {
   it("counts override sets that applied, and leaves boxes unmeasured without --boxes", async () => {
     const r = await exported();
     expect(crit(r, "override sets")).toMatchObject({ pass: true, detail: "20 of 20 sets" });
-    // the eval's finding, still true: codegen inlines Pricing Card, so run 1's page fails this criterion
-    expect(crit(r, "every component")?.detail).toMatch(/^no file for Pricing Card in /);
+    // the eval's finding, fixed in M12: an override inside a nested instance passes through as a prop
+    expect(crit(r, "every component")).toMatchObject({ pass: true });
     expect(crit(r, "boxes")).toMatchObject({ pass: null });
     expect(r.pass).not.toBe(true);
   });

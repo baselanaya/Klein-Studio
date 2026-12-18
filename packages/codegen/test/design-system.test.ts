@@ -1,0 +1,285 @@
+// M12: variants, states, properties, slots, modes, tokens, layout primitives, runs and breakpoints in code.
+import type { Doc, Id, Node } from "@klein/core";
+import { docOf, fakeEnv } from "../../core/test/env.ts";
+import { generate } from "../src/index.ts";
+import { byPath, compile, render } from "./helpers.ts";
+
+type T = Parameters<typeof docOf>[0];
+/** A document with `top` on its page and `extra` (collections, styles) on the document. */
+const build = (top: T[], extra: [Node["kind"], string, Record<string, unknown>, string?][] = []): Doc => {
+  const doc = docOf(...top);
+  const nodes = new Map(doc.nodes);
+  for (const [i, [kind, id, props, parent]] of extra.entries())
+    nodes.set(id as Id, {
+      id: id as Id,
+      kind,
+      name: id,
+      parent: (parent ?? "doc") as Id,
+      order: `b${i}`,
+      props,
+    });
+  return { ...doc, nodes };
+};
+const gen = (doc: Doc, target = "f", trace = false) => {
+  const warnings: string[] = [];
+  const files = generate(doc, target as Id, fakeEnv, { warnings, trace });
+  return { files, text: byPath(files), warnings };
+};
+
+const BUTTONS = build([
+  [
+    "frame",
+    "f",
+    { w: 400, h: 200, layout: "row", gap: 8 },
+    [
+      [
+        "frame",
+        "btn",
+        {
+          component: true,
+          layout: "row",
+          padding: [8, 16, 8, 16],
+          fills: [{ kind: "solid", color: "#3358F0" }],
+          axes: { size: ["md", "sm"], state: ["default", "hover", "pressed", "focus", "disabled"] },
+          variants: {
+            "size=sm": { padding: [4, 8, 4, 8], "o:label:size": 12 },
+            "state=hover": { fills: [{ kind: "solid", color: "#2244CC" }] },
+            "state=pressed": { fills: [{ kind: "solid", color: "#112288" }] },
+            "state=focus": { strokes: [{ kind: "solid", color: "#FFFFFF" }], strokeWidth: 2 },
+            "state=disabled": { opacity: 0.4 },
+            "size=sm,state=hover": { fills: [{ kind: "solid", color: "#000000" }] },
+          },
+        },
+        [["text", "label", { content: "Go", size: 16 }]],
+      ],
+      ["instance", "a", { component: "btn" }],
+      ["instance", "b", { component: "btn", variant: { size: "sm" } }],
+      ["instance", "c", { component: "btn", variant: { state: "disabled" } }],
+    ],
+  ],
+]);
+
+describe("variants and states", () => {
+  const { files, text } = gen(BUTTONS);
+  const btn = text["components/Btn.tsx"] as string;
+  test("a variant axis is a typed prop, defaulting to its first value", () => {
+    expect(btn).toMatch(/size\?: "md" \| "sm";/);
+    expect(btn).toMatch(/size = "md"/);
+    expect(text["F.tsx"]).toMatch(/<Btn [^>]*size="sm"/);
+    expect(text["F.tsx"]).toMatch(/<Btn [^>]*disabled/);
+  });
+  test("what a variant changes comes from a table keyed by the variant", () => {
+    expect(btn).toMatch(/"sm":"[^"]*px-\[8px\]/);
+    expect(btn).toMatch(/"md":"[^"]*px-\[16px\]/);
+    expect(btn).toMatch(/text-\[12px\]/); // the label in the small size
+  });
+  test("states are CSS states: hover, active, focus-visible, disabled", () => {
+    expect(btn).toMatch(/hover:bg-\[#2244CC\]/);
+    expect(btn).toMatch(/active:bg-\[#112288\]/);
+    expect(btn).toMatch(/focus-visible:outline-/);
+    expect(btn).toMatch(/data-disabled:opacity-\[0\.4\]/); // not a <button>: a data attribute stands in
+    expect(btn).toMatch(/"sm":"[^"]*hover:bg-\[#000000\]/); // a state layer for one size only
+    expect(btn).toMatch(/data-disabled=\{disabled \? "" : undefined\}/);
+  });
+  test("it compiles and renders", async () => {
+    expect(compile(files)).toBe("");
+    const html = await render(files, "F");
+    expect(html).toContain("disabled");
+  }, 60_000);
+});
+
+describe("component properties and slots", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 400, layout: "column" },
+      [
+        ["frame", "icon", { component: true, w: 16, h: 16 }, [["rect", "ir", { w: 16, h: 16 }]]],
+        ["frame", "star", { component: true, w: 16, h: 16 }, [["ellipse", "se", { w: 16, h: 16 }]]],
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            layout: "column",
+            properties: {
+              title: { type: "text", node: "title" },
+              showIcon: { type: "boolean", node: "glyph" },
+              glyphKind: { type: "swap", node: "glyph" },
+            },
+          },
+          [
+            ["text", "title", { content: "Title" }],
+            ["instance", "glyph", { component: "icon" }],
+            ["frame", "body", { slot: true, layout: "column" }, [["text", "ph", { content: "placeholder" }]]],
+          ],
+        ],
+        [
+          "instance",
+          "c1",
+          { component: "card", properties: { title: "Revenue", showIcon: false } },
+          [["text", "chart", { content: "the chart" }]],
+        ],
+        ["instance", "c2", { component: "card", properties: { glyphKind: "star" } }],
+      ],
+    ],
+  ]);
+  const { files, text } = gen(doc);
+  const card = text["components/Card.tsx"] as string;
+  test("text, boolean and swap properties are typed props", () => {
+    expect(card).toMatch(/title\?: string;/);
+    expect(card).toMatch(/showIcon\?: boolean;/);
+    expect(card).toMatch(/glyphKind\?: ReactNode;/);
+    expect(card).toMatch(/\{showIcon && \(/);
+    expect(text["F.tsx"]).toMatch(/<Card\s[^>]*showIcon=\{false\}/);
+    expect(text["F.tsx"]).toMatch(/title="Revenue"/);
+    expect(text["F.tsx"]).toMatch(/glyphKind=\{<Star /);
+  });
+  test("a slot is children; the instance's own layers are passed in", () => {
+    expect(card).toMatch(/children\?: ReactNode;/);
+    expect(card).toMatch(/\{children \?\? \(/);
+    expect(text["F.tsx"]).toMatch(/<Card[\s\S]*>\s*<span[^>]*>the chart<\/span>\s*<\/Card>/);
+  });
+  test("it compiles and renders the slot content in place of the placeholder", async () => {
+    expect(compile(files)).toBe("");
+    const html = await render(files, "F");
+    expect(html).toContain("the chart");
+    expect(html.match(/placeholder/g)?.length).toBe(2); // the component where it was made, and c2
+  }, 60_000);
+});
+
+describe("modes, aliases and tokens", () => {
+  const doc = build(
+    [
+      [
+        "frame",
+        "f",
+        {
+          w: 100,
+          h: 100,
+          layout: "row",
+          mode: "dark",
+          bind: { "fills[0].color": "bg" },
+          fills: [{ kind: "solid", color: "#FFFFFF" }],
+        },
+      ],
+    ],
+    [
+      ["collection", "theme", { modes: ["light", "dark"] }],
+      ["variable", "ink", { value: "#111111" }, "theme"],
+      ["variable", "bg", { value: "#FFFFFF", values: { dark: { alias: "ink" } } }, "theme"],
+    ],
+  );
+  const { text } = gen(doc);
+  test("a frame's mode is a data-mode attribute; each mode is a block of CSS variables", () => {
+    expect(text["F.tsx"]).toMatch(/data-mode="dark"/);
+    expect(text["F.tsx"]).toMatch(/bg-bg/);
+    expect(text["theme.css"]).toMatch(/--color-bg: #FFFFFF;/);
+    expect(text["theme.css"]).toMatch(/\[data-mode="dark"\] \{\n {2}--color-bg: var\(--color-ink\);\n\}/);
+  });
+  test("tokens.json is DTCG, with aliases as references and the other modes as an extension", () => {
+    const t = JSON.parse(text["tokens.json"] as string);
+    expect(t.theme.bg).toEqual({
+      $type: "color",
+      $value: "#FFFFFF",
+      $extensions: { "studio.klein.modes": { dark: "{theme.ink}" } },
+    });
+    expect(t.theme.ink).toEqual({ $type: "color", $value: "#111111" });
+  });
+});
+
+describe("layout primitives", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 300, layout: "row", gap: -8, wrap: true, crossAlign: "baseline" },
+      [
+        ["rect", "a", { w: 50, h: 50, minW: 40, maxW: 60 }],
+        [
+          "rect",
+          "b",
+          { w: 50, h: 50, strokes: [{ kind: "solid", color: "#FF0000" }], strokeWidths: [0, 0, 2, 0] },
+        ],
+        ["rect", "pin", { absolute: true, x: 10, y: 20, w: 10, h: 10 }],
+        [
+          "text",
+          "t",
+          {
+            content: "Hi",
+            letterSpacing: 1.5,
+            runs: [{ start: 0, end: 1, weight: 700, link: "https://example.com" }],
+          },
+        ],
+        [
+          "path",
+          "p",
+          {
+            d: "M0 0 L10 10",
+            w: 10,
+            h: 10,
+            strokes: [{ kind: "solid", color: "#000000" }],
+            strokeWidth: 1,
+            strokeCap: "round",
+            strokeDash: [4, 2],
+          },
+        ],
+        [
+          "frame",
+          "free",
+          { w: 100, h: 100 },
+          [["rect", "br", { x: 70, y: 60, w: 20, h: 20, constraints: { h: "right", v: "bottom" } }]],
+        ],
+      ],
+    ],
+  ]);
+  const { files, text } = gen(doc);
+  const f = text["F.tsx"] as string;
+  test("each one has its CSS", () => {
+    expect(f).toMatch(/flex flex-wrap/);
+    expect(f).toMatch(/items-baseline/);
+    expect(f).toMatch(/relative/);
+    expect(f).toMatch(/className="absolute left-\[10px\] top-\[20px\]/);
+    expect(f).toMatch(/min-w-\[40px\] max-w-\[60px\]/);
+    expect(f).toMatch(/-ml-\[8px\]/);
+    expect(f).toMatch(/shadow-\[inset_0_-2px_0_0_#FF0000\]/);
+    expect(f).toMatch(/tracking-\[1\.5px\]/);
+    expect(f).toMatch(/<a href="https:\/\/example.com" className="font-\[700\]">H<\/a>i/);
+    expect(f).toMatch(/strokeLinecap="round" strokeDasharray="4 2"/);
+    expect(f).toMatch(/right-\[10px\] bottom-\[20px\]/);
+  });
+  test("it compiles", () => {
+    expect(compile(files)).toBe("");
+  }, 60_000);
+});
+
+describe("a responsive set", () => {
+  const doc = build([
+    [
+      "frame",
+      "page",
+      {
+        component: true,
+        w: 1200,
+        h: "hug",
+        layout: "row",
+        padding: [40, 40, 40, 40],
+        axes: { width: ["1200", "390"] },
+        variants: { "width=390": { w: 390, layout: "column", padding: [16, 16, 16, 16] } },
+      },
+      [["text", "t", { content: "Hello" }]],
+    ],
+    ["instance", "mobile", { component: "page", variant: { width: "390" } }],
+  ]);
+  const { files, text } = gen(doc, "page");
+  test("a narrower width's differences are under max-[...]", () => {
+    const page = text["Page.tsx"] as string;
+    expect(page).toMatch(/max-\[1200px\]:flex-col/);
+    expect(page).toMatch(/max-\[1200px\]:p-\[16px\]/);
+    expect(page).toMatch(/max-\[1200px\]:w-\[390px\]/);
+  });
+  test("it compiles", () => {
+    expect(compile(files)).toBe("");
+  }, 60_000);
+});

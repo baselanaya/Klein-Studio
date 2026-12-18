@@ -117,7 +117,7 @@ function propertyOverrides(component: Node, values: unknown): Props {
 }
 
 /** The slots of a component, in tree order: the frames inside it with slot: true. */
-function slotsOf(doc: Doc, component: Id): Id[] {
+export function slotsOf(doc: Doc, component: Id): Id[] {
   const out: Id[] = [];
   const walk = (id: Id) => {
     for (const c of childrenOf(doc, id)) {

@@ -1382,6 +1382,7 @@ describe("klein_export react", () => {
       "components/Toggle.tsx",
       "index.ts",
       "theme.css",
+      "tokens.json",
     ]);
     expect(readFileSync(join(root, "klein-out/settings-app/components/Toggle.tsx"), "utf8")).toContain(
       "export function Toggle(",
@@ -1397,7 +1398,7 @@ describe("klein_export react", () => {
     expect(existsSync(join(root, "klein-out/settings-app/stale.txt"))).toBe(false);
     expect(readdirSync(join(root, "klein-out")).filter((f) => f.startsWith("."))).toEqual([]);
   });
-  test("says which instances are written out in full (eval: PricingCard was silently inlined)", async () => {
+  test("writes every component, overrides in nested instances included (eval: PricingCard was inlined)", async () => {
     cpSync("docs/evaluation/samples/run1-landing.klein", join(root, "landing.klein"));
     const r = await ok("klein_export", {
       doc: "landing.klein",
@@ -1405,7 +1406,8 @@ describe("klein_export react", () => {
       format: "react",
       save_as: "landing",
     });
-    expect(r.warnings.join("\n")).toMatch(/Pricing Card.*in full/);
+    expect(r.files).toContain("components/PricingCard.tsx");
+    expect(r.warnings ?? []).toEqual([]);
   });
   test("refuses a path, a dot name, a link, and what is not a frame", async () => {
     const args = { doc: "settings.klein", target: "n_6lxnp4", format: "react" };

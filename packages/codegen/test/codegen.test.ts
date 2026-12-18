@@ -1,76 +1,17 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: hostile text is meant to look like code
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Doc, evaluate, type Id, parse } from "@klein/core";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { docOf, fakeEnv } from "../../core/test/env.ts";
-import { type CodeFile, generate } from "../src/index.ts";
+import { generate } from "../src/index.ts";
+import { byPath, compile, render, repo } from "./helpers.ts";
 
-const repo = resolve(import.meta.dirname, "../../..");
 const load = (file: string): Doc => {
   const r = parse(JSON.parse(readFileSync(join(repo, file), "utf8")));
   if (!r.ok) throw new Error(JSON.stringify(r.problems));
   return r.doc;
 };
 const SCREEN = "n_6lxnp4" as Id;
-const byPath = (files: readonly CodeFile[]) => Object.fromEntries(files.map((f) => [f.path, f.text]));
-const write = (files: readonly CodeFile[]) => {
-  const dir = mkdtempSync(join(tmpdir(), "klein-codegen-"));
-  for (const f of files) {
-    mkdirSync(dirname(join(dir, f.path)), { recursive: true });
-    writeFileSync(join(dir, f.path), f.text);
-  }
-  return dir;
-};
-/** `tsc --noEmit` on the files in a project of their own: strict, react-jsx, the repository's React types. */
-const compile = (files: readonly CodeFile[]) => {
-  const dir = write(files);
-  const types = join(repo, "node_modules/@types/react");
-  writeFileSync(
-    join(dir, "tsconfig.json"),
-    JSON.stringify({
-      compilerOptions: {
-        strict: true,
-        noUncheckedIndexedAccess: true,
-        exactOptionalPropertyTypes: true,
-        jsx: "react-jsx",
-        module: "esnext",
-        moduleResolution: "bundler",
-        target: "es2022",
-        noEmit: true,
-        skipLibCheck: true,
-        types: [],
-        paths: { react: [types], "react/*": [`${types}/*`] },
-      },
-      include: ["**/*.ts", "**/*.tsx"],
-    }),
-  );
-  try {
-    execFileSync(process.execPath, [join(repo, "node_modules/typescript/bin/tsc"), "-p", dir], {
-      encoding: "utf8",
-      stdio: "pipe",
-    });
-    return "";
-  } catch (e) {
-    return String((e as { stdout?: string }).stdout ?? e);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-/** The screen rendered to HTML on the server, through the generated modules. */
-const render = async (files: readonly CodeFile[], name: string) => {
-  const dir = write(files);
-  try {
-    const mod = (await import(join(dir, `${name}.tsx`))) as Record<string, () => unknown>;
-    return renderToStaticMarkup(createElement(mod[name] as () => null));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-
 describe("settings.klein", () => {
   const files = generate(load("fixtures/settings.klein"), SCREEN, fakeEnv);
   test("snapshot", () => {
@@ -118,6 +59,7 @@ describe("settings-system.klein: components and variables", () => {
       "components/Toggle.tsx",
       "index.ts",
       "theme.css",
+      "tokens.json",
     ]);
   });
   test("it compiles", () => {
@@ -167,7 +109,7 @@ describe("the document is untrusted input", () => {
   };
   const files = generate(doc, "root" as Id, fakeEnv);
   test("names become safe identifiers and file names", () => {
-    for (const f of files) expect(f.path).toMatch(/^(components\/)?[A-Za-z][A-Za-z0-9]*\.(tsx|ts|css)$/);
+    for (const f of files) expect(f.path).toMatch(/^(components\/)?[A-Za-z][A-Za-z0-9]*\.(tsx|ts|css|json)$/);
     expect(files.map((f) => f.text).join("\n")).not.toContain("@import url");
   });
   test("it compiles, and text comes out as the words it is", async () => {
@@ -262,9 +204,15 @@ describe("boxes match the render (eval bug 6)", () => {
     );
     expect(byPath(files)["F.tsx"]).not.toMatch(/secret/);
   });
-  test("an instance written out in full is a warning; run 1's PricingCard is listed", () => {
+  test("an override inside a nested instance passes through: run 1's Pricing Card is a component (M12)", () => {
     const warnings: string[] = [];
-    generate(load("docs/evaluation/samples/run1-landing.klein"), "n_kafkhj" as Id, fakeEnv, { warnings });
-    expect(warnings.some((w) => /Pricing Card/.test(w) && /in full/.test(w))).toBe(true);
+    const files = byPath(
+      generate(load("docs/evaluation/samples/run1-landing.klein"), "n_kafkhj" as Id, fakeEnv, { warnings }),
+    );
+    expect(warnings.filter((w) => /in full/.test(w))).toEqual([]);
+    expect(files["components/PricingCard.tsx"]).toMatch(
+      /<Button [^>]*label=\{cTALabel\}[^>]*buttonClass=\{cTAClass\}/,
+    );
+    expect(files["TidewellLanding.tsx"]).toMatch(/<PricingCard [^>]*cTALabel="Start for free"/);
   });
 });

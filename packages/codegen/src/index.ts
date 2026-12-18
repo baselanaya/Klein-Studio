@@ -1,10 +1,12 @@
 /**
  * React + Tailwind (v4) from a frame of a Klein document (architecture §9). It walks the document, not the resolved
- * scene: auto-layout becomes flex, variables become theme CSS variables, components become React components.
+ * scene: auto-layout becomes flex, variables become theme CSS variables (one block per mode), components become
+ * React components with typed props for their variants, properties, overrides and slots, and a frame with a width
+ * axis (a responsive set) gets breakpoint classes.
  *
  * The document is untrusted input. Text reaches JSX only as a string literal or an attribute without markup
  * characters; identifiers and CSS names are built from letters and digits only; every number is finite and
- * rounded; colours and path data were checked against the schema when written and are checked again here.
+ * rounded; colours, path data and links were checked against the schema when written and are checked again here.
  */
 import {
   BIND_PATH,
@@ -20,6 +22,7 @@ import {
   type Rect,
   resolveDoc,
   type Shadow,
+  slotsOf,
 } from "@klein/core";
 
 export interface CodeFile {
@@ -29,10 +32,12 @@ export interface CodeFile {
 export interface Options {
   /** Puts `data-klein="<NodeAddr>"` on every element, so a test can match each one to its layer. */
   trace?: boolean;
-  /** Receives what the code does not carry over as designed (an instance written out in full, absolute layout). */
+  /** Receives what the code does not carry over as designed (absolute layout, dashes, text that changes by width). */
   warnings?: string[];
 }
 const MAX_WARNINGS = 50;
+/** At most this many variant combinations of one component are written as class tables; past it, the base only. */
+const MAX_COMBOS = 64;
 /** Text a browser would collapse: runs of spaces, spaces at an end, tabs, line breaks. Skia keeps them all. */
 const SPACED = /\s\s|^\s|\s$|[\t\n]/;
 
@@ -57,7 +62,7 @@ const RESERVED = new Set(
     "yield let static implements interface package private protected public await async of any boolean number " +
     "string symbol never unknown object undefined type from as is keyof readonly declare abstract namespace module " +
     "require global className klein key ref children props React Fragment Object Array String Number Boolean Symbol " +
-    "Map Set Promise Error Date Math JSON Function Infinity NaN"
+    "Map Set Promise Error Date Math JSON Function Infinity NaN ReactNode disabled v"
   ).split(" "),
 );
 const words = (s: string) =>
@@ -97,6 +102,9 @@ const HEX = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const hex = (c: unknown) => (typeof c === "string" && HEX.test(c) ? c.toUpperCase() : "#000000");
 const SAFE_FONT = /^[A-Za-z0-9 -]{1,64}$/;
 const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]*$/;
+/** Mode names, axis values and property names as the schema allows them; anything else is dropped. */
+const LABEL = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/;
+const LINK = /^(https?:|mailto:)[^\s"<>`\\]*$/;
 
 /** A JSX attribute: plain quotes when nothing in it means anything to JSX, else a JSON string expression. */
 const attr = (name: string, value: string) =>
@@ -112,11 +120,33 @@ const ELEMENTS: readonly [RegExp, string][] = [
   [/\b(nav|navigation|tab bar)\b/i, "nav"],
   [/\b(card|section)\b/i, "section"],
 ];
+/** How each state shows in CSS: on the element itself, and on a descendant of it (through `group`). */
+const STATES: Record<string, { self: string; group: string; buttonSelf?: string; buttonGroup?: string }> = {
+  hover: { self: "hover:", group: "group-hover:" },
+  pressed: { self: "active:", group: "group-active:" },
+  focus: { self: "focus-visible:", group: "group-focus-visible:" },
+  disabled: {
+    self: "data-disabled:",
+    group: "group-data-disabled:",
+    buttonSelf: "disabled:",
+    buttonGroup: "group-disabled:",
+  },
+};
+
+const record = (v: unknown): Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const axesOf = (n: Node | undefined): [string, string[]][] =>
+  Object.entries(record(n?.props.axes)).filter(
+    (e): e is [string, string[]] =>
+      e[0] !== "__proto__" &&
+      Array.isArray(e[1]) &&
+      e[1].length > 0 &&
+      e[1].every((v) => typeof v === "string" && LABEL.test(v)),
+  );
 
 export function generate(source: Doc, target: Id, env: Env, opts: Options = {}): CodeFile[] {
-  const doc = resolveDoc(source);
-  const top = doc.nodes.get(target);
-  if (!top || !["frame", "instance"].includes(source.nodes.get(target)?.kind ?? ""))
+  const topSource = source.nodes.get(target);
+  if (!topSource || !["frame", "instance"].includes(topSource.kind))
     throw new Error(`"${target}" is not a frame or an instance`);
   const trace = opts.trace === true;
   const warn = (message: string) => {
@@ -137,18 +167,298 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       return name;
     };
   })();
-  const vars = new Map<Id, { css: string; value: string | number; used: boolean }>();
-  for (const n of source.nodes.values())
-    if (n.kind === "variable" && (typeof n.props.value === "number" || HEX.test(String(n.props.value))))
+
+  // --- variables: every colour and number one (aliases followed for the type), with a value per mode ------
+  type Var = { css: string; type: "color" | "number"; node: Node; used: boolean };
+  const vars = new Map<Id, Var>();
+  const typeOf = (v: Node, seen: Id[] = []): "color" | "number" | undefined => {
+    const value = v.props.value;
+    if (typeof value === "number") return "number";
+    if (typeof value === "string") return HEX.test(value) ? "color" : undefined;
+    const to = source.nodes.get(record(value).alias as Id);
+    return to?.kind === "variable" && !seen.includes(to.id) && seen.length < 16
+      ? typeOf(to, [...seen, v.id])
+      : undefined;
+  };
+  for (const n of source.nodes.values()) {
+    if (n.kind !== "variable") continue;
+    const type = typeOf(n);
+    if (type)
       vars.set(n.id, {
         css:
-          typeof n.props.value === "number"
-            ? cssName(n.name, "size")
-            : cssName(n.name.replace(/^colou?rs+/i, ""), "color"),
-        value: n.props.value as string | number,
+          type === "number" ? cssName(n.name, "size") : cssName(n.name.replace(/^colou?rs+/i, ""), "color"),
+        type,
+        node: n,
         used: false,
       });
+  }
   const fonts = new Map<string, string>();
+  const fontClass = (font: string) => {
+    if (!SAFE_FONT.test(font)) return;
+    const name = fonts.get(font) ?? `${words(font).join("-").toLowerCase()}`;
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) return;
+    fonts.set(font, name);
+    return `font-${name}`;
+  };
+
+  // --- components, found before anything is resolved, so their variants can be drawn too -------------------
+  type Slot = { kind: "class" | "content" | "d"; prop: string; groups: Set<string>; via?: string };
+  type Hole = { slot: Id; prop: string };
+  type Property = { name: string; prop: string; type: "text" | "boolean" | "swap"; node: string };
+  type Axis = { axis: string; prop: string; values: string[] };
+  type Combo = { values: Record<string, string>; inst: Id };
+  type Component = {
+    id: Id;
+    name: string;
+    /** Override-made props, by the node path they change (`label`, or `card/label` through a nested instance). */
+    slots: Map<string, Slot[]>;
+    props: Map<string, Slot>;
+    axes: Axis[];
+    states: string[];
+    properties: Property[];
+    holes: Hole[];
+    combos: Combo[];
+  };
+  const components = new Map<Id, Component>();
+  const isComponent = (id: unknown) => {
+    const c = source.nodes.get(id as Id);
+    return c?.kind === "frame" && c.props.component === true;
+  };
+  /** An instance is a call of its component when the component is still there. */
+  const callable = (raw: Node) => isComponent(raw.props.component);
+  /** The overrides of one instance by the node path they change: the component root for the instance's own look. */
+  const overridesOf = (raw: Node, comp: Id) => {
+    const out = new Map<string, Set<string>>();
+    // what properties set is passed as those properties
+    for (const key of Object.keys(raw.props)) {
+      const m = OVERRIDE.exec(key);
+      const [node, prop] = m
+        ? [m[1] as string, m[2] as string]
+        : ["component", "x", "y", "w", "h", "visible", "variant", "properties", "inSlot", "mode"].includes(
+              key,
+            )
+          ? [undefined, ""]
+          : [comp as string, key];
+      if (node && prop !== "swapTo") out.set(node, new Set([...(out.get(node) ?? []), prop]));
+    }
+    return out;
+  };
+  const uniqueProp = (c: Component, wanted: string) => {
+    let base = /^[a-z][A-Za-z0-9]*$/.test(wanted) && !RESERVED.has(wanted) ? wanted : `part${cap(wanted)}`;
+    if (!/^[a-z][A-Za-z0-9]*$/.test(base) || RESERVED.has(base)) base = "part";
+    let name = base;
+    for (
+      let i = 2;
+      c.props.has(name) ||
+      c.axes.some((a) => a.prop === name) ||
+      c.properties.some((p) => p.prop === name) ||
+      c.holes.some((h) => h.prop === name);
+      i++
+    )
+      name = `${base}${i}`;
+    return name;
+  };
+  const componentOf = (id: Id): Component => {
+    const known = components.get(id);
+    if (known) return known;
+    const node = source.nodes.get(id) as Node;
+    const c: Component = {
+      id,
+      name: componentName(pascal(node.name), "Component"),
+      slots: new Map(),
+      props: new Map(),
+      axes: [],
+      states: [],
+      properties: [],
+      holes: [],
+      combos: [],
+    };
+    components.set(id, c);
+    for (const [axis, values] of axesOf(node)) {
+      if (axis === "state") c.states = values.filter((v) => v !== values[0]);
+      else if (axis === "width")
+        continue; // a responsive set: breakpoint classes on the screen, not a prop
+      else c.axes.push({ axis, prop: uniqueProp(c, axis), values });
+    }
+    for (const s of c.states)
+      if (!STATES[s]) warn(`"${node.name}" has a state "${s}" that code has no selector for`);
+    for (const [name, def] of Object.entries(record(node.props.properties))) {
+      const d = record(def);
+      if (typeof d.node !== "string" || !["text", "boolean", "swap"].includes(String(d.type))) continue;
+      const p: Property = { name, prop: uniqueProp(c, name), type: d.type as Property["type"], node: d.node };
+      c.properties.push(p);
+      if (p.type === "text") {
+        const slot: Slot = { kind: "content", prop: p.prop, groups: new Set() };
+        c.slots.set(p.node, [...(c.slots.get(p.node) ?? []), slot]);
+        c.props.set(p.prop, slot);
+      }
+    }
+    const slots = slotsOf(source, id);
+    slots.forEach((s, i) => {
+      const name = i === 0 ? "children" : uniqueProp(c, camel(source.nodes.get(s)?.name ?? "") || "slot");
+      c.holes.push({ slot: s, prop: name });
+    });
+    return c;
+  };
+  /**
+   * The nested instance an override path goes through, and the path inside its component: `card/label` is `label`
+   * inside card's component, and `card` itself (the instance's own look) is that component's root.
+   */
+  const through = (path: string): [Id, string] | undefined => {
+    const [head, ...rest] = path.split("/");
+    const inner = source.nodes.get(head as Id);
+    if (inner?.kind !== "instance" || !callable(inner)) return;
+    return [inner.id, rest.length ? rest.join("/") : (inner.props.component as string)];
+  };
+  /** Makes the props a component needs for an instance's overrides; through a nested instance, on both. */
+  const need = (c: Component, overrides: Map<string, Set<string>>) => {
+    for (const [path, props] of overrides) {
+      const [head, ...rest] = path.split("/");
+      const leaf = source.nodes.get((rest.at(-1) ?? head) as Id);
+      if (!leaf) continue;
+      const slots = c.slots.get(path) ?? [];
+      c.slots.set(path, slots);
+      for (const prop of props) {
+        const kind =
+          prop === "content" && leaf.kind === "text"
+            ? "content"
+            : prop === "d" && leaf.kind === "path"
+              ? "d"
+              : "class";
+        let slot = slots.find((s) => s.kind === kind);
+        if (!slot) {
+          const via = through(path) ? path : undefined;
+          const base =
+            camel(rest.length ? `${source.nodes.get(head as Id)?.name ?? ""} ${leaf.name}` : leaf.name) ||
+            "part";
+          const name = uniqueProp(c, kind === "class" ? `${base}Class` : kind === "d" ? `${base}Path` : base);
+          slot = { kind, prop: name, groups: new Set(), ...(via ? { via } : {}) };
+          slots.push(slot);
+          c.props.set(name, slot);
+        }
+        if (kind === "class") for (const g of groupsOf(prop)) slot.groups.add(g);
+      }
+      // the nested instance passes it on to its own component
+      const via = through(path);
+      if (via) {
+        const inner = source.nodes.get(via[0]) as Node;
+        need(componentOf(inner.props.component as Id), new Map([[via[1], props]]));
+      }
+    }
+  };
+  /**
+   * The class groups an overridden property changes: a binding changes whatever can be bound, and a text's size
+   * its line height, which is written in pixels.
+   */
+  const groupsOf = (prop: string): string[] =>
+    prop === "strokeWidth" || prop === "strokeWidths" || prop === "strokeDash"
+      ? ["strokes", "shadows"]
+      : prop === "bind"
+        ? ["fills", "strokes", "shadows", "radius", "gap", "padding", "size", "lineHeight", "opacity"]
+        : prop === "size"
+          ? ["size", "lineHeight"]
+          : prop === "textStyle"
+            ? ["font", "size", "weight", "lineHeight", "letterSpacing"]
+            : prop === "effectStyle"
+              ? ["shadows", "blur"]
+              : [prop];
+
+  /** Finds every instance that will be a call, so each component knows its props before any is written. */
+  const survey = (id: Id) => {
+    for (const child of childrenOf(source, id)) {
+      if (child.props.visible === false && child.kind !== "instance") continue;
+      if (child.kind === "instance" && callable(child)) {
+        const comp = child.props.component as Id;
+        const first = !components.has(comp);
+        need(componentOf(comp), overridesOf(child, comp));
+        if (first) survey(comp);
+        for (const s of Object.values(record(child.props.properties)))
+          if (isComponent(s) && !components.has(s as Id)) {
+            componentOf(s as Id);
+            survey(s as Id);
+          }
+        survey(child.id); // its slot content
+      } else if (child.kind === "frame" && child.props.component === true) {
+        const first = !components.has(child.id);
+        componentOf(child.id);
+        if (first) survey(child.id);
+      } else if (child.kind !== "instance") survey(child.id);
+    }
+  };
+  if (topSource.kind === "instance" && callable(topSource)) {
+    need(
+      componentOf(topSource.props.component as Id),
+      overridesOf(topSource, topSource.props.component as Id),
+    );
+    survey(topSource.props.component as Id);
+  } else survey(target);
+  // the swap defaults: a component a property may swap is drawn by its own component
+  for (const c of [...components.values()])
+    for (const p of c.properties)
+      if (p.type === "swap") {
+        const n = source.nodes.get(p.node as Id);
+        if (n?.kind === "instance" && callable(n) && !components.has(n.props.component as Id)) {
+          componentOf(n.props.component as Id);
+          survey(n.props.component as Id);
+        }
+      }
+
+  // --- every variant drawn once, off the page, so its classes can be read like any node's -------------
+  const extra = new Map(source.nodes);
+  let serial = 0;
+  const fresh = () => {
+    let id: Id;
+    do id = `zzv${serial++}` as Id;
+    while (source.nodes.has(id));
+    return id;
+  };
+  const shelf = fresh();
+  extra.set(shelf, {
+    id: shelf,
+    kind: "page",
+    name: "variants",
+    parent: source.root,
+    order: "zzzz",
+    props: {},
+  });
+  const drawAt = (component: Id, values: Record<string, string>, w?: number): Id => {
+    const inst = fresh();
+    extra.set(inst, {
+      id: inst,
+      kind: "instance",
+      name: "variant",
+      parent: shelf,
+      order: `a${serial}`,
+      props: { component, variant: values, ...(w === undefined ? {} : {}) },
+    });
+    return inst;
+  };
+  for (const c of components.values()) {
+    const node = source.nodes.get(c.id) as Node;
+    const axes = axesOf(node).filter(([a]) => a !== "width");
+    let combos: Record<string, string>[] = [{}];
+    for (const [axis, values] of axes)
+      combos = combos.flatMap((k) => values.map((v) => ({ ...k, [axis]: v })));
+    if (combos.length > MAX_COMBOS) {
+      warn(`"${node.name}" has ${combos.length} variants; only the base is written`);
+      combos = [{}];
+    }
+    if (axes.length) c.combos = combos.map((values) => ({ values, inst: drawAt(c.id, values) }));
+  }
+  /** A responsive set: the target's breakpoints, widest first after the base, each drawn as an instance. */
+  type Level = { width: number; inst: Id; max: number };
+  const levels: Level[] = [];
+  const widthAxis = axesOf(topSource).find(([a]) => a === "width")?.[1];
+  if (topSource.kind === "frame" && topSource.props.component === true && widthAxis && widthAxis.length > 1) {
+    const [base, ...rest] = widthAxis.map(Number);
+    let wider = base as number;
+    for (const w of rest.filter((x) => Number.isFinite(x) && x > 0).sort((a, b) => b - a)) {
+      levels.push({ width: w, inst: drawAt(target, { width: String(w) }), max: wider });
+      wider = w;
+    }
+  }
+  const doc = resolveDoc({ ...source, nodes: extra });
+  const top = doc.nodes.get(target) as Node;
 
   // --- boxes, for what CSS cannot size by itself ---------------------------------------------------------
   const boxes = new Map<string, Rect>();
@@ -158,12 +468,15 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   };
 
   const propsOf = (n: Node): Props => ({ ...DEFAULTS[n.kind], ...n.props }) as Props;
+  const parentOf = (n: Node) => (n.parent === null ? undefined : doc.nodes.get(n.parent));
+  const isFlex = (n: Node | undefined) =>
+    n?.kind === "frame" && (n.props.layout === "row" || n.props.layout === "column");
   const placeOf = (n: Node, root: string): Place => {
     if (n.id === root) return "root";
-    const parent = n.parent === null ? undefined : doc.nodes.get(n.parent);
+    const parent = parentOf(n);
     if (parent?.kind !== "frame") return "none";
     const l = propsOf(parent).layout;
-    return l === "row" || l === "column" ? l : "none";
+    return (l === "row" || l === "column") && n.props.absolute !== true ? l : "none";
   };
 
   /** A bound length: `(--name)`, else the number as `[Npx]`. */
@@ -172,11 +485,11 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     return v ? `(--${v})` : `[${px(value)}]`;
   };
   /** A bound colour: the theme name, else the colour as `[#hex]`. */
-  const colour = (n: Node, path: string, value: unknown) => variable(n, path, "string") ?? `[${hex(value)}]`;
-  const variable = (n: Node, path: string, type: "number" | "string") => {
+  const colour = (n: Node, path: string, value: unknown) => variable(n, path, "color") ?? `[${hex(value)}]`;
+  const variable = (n: Node, path: string, type: "number" | "color") => {
     const id = (n.props.bind as Record<string, string> | undefined)?.[path];
     const v = id === undefined ? undefined : vars.get(id as Id);
-    if (!v || typeof v.value !== type || !BIND_PATH.test(path)) return;
+    if (!v || v.type !== type || !BIND_PATH.test(path)) return;
     v.used = true;
     return v.css;
   };
@@ -187,9 +500,38 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     const out: Classes = new Map();
     const add = (key: string, ...cs: string[]) => out.set(key, [...(out.get(key) ?? []), ...cs]);
     const isText = n.kind === "text";
-    const flexBox = n.kind === "frame" && (p.layout === "row" || p.layout === "column");
+    const flexBox = isFlex(n);
+    const parent = parentOf(n);
 
-    if (place === "none") add("x", "absolute", `left-[${px(p.x)}]`, `top-[${px(p.y)}]`);
+    if (place === "none") {
+      // a child of a frame without auto layout keeps its place against the edges its constraints name
+      const pb = parent ? boxOf(parent.id) : undefined;
+      const me = boxOf(n.id);
+      const c = record(p.constraints);
+      const fixed = (side: "w" | "h") => typeof p[side] === "number";
+      const horiz = parent?.kind === "frame" && pb && me && !isFlex(parent) ? String(c.h ?? "left") : "left";
+      const vert = parent?.kind === "frame" && pb && me && !isFlex(parent) ? String(c.v ?? "top") : "top";
+      add("x", "absolute");
+      const W = pb?.w ?? 0;
+      const H = pb?.h ?? 0;
+      const [x, y, w, h] = me ? [me.x, me.y, me.w, me.h] : [p.x, p.y, 0, 0];
+      if (horiz === "right") add("x", `right-[${px(W - x - w)}]`);
+      else if (horiz === "center") add("x", `left-[calc(50%+${px(x + w / 2 - W / 2)})]`, "-translate-x-1/2");
+      else if (horiz === "stretch" && fixed("w")) add("x", `left-[${px(x)}]`, `right-[${px(W - x - w)}]`);
+      else if (horiz === "scale" && W > 0) add("x", `left-[${num((x / W) * 100)}%]`);
+      else add("x", `left-[${px(x)}]`);
+      if (vert === "bottom") add("x", `bottom-[${px(H - y - h)}]`);
+      else if (vert === "center") add("x", `top-[calc(50%+${px(y + h / 2 - H / 2)})]`, "-translate-y-1/2");
+      else if (vert === "stretch" && fixed("h")) add("x", `top-[${px(y)}]`, `bottom-[${px(H - y - h)}]`);
+      else if (vert === "scale" && H > 0) add("x", `top-[${num((y / H) * 100)}%]`);
+      else add("x", `top-[${px(y)}]`);
+      if ((horiz === "stretch" && fixed("w")) || (horiz === "scale" && W > 0 && fixed("w")))
+        p.w = horiz === "scale" ? p.w : ("hug" as const); // the edges size it
+      if (horiz === "scale" && W > 0 && fixed("w")) add("w", `w-[${num((w / W) * 100)}%]`);
+      if (vert === "scale" && H > 0 && fixed("h")) add("h", `h-[${num((h / H) * 100)}%]`);
+      if ((horiz === "scale" && fixed("w")) || (horiz === "stretch" && fixed("w"))) p.w = "hug";
+      if ((vert === "scale" && fixed("h")) || (vert === "stretch" && fixed("h"))) p.h = "hug";
+    }
     // Yoga's items do not shrink; a "fill" item grows from nothing and may shrink below its content
     for (const side of ["w", "h"] as const) {
       const v = p[side];
@@ -197,19 +539,37 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       if ((place === "row" || place === "column") && v === "fill")
         add(side, ...(main ? ["flex-1", "basis-0", side === "w" ? "min-w-0" : "min-h-0"] : ["self-stretch"]));
       else if (typeof v === "number") add(side, `${side}-${length(n, side, v)}`);
-      else if (n.kind === "frame" && !flexBox && n.id !== target) {
+      else if (n.kind === "frame" && !flexBox && n.id !== target && !out.has(side)) {
         const box = boxOf(n.id); // a frame without auto-layout cannot hug in CSS: it gets its laid-out size
-        if (box) add(side, `${side}-[${px(side === "w" ? box.w : box.h)}]`);
+        if (box && (place !== "none" || v !== "hug" || !n.props.constraints))
+          add(side, `${side}-[${px(side === "w" ? box.w : box.h)}]`);
       } else if (isText && side === "w" && v === "hug")
         add(side, SPACED.test(String(p.content)) ? "whitespace-pre" : "whitespace-nowrap");
     }
+    for (const [key, cls] of [
+      ["minW", "min-w"],
+      ["maxW", "max-w"],
+      ["minH", "min-h"],
+      ["maxH", "max-h"],
+    ] as const)
+      if (typeof p[key] === "number") add(key, `${cls}-[${px(p[key] as number)}]`);
     if ((place === "row" || place === "column") && !out.get(place === "row" ? "w" : "h")?.includes("flex-1"))
       add("x", "shrink-0");
+    // a negative gap: every item after the first is pulled back over the one before, as Klein lays it out
+    if ((place === "row" || place === "column") && parent && (parent.props.gap as number) < 0) {
+      const flowing = childrenOf(doc, parent.id).filter(
+        (c) => c.props.visible !== false && c.props.absolute !== true,
+      );
+      if (flowing.indexOf(n) > 0)
+        add("x", `${place === "row" ? "-ml" : "-mt"}-[${px(-(parent.props.gap as number))}]`);
+    }
     if (n.kind === "frame") {
       if (flexBox) {
         add("layout", p.layout === "column" ? "flex flex-col" : "flex");
+        if (p.wrap) add("layout", "flex-wrap");
+        if (childrenOf(doc, n.id).some((c) => c.props.absolute === true)) add("layout", "relative");
         const gap = p.gap as number;
-        if (gap || variable(n, "gap", "number")) add("gap", `gap-${length(n, "gap", gap)}`);
+        if (gap > 0 || variable(n, "gap", "number")) add("gap", `gap-${length(n, "gap", gap)}`);
         const pad = (p.padding as number[]).map((v, i) => ({ v, l: length(n, `padding[${i}]`, v) }));
         const [t, r, b, l] = pad as [
           { v: number; l: string },
@@ -231,7 +591,7 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         if (justify) add("mainAlign", justify);
         add(
           "crossAlign",
-          `items-${{ start: "start", center: "center", end: "end" }[p.crossAlign as string] ?? "start"}`,
+          `items-${{ start: "start", center: "center", end: "end", baseline: p.layout === "row" ? "baseline" : "start" }[p.crossAlign as string] ?? "start"}`,
         );
       } else if (childrenOf(doc, n.id).length) add("layout", "relative");
       if (p.clip) add("clip", "overflow-hidden");
@@ -246,32 +606,43 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       const prefix = isText ? "text" : n.kind === "path" ? "fill" : "bg";
       if (fills.length === 1 && one.kind === "solid")
         add("fills", `${prefix}-${colour(n, "fills[0].color", one.color)}`);
-      else if (!isText && n.kind !== "path") add("fills", `bg-[${backgrounds(fills)}]`);
+      else if (!isText && n.kind !== "path") add("fills", `bg-[${backgrounds(n, fills)}]`);
       else if (one.kind === "solid") add("fills", `${prefix}-${colour(n, "fills[0].color", one.color)}`);
     } else if (n.kind === "path") add("fills", "fill-none");
     const strokes = ((p.strokes ?? []) as Paint[]).filter((s) => s.kind === "solid");
     const width = (p.strokeWidth ?? 0) as number;
-    if (strokes.length && width > 0) {
+    const sides = Array.isArray(p.strokeWidths) ? (p.strokeWidths as number[]) : undefined;
+    const dashed = Array.isArray(p.strokeDash) && (p.strokeDash as number[]).some((d) => d > 0);
+    const inset: string[] = [];
+    if (strokes.length && sides && n.kind !== "path") {
+      // per side, inside the box, as Klein draws them: inset shadows, so nothing moves
+      const c = variable(n, "strokes[0].color", "color");
+      const col = c ? `var(--color-${c})` : hex((strokes[0] as { color: string }).color);
+      const [t, r, b, l] = sides as [number, number, number, number];
+      if (t) inset.push(`inset_0_${px(t)}_0_0_${col}`);
+      if (r) inset.push(`inset_${px(-r)}_0_0_0_${col}`);
+      if (b) inset.push(`inset_0_${px(-b)}_0_0_${col}`);
+      if (l) inset.push(`inset_${px(l)}_0_0_0_${col}`);
+    } else if (strokes.length && width > 0) {
       const c = colour(n, "strokes[0].color", (strokes[0] as { color: string }).color);
       if (n.kind === "path") add("strokes", `stroke-${c}`, `stroke-[${num(width)}]`);
       // Klein centres a stroke on the edge; an outline drawn half inside does the same without moving anything
-      else
+      else {
+        if (dashed) warn(`"${n.name}" has a dashed stroke: CSS outlines draw their own dash lengths`);
         add(
           "strokes",
-          "outline-solid",
+          dashed ? "outline-dashed" : "outline-solid",
           `outline-[${px(width)}]`,
           `-outline-offset-[${px(width / 2)}]`,
           `outline-${c}`,
         );
+      }
     }
     const shadows = (p.shadows ?? []) as Shadow[];
-    if (shadows.length)
-      add(
-        "shadows",
-        `shadow-[${shadows.map((s, i) => `${px(s.x)}_${px(s.y)}_${px(s.blur)}_${shadowColour(n, i, s.color)}`).join(",")}]`,
-      );
+    const drop = shadows.map((s, i) => `${px(s.x)}_${px(s.y)}_${px(s.blur)}_${shadowColour(n, i, s.color)}`);
+    if (drop.length || inset.length) add("shadows", `shadow-[${[...inset, ...drop].join(",")}]`);
     if (p.blur) add("blur", `blur-[${px((p.blur as number) / 2)}]`);
-    if (p.opacity !== 1) add("opacity", `opacity-[${num(p.opacity)}]`);
+    if (p.opacity !== 1 || variable(n, "opacity", "number")) add("opacity", `opacity-[${num(p.opacity)}]`);
     if (p.rotation) add("rotation", `rotate-[${num(p.rotation)}deg]`);
     if (!p.visible) add("visible", "hidden");
     if (n.kind === "image")
@@ -281,27 +652,22 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
           "object-cover",
       );
     if (isText) {
-      const font = String(p.font);
-      if (SAFE_FONT.test(font)) {
-        const name = fonts.get(font) ?? `${words(font).join("-").toLowerCase()}`;
-        if (/^[a-z][a-z0-9-]*$/.test(name)) {
-          fonts.set(font, name);
-          add("font", `font-${name}`);
-        }
-      }
+      const f = fontClass(String(p.font));
+      if (f) add("font", f);
       add(
         "size",
         `text-${variable(n, "size", "number") ? `(length:--${variable(n, "size", "number")})` : `[${px(p.size as number)}]`}`,
       );
       add("weight", `font-[${num(p.weight as number)}]`);
       add("lineHeight", `leading-[${leading(n, p)}]`);
+      if (p.letterSpacing) add("letterSpacing", `tracking-[${px(p.letterSpacing as number)}]`);
       if (p.align !== "left") add("align", `text-${p.align === "center" ? "center" : "right"}`);
       if (p.w !== "hug" && SPACED.test(String(p.content))) add("content", "whitespace-pre-wrap");
     }
     return out;
   }
   const shadowColour = (n: Node, i: number, c: string) => {
-    const v = variable(n, `shadows[${i}].color`, "string");
+    const v = variable(n, `shadows[${i}].color`, "color");
     return v ? `var(--color-${v})` : hex(c);
   };
   /**
@@ -317,17 +683,22 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       weight: p.weight as number,
       align: p.align as "left" | "center" | "right",
       lineHeight: p.lineHeight as number,
+      ...(p.letterSpacing ? { letterSpacing: p.letterSpacing as number } : {}),
     };
     const m = env.text.measure(run, p.w === "hug" ? null : (boxOf(n.id)?.w ?? null));
     return m.lines.length ? px(m.h / m.lines.length) : num(run.lineHeight);
   }
   /** Paints as CSS background layers, top first; a solid is a gradient of one colour so it can be a layer. */
-  const backgrounds = (fills: readonly Paint[]) =>
+  const backgrounds = (n: Node, fills: readonly Paint[]) =>
     fills
-      .toReversed()
-      .flatMap((f) => {
+      .map((f, i) => {
         const stops = (s: readonly { at: number; color: string }[]) =>
-          s.map((x) => `${hex(x.color)}_${num(x.at * 100)}%`).join(",");
+          s
+            .map((x, j) => {
+              const v = variable(n, `fills[${i}].stops[${j}].color`, "color");
+              return `${v ? `var(--color-${v})` : hex(x.color)}_${num(x.at * 100)}%`;
+            })
+            .join(",");
         if (f.kind === "solid") return [`linear-gradient(${hex(f.color)},${hex(f.color)})`];
         if (f.kind === "linear") {
           const deg = (Math.atan2(f.to[0] - f.from[0], -(f.to[1] - f.from[1])) * 180) / Math.PI;
@@ -339,118 +710,12 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
           ];
         return [];
       })
+      .toReversed()
+      .flat()
       .join(",");
-  /**
-   * The class groups an overridden property changes: a binding changes whatever can be bound, and a text's size
-   * its line height, which is written in pixels.
-   */
-  const groupsOf = (prop: string): string[] =>
-    prop === "strokeWidth"
-      ? ["strokes"]
-      : prop === "bind"
-        ? ["fills", "strokes", "shadows", "radius", "gap", "padding", "size", "lineHeight"]
-        : prop === "size"
-          ? ["size", "lineHeight"]
-          : [prop];
-
-  // --- components -----------------------------------------------------------------------------------------
-  type Slot = { kind: "class" | "content" | "d"; prop: string; groups: Set<string> };
-  type Component = { id: Id; name: string; slots: Map<Id, Slot[]>; props: Map<string, Slot> };
-  const components = new Map<Id, Component>();
-  /**
-   * Whether an instance can be a call of its component: its overrides reach one level deep. Deeper ones (inside a
-   * nested instance) are written out in full instead.
-   */
-  const callable = (raw: Node) => {
-    for (const key of Object.keys(raw.props)) if ((OVERRIDE.exec(key)?.[1] ?? "").includes("/")) return false;
-    const c = source.nodes.get(raw.props.component as Id);
-    return c?.kind === "frame" && c.props.component === true;
-  };
-  /** The overrides of one instance by the node they change: the component root for the instance's own look. */
-  const overridesOf = (raw: Node, comp: Id) => {
-    const out = new Map<Id, Set<string>>();
-    for (const key of Object.keys(raw.props)) {
-      const m = OVERRIDE.exec(key);
-      const [node, prop] = m
-        ? [m[1] as Id, m[2] as string]
-        : ["component", "x", "y", "w", "h", "visible"].includes(key)
-          ? [undefined, ""]
-          : [comp, key];
-      if (node) out.set(node, new Set([...(out.get(node) ?? []), prop]));
-    }
-    return out;
-  };
-  const componentOf = (id: Id): Component => {
-    const known = components.get(id);
-    if (known) return known;
-    const node = source.nodes.get(id) as Node;
-    const c: Component = {
-      id,
-      name: componentName(pascal(node.name), "Component"),
-      slots: new Map(),
-      props: new Map(),
-    };
-    components.set(id, c);
-    return c;
-  };
-  /** Makes the slots a component needs for an instance's overrides. */
-  const need = (c: Component, overrides: Map<Id, Set<string>>) => {
-    for (const [nodeId, props] of overrides) {
-      const node = source.nodes.get(nodeId);
-      if (!node) continue;
-      const slots = c.slots.get(nodeId) ?? [];
-      c.slots.set(nodeId, slots);
-      for (const prop of props) {
-        const kind =
-          prop === "content" && node.kind === "text"
-            ? "content"
-            : prop === "d" && node.kind === "path"
-              ? "d"
-              : "class";
-        let slot = slots.find((s) => s.kind === kind);
-        if (!slot) {
-          const base = camel(node.name) || "part";
-          const prop = uniqueProp(c, kind === "class" ? `${base}Class` : kind === "d" ? `${base}Path` : base);
-          slot = { kind, prop, groups: new Set() };
-          slots.push(slot);
-          c.props.set(prop, slot);
-        }
-        if (kind === "class") for (const g of groupsOf(prop)) slot.groups.add(g);
-      }
-    }
-  };
-  const uniqueProp = (c: Component, wanted: string) => {
-    let base = /^[a-z][A-Za-z0-9]*$/.test(wanted) && !RESERVED.has(wanted) ? wanted : `part${cap(wanted)}`;
-    if (!/^[a-z][A-Za-z0-9]*$/.test(base) || RESERVED.has(base)) base = "part";
-    let name = base;
-    for (let i = 2; c.props.has(name); i++) name = `${base}${i}`;
-    return name;
-  };
-
-  /** Finds every instance that will be a call, so each component knows its props before any is written. */
-  const survey = (id: Id) => {
-    for (const child of childrenOf(source, id)) {
-      if (child.props.visible === false) continue;
-      if (child.kind === "instance" && callable(child)) {
-        const comp = child.props.component as Id;
-        const first = !components.has(comp);
-        need(componentOf(comp), overridesOf(child, comp));
-        if (first) survey(comp);
-      } else if (child.kind === "frame" && child.props.component === true) {
-        const first = !components.has(child.id);
-        componentOf(child.id);
-        if (first) survey(child.id);
-      } else if (child.kind !== "instance") survey(child.id);
-    }
-  };
-  const topRaw = source.nodes.get(target) as Node;
-  if (topRaw.kind === "instance" && callable(topRaw)) {
-    need(componentOf(topRaw.props.component as Id), overridesOf(topRaw, topRaw.props.component as Id));
-    survey(topRaw.props.component as Id);
-  } else survey(target);
 
   // --- elements -------------------------------------------------------------------------------------------
-  type Scope = { comp?: Component; root: string; button: boolean };
+  type Scope = { comp?: Component; root: string; button: boolean; tables: string[] };
   const tagOf = (n: Node, scope: Scope) => {
     const p = propsOf(n);
     if (n.kind === "text") {
@@ -475,9 +740,83 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       .flatMap(([, v]) => v)
       .join(" ");
   const OUTER = new Set(["x", "w", "h"]);
+  const prefixed = (prefix: string, cs: string) =>
+    cs
+      .split(" ")
+      .filter(Boolean)
+      .map((x) => `${prefix}${x}`)
+      .join(" ");
+  /** The groups whose classes differ between two class maps, with `b`'s classes (a removed `hidden` shows again). */
+  const diff = (a: Classes, b: Classes, display: string) => {
+    const out: string[] = [];
+    for (const k of new Set([...a.keys(), ...b.keys()])) {
+      const x = (a.get(k) ?? []).join(" ");
+      const y = (b.get(k) ?? []).join(" ");
+      if (x === y) continue;
+      if (y) out.push(y);
+      else if (k === "visible") out.push(display);
+      else out.push(...(a.get(k) ?? []).map(undo).filter((s): s is string => !!s));
+    }
+    return out.join(" ");
+  };
+  /** A class that puts back what `cls` changed, where one exists. */
+  const undo = (cls: string): string | undefined =>
+    cls === "flex-wrap"
+      ? "flex-nowrap"
+      : cls === "overflow-hidden"
+        ? "overflow-visible"
+        : cls.startsWith("opacity-")
+          ? "opacity-100"
+          : cls.startsWith("shadow-")
+            ? "shadow-none"
+            : cls.startsWith("rounded-")
+              ? "rounded-none"
+              : cls.startsWith("bg-")
+                ? "bg-transparent"
+                : undefined;
+  const display = (n: Node) =>
+    isFlex(n) ? "flex" : n.kind === "text" && n.props.w === "hug" ? "inline" : "block";
 
-  /** One node and what is inside it, as JSX lines. */
-  function element(n: Node, scope: Scope, depth: number): string[] {
+  /** A text's words, split where its runs change weight, size, colour, font, underline or link. */
+  function textBody(n: Node, content: string): string {
+    const runs = (Array.isArray(n.props.runs) ? n.props.runs : []) as Record<string, unknown>[];
+    if (!runs.length) return jsxText(content);
+    const cuts = new Set([0, content.length]);
+    for (const r of runs) {
+      cuts.add(Math.max(0, Math.min(content.length, Number(r.start))));
+      cuts.add(Math.max(0, Math.min(content.length, Number(r.end))));
+    }
+    const at = [...cuts].sort((a, b) => a - b);
+    const parts: string[] = [];
+    for (let i = 0; i + 1 < at.length; i++) {
+      const [a, b] = [at[i] as number, at[i + 1] as number];
+      const words = content.slice(a, b);
+      if (!words) continue;
+      const on = runs.filter((r) => Number(r.start) <= a && Number(r.end) >= b);
+      const cls: string[] = [];
+      let link: string | undefined;
+      for (const r of on) {
+        if (typeof r.weight === "number") cls.push(`font-[${num(r.weight)}]`);
+        if (typeof r.size === "number") cls.push(`text-[${px(r.size)}]`);
+        if (typeof r.color === "string" && HEX.test(r.color)) cls.push(`text-[${hex(r.color)}]`);
+        if (typeof r.font === "string") {
+          const f = fontClass(r.font);
+          if (f) cls.push(f);
+        }
+        if (r.underline === true) cls.push("underline");
+        if (typeof r.link === "string" && LINK.test(r.link)) link = r.link;
+      }
+      const body = jsxText(words);
+      const c = cls.length ? ` ${attr("className", cls.join(" "))}` : "";
+      parts.push(
+        link ? `<a ${attr("href", link)}${c}>${body}</a>` : cls.length ? `<span${c}>${body}</span>` : body,
+      );
+    }
+    return parts.join("");
+  }
+
+  /** One node and what is inside it, as JSX lines. `addr` is the node's id in `doc`. */
+  function element(n: Node, scope: Scope, depth: number, bare = false): string[] {
     const pad = "  ".repeat(depth);
     const p = propsOf(n);
     const raw = source.nodes.get(n.id as Id);
@@ -489,67 +828,139 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         : raw?.kind === "frame" && raw.props.component === true && n.id !== scope.root
           ? raw.id
           : undefined;
-    if (raw?.kind === "instance" && !comp) {
-      const of = source.nodes.get(raw.props.component as Id)?.name ?? "its component";
-      warn(
-        `"${raw.name}" (an instance of "${of}") is written out in full, not as a component: it overrides nodes inside a nested instance`,
-      );
-    }
     if (place === "none" && p.visible && n.parent !== null) {
-      const parent = doc.nodes.get(n.parent);
-      if (parent?.kind === "frame")
+      const parent = parentOf(n);
+      if (parent?.kind === "frame" && !isFlex(parent) && !n.props.constraints)
         warn(`"${parent.name}" has no auto layout: its children are placed absolutely and will not reflow`);
     }
-    if (comp && raw) {
-      const c = componentOf(comp);
-      const own = classes(n, place);
-      const args = [attr("className", pick(own, OUTER))];
-      if (trace) args.push(scope.comp ? `klein={k(${JSON.stringify(n.id)})}` : attr("klein", n.id));
-      const overrides = raw.kind === "instance" ? overridesOf(raw, comp) : new Map<Id, Set<string>>();
-      for (const [nodeId, props] of overrides)
-        for (const slot of c.slots.get(nodeId) ?? []) {
-          const target = doc.nodes.get((nodeId === comp ? n.id : `${n.id}/${nodeId}`) as Id);
-          if (!target) continue;
-          if (slot.kind === "content" && props.has("content"))
-            args.push(attr(slot.prop, String(propsOf(target).content)));
-          else if (slot.kind === "d" && props.has("d") && PATH_DATA.test(String(propsOf(target).d)))
-            args.push(attr(slot.prop, String(propsOf(target).d)));
-          else if (slot.kind === "class" && [...props].some((x) => x !== "content" && x !== "d")) {
-            // the whole slot, not only what this instance overrides: the slot replaces every group in it
-            const place = placeOf(target, nodeId === comp ? n.id : "");
-            args.push(attr(slot.prop, pick(classes(target, place), slot.groups)));
-          }
-        }
-      if (!p.visible) return [];
-      return [`${pad}<${c.name} ${args.join(" ")} />`];
+    // inside a component, a node a boolean property shows or hides, or an instance a property swaps
+    const wraps = bare
+      ? []
+      : (scope.comp?.properties.filter((q) => q.node === n.id && q.type !== "text") ?? []);
+    if (wraps.length) {
+      let inner = element({ ...n, props: { ...n.props, visible: true } }, scope, depth + 1, true);
+      if (!inner.length) inner = [`${pad}  null`];
+      for (const q of wraps.toReversed())
+        if (q.type === "boolean" || raw?.kind === "instance")
+          inner = [`${pad}${q.prop} ${q.type === "boolean" ? "&&" : "??"} (`, ...inner, `${pad})`];
+      return [`${pad}{${(inner[0] as string).trimStart()}`, ...inner.slice(1, -1), `${inner.at(-1)}}`];
     }
-    if (!p.visible && !scope.comp?.slots.get(n.id as Id)?.some((s) => s.groups.has("visible"))) return [];
+    if (comp && raw) return call(n, raw, comp, scope, depth, place);
+    const variants = scope.comp?.combos ?? [];
+    const shownSomewhere =
+      p.visible ||
+      !!scope.comp?.slots.get(n.id)?.some((s) => s.groups.has("visible")) ||
+      variants.some((v) => vnode(v.inst, n, scope)?.props.visible !== false) ||
+      levels.some((l) => vnode(l.inst, n, scope)?.props.visible !== false);
+    if (!shownSomewhere) return [];
 
     const tag = tagOf(n, scope);
     const all = classes(n, place);
     const isRoot = n.id === scope.root;
-    const slots = scope.comp?.slots.get(n.id as Id) ?? [];
+    const slots = scope.comp?.slots.get(n.id) ?? [];
     const slotted = new Set(slots.flatMap((s) => (s.kind === "class" ? [...s.groups] : [])));
     if (isRoot && scope.comp) for (const k of OUTER) slotted.add(k);
-    const base = joinClasses(all, slotted);
-    const extra = [
+    const extra: string[] = [];
+    // variants: the groups that differ by variant come from a table keyed by the variant's values
+    let constant = all;
+    let contentTable: string | undefined;
+    if (scope.comp && variants.length > 1) {
+      const c = scope.comp;
+      const rest = (v: Combo) => c.axes.map((a) => v.values[a.axis]).join(" ");
+      const plain = variants.filter((v) => !c.states.includes(v.values.state as string));
+      const at = new Map(variants.map((v) => [v, vnode(v.inst, n, scope)]));
+      const cls = new Map(
+        variants.map((v) => {
+          const m = at.get(v);
+          return [v, m ? classes(m, placeOf(m, v.inst)) : new Map()] as const;
+        }),
+      );
+      const groups = new Set(plain.flatMap((v) => [...(cls.get(v)?.keys() ?? [])]));
+      const varying = new Set(
+        [...groups].filter(
+          (g) => new Set(plain.map((v) => (cls.get(v)?.get(g) ?? []).join(" "))).size > 1 && !slotted.has(g),
+        ),
+      );
+      constant = new Map([...all].filter(([g]) => !varying.has(g)));
+      const table = new Map<string, string>();
+      for (const v of plain) {
+        const mine = cls.get(v) as Classes;
+        const parts = [pick(mine, varying)];
+        for (const s of c.states) {
+          const sv = variants.find(
+            (o) => o.values.state === s && c.axes.every((a) => o.values[a.axis] === v.values[a.axis]),
+          );
+          const theirs = sv && cls.get(sv);
+          const how = STATES[s];
+          if (!theirs || !how) continue;
+          const button =
+            (scope.comp && tagOf(doc.nodes.get(scope.root as Id) as Node, { ...scope, button: false })) ===
+            "button";
+          const prefix = isRoot
+            ? (button && how.buttonSelf) || how.self
+            : (button && how.buttonGroup) || how.group;
+          const d = diff(
+            new Map([...mine].filter(([g]) => !slotted.has(g))),
+            new Map([...theirs].filter(([g]) => !slotted.has(g))),
+            display(n),
+          );
+          if (d) parts.push(prefixed(prefix, d));
+        }
+        table.set(rest(v), parts.filter(Boolean).join(" "));
+      }
+      if (new Set(table.values()).size > 1 || [...table.values()].some(Boolean)) {
+        const name = `t${scope.tables.length}`;
+        scope.tables.push(
+          `  const ${name}: Record<string, string> = ${JSON.stringify(Object.fromEntries(table))};`,
+        );
+        extra.push(`\${${name}[v] ?? ""}`);
+      }
+      if (n.kind === "text") {
+        const texts = new Map(plain.map((v) => [rest(v), String(at.get(v)?.props.content ?? p.content)]));
+        if (new Set(texts.values()).size > 1) {
+          const name = `t${scope.tables.length}`;
+          scope.tables.push(
+            `  const ${name}: Record<string, string> = ${JSON.stringify(Object.fromEntries(texts))};`,
+          );
+          contentTable = `{${name}[v] ?? ${JSON.stringify(String(p.content))}}`;
+        }
+      }
+    }
+    // a responsive set: each narrower breakpoint's differences under max-[width]:
+    let previous = all;
+    for (const l of levels) {
+      const m = vnode(l.inst, n, scope);
+      if (!m) continue;
+      const mine = classes(m, placeOf(m, l.inst));
+      const d = diff(previous, mine, display(n));
+      if (d) extra.push(prefixed(`max-[${px(l.max)}]:`, d));
+      if (n.kind === "text" && m.props.content !== p.content)
+        warn(`"${n.name}" says something else at ${l.width} px; code keeps the widest breakpoint's text`);
+      previous = mine;
+    }
+    const base = joinClasses(constant, slotted);
+    const extras = [
+      ...(isRoot && scope.comp?.states.length ? ["group"] : []),
       ...slots.filter((s) => s.kind === "class").map((s) => `\${${s.prop}}`),
+      ...extra,
       ...(isRoot && scope.comp ? [`\${className}`] : []),
     ];
-    const className = extra.length
-      ? `className={\`${[base, ...extra].filter(Boolean).join(" ")}\`}`
-      : base
-        ? attr("className", base)
-        : "";
+    const dynamic = extras.some((e) => e.startsWith("${"));
+    const joined = [base, ...extras].filter(Boolean).join(" ");
+    const className = dynamic ? `className={\`${joined}\`}` : joined ? attr("className", joined) : "";
     const attrs = [
       className,
       ...(trace && isRoot && scope.comp ? ["data-klein={klein}"] : traceAttr(n.id, scope)),
     ].filter(Boolean);
+    if (typeof n.props.mode === "string" && LABEL.test(n.props.mode))
+      attrs.push(attr("data-mode", n.props.mode));
     if (tag === "button") attrs.unshift('type="button"');
+    if (isRoot && scope.comp?.states.includes("disabled"))
+      attrs.push(tag === "button" ? "disabled={disabled}" : 'data-disabled={disabled ? "" : undefined}');
 
     if (n.kind === "text") {
       const slot = slots.find((s) => s.kind === "content");
-      const content = slot ? `{${slot.prop}}` : jsxText(String(p.content));
+      const content = slot ? `{${slot.prop}}` : (contentTable ?? textBody(n, String(p.content)));
       return [`${pad}<${tag} ${attrs.join(" ")}>${content}</${tag}>`];
     }
     if (n.kind === "path") {
@@ -557,9 +968,14 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       const h = typeof p.h === "number" ? p.h : (boxOf(n.id)?.h ?? 0);
       const slot = slots.find((s) => s.kind === "d");
       const d = slot ? `d={${slot.prop}}` : attr("d", PATH_DATA.test(String(p.d)) ? String(p.d) : "");
+      const cap = ["round", "square"].includes(String(p.strokeCap)) ? ` strokeLinecap="${p.strokeCap}"` : "";
+      const dash =
+        Array.isArray(p.strokeDash) && p.strokeDash.length
+          ? ` strokeDasharray="${(p.strokeDash as number[]).map(num).join(" ")}"`
+          : "";
       return [
         `${pad}<svg ${attrs.join(" ")} viewBox="0 0 ${num(w)} ${num(h)}" overflow="visible" aria-hidden="true">`,
-        `${pad}  <path ${d} />`,
+        `${pad}  <path ${d}${cap}${dash} />`,
         `${pad}</svg>`,
       ];
     }
@@ -569,9 +985,145 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       return [`${pad}<img ${[...attrs, attr("src", `./assets/${asset}`), attr("alt", n.name)].join(" ")} />`];
     }
     const inner = { ...scope, button: scope.button || tag === "button" };
-    const kids = childrenOf(doc, n.id as Id).flatMap((child) => element(child, inner, depth + 1));
+    let kids = childrenOf(doc, n.id as Id).flatMap((child) => element(child, inner, depth + 1));
+    // a slot of the component being written: what an instance passes, else its own content
+    const hole = scope.comp?.holes.find((h) => h.slot === n.id);
+    if (hole)
+      kids = kids.length
+        ? [
+            `${pad}  {${hole.prop} ?? (`,
+            `${pad}    <>`,
+            ...kids.map((l) => `    ${l}`),
+            `${pad}    </>`,
+            `${pad}  )}`,
+          ]
+        : [`${pad}  {${hole.prop}}`];
     const open = attrs.length ? `<${tag} ${attrs.join(" ")}` : `<${tag}`;
     return kids.length ? [`${pad}${open}>`, ...kids, `${pad}</${tag}>`] : [`${pad}${open} />`];
+  }
+  /** The node at the same place in a variant's or a breakpoint's drawing. */
+  function vnode(inst: Id, n: Node, scope: Scope): Node | undefined {
+    if (n.id === scope.root) return doc.nodes.get(inst);
+    // inside the target, a node's address is its own; under the drawing, it is <instance>/<addr>
+    return doc.nodes.get(`${inst}/${n.id}` as Id);
+  }
+
+  /** An instance written as a call of its component, with its variant, properties, overrides and slot content. */
+  function call(n: Node, raw: Node, comp: Id, scope: Scope, depth: number, place: Place): string[] {
+    const pad = "  ".repeat(depth);
+    const p = propsOf(n);
+    const c = componentOf(comp);
+    const own = classes(n, place);
+    let outer = pick(own, OUTER);
+    // a responsive screen: where the call sits and how big it is, per breakpoint
+    let previous = own;
+    for (const l of levels) {
+      const m = vnode(l.inst, n, scope);
+      if (!m) continue;
+      const mine = classes(m, placeOf(m, l.inst));
+      const d = diff(
+        new Map([...previous].filter(([g]) => OUTER.has(g) || g === "visible")),
+        new Map([...mine].filter(([g]) => OUTER.has(g) || g === "visible")),
+        "block",
+      );
+      if (d) outer = `${outer} ${prefixed(`max-[${px(l.max)}]:`, d)}`.trim();
+      previous = mine;
+    }
+    const args = [attr("className", outer)];
+    if (trace) args.push(scope.comp ? `klein={k(${JSON.stringify(n.id)})}` : attr("klein", n.id));
+    const picked = record(raw.props.variant);
+    for (const a of c.axes) {
+      const v = picked[a.axis];
+      if (typeof v === "string" && a.values.includes(v) && v !== a.values[0]) args.push(attr(a.prop, v));
+    }
+    const state = picked.state;
+    if (state === "disabled" && c.states.includes("disabled")) args.push("disabled");
+    else if (typeof state === "string" && c.states.includes(state))
+      warn(
+        `"${raw.name}" shows "${source.nodes.get(comp)?.name}" in its ${state} state; in code it is shown on ${state}`,
+      );
+    for (const q of c.properties) {
+      const v = record(raw.props.properties)[q.name];
+      if (q.type === "boolean" && typeof v === "boolean") args.push(`${q.prop}={${v}}`);
+      if (q.type === "text" && typeof v === "string") args.push(attr(q.prop, v));
+      if (q.type === "swap" && typeof v === "string" && isComponent(v)) {
+        const target = doc.nodes.get(`${n.id}/${q.node}` as Id);
+        const cls = target ? pick(classes(target, placeOf(target, "")), OUTER) : "";
+        args.push(`${q.prop}={<${componentOf(v as Id).name} ${attr("className", cls)} />}`);
+      }
+    }
+    const overrides = raw.kind === "instance" ? overridesOf(raw, comp) : new Map<string, Set<string>>();
+    // a property's value wins over an override of the same text
+    const given = new Set(
+      c.properties.filter((q) => record(raw.props.properties)[q.name] !== undefined).map((q) => q.prop),
+    );
+    for (const [path, props] of overrides)
+      for (const slot of c.slots.get(path) ?? []) {
+        if (given.has(slot.prop)) continue;
+        const target = doc.nodes.get((path === comp ? n.id : `${n.id}/${path}`) as Id);
+        if (!target) continue;
+        if (slot.kind === "content" && props.has("content"))
+          args.push(attr(slot.prop, String(propsOf(target).content)));
+        else if (slot.kind === "d" && props.has("d") && PATH_DATA.test(String(propsOf(target).d)))
+          args.push(attr(slot.prop, String(propsOf(target).d)));
+        else if (slot.kind === "class" && [...props].some((x) => x !== "content" && x !== "d")) {
+          // the whole slot, not only what this instance overrides: the slot replaces every group in it
+          const where = placeOf(target, path === comp ? n.id : "");
+          args.push(attr(slot.prop, pick(classes(target, where), slot.groups)));
+        } else continue;
+        given.add(slot.prop);
+      }
+    // inside a component: what it passes on to this nested instance from its own props
+    if (scope.comp)
+      for (const list of scope.comp.slots.values())
+        for (const s of list) {
+          const via = s.via ? through(s.via) : undefined;
+          if (!via || via[0] !== n.id) continue;
+          const inner = c.slots.get(via[1])?.find((x) => x.kind === s.kind);
+          if (!inner) continue;
+          const i = args.findIndex((x) => x.startsWith(`${inner.prop}=`));
+          if (i >= 0) args.splice(i, 1);
+          args.push(`${inner.prop}={${s.prop}}`);
+        }
+    if (typeof n.props.mode === "string" && LABEL.test(n.props.mode))
+      warn(
+        `"${raw.name}" picks the mode "${n.props.mode}": wrap the call in an element with data-mode="${n.props.mode}"`,
+      );
+    if (!p.visible) return [];
+    // slot content: the instance's own children, by the slot each went into
+    const bySlot = new Map<string, Node[]>();
+    for (const k of raw.kind === "instance" ? childrenOf(source, raw.id) : []) {
+      const at = doc.nodes.get(k.id)?.parent ?? "";
+      const hole = c.holes.find((h) => at === `${n.id}/${h.slot}`) ?? c.holes[0];
+      if (!hole) {
+        warn(`"${raw.name}" holds layers, and its component has no slot for them`);
+        continue;
+      }
+      bySlot.set(hole.prop, [...(bySlot.get(hole.prop) ?? []), k]);
+    }
+    const jsx = (list: Node[], d: number) =>
+      list.flatMap((k) => {
+        const kn = doc.nodes.get(k.id);
+        return kn ? element(kn, { ...scope }, d) : [];
+      });
+    const named: string[] = [];
+    for (const [prop, list] of bySlot)
+      if (prop !== "children")
+        named.push(
+          `${pad}  ${prop}={`,
+          `${pad}    <>`,
+          ...jsx(list, depth + 3),
+          `${pad}    </>`,
+          `${pad}  }`,
+        );
+    const children = bySlot.get("children") ?? [];
+    if (!named.length && !children.length) return [`${pad}<${c.name} ${args.join(" ")} />`];
+    return [
+      `${pad}<${c.name}`,
+      ...args.map((a) => `${pad}  ${a}`),
+      ...named,
+      ...(children.length ? [`${pad}>`, ...jsx(children, depth + 1), `${pad}</${c.name}>`] : [`${pad}/>`]),
+    ];
   }
 
   // --- files ----------------------------------------------------------------------------------------------
@@ -579,19 +1131,47 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   const screenName = componentName(pascal(top.name), "Screen");
   const importsOf = (lines: readonly string[], self?: string) =>
     [...components.values()]
-      .filter((c) => c.name !== self && lines.some((l) => l.includes(`<${c.name} `)))
+      .filter(
+        (c) =>
+          c.name !== self &&
+          lines.some(
+            (l) => l.includes(`<${c.name} `) || l.includes(`<${c.name}\n`) || l.trim() === `<${c.name}`,
+          ),
+      )
       .map((c) => `import { ${c.name} } from "${self ? "./" : "./components/"}${c.name}";`);
 
-  const screenLines = element(top, { root: top.id, button: false }, 2);
-  for (const c of components.values()) {
-    const node = doc.nodes.get(c.id) as Node;
-    const body = element(node, { comp: c, root: c.id, button: false }, 2);
+  const screenScope: Scope = { root: top.id, button: false, tables: [] };
+  const screenLines = element(top, screenScope, 2);
+  if (levels.length && top.props.component === true)
+    warn(
+      `"${top.name}" is written as a page with breakpoints for ${levels.map((l) => l.width).join(", ")} px`,
+    );
+  // components written while writing others may add props to ones written before: write until nothing changes
+  const written = new Map<Id, string>();
+  for (let round = 0; round < 4; round++) {
+    let changed = false;
+    for (const c of [...components.values()]) {
+      const node = doc.nodes.get(c.id) as Node;
+      const scope: Scope = { comp: c, root: c.id, button: false, tables: [] };
+      const body = element(node, scope, 2);
+      const text = componentFile(c, body, scope.tables);
+      if (written.get(c.id) !== text) {
+        written.set(c.id, text);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  for (const c of components.values())
+    files.push({ path: `components/${c.name}.tsx`, text: written.get(c.id) as string });
+  function componentFile(c: Component, body: string[], tables: string[]): string {
     const props = [...c.props.values()];
     const defaults = props.map((s) => {
-      const [nodeId] = [...c.slots].find(([, list]) => list.includes(s)) ?? [];
-      const target = doc.nodes.get(nodeId as Id) as Node;
-      const value =
-        s.kind === "content"
+      const [path] = [...c.slots].find(([, list]) => list.includes(s)) ?? [];
+      const target = doc.nodes.get(path as Id) as Node | undefined;
+      const value = !target
+        ? ""
+        : s.kind === "content"
           ? String(propsOf(target).content)
           : s.kind === "d"
             ? String(propsOf(target).d)
@@ -599,26 +1179,51 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       return `${s.prop} = ${JSON.stringify(value)}`;
     });
     const typeName = `${c.name}Props`;
+    const usesNode = c.properties.some((q) => q.type === "swap") || c.holes.length > 0;
+    const imports = importsOf([...body, ...tables], c.name);
+    const variantDefaults = c.axes.map((a) => `${a.prop} = ${JSON.stringify(a.values[0])}`);
+    const booleans = c.properties
+      .filter((q) => q.type === "boolean")
+      .map((q) => `${q.prop} = ${source.nodes.get(q.node as Id)?.props.visible !== false}`);
     const lines = [
-      ...importsOf(body, c.name),
-      ...(importsOf(body, c.name).length ? [""] : []),
+      ...(usesNode ? ['import type { ReactNode } from "react";'] : []),
+      ...imports,
+      ...(imports.length || usesNode ? [""] : []),
       `type ${typeName} = {`,
       "  className?: string;",
       ...(trace ? ["  klein?: string;"] : []),
+      ...c.axes.map((a) => `  ${a.prop}?: ${a.values.map((v) => JSON.stringify(v)).join(" | ")};`),
+      ...(c.states.includes("disabled") ? ["  disabled?: boolean;"] : []),
+      ...c.properties.filter((q) => q.type === "boolean").map((q) => `  ${q.prop}?: boolean;`),
+      ...c.properties.filter((q) => q.type === "swap").map((q) => `  ${q.prop}?: ReactNode;`),
+      ...c.holes.map((h) => `  ${h.prop}?: ReactNode;`),
       ...props.map((s) => `  ${s.prop}?: string;`),
       "};",
       "",
-      `export function ${c.name}({ ${['className = ""', ...(trace ? [`klein = ${JSON.stringify(c.id)}`] : []), ...defaults].join(", ")} }: ${typeName}) {`,
+      `export function ${c.name}({ ${[
+        'className = ""',
+        ...(trace ? [`klein = ${JSON.stringify(c.id)}`] : []),
+        ...variantDefaults,
+        ...(c.states.includes("disabled") ? ["disabled = false"] : []),
+        ...booleans,
+        ...c.properties.filter((q) => q.type === "swap").map((q) => q.prop),
+        ...c.holes.map((h) => h.prop),
+        ...defaults,
+      ].join(", ")} }: ${typeName}) {`,
       ...(trace
         ? [`  const k = (id: string) => (klein === ${JSON.stringify(c.id)} ? id : \`\${klein}/\${id}\`);`]
         : []),
+      ...(tables.length
+        ? [`  const v = ${c.axes.length ? `[${c.axes.map((a) => a.prop).join(", ")}].join(" ")` : '""'};`]
+        : []),
+      ...tables,
       "  return (",
       ...body,
       "  );",
       "}",
       "",
     ];
-    files.push({ path: `components/${c.name}.tsx`, text: lines.join("\n") });
+    return lines.join("\n");
   }
   files.unshift({
     path: `${screenName}.tsx`,
@@ -641,7 +1246,44 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       "",
     ].join("\n"),
   });
+
+  // --- theme.css: variables as CSS variables, one block per mode; tokens.json in DTCG form -------------------
+  const valueIn = (v: Node, mode: string | undefined): unknown => {
+    const values = record(v.props.values);
+    return mode !== undefined && Object.hasOwn(values, mode) ? values[mode] : v.props.value;
+  };
+  const cssValue = (v: Var, value: unknown): string | undefined => {
+    const alias = record(value).alias;
+    const to = typeof alias === "string" ? vars.get(alias as Id) : undefined;
+    if (to) {
+      to.used = true;
+      return `var(--${to.type === "color" ? "color-" : ""}${to.css})`;
+    }
+    if (v.type === "color" && typeof value === "string" && HEX.test(value)) return hex(value);
+    if (v.type === "number" && typeof value === "number") return px(value);
+    return;
+  };
+  // aliases reach other variables: mark them used before writing
+  for (let again = true; again; ) {
+    again = false;
+    for (const v of vars.values())
+      if (v.used)
+        for (const value of [v.node.props.value, ...Object.values(record(v.node.props.values))]) {
+          const to = vars.get(record(value).alias as Id);
+          if (to && !to.used) {
+            to.used = true;
+            again = true;
+          }
+        }
+  }
   const used = [...vars.values()].filter((v) => v.used);
+  const modes = new Set<string>();
+  for (const v of used)
+    for (const m of Object.keys(record(v.node.props.values))) if (LABEL.test(m)) modes.add(m);
+  const line = (v: Var, value: unknown) => {
+    const css = cssValue(v, value);
+    return css ? [`  --${v.type === "color" ? "color-" : ""}${v.css}: ${css};`] : [];
+  };
   files.push({
     path: "theme.css",
     text: [
@@ -649,20 +1291,71 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       "",
       "@theme {",
       ...[...fonts].map(([family, name]) => `  --font-${name}: "${family}", sans-serif;`),
-      ...used.filter((v) => typeof v.value === "string").map((v) => `  --color-${v.css}: ${hex(v.value)};`),
+      ...used.filter((v) => v.type === "color").flatMap((v) => line(v, v.node.props.value)),
       "}",
-      ...(used.some((v) => typeof v.value === "number")
+      ...(used.some((v) => v.type === "number")
         ? [
             "",
             ":root {",
-            ...used
-              .filter((v) => typeof v.value === "number")
-              .map((v) => `  --${v.css}: ${px(v.value as number)};`),
+            ...used.filter((v) => v.type === "number").flatMap((v) => line(v, v.node.props.value)),
             "}",
           ]
         : []),
+      ...[...modes].flatMap((m) => {
+        const lines = used
+          .filter((v) => Object.hasOwn(record(v.node.props.values), m))
+          .flatMap((v) => line(v, valueIn(v.node, m)));
+        return lines.length ? ["", `[data-mode="${m}"] {`, ...lines, "}"] : [];
+      }),
       "",
     ].join("\n"),
   });
+  files.push({ path: "tokens.json", text: `${JSON.stringify(tokens(source), null, 2)}\n` });
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/**
+ * Every variable of the document as Design Tokens (DTCG format): a group per collection, `$type` and `$value`
+ * for the first mode, aliases as `{group.name}`, and the other modes under `$extensions["studio.klein.modes"]`.
+ */
+export function tokens(doc: Doc): Record<string, unknown> {
+  const out: Record<string, Record<string, unknown>> = {};
+  const key = (s: string) => words(s).join("-").toLowerCase() || "token";
+  const groupOf = (v: Node) => {
+    const parent = v.parent ? doc.nodes.get(v.parent) : undefined;
+    return parent?.kind === "collection" ? key(parent.name) : "variables";
+  };
+  const ref = (value: unknown): unknown => {
+    const alias = record(value).alias;
+    const to = typeof alias === "string" ? doc.nodes.get(alias as Id) : undefined;
+    if (to?.kind === "variable") return `{${groupOf(to)}.${key(to.name)}}`;
+    if (typeof value === "number") return `${num(value)}px`;
+    return typeof value === "string" && HEX.test(value) ? value.toUpperCase() : value;
+  };
+  for (const v of doc.nodes.values()) {
+    if (v.kind !== "variable") continue;
+    const value = v.props.value;
+    const type =
+      typeof value === "number"
+        ? "dimension"
+        : typeof value === "string" && HEX.test(value)
+          ? "color"
+          : typeof value === "string"
+            ? "string"
+            : undefined;
+    const group = groupOf(v);
+    const values = record(v.props.values);
+    const modes = Object.fromEntries(
+      Object.entries(values)
+        .filter(([m]) => LABEL.test(m))
+        .map(([m, x]) => [m, ref(x)]),
+    );
+    out[group] ??= {};
+    (out[group] as Record<string, unknown>)[key(v.name)] = {
+      ...(type ? { $type: type } : {}),
+      $value: ref(value),
+      ...(Object.keys(modes).length ? { $extensions: { "studio.klein.modes": modes } } : {}),
+    };
+  }
+  return out;
 }

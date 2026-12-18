@@ -169,6 +169,8 @@ exports[`settings.klein > snapshot 1`] = `
   --font-commit-mono: "Commit Mono", sans-serif;
 }
 ",
+  "tokens.json": "{}
+",
 }
 `;
 
@@ -356,6 +358,47 @@ export { Toggle } from "./components/Toggle";
 :root {
   --radius-card: 12px;
   --row-gap: 12px;
+}
+",
+  "tokens.json": "{
+  "variables": {
+    "background": {
+      "$type": "color",
+      "$value": "#1E2024"
+    },
+    "surface": {
+      "$type": "color",
+      "$value": "#282A30"
+    },
+    "text": {
+      "$type": "color",
+      "$value": "#ECEEF1"
+    },
+    "text-muted": {
+      "$type": "color",
+      "$value": "#B3B7BF"
+    },
+    "text-subtle": {
+      "$type": "color",
+      "$value": "#9DA2AC"
+    },
+    "border": {
+      "$type": "color",
+      "$value": "#FFFFFF14"
+    },
+    "accent": {
+      "$type": "color",
+      "$value": "#3358F0"
+    },
+    "radius-card": {
+      "$type": "dimension",
+      "$value": "12px"
+    },
+    "row-gap": {
+      "$type": "dimension",
+      "$value": "12px"
+    }
+  }
 }
 ",
 }
