@@ -1,6 +1,6 @@
 import type { Op } from "../src/apply.ts";
 import { serialize } from "../src/codec.ts";
-import { openSession } from "../src/session.ts";
+import { type Logged, openSession } from "../src/session.ts";
 import type { Id } from "../src/types.ts";
 import { base, bot, me, props, tx } from "./intents.ts";
 
@@ -382,5 +382,70 @@ describe("a gesture: many previews, one undo step", () => {
     const bad = s.gesture(me, "Move nothing");
     expect(bad.preview([{ op: "set", id: id("nope"), props: { x: 1 } }]).ok).toBe(false);
     expect(bad.commit()).toBeNull(); // a preview that failed is not what the person saw
+  });
+});
+
+describe("a session restored from its logged history (M10 fix 5)", () => {
+  /** A session that logs what it commits, as the workspace does, and one opened from that log. */
+  const logged = () => {
+    const s = openSession(base(), { rev: 10 });
+    const log: Logged[] = [];
+    s.subscribe((e) =>
+      log.push({
+        rev: e.rev,
+        actor: e.actor,
+        label: e.label,
+        at: e.at,
+        ops: e.ops,
+        inverse: e.inverse,
+        ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
+        ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
+      }),
+    );
+    return { s, log };
+  };
+  const reopen = (s: ReturnType<typeof openSession>, log: readonly Logged[]) =>
+    openSession(s.doc, { rev: s.rev, history: log });
+
+  test("rev, history, restore, the lane's revert and undo carry over", () => {
+    const { s, log } = logged();
+    s.apply(tx(me, [setX(1)]));
+    s.apply(tx(bot, [{ op: "set", id: id("n_card"), props: { y: 5 } }]));
+    s.apply(tx(me, [setX(2)]));
+    const r = reopen(s, log);
+    expect(r.rev).toBe(13);
+    expect(r.history()).toEqual(s.history());
+    expect(serialize(r.at(10) as never)).toBe(serialize(base()));
+    // the lane reverts the bot's change from before the restart; the person's later x stays
+    expect(r.revert(me, 12)?.ok).toBe(true);
+    expect(props(r, "n_card")).toEqual({ x: 2 });
+    // undo takes back the revert, then the person's last change from before the restart
+    expect(r.undo(me)?.ok).toBe(true);
+    expect(props(r, "n_card")).toEqual({ x: 2, y: 5 });
+    expect(r.undo(me)?.ok).toBe(true);
+    expect(props(r, "n_card")).toEqual({ x: 1, y: 5 });
+    expect(r.restore(me, 10).ok).toBe(true);
+    expect(props(r, "n_card")).toEqual({});
+  });
+
+  test("a reverted transaction has no lane entry after the restart; one put back again has", () => {
+    const { s, log } = logged();
+    s.apply(tx(me, [setX(1)])); // 11
+    s.revert(bot, 11); // 12 reverts 11
+    s.apply(tx(me, [setX(3)])); // 13
+    s.undo(bot); // 14: puts 11 back... onto x=3? compare-and-restore leaves x alone
+    const r = reopen(s, log);
+    expect(r.history()).toEqual(s.history());
+    expect(r.revert(me, 12)).toBeNull(); // a revert is not itself on the lane
+    expect(r.revert(me, 13)?.ok).toBe(true);
+  });
+
+  test("a log that does not lead to the document is dropped; the revision still counts on", () => {
+    const { s, log } = logged();
+    s.apply(tx(me, [setX(1)]));
+    const other = openSession(base(), { rev: s.rev, history: log }); // the file is not what the log made
+    expect(other.rev).toBe(11);
+    expect(other.history()).toEqual([]);
+    expect(other.at(10)).toBeNull();
   });
 });

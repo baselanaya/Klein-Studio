@@ -5,6 +5,7 @@ import {
   applyResolved,
   type Doc,
   emptyDoc,
+  type Logged,
   openSession,
   parse,
   type ResolvedOp,
@@ -41,6 +42,32 @@ export type WatchEvent =
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 export const journalPath = (journalDir: string, real: string) => join(journalDir, `${sha(real)}.jsonl`);
+/**
+ * The history log of a document (M10 fix 5): one line per transaction saved, with the hash of the file it left, so
+ * a restarted daemon goes on from the same revision with the same lane. An `epoch` line marks a start that has no
+ * history to restore (the file changed while nobody watched); revisions still count on from it.
+ */
+export const historyPath = (journalDir: string, real: string) =>
+  join(journalDir, "history", `${sha(real)}.jsonl`);
+type HistoryLine = (Logged & { hash: string }) | { epoch: number; hash: string };
+const KEPT = 500; // transactions a restart restores; the session remembers as many
+const revOf = (l: HistoryLine) => ("epoch" in l ? l.epoch : l.rev);
+function readHistory(path: string): HistoryLine[] {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return [];
+  }
+  const lines: HistoryLine[] = [];
+  for (const line of text.split("\n"))
+    try {
+      if (line) lines.push(JSON.parse(line) as HistoryLine);
+    } catch {
+      // a line cut short by a crash; what came before it still stands
+    }
+  return lines;
+}
 
 function load(real: string, text: string): Doc {
   let json: unknown;
@@ -64,7 +91,7 @@ const read = (real: string): { text: string; hash: string } | undefined => {
   return { text, hash: sha(text) };
 };
 export function openWorkspace(opts: { journalDir: string }): Workspace {
-  mkdirSync(opts.journalDir, { recursive: true, mode: 0o700 });
+  mkdirSync(join(opts.journalDir, "history"), { recursive: true, mode: 0o700 });
   // shortcut: a document stays in memory until the daemon exits; close idle ones if a daemon ever holds many.
   const entries = new Map<string, { doc: OpenDoc; hash: string }>();
   const conflicts = new Map<string, string>();
@@ -96,9 +123,27 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     }
   };
 
+  /** Lines in each open document's history log, to know when to cut it back. */
+  const logged = new Map<string, number>();
   const attach = (real: string, doc: Doc, hash: string): OpenDoc => {
     const known = revs.get(real);
-    const session = openSession(doc, { rev: known === undefined ? 0 : known + 1 });
+    const log = historyPath(opts.journalDir, real);
+    const lines = readHistory(log);
+    const last = lines.at(-1);
+    let session: Session;
+    if (known === undefined && last?.hash === hash) {
+      // the file is as the last logged transaction left it: go on from there, history and all
+      const since = lines.slice(lines.findLastIndex((l) => "epoch" in l) + 1) as Logged[];
+      session = openSession(doc, { rev: revOf(last), history: since.slice(-KEPT) });
+      logged.set(real, lines.length);
+    } else {
+      // a file nobody logged, or one changed underneath: a new epoch, above every revision handed out before
+      const top = Math.max(known ?? -1, last ? revOf(last) : -1);
+      session = openSession(doc, { rev: top + 1 });
+      if (top >= 0) saveFile(log, `${JSON.stringify({ epoch: top + 1, hash })}\n`);
+      else rmSync(log, { force: true });
+      logged.set(real, top >= 0 ? 1 : 0);
+    }
     const entry = { doc: { path: real, session, assetsDir: `${real}.assets` }, hash };
     entries.set(real, entry);
     session.subscribe((e) => {
@@ -110,6 +155,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       if (now?.hash === entry.hash) {
         saveFile(real, ours);
         entry.hash = sha(ours);
+        logHistory(real, e, entry.hash);
         tell({ path: real, event: e });
       } else {
         // something else changed the file since we read it: it wins, and ours is kept beside it
@@ -125,6 +171,32 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     });
     tell({ path: real, doc: entry.doc });
     return entry.doc;
+  };
+
+  /** Appends a saved transaction to the document's history log; cuts the log back to the last 500 at 1,000. */
+  const logHistory = (real: string, e: SessionEvent, hash: string) => {
+    const log = historyPath(opts.journalDir, real);
+    const line: HistoryLine = {
+      rev: e.rev,
+      actor: e.actor,
+      label: e.label,
+      at: e.at,
+      ops: e.ops,
+      inverse: e.inverse,
+      ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
+      ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
+      hash,
+    };
+    // shortcut: a line holds the whole transaction, so a log of 500 large batches can reach tens of MB; store
+    // big transactions by reference to the write-ahead journal if that is ever a problem
+    appendFileSync(log, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+    const n = (logged.get(real) ?? 0) + 1;
+    logged.set(real, n);
+    if (n > 2 * KEPT) {
+      const kept = readHistory(log).slice(-KEPT);
+      saveFile(log, kept.map((l) => `${JSON.stringify(l)}\n`).join(""));
+      logged.set(real, kept.length);
+    }
   };
 
   /** Commits a crashed daemon journalled but did not save, if the file is still the one they were made on. */

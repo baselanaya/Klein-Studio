@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, type Id, type Op, openSession, parse, type ResolvedOp, serialize } from "@klein/core";
 import { Refused, resolveInside } from "../src/sandbox.ts";
-import { journalPath, openWorkspace, type Workspace } from "../src/workspace.ts";
+import { historyPath, journalPath, openWorkspace, type Workspace } from "../src/workspace.ts";
 
 const me: Actor = { kind: "agent", id: "a1" };
 const setX = (x: number): Op => ({ op: "set", id: "n_card" as Id, props: { x } });
@@ -60,7 +60,7 @@ test("one session per real path, saved after every commit", () => {
   expect(disk()).toBe(serialize(a.session.doc));
   expect(disk()).toContain('"x":5');
   expect(readdirSync(root).sort()).toEqual(["alias.klein", "hello.klein", "journal"]);
-  expect(readdirSync(journalDir)).toEqual([]);
+  expect(readdirSync(journalDir)).toEqual(["history"]); // the write-ahead journal is gone; the history stays
   expect(ws.use(file).session).toBe(a.session); // our own write is not an external change
 });
 
@@ -150,5 +150,51 @@ describe("crash journal", () => {
     writeFileSync(journal, `${JSON.stringify({ base: sha("something else"), ops: committed() })}\n`);
     expect(names(serialize(ws.use(file).session.doc))).not.toContain("Added");
     expect(existsSync(journal)).toBe(false);
+  });
+});
+
+describe("history across a restart (M10 fix 5)", () => {
+  /** A daemon that died: its workspace is dropped without closing, and a new one opens the same journal. */
+  const restart = () => openWorkspace({ journalDir });
+
+  test("rev continues, history is the same, revert and restore reach back past it", () => {
+    const a = ws.use(file);
+    for (let x = 1; x <= 5; x++) a.session.apply(tx([setX(x)]));
+    const before = a.session.history();
+    const b = restart().use(file);
+    expect(b.session.rev).toBe(5);
+    expect(b.session.history()).toEqual(before);
+    expect(b.session.revert(me, 2)?.ok).toBe(true); // x was written again since: nothing to take back, but it is on the lane
+    expect(b.session.restore(me, 1).ok).toBe(true);
+    expect(b.session.doc.nodes.get("n_card" as Id)?.props.x).toBe(1);
+    expect(b.session.undo(me)?.ok).toBe(true); // the restore
+    expect(b.session.doc.nodes.get("n_card" as Id)?.props.x).toBe(5);
+    // and once more, from the new daemon's own log
+    const c = restart().use(file);
+    expect(c.session.rev).toBe(b.session.rev);
+    expect(c.session.history()).toEqual(b.session.history());
+  });
+
+  test("an edit while no daemon ran starts a new epoch above the old revisions; old base revs are stale", () => {
+    const a = ws.use(file);
+    for (let x = 1; x <= 3; x++) a.session.apply(tx([setX(x)]));
+    writeFileSync(file, disk().replace('"x":3', '"x":30')); // git checkout, an editor, another tool
+    const b = restart().use(file);
+    expect(b.session.rev).toBe(4);
+    expect(b.session.history()).toEqual([]);
+    for (const base of [1, 2, 3]) expect(b.session.apply({ ...tx([addRect]), baseRev: base }).ok).toBe(false);
+    // the epoch itself survives another restart before anything is committed
+    expect(restart().use(file).session.rev).toBe(4);
+  });
+
+  test("the log keeps the last 500 transactions and stays bounded", () => {
+    const a = ws.use(file);
+    for (let x = 1; x <= 1200; x++) a.session.apply(tx([setX(x)]));
+    const lines = readFileSync(historyPath(journalDir, file), "utf8").trim().split("\n");
+    expect(lines.length).toBeLessThanOrEqual(1000);
+    const b = restart().use(file);
+    expect(b.session.rev).toBe(1200);
+    expect(b.session.history()).toHaveLength(500);
+    expect(b.session.at(700)?.nodes.get("n_card" as Id)?.props.x).toBe(700);
   });
 });

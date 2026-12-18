@@ -2,6 +2,7 @@ import {
   applyBatch,
   type Change,
   contains,
+  deepEqual,
   kids,
   type Op,
   protectedReason,
@@ -59,6 +60,16 @@ export type SessionEvent = {
   changes: readonly Change[];
   /** What was applied, in order: replaying these on the document before gives the document after. */
   ops: readonly ResolvedOp[];
+  /** What takes the document after back to the document before. */
+  inverse: readonly ResolvedOp[];
+};
+/**
+ * One committed transaction as a daemon logs it to survive a restart: enough to rebuild the lane, revert and undo
+ * (M10 fix 5). `ids` and `skipped` are recomputed on replay.
+ */
+export type Logged = Omit<HistoryEntry, "ids" | "skipped"> & {
+  ops: readonly ResolvedOp[];
+  inverse: readonly ResolvedOp[];
 };
 
 /**
@@ -257,10 +268,18 @@ function revert(doc: Doc, stamps: Stamps, entry: Entry) {
   return { doc: next, changes: steps.flatMap((s) => s.changes), ops, back, skipped: [...skipped.values()] };
 }
 
-export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number } = {}): Session {
+/**
+ * `history`: the transactions that led to `initial`, oldest first, ending at `rev`, as logged from an earlier
+ * session. They are replayed so the lane, revert and undo reach back past a restart. If they do not lead to
+ * `initial` they are dropped, and the session starts at `rev` with no history.
+ */
+export function openSession(
+  initial: Doc,
+  opts: { mint?: () => Id; rev?: number; history?: readonly Logged[] } = {},
+): Session {
   let doc = initial;
   let rev = opts.rev ?? 0;
-  const first = rev;
+  let first = rev;
   const randomId = () =>
     `n_${Array.from({ length: 6 }, () => BASE32[Math.floor(Math.random() * 32)]).join("")}` as Id;
   const mint = opts.mint ?? randomId; // applyBatch asks again if an id is taken
@@ -295,7 +314,7 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
     const at = Date.now();
     log.push({ rev, actor, label, at, ids: [...new Set(changes.map((c) => c.id))], inverse, ...more });
     if (log.length > HISTORY) log.shift();
-    for (const fn of listeners) fn({ rev, actor, label, at, changes, ops, ...more });
+    for (const fn of listeners) fn({ rev, actor, label, at, changes, ops, inverse, ...more });
     return rev;
   };
   /** A change nobody has made before: stamps its cells and gives the actor the entry that takes it back. */
@@ -356,6 +375,57 @@ export function openSession(initial: Doc, opts: { mint?: () => Id; rev?: number 
     }
     return { nodes, steps, ops };
   };
+
+  if (opts.history?.length) replay(opts.history);
+  /** Rebuilds history, stamps, lane entries and undo stacks by running the logged transactions again. */
+  function replay(logged: readonly Logged[]) {
+    // only the run of consecutive revisions that ends at `rev` can be rewound to
+    let start = logged.length;
+    while (start > 0 && (logged[start - 1] as Logged).rev === rev - (logged.length - start)) start--;
+    const run = logged.slice(Math.max(start, logged.length - HISTORY));
+    if (!run.length) return;
+    const nodes = new Map(initial.nodes);
+    for (const op of run.toReversed().flatMap((e) => e.inverse)) step(nodes, op);
+    doc = { ...initial, nodes };
+    const backs = new Map<number, Entry>(); // a reverted revision: the entry that puts it back
+    for (const e of run) {
+      rev = e.rev - 1;
+      if (e.reverts === undefined && e.unreverts === undefined) {
+        const next = new Map(doc.nodes);
+        const changes = e.ops.flatMap((op) => step(next, op)?.changes ?? []);
+        record({ ...doc, nodes: next }, e.actor, e.label, changes, e.ops, e.inverse);
+      } else {
+        const of = (e.reverts ?? e.unreverts) as number;
+        const entry = e.reverts === undefined ? backs.get(of) : log.find((x) => x.rev === of)?.entry;
+        if (!entry) break; // not as it was: the check below drops the history
+        for (const st of stacks.values()) {
+          st.undo = st.undo.filter((x) => x !== entry);
+          st.redo = st.redo.filter((x) => x !== entry);
+        }
+        const mine = stacksOf(e.actor);
+        if (e.label.startsWith("Revert: ")) mine.redo.length = 0; // as `revert` does
+        const onto = e.label.startsWith("Undo: ") ? mine.redo : mine.undo;
+        take(e.actor, entry, e.label, onto);
+        if (e.reverts !== undefined) backs.set(of, onto.at(-1) as Entry);
+      }
+      (log.at(-1) as (typeof log)[number]).at = e.at;
+    }
+    const same =
+      rev === (run.at(-1) as Logged).rev &&
+      doc.nodes.size === initial.nodes.size &&
+      [...initial.nodes].every(([id, n]) => deepEqual(doc.nodes.get(id), n));
+    first = (run[0] as Logged).rev - 1;
+    if (same) {
+      doc = initial; // the same nodes; keep the caller's object
+      return;
+    }
+    doc = initial;
+    rev = (run.at(-1) as Logged).rev;
+    first = rev;
+    log.length = 0;
+    stacks.clear();
+    stamps.clear();
+  }
 
   const session: Session = {
     get doc() {

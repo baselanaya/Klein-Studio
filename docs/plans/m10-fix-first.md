@@ -140,19 +140,22 @@ type Logged = { rev: number; actor: Actor; label: string; at: number; ids: Id[];
 export function openSession(initial: Doc, opts: { mint?; rev?: number; history?: readonly Logged[] }): Session;
 ```
 
-- [ ] Tests (red first), with a simulated restart (a second `openWorkspace` on the same journal directory, the
+- [x] Tests (red first), with a simulated restart (a second `openWorkspace` on the same journal directory, the
   first one dropped without closing): `rev` continues; `history()` is the same; `klein_revert` and `restore` reach a
-  revision from before the restart; the person's undo works on a pre-restart transaction; after the file is edited
+  revision from before the restart; the person's undo and redo work on pre-restart transactions; after the file is edited
   by something else while no daemon runs, `rev` is above the old last revision, history is empty, and a pre-restart
-  `base_rev` gets `stale-rev`. The journal keeps the last 500 transactions; its size stays bounded after 2,000.
-- [ ] `openSession({ history })` rewinds the current document through the logged inverses, replays the forward ops
-  to rebuild stamps and lane entries (a transaction reverted later and not put back has no lane entry), and checks
+  `base_rev` gets `stale-rev`. The journal keeps the last 500 transactions; it stays at most 1,000 lines after 1,200 commits.
+  Property test (`session.property.test.ts`): after any mix of applies, undos, redos and lane reverts by two actors,
+  a session reopened from its log has the same history, and any further steps give both the same document.
+- [x] `openSession({ history })` rewinds the current document through the logged inverses, replays the forward ops
+  to rebuild stamps, lane entries and both undo stacks (undo, redo and revert records are run again through the
+  same compare-and-restore), and checks
   that the replay lands on the current document; if it does not, the history is dropped and only `rev` is kept.
   `SessionEvent` carries `inverse` so the workspace can log it.
-- [ ] The workspace appends one line per commit to `<journalDir>/<sha(real)>.history.jsonl` after saving, with the
+- [x] The workspace appends one line per commit to `<journalDir>/<sha(real)>.history.jsonl` after saving, with the
   saved file's hash, and rewrites it to the last 500 lines when it passes 1,000. On open it restores when the last
   line's hash is the file's; otherwise it starts a new epoch at the last revision + 1.
-- [ ] Commit `fix(host): revisions and history survive a daemon restart; an external edit starts a new epoch`.
+- [x] Commit `fix(host): revisions and history survive a daemon restart; an external edit starts a new epoch`.
 - [ ] The eval's kill -9 script (`docs/evaluation/scripts/robust.ts.txt`) and the idle-exit check of
   `editor-run5.jpg` run when the machine is free.
 
@@ -235,6 +238,10 @@ tests in `evaluate.property.test.ts`, `lint.test.ts`, `packages/render/test/`; `
 
 Filled in as the tasks land.
 
+- **Task 5:** the history log lives in `<journalDir>/history/`, separate from the write-ahead journal (which is
+  still deleted after each save). A transaction that was journalled but not yet saved when the daemon died is
+  replayed by the write-ahead journal as before, but it is not in the history log, so the restart begins a new
+  epoch rather than restoring history; this window is one save long. Idempotency keys are not restored.
 - **Task 2:** an instance's `bind: {}` keeps its pre-M10 meaning (drop every inherited binding). The sample
   `fixtures/settings-system.klein` uses it on its toggles, and a per-path merge alone would have changed how they
   look. A non-empty map merges per path; `null` drops one path.

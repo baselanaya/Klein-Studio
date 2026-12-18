@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { applyResolved } from "../src/apply.ts";
 import { parse, serialize } from "../src/codec.ts";
-import { openSession } from "../src/session.ts";
+import { type Logged, openSession } from "../src/session.ts";
 import type { Doc, Id } from "../src/types.ts";
 import { actors, arbIntent, base, bot, me, toOps, tx } from "./intents.ts";
 
@@ -184,5 +184,44 @@ test("reverting any transaction never changes a cell someone wrote after it", ()
         expect(s.doc.nodes.get(id)?.props[prop]).toEqual(before.nodes.get(id)?.props[prop]);
       }
     }),
+    { numRuns: 200 },
+  ));
+
+test("a session restored from its log behaves as the one that wrote it (M10 fix 5)", () =>
+  fc.assert(
+    fc.property(
+      fc.array(fc.tuple(arbIntent, fc.constantFrom("apply", "apply", "undo", "redo", "revert")), {
+        maxLength: 30,
+      }),
+      fc.array(fc.tuple(arbIntent, fc.constantFrom("apply", "undo", "redo", "revert")), { maxLength: 10 }),
+      (before, after) => {
+        // ids are minted alike: the restored session goes on from where the first one's count stood
+        let sn = 0;
+        const s = openSession(base(), { rev: 7, mint: () => `t${++sn}` as Id });
+        const log: Logged[] = [];
+        s.subscribe(({ changes: _, skipped: __, ...e }) => log.push(e));
+        const run = (x: ReturnType<typeof openSession>, [it, what]: (typeof before)[number]) => {
+          const actor = actors[it.actor]!;
+          if (what === "apply") x.apply(tx(actor, toOps(x.doc, it)));
+          else if (what === "undo") x.undo(actor);
+          else if (what === "redo") x.redo(actor);
+          else {
+            const lane = x.history().filter((h) => h.reverts === undefined && h.unreverts === undefined);
+            const pick = lane[it.actor === 0 ? lane.length - 1 : 0];
+            if (pick) x.revert(actor, pick.rev);
+          }
+        };
+        for (const step of before) run(s, step);
+        let rn = sn;
+        const r = openSession(s.doc, { rev: s.rev, history: log, mint: () => `t${++rn}` as Id });
+        expect(r.rev).toBe(s.rev);
+        expect(r.history()).toEqual(s.history());
+        for (const step of after) {
+          run(s, step);
+          run(r, step);
+          expect(serialize(r.doc)).toBe(serialize(s.doc));
+        }
+      },
+    ),
     { numRuns: 200 },
   ));

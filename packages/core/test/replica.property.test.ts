@@ -66,7 +66,9 @@ test("a message that is not the next revision is not applied", () => {
   s.subscribe((e) => messages.push(txOf(e)));
   const replica = openReplica();
   expect(
-    replica.apply(messages[0] ?? wire(txOf({ rev: 1, actor: me, label: "", at: 0, changes: [], ops: [] }))),
+    replica.apply(
+      messages[0] ?? wire(txOf({ rev: 1, actor: me, label: "", at: 0, changes: [], ops: [], inverse: [] })),
+    ),
   ).toBe("gap"); // nothing to apply to yet
   replica.apply(snapshotOf(s));
   for (const v of [1, 2, 3]) s.apply(tx(me, [{ op: "set", id: "n_title" as Id, props: { x: v } }]));
