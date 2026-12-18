@@ -156,7 +156,7 @@ export function a11y(
   background: string,
 ): A11yIssue[] {
   const out: A11yIssue[] = [];
-  let grid: Grid | undefined;
+  const grid = gridOf(layers);
   layers.forEach((l, i) => {
     if (l.text && l.opacity > 0.01) {
       const size = Math.min(l.text.size, ...(l.text.runs ?? []).map((r) => r.size ?? l.text?.size ?? 0));
@@ -169,8 +169,7 @@ export function a11y(
         });
       if (inactive(doc, l.addr as Id)) return; // 1.4.3 exempts text of a disabled control
       const fill = l.style.fills[0];
-      const under =
-        fill?.kind === "solid" ? backdrop(layers, (grid ??= gridOf(layers)), i, background) : undefined;
+      const under = fill?.kind === "solid" ? backdrop(layers, grid, i, background) : undefined;
       if (fill?.kind !== "solid" || !under) return;
       // large text (24px, or 18.66px bold) needs 3:1, other text 4.5:1 (1.4.3)
       const large = l.text.size >= 24 || (l.text.size >= 18.66 && l.text.weight >= 700);
