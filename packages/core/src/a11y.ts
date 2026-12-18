@@ -160,13 +160,11 @@ function gridOf(layers: readonly ResolvedLayer[]): Grid {
       let last = -1;
       for (;;) {
         let pick = -1;
-        for (let j = 0; j < lists.length; j++)
-          if (
-            (at[j] as number) >= 0 &&
-            (pick < 0 ||
-              (lists[j] as number[])[at[j] as number]! > (lists[pick] as number[])[at[pick] as number]!)
-          )
-            pick = j;
+        let best = -1;
+        for (let j = 0; j < lists.length; j++) {
+          const v = (lists[j] as number[])[at[j] as number];
+          if (v !== undefined && v > best) [pick, best] = [j, v];
+        }
         if (pick < 0) return;
         const i = (lists[pick] as number[])[at[pick] as number] as number;
         at[pick] = (at[pick] as number) - 1;
