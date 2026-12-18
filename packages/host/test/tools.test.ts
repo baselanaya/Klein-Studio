@@ -893,7 +893,8 @@ describe("motion", () => {
     expect(await codes("klein_render_image", { doc, target: id, t: -1 })).toEqual(["bad-value"]);
   });
 
-  describe("video export", () => {
+  // the stand-in encoder most of these use is a shell script, which Windows cannot run
+  describe.skipIf(process.platform === "win32")("video export", () => {
     /** A context that can export: frames from a stand-in for the render tab, and a stand-in encoder. */
     function exporting(o: { encoderExit?: number; slow?: boolean } = {}) {
       const fake = join(outside, "fake-encode");
@@ -937,10 +938,7 @@ exit ${o.encoderExit ?? 0}
       throw new Error("the job did not end");
     };
 
-    test("export mp4 starts a job of the scene's frames at an even size; klein_job follows it to the file", async ({
-      skip,
-    }) => {
-      skip(process.platform === "win32", "the stand-in encoder is a shell script");
+    test("export mp4 starts a job of the scene's frames at an even size; klein_job follows it to the file", async () => {
       const id = await scene();
       const { c, asked } = exporting();
       const r = await ok(
@@ -996,10 +994,7 @@ exit ${o.encoderExit ?? 0}
       expect(await codes("klein_job", { id: r.job, wait_seconds: 26 }, c)).toEqual(["bad-value"]);
     });
 
-    test("cancelling leaves no file; an encoder that fails leaves no file and the job says why", async ({
-      skip,
-    }) => {
-      skip(process.platform === "win32", "the stand-in encoder is a shell script");
+    test("cancelling leaves no file; an encoder that fails leaves no file and the job says why", async () => {
       const id = await scene();
       const slow = exporting({ slow: true });
       const r = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "launch.mp4" }, slow.c);
@@ -1050,10 +1045,7 @@ exit ${o.encoderExit ?? 0}
       expect(readdirSync(join(root, "klein-out")).sort()).toEqual(["frames"]);
     });
 
-    test("a second export of the same document while one is queued or running is refused as busy, naming it", async ({
-      skip,
-    }) => {
-      skip(process.platform === "win32", "the stand-in encoder is a shell script");
+    test("a second export of the same document while one is queued or running is refused as busy, naming it", async () => {
       const id = await scene();
       const { c, jobs } = exporting({ slow: true });
       const first = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "a.mp4" }, c);
