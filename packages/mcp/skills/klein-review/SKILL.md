@@ -15,7 +15,9 @@ reads, `klein_render_image`, `klein_get_history` and `klein_revert`. Read `klein
    answers with `cursor`.
 2. `klein_check { doc, target: "<page id>" }` for each page: lint without pixels. Codes: `overflow`,
    `clipped-text`, `overlap`, `missing-font`, `missing-asset`, `orphan` (a binding to a variable that is
-   gone), `export-limit` (a scene over 120 s). `boxes_for: ["<id>"]` adds laid-out boxes to measure.
+   gone), `export-limit` (a scene over 120 s), and accessibility: `contrast` (measured on the colours under
+   the text), `target-size`, `small-text`, `flashing`, `reduced-motion`; those with `advisory: true` are worth
+   a look, not failures. `boxes_for: ["<id>"]` adds laid-out boxes to measure.
 3. Look at every screen: `klein_render_image { doc, target: "<screen id>", max_px: 1600, fit: "width" }`
    (`fit: "width"` keeps a long mobile page readable). Judge hierarchy, alignment, spacing rhythm, contrast,
    and consistency between screens.

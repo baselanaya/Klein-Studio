@@ -26,6 +26,27 @@ export const SYSTEM_NOTES = [
   'Inside an instance a node is addressed "<instance id>/<node id>" ("<instance id>/<nested instance id>/<node id>" deeper). A set with that id overrides those properties in that instance only; null takes an override away. A change to the component reaches every instance, and overrides survive it.',
   'A variable is a child of the document with value: a colour or a number. Bind it on a node with bind: { "fills[0].color": "<variable id>", "radius": "<variable id>" }, where a value is an id, a $ref made earlier in the same call, or "name:<variable name>"; changing its value changes every bound node. The plain value stays, as the fallback. On an instance, or a node inside one, bind merges per path over its component: { "radius": null } drops one inherited binding, {} drops them all.',
   "klein_export format react writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components.",
+  'Variants, properties, slots, styles and modes: klein_get_schema topic "components" and "variables".',
+];
+
+/** M12: the design-system reference, served as topics only (not in every schema reply). */
+const VARIANTS = [
+  'Variants: give the component axes: { size: ["md", "sm"], state: ["default", "hover", "pressed", "focus", "disabled"] } (the first value of each is the component as drawn), then set what differs on the address "<component id>@size=sm" (or "@size=sm,state=hover"), with "/<node id>" for a node inside: {"op":"set","id":"btn@size=sm/label","props":{"size":12}}. A combination wins over a single axis. An instance picks with variant: { size: "sm" }. At most 256 combinations.',
+  'The axis named state is exported as CSS states (hover:, active:, focus-visible:, disabled:); an axis named width makes a responsive set: values are widths in px ("1440", "390"), each breakpoint an instance with variant: { width: "390" }, exported as max-width classes. Edit the base once and every width follows.',
+  'Properties: properties: { label: { type: "text", node: "<text id>" }, icon: { type: "boolean", node: "<id>" }, glyph: { type: "swap", node: "<nested instance id>" } } on the component; an instance sets properties: { label: "Save", icon: false, glyph: "<component id>" }. In code each is a typed prop.',
+  "Slots: a frame inside a component with slot: true. An instance's own children go into its first slot (or the one named by inSlot: \"<slot frame id>\" on the child), in place of the slot's own content. In code a slot is children (or a named prop).",
+];
+const MODES = [
+  'A collection (kind collection, child of the document) holds variables and names modes: ["light", "dark"]. A variable in it has value (the first mode) and values: { dark: "#101214" }; a value may be an alias { alias: "<variable id>" } or a string (a font name, a word). A frame with mode: "dark" draws its subtree in that mode: one set per frame themes a screen.',
+  'A style (kind style, child of the document) holds text props (font, size, weight, lineHeight, letterSpacing) or effects (shadows, blur), and may bind them. A node uses it with textStyle or effectStyle: "<style id>" or "name:<style name>"; the style wins over the node\'s own values, and changing it restyles every user.',
+  "Bindable: number props, padding[i], fills[i].color, strokes[i].color, shadows[i].color, fills[i].stops[j].color, opacity, strokeWidth, and text content (a string variable).",
+  "klein_export react writes theme.css with a [data-mode] block per mode and tokens.json in Design Tokens (DTCG) form.",
+];
+const LAYOUT = [
+  'In an auto-layout frame, absolute: true takes a child out of the flow and places it at its x, y. wrap: true wraps a row. minW, maxW, minH, maxH bound a size. gap may be negative (items overlap). crossAlign "baseline" lines up the first text baselines of a row.',
+  'In a frame without auto layout, constraints: { h: "left" | "right" | "center" | "stretch" | "scale", v: "top" | "bottom" | "center" | "stretch" | "scale" } keep a child against its edges when the frame resizes.',
+  "Strokes: strokeWidths [top, right, bottom, left] draws per side, inside; strokeCap round or square; strokeDash [dash, gap, ...]. Text: letterSpacing in px; runs [{ start, end, weight?, size?, color?, font?, underline?, link? }] style ranges of content (UTF-16 offsets). A page may have a background.",
+  "klein_check also reports accessibility: contrast below WCAG AA on the colours actually under a text, targets under 24 px; advisory (marked): targets under 44 px, text under 12 px, a moving scene without reducedMotion. More than 3 flashes a second fails.",
 ];
 
 const lines = (...l: string[]) => `${l.join("\n")}\n`;
@@ -45,12 +66,17 @@ export const TOPICS = {
     ...NOTES.map((n) => `- ${n}`),
   ),
   motion: lines("# Motion", ...MOTION_NOTES.map((n) => `- ${n}`)),
-  components: lines("# Components and instances", ...SYSTEM_NOTES.slice(0, 2).map((n) => `- ${n}`)),
+  components: lines(
+    "# Components and instances",
+    ...[...SYSTEM_NOTES.slice(0, 2), ...VARIANTS].map((n) => `- ${n}`),
+  ),
   variables: lines(
-    "# Variables",
+    "# Variables, modes and styles",
     `- ${SYSTEM_NOTES[2]}`,
     "- Theme a document by changing variable values: every bound node follows. klein_get_nodes resolved: true reads the values as drawn.",
+    ...MODES.map((n) => `- ${n}`),
   ),
+  layout: lines("# Layout, strokes, text runs and accessibility", ...LAYOUT.map((n) => `- ${n}`)),
   export: lines(
     "# Export (klein_export)",
     "Files go to klein-out/ in the workspace; save_as names the file or folder there.",
