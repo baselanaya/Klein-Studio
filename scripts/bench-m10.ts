@@ -3,8 +3,9 @@
 //
 //   node scripts/bench-m10.ts [sizes, default 1000,10000,49900] [out.json]
 //
-// Run it only on an otherwise idle machine: the numbers go into the M10 plan's Deviations. Targets (M10 plan,
-// Task 9): a one-`set` apply ≤ 100 ms p50 and ≤ 250 ms p95, a 500-op batch ≤ 1 s, klein_check ≤ 2 s.
+// Run it only on an otherwise idle machine: the numbers go into the plans' Deviations. Targets (M10 plan, Task 9,
+// at 10,000 nodes): a one-`set` apply ≤ 100 ms p50 and ≤ 250 ms p95, a 500-op batch ≤ 1 s, klein_check ≤ 2 s.
+// M11 Task 1 holds the one-`set` apply to the same at 49,898 nodes (the last size of the default run).
 // Agent edit to tab paint needs the editor in a browser: that is docs/evaluation/scripts/scale.ts.txt.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
