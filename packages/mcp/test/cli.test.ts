@@ -82,11 +82,40 @@ test("usage errors exit 2", () => {
     ["validate", "a", "b"],
     ["apply", "hello.klein"],
     ["validate", "hello.klein", "--nope"],
+    ["export", "video", "hello.klein", "-o", "a.mp4"],
+    ["export", "audio", "hello.klein", "--scene", "s", "-o", "a.mp4"],
+    ["export", "video", "--scene", "s", "-o", "a.mp4"],
   ]) {
     const r = run(args);
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/usage/i);
     noStack(r);
+  }
+});
+
+test("export video of something that is not a scene exits 1 with the reason, through a daemon it starts", async () => {
+  const r = await new Promise<{ status: number | null; stderr: string }>((done) => {
+    const child = spawn(
+      process.execPath,
+      [cliPath, "export", "video", "hello.klein", "--scene", "n_home", "-o", "a.mp4"],
+      {
+        cwd: dir,
+        env: env(),
+      },
+    );
+    let stderr = "";
+    child.stderr.on("data", (d) => {
+      stderr += d;
+    });
+    child.on("exit", (status) => done({ status, stderr }));
+  });
+  try {
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/bad-value: "n_home" is a frame, not a scene/);
+    noStack(r);
+  } finally {
+    const { pid } = JSON.parse(readFileSync(join(runtime, "daemon.json"), "utf8"));
+    process.kill(pid); // the daemon the command started, and only that one
   }
 });
 

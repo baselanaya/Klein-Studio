@@ -5,6 +5,7 @@ export { connectDaemon, readDiscovery, runtimeDir, startDaemon } from "./daemon.
 export type { Approval, EditorServer, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
 export { startEditorServer } from "./editor.ts";
 export { findChrome, type Headless, headlessChrome } from "./headless.ts";
+export { createJobs, type Job, type JobState, type Jobs } from "./jobs.ts";
 export type { Conn, Handler } from "./rpc.ts";
 export { checkRoot, exportPath, Refused, resolveInside } from "./sandbox.ts";
 export { saveFile } from "./save.ts";
@@ -18,5 +19,14 @@ export {
 } from "./still.ts";
 export type { Ctx, Tool, ToolProblem, ToolResult } from "./tools.ts";
 export { callTool, TOKEN_CAP, TOOLS, tokens } from "./tools.ts";
+export {
+  encodeVideo,
+  findEncoder,
+  MAX_VIDEO_AREA,
+  MAX_VIDEO_FPS,
+  MAX_VIDEO_SECONDS,
+  MAX_VIDEO_SIDE,
+  stopEncoders,
+} from "./video.ts";
 export type { OpenDoc, WatchEvent, Workspace } from "./workspace.ts";
 export { openWorkspace } from "./workspace.ts";

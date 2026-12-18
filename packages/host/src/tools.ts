@@ -27,9 +27,18 @@ import {
 import { FONTS } from "@klein/render";
 import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
-import type { Approval, EditorState, RenderRequest, Verdict } from "./editor.ts";
+import type { Approval, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
+import type { Job, Jobs } from "./jobs.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import { MAX_FILMSTRIP_FRAMES, renderFilmstrip, renderStill, stillEnv } from "./still.ts";
+import {
+  encodeVideo,
+  MAX_VIDEO_AREA,
+  MAX_VIDEO_FPS,
+  MAX_VIDEO_SECONDS,
+  MAX_VIDEO_SIDE,
+  type VideoCodec,
+} from "./video.ts";
 import type { OpenDoc, Workspace } from "./workspace.ts";
 
 /** Who is calling and what they may touch. One per connection. */
@@ -50,7 +59,16 @@ export type Ctx = {
      * the daemon cannot paint itself (a stage). Throws an Error with a plain message.
      */
     paint?(real: string, req: RenderRequest): Promise<Uint8Array>;
+    /** A video's frames, painted in the daemon's headless browser; see EditorServer.frames. */
+    frames?(
+      real: string,
+      spec: FrameSpec,
+      put: (rgba: Uint8Array, i: number) => Promise<void>,
+      signal: AbortSignal,
+    ): Promise<void>;
   };
+  /** Video export: the daemon's jobs and the klein-encode binary, if one was found. */
+  video?: { jobs: Jobs; encoder: string | undefined };
 };
 export type ToolResult = { structured: Record<string, unknown>; image?: { data: string; mimeType: string } };
 export type ToolProblem = { op_index: number; code: string; path: string; message: string; hint: string };
@@ -994,6 +1012,112 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
         },
         image: image(picture.bytes),
       };
+    },
+  },
+
+  klein_export_video: {
+    title: "Export video",
+    description:
+      "Start exporting a scene to MP4 in klein-out/ (GPU encoder, else x264). Returns a job: poll klein_job.",
+    input: {
+      doc,
+      scene: z.string(),
+      save_as: z.string().describe("e.g. launch.mp4"),
+      scale: z.number().min(0.1).max(4).optional().describe("Default 1"),
+      codec: z.enum(["h264", "hevc", "av1"]).optional().describe("Default h264"),
+    },
+    output: {
+      job: z.string(),
+      state: z.string(),
+      frames: z.number(),
+      width: z.number(),
+      height: z.number(),
+      path: z.string(),
+    },
+    annotations: ADD,
+    async run(
+      ctx,
+      args: { doc: string; scene: string; save_as: string; scale?: number; codec?: VideoCodec },
+    ) {
+      const o = openDoc(ctx, args.doc);
+      const scene = sceneIn(o.session.doc, args.scene);
+      const { w, h, duration, fps } = { ...DEFAULTS.scene, ...scene.props } as Record<
+        "w" | "h" | "duration" | "fps",
+        number
+      >;
+      const even = (n: number) => 2 * Math.ceil(n / 2);
+      const [width, height] = [
+        even(Math.ceil(w * (args.scale ?? 1))),
+        even(Math.ceil(h * (args.scale ?? 1))),
+      ];
+      if (width > MAX_VIDEO_SIDE || height > MAX_VIDEO_SIDE || width * height > MAX_VIDEO_AREA)
+        throw new Refused(
+          "too-large",
+          `${width} x ${height} is more than a video may be: 3840 x 2160, 4096 a side`,
+        );
+      if (fps > MAX_VIDEO_FPS || duration > MAX_VIDEO_SECONDS)
+        throw new Refused("too-large", `a video is at most ${MAX_VIDEO_SECONDS} s at ${MAX_VIDEO_FPS} fps`);
+      if (!args.save_as.endsWith(".mp4")) throw new Refused("bad-path", "save_as must end in .mp4");
+      const file = exportPath(o.root, args.save_as);
+      const binary = ctx.video?.encoder;
+      const paint = ctx.editor?.frames;
+      if (!ctx.video || !binary)
+        throw new Refused(
+          "bad-value",
+          "the video encoder is not built: run `cargo build --release` in the Klein repository, or set KLEIN_ENCODE",
+        );
+      if (!paint)
+        throw new Refused("bad-value", "this Klein cannot paint video: it serves no editor to paint it in");
+      // frames 0 … ceil(duration × fps) - 1 at t = frame / fps (architecture §9)
+      const frames = Math.max(1, Math.ceil(duration * fps - 1e-9));
+      const spec = { target: scene.id, fps, frames, w: width, h: height };
+      const job = ctx.video.jobs.start(
+        { frames, root: o.root, path: posix(relative(o.root, file)) },
+        async (signal, progress) => {
+          const encoding = encodeVideo({
+            binary,
+            out: file,
+            ...{ w: width, h: height, fps, frames },
+            codec: args.codec ?? "h264",
+            signal,
+            onProgress: progress,
+          });
+          try {
+            await paint(o.path, spec, (rgba) => encoding.put(rgba), signal);
+          } catch (e) {
+            encoding.stop();
+            await encoding.done.catch(() => {});
+            throw e;
+          }
+          return encoding.done;
+        },
+      );
+      return { structured: { job: job.id, state: job.state, frames, width, height, path: job.path } };
+    },
+  },
+
+  klein_job: {
+    title: "Job",
+    description: "State and progress of an export job; cancel: true stops it and leaves no file.",
+    input: { id: z.string(), cancel: z.boolean().optional() },
+    output: {
+      id: z.string(),
+      state: z.enum(["queued", "running", "done", "failed", "cancelled"]),
+      frame: z.number(),
+      frames: z.number(),
+      path: z.string(),
+      encoder: z.string().optional(),
+      error: z.string().optional(),
+      seconds: z.number().optional(),
+    },
+    annotations: ADD,
+    async run(ctx, args: { id: string; cancel?: boolean }) {
+      const seen = ctx.video?.jobs.get(args.id);
+      if (!seen || !ctx.roots.includes(seen.root))
+        throw new Refused("unknown-node", `there is no job "${cut(args.id, 40)}"`);
+      const job = (args.cancel ? ctx.video?.jobs.cancel(args.id) : seen) as Job;
+      const { root: _, ...out } = job;
+      return { structured: out };
     },
   },
 

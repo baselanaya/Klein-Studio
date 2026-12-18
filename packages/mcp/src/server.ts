@@ -1,5 +1,6 @@
 import { TOKEN_CAP, TOOLS, type ToolProblem, type ToolResult, tokens } from "@klein/host";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 
 const INSTRUCTIONS = `Klein Studio: design tools over .klein files in this workspace. No editor needs to be open.
 How to work: klein_get_outline to see what is there; klein_get_schema for the kinds you will use; klein_apply in batches (a screen is a frame on a page, built from nested auto-layout frames); read the issues each apply returns and fix them; klein_render_image to look at the result, then fix what looks wrong.
@@ -56,5 +57,17 @@ export function createServer(
         };
       },
     );
+  // The SDK adds `"$schema"` (draft-07, the default) and `execution: {taskSupport: "forbidden"}` (the default) to
+  // every definition: 1,600 bytes that tell a model nothing, against the 5,000-token budget. Dropped here.
+  // shortcut: reaches into the SDK's handler table (the SDK is pinned); use a list hook if the SDK grows one.
+  type Handler = (request: unknown, extra: unknown) => Promise<{ tools: Tool[] }>;
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, Handler> })._requestHandlers;
+  const list = handlers.get("tools/list") as Handler;
+  server.server.setRequestHandler(ListToolsRequestSchema, async (request, extra) => ({
+    tools: (await list(request, extra)).tools.map(({ execution: _, inputSchema, ...tool }) => {
+      const { $schema: __, ...schema } = inputSchema as Tool["inputSchema"] & { $schema?: string };
+      return { ...tool, inputSchema: schema };
+    }),
+  }));
   return server;
 }

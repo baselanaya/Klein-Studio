@@ -20,8 +20,11 @@ import {
   check,
   checkRoot,
   connectDaemon,
+  createJobs,
   type DaemonClient,
   type EditorServer,
+  type FrameSpec,
+  findEncoder,
   type Headless,
   headlessChrome,
   openWorkspace,
@@ -32,6 +35,7 @@ import {
   saveFile,
   startDaemon,
   startEditorServer,
+  stopEncoders,
   type ToolProblem,
   type ToolResult,
   type Verdict,
@@ -48,6 +52,8 @@ const USAGE = `usage:
   klein render <file> --node <id> -o <out.png|out.svg> [--scale <n>]
   klein check <file> [--node <id>]
   klein open <file>                        show the document in the browser, live
+  klein export video <file> --scene <id> -o <name.mp4> [--scale <n>] [--codec h264|hevc|av1]
+                                           an MP4 in klein-out/ beside the file
   klein mcp                                the MCP server for agents, on stdio; run it in the project folder
   klein daemon                             the background process that owns open documents (started by klein mcp)`;
 
@@ -166,6 +172,20 @@ async function daemon(): Promise<void> {
     return b;
   };
   const stopBrowsers = () => Promise.all([...browsers.values()].map((b) => b.stop()));
+  const jobs = createJobs();
+  /** Ends every export (its sidecar killed, its temp file removed) and every headless browser. */
+  const stopAll = () => {
+    stopEncoders();
+    return Promise.all([jobs.stopAll(), stopBrowsers()]);
+  };
+  // the sidecar: KLEIN_ENCODE, else the repository's release build (packages/mcp/{src,dist} → target), else PATH
+  const built = fileURLToPath(new URL("../../../target/release/klein-encode", import.meta.url));
+  const video = {
+    jobs,
+    get encoder() {
+      return findEncoder(process.env, [built]);
+    },
+  };
   const editor = {
     async paint(real: string, req: RenderRequest): Promise<Uint8Array> {
       const s = await serve();
@@ -181,6 +201,26 @@ async function daemon(): Promise<void> {
       if (!painted) throw new Error("the headless browser did not paint the still in time; try again");
       return painted;
     },
+    /** A video's frames: always the headless browser, so the person's tab is never frozen by an export. */
+    async frames(
+      real: string,
+      spec: FrameSpec,
+      put: (rgba: Uint8Array, i: number) => Promise<void>,
+      signal: AbortSignal,
+    ) {
+      const s = await serve();
+      const b = headless(real);
+      await b.ensure(() => s.link(real, { render: true }));
+      for (const end = Date.now() + 20_000; !s.rendering(real) && Date.now() < end; )
+        await new Promise((r) => setTimeout(r, 50));
+      const awake = setInterval(() => b.touch(), 30_000); // a long export is not idle
+      try {
+        await s.frames(real, spec, put, signal);
+      } finally {
+        clearInterval(awake);
+        b.touch();
+      }
+    },
     async show(real: string) {
       serving = await serve();
       if (serving.attached(real)) return { opened: false, attached: true };
@@ -195,7 +235,7 @@ async function daemon(): Promise<void> {
     runtimeDir: dir,
     version: pkg.version,
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
-    busy: () => (serving?.tabs ?? 0) > 0,
+    busy: () => (serving?.tabs ?? 0) > 0 || jobs.busy(),
     async handler(conn, tool, args) {
       // the CLI is a person at a terminal; every other front end is an agent client
       const kind = conn.name === CLI_NAME ? ("user" as const) : ("agent" as const);
@@ -204,7 +244,7 @@ async function daemon(): Promise<void> {
       let outcome = "threw";
       let bytes = 0;
       try {
-        const result = await callTool({ actor, roots: conn.roots, workspace, editor }, tool, args);
+        const result = await callTool({ actor, roots: conn.roots, workspace, editor, video }, tool, args);
         outcome = "problems" in result ? result.problems.map((p) => p.code).join(",") : "ok";
         bytes = JSON.stringify(result).length;
         return result;
@@ -222,11 +262,11 @@ async function daemon(): Promise<void> {
         appendFileSync(join(dir, "calls", `${conn.id}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
       }
     },
-    onExit: () => void stopBrowsers().then(() => process.exit(0)),
+    onExit: () => void stopAll().then(() => process.exit(0)),
   });
   if (!started) return;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
-    process.on(signal, () => void Promise.all([started.close(), stopBrowsers()]).then(() => process.exit(0)));
+    process.on(signal, () => void Promise.all([started.close(), stopAll()]).then(() => process.exit(0)));
 }
 
 /** Shows a document in the person's browser, through the daemon (starting one if needed). */
@@ -258,6 +298,74 @@ async function open(file: string): Promise<void> {
       2,
       "klein open: could not start a browser. Set KLEIN_BROWSER to the command that opens a URL.",
     );
+}
+
+/**
+ * `klein export video`: through the daemon (starting one if needed), which paints the frames in its headless
+ * browser and encodes them; progress on stderr; Ctrl-C cancels and leaves no file.
+ */
+async function exportVideo(
+  file: string,
+  o: { scene: string; out: string; scale?: string | undefined; codec?: string | undefined },
+): Promise<void> {
+  let real: string;
+  try {
+    real = realpathSync(file);
+  } catch {
+    throw new Failure(1, `${file}: not-found: the file does not exist`);
+  }
+  const client = await connectDaemon({
+    runtimeDir: runtimeDir(),
+    version: pkg.version,
+    name: CLI_NAME,
+    roots: [dirname(real)],
+    spawn: spawnDaemon,
+  }).catch((e) => {
+    throw new Failure(2, `klein export: ${(e as Error).message}`);
+  });
+  const call = async (tool: string, args: Record<string, unknown>) => {
+    const r = (await client.call(tool, args)) as ToolResult | { problems: ToolProblem[] };
+    if ("problems" in r) throw new Failure(1, r.problems.map((p) => `${p.code}: ${p.message}`).join("\n"));
+    return r.structured;
+  };
+  let cancelled = false;
+  let id = "";
+  const cancel = () => {
+    cancelled = true;
+    if (id) void client.call("klein_job", { id, cancel: true }).catch(() => {});
+  };
+  process.once("SIGINT", cancel);
+  try {
+    const started = await call("klein_export_video", {
+      doc: basename(real),
+      scene: o.scene,
+      save_as: o.out,
+      ...(o.scale === undefined ? {} : { scale: Number(o.scale) }),
+      ...(o.codec === undefined ? {} : { codec: o.codec }),
+    });
+    id = started.job as string;
+    if (cancelled) cancel();
+    for (;;) {
+      const job = await call("klein_job", { id });
+      process.stderr.write(`\r${job.frame} / ${job.frames} frames ${job.encoder ?? ""}   `);
+      if (job.state === "done") {
+        process.stderr.write("\n");
+        console.log(`${job.path}: ${job.frames} frames, ${job.encoder}, ${job.seconds} s`);
+        return;
+      }
+      if (job.state === "failed" || job.state === "cancelled") {
+        process.stderr.write("\n");
+        throw new Failure(
+          1,
+          job.state === "failed" ? `klein export: ${job.error}` : "Cancelled: no file was written.",
+        );
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  } finally {
+    process.off("SIGINT", cancel);
+    client.close();
+  }
 }
 
 /** The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. */
@@ -321,17 +429,36 @@ async function main(argv: string[]): Promise<void> {
       node: { type: "string" },
       out: { type: "string", short: "o" },
       scale: { type: "string" },
+      scene: { type: "string" },
+      codec: { type: "string" },
     },
   });
   const [command, file, txFile, ...rest] = positionals;
-  const expected = { validate: 2, apply: 3, new: 2, render: 2, check: 2, open: 2, mcp: 1, daemon: 1 }[
-    command ?? ""
-  ];
+  const expected = {
+    validate: 2,
+    apply: 3,
+    new: 2,
+    render: 2,
+    check: 2,
+    open: 2,
+    mcp: 1,
+    daemon: 1,
+    export: 3,
+  }[command ?? ""];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
   if (command === "daemon") return daemon();
   if (command === "mcp") return mcp();
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);
+  if (command === "export") {
+    if (file !== "video" || !txFile || !values.scene || !values.out) throw new Failure(2, USAGE);
+    return exportVideo(txFile, {
+      scene: values.scene,
+      out: values.out,
+      scale: values.scale,
+      codec: values.codec,
+    });
+  }
 
   if (command === "validate") {
     load(file);

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import type { Actor } from "@klein/core";
 import { z } from "zod";
 import { sniff } from "../src/assets.ts";
+import { createJobs } from "../src/jobs.ts";
 import { type Ctx, callTool, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
 
@@ -802,6 +803,121 @@ describe("motion", () => {
     expect((await ok("klein_render_image", { doc, target: id, t: 1 })).t).toBe(1);
     expect(await codes("klein_render_image", { doc, target: "n_home", t: 1 })).toEqual(["bad-value"]);
     expect(await codes("klein_render_image", { doc, target: id, t: -1 })).toEqual(["bad-value"]);
+  });
+
+  describe("video export", () => {
+    /** A context that can export: frames from a stand-in for the render tab, and a stand-in encoder. */
+    function exporting(o: { encoderExit?: number; slow?: boolean } = {}) {
+      const fake = join(outside, "fake-encode");
+      writeFileSync(
+        fake,
+        `#!/bin/sh
+for a in "$@"; do [ "$prev" = --out ] && out=$a; prev=$a; done
+echo '{"encoder":"libx264"}'
+cat > /dev/null
+[ ${o.encoderExit ?? 0} = 0 ] && printf video > "$out" && echo '{"done":1}'
+exit ${o.encoderExit ?? 0}
+`,
+        { mode: 0o700 },
+      );
+      const asked: unknown[] = [];
+      const jobs = createJobs();
+      const c: Ctx = {
+        ...ctx,
+        video: { jobs, encoder: fake },
+        editor: {
+          show: async () => ({ opened: false, attached: false }),
+          state: () => undefined,
+          approve: async () => "none",
+          async frames(_real, spec, put, signal) {
+            asked.push(spec);
+            for (let i = 0; i < spec.frames && !signal.aborted; i++) {
+              if (o.slow) await new Promise((r) => setTimeout(r, 20));
+              await put(new Uint8Array(spec.w * spec.h * 4), i);
+            }
+          },
+        },
+      };
+      return { c, asked, jobs };
+    }
+    const until = async (c: Ctx, id: string, states: string[]) => {
+      for (let i = 0; i < 200; i++) {
+        const j = await ok("klein_job", { id }, c);
+        if (states.includes(j.state)) return j;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error("the job did not end");
+    };
+
+    test("export_video starts a job of the scene's frames at an even size; klein_job follows it to the file", async () => {
+      const id = await scene();
+      const { c, asked } = exporting();
+      const r = await ok("klein_export_video", { doc, scene: id, save_as: "launch.mp4", scale: 0.5 }, c);
+      expect(r).toMatchObject({
+        state: "queued",
+        frames: 60,
+        width: 160,
+        height: 90,
+        path: "klein-out/launch.mp4",
+      });
+      const j = await until(c, r.job, ["done", "failed"]);
+      expect(j).toMatchObject({
+        state: "done",
+        frame: 60,
+        frames: 60,
+        encoder: "libx264",
+        path: "klein-out/launch.mp4",
+      });
+      expect(asked).toEqual([{ target: id, fps: 30, frames: 60, w: 160, h: 90 }]);
+      expect(readFileSync(join(root, "klein-out", "launch.mp4"), "utf8")).toBe("video");
+      expect(readdirSync(join(root, "klein-out"))).toEqual(["launch.mp4"]);
+      // an odd side is rounded up to even
+      const odd = await ok("klein_export_video", { doc, scene: id, save_as: "odd.mp4", scale: 0.3 }, c);
+      expect([odd.width, odd.height]).toEqual([96, 54]);
+      await until(c, odd.job, ["done", "failed"]);
+      // a connection without that root does not see the job
+      const elsewhere = { ...c, roots: [outside] };
+      expect(await codes("klein_job", { id: r.job }, elsewhere)).toEqual(["unknown-node"]);
+    });
+
+    test("cancelling leaves no file; an encoder that fails leaves no file and the job says why", async () => {
+      const id = await scene();
+      const slow = exporting({ slow: true });
+      const r = await ok("klein_export_video", { doc, scene: id, save_as: "launch.mp4" }, slow.c);
+      await until(slow.c, r.job, ["running"]);
+      expect((await ok("klein_job", { id: r.job, cancel: true }, slow.c)).state).toBe("cancelled");
+      await slow.jobs.stopAll();
+      expect(readdirSync(join(root, "klein-out"))).toEqual([]);
+      const broken = exporting({ encoderExit: 4 });
+      const b = await ok("klein_export_video", { doc, scene: id, save_as: "launch.mp4" }, broken.c);
+      expect(await until(broken.c, b.job, ["done", "failed"])).toMatchObject({ state: "failed" });
+      expect(readdirSync(join(root, "klein-out"))).toEqual([]);
+    });
+
+    test("export_video refuses a non-scene, a bad name, a size over 4K, more than 120 s or 120 fps, and no encoder", async () => {
+      const id = await scene();
+      const { c } = exporting();
+      const bad = (args: Record<string, unknown>, as = c) =>
+        codes("klein_export_video", { doc, scene: id, save_as: "a.mp4", ...args }, as);
+      expect(await bad({ scene: "p1" })).toEqual(["bad-value"]);
+      expect(await bad({ save_as: "a.mov" })).toEqual(["bad-path"]);
+      expect(await bad({ save_as: "../a.mp4" })).toEqual(["bad-path"]);
+      expect(await bad({ scale: 4 })).toEqual(["ok"]); // 1280 × 720
+      const set = async (props: Record<string, unknown>) =>
+        ok("klein_apply", { doc, label: "size", ops: [{ op: "set", id, props }] });
+      await set({ w: 3000, h: 3000 });
+      expect(await bad({})).toEqual(["too-large"]);
+      await set({ w: 320, h: 180, duration: 121 });
+      expect(await bad({})).toEqual(["too-large"]);
+      await set({ duration: 2, fps: 240 });
+      expect(await bad({})).toEqual(["too-large"]);
+      await set({ fps: 30 });
+      expect(await bad({}, { ...c, video: { jobs: createJobs(), encoder: undefined } })).toEqual([
+        "bad-value",
+      ]);
+      expect(await bad({}, ctx)).toEqual(["bad-value"]); // no editor to paint in
+      await c.video?.jobs.stopAll();
+    });
   });
 
   test("get_schema explains scenes and blocks", async () => {
