@@ -20,7 +20,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const klein = await startKlein(`fixtures/${doc}`);
 const browser = await chromium.launch({
   channel: "chrome",
-  args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
+  args: ["--use-angle=vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
 });
 let app: Awaited<ReturnType<typeof serveApp>> | undefined;
 try {

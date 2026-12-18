@@ -24,7 +24,7 @@ const spring = (bounce = 0) => ({ spring: { bounce } });
 const klein = await startKlein();
 const browser = await chromium.launch({
   channel: "chrome",
-  args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
+  args: ["--use-angle=vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
 });
 try {
   const agent = await klein.agent("claude-code");

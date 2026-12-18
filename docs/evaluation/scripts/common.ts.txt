@@ -12,7 +12,7 @@ export async function timed<T>(f: () => Promise<T>): Promise<[T, number]> {
 export const browser = () =>
   chromium.launch({
     channel: "chrome",
-    args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
+    args: ["--use-angle=vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
   });
 
 /** Median frame time and fps over 240 wheel-pan frames, as e2e/perf.spec.ts measures it. */
