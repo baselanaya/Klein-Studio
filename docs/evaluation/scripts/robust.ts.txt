@@ -132,7 +132,7 @@ try {
   const text = readFileSync(join(klein.root, doc), "utf8");
   const parsed = parse(JSON.parse(text));
   const streamed = parsed.ok ? [...parsed.doc.nodes.values()].filter((n) => (n.name ?? "").startsWith("K")).length : -1;
-  const journal = readdirSync(join(klein.run, "journal")).map((f) => `${f}: ${readFileSync(join(klein.run, "journal", f), "utf8").length} bytes`);
+  const journal = readdirSync(join(klein.run, "journal")).filter((f) => f.endsWith(".jsonl")).map((f) => `${f}: ${readFileSync(join(klein.run, "journal", f), "utf8").length} bytes`);
   // a fresh agent: the daemon restarts
   const c = await klein.agent("gamma");
   const after = await c.raw("klein_get_outline", { doc, depth: 1 });

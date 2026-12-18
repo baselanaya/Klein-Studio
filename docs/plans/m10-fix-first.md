@@ -247,9 +247,10 @@ tests in `evaluate.property.test.ts`, `lint.test.ts`, `packages/render/test/`; `
 Filled in as the tasks land.
 
 - **Task 5:** the history log lives in `<journalDir>/history/`, separate from the write-ahead journal (which is
-  still deleted after each save). A transaction that was journalled but not yet saved when the daemon died is
-  replayed by the write-ahead journal as before, but it is not in the history log, so the restart begins a new
-  epoch rather than restoring history; this window is one save long. Idempotency keys are not restored.
+  still deleted after each save). Each journal line carries the whole transaction, so one journalled but not yet
+  saved when the daemon died is replayed into the file and into the history log. Idempotency keys are not restored.
+  Verified with the eval's kill -9 script: 80 batches acknowledged, all on disk, the restart at rev 389 with the
+  lane's last entries `389: stream 80`, `388: stream 79`; before M10 the restart was at rev 0 with no history.
 - **Task 2:** an instance's `bind: {}` keeps its pre-M10 meaning (drop every inherited binding). The sample
   `fixtures/settings-system.klein` uses it on its toggles, and a per-path merge alone would have changed how they
   look. A non-empty map merges per path; `null` drops one path.

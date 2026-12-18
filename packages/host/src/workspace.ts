@@ -149,13 +149,16 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     session.subscribe((e) => {
       if (entries.get(real) !== entry) return; // replaced by a reload: no longer the owner of the file
       const journal = journalPath(opts.journalDir, real);
-      appendFileSync(journal, `${JSON.stringify({ base: entry.hash, ops: e.ops })}\n`, { mode: 0o600 });
+      // the whole transaction, so that a crash before the save still leaves it in the history (recover)
+      appendFileSync(journal, `${JSON.stringify({ base: entry.hash, ops: e.ops, event: logOf(e) })}\n`, {
+        mode: 0o600,
+      });
       const ours = serialize(session.doc);
       const now = read(real);
       if (now?.hash === entry.hash) {
         saveFile(real, ours);
         entry.hash = sha(ours);
-        logHistory(real, e, entry.hash);
+        logHistory(real, logOf(e), entry.hash);
         tell({ path: real, event: e });
       } else {
         // something else changed the file since we read it: it wins, and ours is kept beside it
@@ -173,20 +176,21 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     return entry.doc;
   };
 
+  /** What the history keeps of a transaction. */
+  const logOf = (e: SessionEvent): Logged => ({
+    rev: e.rev,
+    actor: e.actor,
+    label: e.label,
+    at: e.at,
+    ops: e.ops,
+    inverse: e.inverse,
+    ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
+    ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
+  });
   /** Appends a saved transaction to the document's history log; cuts the log back to the last 500 at 1,000. */
-  const logHistory = (real: string, e: SessionEvent, hash: string) => {
+  const logHistory = (real: string, e: Logged, hash: string) => {
     const log = historyPath(opts.journalDir, real);
-    const line: HistoryLine = {
-      rev: e.rev,
-      actor: e.actor,
-      label: e.label,
-      at: e.at,
-      ops: e.ops,
-      inverse: e.inverse,
-      ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
-      ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
-      hash,
-    };
+    const line: HistoryLine = { ...e, hash };
     // shortcut: a line holds the whole transaction, so a log of 500 large batches can reach tens of MB; store
     // big transactions by reference to the write-ahead journal if that is ever a problem
     appendFileSync(log, `${JSON.stringify(line)}\n`, { mode: 0o600 });
@@ -205,12 +209,21 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     if (!existsSync(journal)) return { doc, hash };
     try {
       const lines = readFileSync(journal, "utf8").split("\n").filter(Boolean);
-      const entries = lines.map((line) => JSON.parse(line) as { base: string; ops: ResolvedOp[] });
+      const entries = lines.map(
+        (line) => JSON.parse(line) as { base: string; ops: ResolvedOp[]; event?: Logged },
+      );
       if (entries[0]?.base !== hash) return { doc, hash };
       const text = serialize(entries.reduce((d, entry) => applyResolved(d, entry.ops), doc));
       const recovered = load(real, text); // a journal is not trusted more than a file
       saveFile(real, text);
-      return { doc: recovered, hash: sha(text) };
+      // the history goes on through them when it ended where they began; otherwise attach starts a new epoch
+      const after = sha(text);
+      if (
+        readHistory(historyPath(opts.journalDir, real)).at(-1)?.hash === hash &&
+        entries.every((e) => e.event)
+      )
+        for (const entry of entries) logHistory(real, entry.event as Logged, after);
+      return { doc: recovered, hash: after };
     } catch {
       return { doc, hash }; // an unreadable journal loses at most what was never acknowledged
     } finally {

@@ -121,8 +121,9 @@ test("create is exclusive", () => {
   expect(names(disk())).toContain("Hello");
 });
 
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
 describe("crash journal", () => {
-  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
   const committed = (): ResolvedOp[] => {
     const r = parse(JSON.parse(disk()));
     if (!r.ok) throw new Error("fixture");
@@ -173,6 +174,30 @@ describe("history across a restart (M10 fix 5)", () => {
     const c = restart().use(file);
     expect(c.session.rev).toBe(b.session.rev);
     expect(c.session.history()).toEqual(b.session.history());
+  });
+
+  test("a transaction journalled but not saved when the daemon died is replayed into the history too", () => {
+    const a = ws.use(file);
+    for (let x = 1; x <= 3; x++) a.session.apply(tx([setX(x)]));
+    const [saved, logged] = [disk(), readFileSync(historyPath(journalDir, file), "utf8")];
+    a.session.apply(tx([setX(4)]));
+    const before = a.session.history();
+    // as if the daemon died after journalling rev 4 and before saving it: the file and the log are as rev 3 left them
+    const { hash: _, ...event } = JSON.parse(
+      readFileSync(historyPath(journalDir, file), "utf8").trim().split("\n").at(-1) as string,
+    );
+    writeFileSync(file, saved);
+    writeFileSync(historyPath(journalDir, file), logged);
+    writeFileSync(
+      journalPath(journalDir, file),
+      `${JSON.stringify({ base: sha(saved), ops: event.ops, event })}\n`,
+    );
+    const b = restart().use(file);
+    expect(b.session.rev).toBe(4);
+    expect(b.session.doc.nodes.get("n_card" as Id)?.props.x).toBe(4);
+    expect(b.session.history()).toEqual(before);
+    expect(b.session.undo(me)?.ok).toBe(true);
+    expect(b.session.doc.nodes.get("n_card" as Id)?.props.x).toBe(3);
   });
 
   test("an edit while no daemon ran starts a new epoch above the old revisions; old base revs are stale", () => {
