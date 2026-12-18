@@ -1,4 +1,5 @@
 import {
+  blockName,
   DEFAULTS,
   type Id,
   type Kind,
@@ -220,7 +221,7 @@ export function Inspector({
       <aside className="k-panel ed-right" aria-label="Properties">
         <div className="k-panel-head">
           <h2 className="t-strong trunc" style={{ fontSize: "inherit" }}>
-            {blockNode.name || trackLabel(b.prop)}
+            {blockNode.name && blockNode.name !== "block" ? blockNode.name : blockName(blockNode.props)}
           </h2>
           <span className="c-3" style={{ marginLeft: 4 }}>
             {KINDS.block}

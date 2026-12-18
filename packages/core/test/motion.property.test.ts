@@ -63,7 +63,12 @@ test("continuity: a block without from does not jump at its t0", () => {
         if (s.from !== undefined || list.some((o, j) => j !== i && o.t0 === s.t0)) return;
         const before = valueAt(list, rest, s.t0 - 1e-9) as number;
         const at = valueAt(list, rest, s.t0) as number;
-        expect(Math.abs(at - before)).toBeLessThan(1e-3);
+        // The earlier blocks move by themselves over those 1e-9 s: a cubic with a vertical end moves more than
+        // 1e-3 in that time, which is their own motion and not a jump. That motion is measured exactly, on the
+        // earlier blocks alone, and allowed; what is left is the jump at t0.
+        const earlier = list.filter((o) => o.t0 < s.t0);
+        const own = Math.abs((valueAt(earlier, rest, s.t0) as number) - before);
+        expect(Math.abs(at - before)).toBeLessThan(1e-3 + own * (1 + 1e-9));
       });
     }),
   );

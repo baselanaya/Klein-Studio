@@ -1,4 +1,4 @@
-import type { Env, Id, Node } from "@klein/core";
+import { blockName, type Env, type Id, type Node } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import { Circle, Clapperboard, Film, Pause, Play, Repeat, SkipBack } from "lucide-react";
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
@@ -122,7 +122,9 @@ export function Timeline({
     if (store.get().playing) store.set({ playing: false }); // first: pausing leaves the playhead where it played to
     store.set({ t: Math.min(scene.duration, Math.max(0, at)) });
   };
-  const nameOf = (block: Node, label: string) => block.name || label;
+  // a block made before blocks were named from their motion is still called "block"
+  const nameOf = (block: Node, _label: string) =>
+    block.name && block.name !== "block" ? block.name : blockName(block.props);
   const spanOf = (block: Node) => {
     const b = blockOf(block);
     return `${seconds(b.t0)} to ${seconds(b.t1)} seconds`;

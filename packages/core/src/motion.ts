@@ -215,3 +215,26 @@ export function sampleScene(doc: Doc, scene: Id, t: number): Sampled {
   last.set(doc, { scene, t, out });
   return out;
 }
+
+const MOTION_NAMES: Readonly<Record<string, string>> = {
+  x: "Move",
+  y: "Move",
+  w: "Resize",
+  h: "Resize",
+  rotation: "Turn",
+  fills: "Colour",
+  strokes: "Colour",
+  position: "Camera move",
+  lookAt: "Camera aim",
+  fov: "Zoom",
+};
+/** What a block is called when it is made without a name: its kind of motion, from its property and ends. */
+export function blockName(p: { prop?: unknown; from?: unknown; to?: unknown }): string {
+  const prop = String(p.prop ?? "");
+  if (prop === "opacity") {
+    const from = typeof p.from === "number" ? p.from : undefined;
+    const to = typeof p.to === "number" ? p.to : 1;
+    return (from === undefined ? to > 0 : to > from) ? "Fade in" : "Fade out";
+  }
+  return Object.hasOwn(MOTION_NAMES, prop) ? (MOTION_NAMES[prop] as string) : `Animate ${prop}`;
+}

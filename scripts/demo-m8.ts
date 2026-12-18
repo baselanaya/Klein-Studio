@@ -135,12 +135,14 @@ try {
     {
       op: "create",
       kind: "block",
+      name: "Fade in",
       at: { parent: scene },
       props: { target, prop: "opacity", from: 0, to: 1, t0, t1: t0 + 0.7, ease: spring() },
     },
     {
       op: "create",
       kind: "block",
+      name: "Rise",
       at: { parent: scene },
       props: { target, prop: "y", from, to, t0, t1: t0 + 0.7, ease: spring(0.3) },
     },

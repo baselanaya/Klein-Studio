@@ -221,7 +221,7 @@ describe("recordOps: a change at the playhead becomes a pose there", () => {
         op: "create",
         ref: "$pose0",
         kind: "block",
-        name: "block",
+        name: "Move",
         at: { parent: refs.$s },
         props: { target: refs.$title, prop: "x", to: 200, t0: 0.4, t1: 1, ease: "linear" },
       },

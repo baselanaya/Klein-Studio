@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { childrenOf } from "./index-derived.ts";
 import { limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
-import { blockIssues } from "./motion.ts";
+import { blockIssues, blockName } from "./motion.ts";
 import { orderBetween } from "./order.ts";
 import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
 import { screenIssues } from "./stage.ts";
@@ -337,7 +337,7 @@ export function applyBatch(
           op: "create",
           id,
           kind,
-          name: op.name ?? kind,
+          name: op.name ?? (kind === "block" ? blockName(given) : kind),
           parent: parent.id,
           order,
           props: Object.fromEntries(set),

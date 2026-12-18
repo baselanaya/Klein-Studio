@@ -8,7 +8,7 @@ export { MAX_DEPTH, MAX_NODES } from "./limits.ts";
 export type { LintCode, LintIssue } from "./lint.ts";
 export { lint } from "./lint.ts";
 export type { Ease, Sampled, Span, Track } from "./motion.ts";
-export { ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
+export { blockName, ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
 export type { Replica, ReplicaMessage } from "./replica.ts";
 export { openReplica, snapshotOf, txOf } from "./replica.ts";
 export type {

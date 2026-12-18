@@ -1,4 +1,5 @@
-import { ease, mix, type Span, sampleScene, tracksOf, valueAt } from "../src/motion.ts";
+import { applyBatch } from "../src/apply.ts";
+import { blockName, ease, mix, type Span, sampleScene, tracksOf, valueAt } from "../src/motion.ts";
 import type { Id } from "../src/types.ts";
 import { sceneOf } from "./env.ts";
 
@@ -192,5 +193,40 @@ describe("a scene's tracks and its document at a time", () => {
     );
     expect(tracksOf(bad, s1)).toEqual([]);
     expect(at(bad, 0.5, "title")).toEqual({ opacity: 0.5 });
+  });
+});
+
+describe("a block's default name says what it does", () => {
+  test.each([
+    [{ prop: "opacity", from: 0, to: 1 }, "Fade in"],
+    [{ prop: "opacity", to: 0 }, "Fade out"],
+    [{ prop: "opacity", to: 0.5, from: 1 }, "Fade out"],
+    [{ prop: "x", to: 10 }, "Move"],
+    [{ prop: "y", to: 0, from: 24 }, "Move"],
+    [{ prop: "w", to: 10 }, "Resize"],
+    [{ prop: "rotation", to: 90 }, "Turn"],
+    [{ prop: "fills", to: [] }, "Colour"],
+    [{ prop: "position", to: [0, 0, 0] }, "Camera move"],
+    [{ prop: "fov", to: 20 }, "Zoom"],
+    [{ prop: "gap", to: 4 }, "Animate gap"],
+  ])("%o is %s", (props, name) => {
+    expect(blockName(props)).toBe(name);
+  });
+  test("a block created without a name gets one", () => {
+    const doc = sceneOf({}, ["rect", "r"]);
+    const r = applyBatch(
+      doc,
+      [
+        {
+          op: "create",
+          kind: "block",
+          at: { parent: "s1" as Id },
+          props: { target: "r", prop: "opacity", to: 1, from: 0 },
+        },
+      ],
+      () => "b1" as Id,
+    );
+    if (!r.ok) throw new Error(JSON.stringify(r.problems));
+    expect(r.doc.nodes.get("b1" as Id)?.name).toBe("Fade in");
   });
 });
