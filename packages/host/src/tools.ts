@@ -289,6 +289,11 @@ function boxOf(doc: Doc, env: Env, node: Node): [number, number, number, number]
   return box && [round(box.x), round(box.y), round(box.w), round(box.h)];
 }
 
+/**
+ * After an apply, accessibility is checked on screens of up to this many layers: it costs about 2 µs a layer, and a
+ * board of 50,000 is not a screen (klein_check always checks it).
+ */
+const A11Y_ON_APPLY = 5000;
 const issuesOut = (doc: Doc, issues: readonly LintIssue[]) =>
   issues.map((i) => ({
     code: i.code,
@@ -1054,7 +1059,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       const issues: LintIssue[] = [];
       for (const id of screens)
         try {
-          issues.push(...lint(after, id, env));
+          issues.push(...lint(after, id, env, { a11yUpTo: A11Y_ON_APPLY }));
         } catch {
           // hidden: nothing to check
         }

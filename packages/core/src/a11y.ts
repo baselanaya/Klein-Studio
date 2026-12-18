@@ -23,7 +23,12 @@ const rgba = (hex: string): RGBA =>
 /** `top` over the opaque colour `under`. */
 const over = (top: RGBA, under: RGBA): RGBA => {
   const a = top[3];
-  return [0, 1, 2].map((i) => (top[i] as number) * a + (under[i] as number) * (1 - a)).concat(1) as RGBA;
+  return [
+    top[0] * a + under[0] * (1 - a),
+    top[1] * a + under[1] * (1 - a),
+    top[2] * a + under[2] * (1 - a),
+    1,
+  ];
 };
 const channel = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 /** Relative luminance (WCAG). */
@@ -111,7 +116,7 @@ function backdrop(
 }
 
 const CELL = 256;
-type Grid = { under(r: Rect, before: number): number[] };
+type Grid = { under(r: Rect, before: number): Iterable<number> };
 /**
  * The shapes that can be under a text, by the 256 px cells of a grid they touch, so each text is held only against
  * what is near it (a board of 50,000 nodes would otherwise be every text against every layer).
@@ -139,11 +144,35 @@ function gridOf(layers: readonly ResolvedLayer[]): Grid {
       }
   });
   return {
-    under(r, before) {
-      const keys = keysOf(r) ?? [...cells.keys()];
-      const found = new Set(big.filter((i) => i < before));
-      for (const k of keys) for (const i of cells.get(k) ?? []) if (i < before) found.add(i);
-      return [...found].sort((a, b) => b - a); // nearest first
+    // nearest first, lazily: the lists are in paint order, so walk each back from `before` and take the largest
+    *under(r, before) {
+      const lists = [big, ...(keysOf(r) ?? [...cells.keys()]).map((k) => cells.get(k) ?? [])];
+      const at = lists.map((list) => {
+        let lo = 0;
+        let hi = list.length; // the first index not below `before`
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if ((list[mid] as number) < before) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo - 1;
+      });
+      let last = -1;
+      for (;;) {
+        let pick = -1;
+        for (let j = 0; j < lists.length; j++)
+          if (
+            (at[j] as number) >= 0 &&
+            (pick < 0 ||
+              (lists[j] as number[])[at[j] as number]! > (lists[pick] as number[])[at[pick] as number]!)
+          )
+            pick = j;
+        if (pick < 0) return;
+        const i = (lists[pick] as number[])[at[pick] as number] as number;
+        at[pick] = (at[pick] as number) - 1;
+        if (i !== last) yield i;
+        last = i;
+      }
     },
   };
 }
@@ -157,6 +186,7 @@ export function a11y(
 ): A11yIssue[] {
   const out: A11yIssue[] = [];
   const grid = gridOf(layers);
+  const memo = new Map<Id, boolean>();
   layers.forEach((l, i) => {
     if (l.text && l.opacity > 0.01) {
       const size = Math.min(l.text.size, ...(l.text.runs ?? []).map((r) => r.size ?? l.text?.size ?? 0));
@@ -167,7 +197,7 @@ export function a11y(
           message: `text at ${size}px is hard to read; use at least ${MIN_TEXT}px`,
           advisory: true,
         });
-      if (inactive(doc, l.addr as Id)) return; // 1.4.3 exempts text of a disabled control
+      if (inactive(doc, l.addr as Id, memo)) return; // 1.4.3 exempts text of a disabled control
       const fill = l.style.fills[0];
       const under = fill?.kind === "solid" ? backdrop(layers, grid, i, background) : undefined;
       if (fill?.kind !== "solid" || !under) return;
@@ -214,12 +244,17 @@ export function a11y(
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
 /** Whether a layer is inside something disabled: by name, or an instance shown in its disabled state. */
-function inactive(doc: Doc, id: Id): boolean {
-  for (let n = doc.nodes.get(id); n; n = n.parent === null ? undefined : doc.nodes.get(n.parent)) {
-    if (/\b(disabled|inactive)\b/i.test(n.name)) return true;
-    if ((n.props.variant as Record<string, unknown> | undefined)?.state === "disabled") return true;
-  }
-  return false;
+function inactive(doc: Doc, id: Id, memo: Map<Id, boolean>): boolean {
+  const known = memo.get(id);
+  if (known !== undefined) return known;
+  const n = doc.nodes.get(id);
+  const out =
+    !!n &&
+    (/\b(disabled|inactive)\b/i.test(n.name) ||
+      (n.props.variant as Record<string, unknown> | undefined)?.state === "disabled" ||
+      (n.parent !== null && inactive(doc, n.parent, memo)));
+  memo.set(id, out);
+  return out;
 }
 
 /** Whether a node is something to click: by its name or its component's, or a component with a state axis. */

@@ -133,3 +133,9 @@ test("a scene: flashing more than three times a second fails; moving without a c
     ),
   ).toEqual([]);
 });
+
+test("a11yUpTo skips the accessibility checks on a frame with more layers (an apply on a big board)", () => {
+  const doc = docOf(["frame", "f", { w: 100, h: 40, fills: solid("#FFFFFF"), layout: "row" }, [text("low", "#999999")]]);
+  expect(lint(doc, "f" as Id, fakeEnv).map((i) => i.code)).toEqual(["contrast"]);
+  expect(lint(doc, "f" as Id, fakeEnv, { a11yUpTo: 1 })).toEqual([]);
+});

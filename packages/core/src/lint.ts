@@ -73,7 +73,7 @@ export function lint(
   input: Doc,
   target: Id,
   env: Env,
-  opts: { advisory?: boolean } = {},
+  opts: { advisory?: boolean; a11yUpTo?: number } = {},
 ): readonly LintIssue[] {
   const doc = resolveDoc(input);
   const first = evaluate(doc, target, 0, env);
@@ -190,7 +190,8 @@ export function lint(
       }
   }
   const whole = { x: 0, y: 0, w: first.size.w, h: first.size.h };
-  for (const a of a11y(doc, target, layers, first.background)) {
+  const checked = layers.length <= (opts.a11yUpTo ?? Number.POSITIVE_INFINITY);
+  for (const a of checked ? a11y(doc, target, layers, first.background) : []) {
     if (a.advisory && !opts.advisory) continue;
     const at = a.layer ?? layers.find((l) => l.addr === a.id);
     const key = `${at?.addr ?? a.id} ${a.code}`;
