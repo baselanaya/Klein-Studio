@@ -34,6 +34,7 @@ import {
   resolveDoc,
   stageAt,
   suggestCamera,
+  withoutInternal,
 } from "@klein/core";
 import { FONTS } from "@klein/render";
 import { z } from "zod";
@@ -766,7 +767,9 @@ export const TOOLS: Record<string, Tool> = {
           seen.add(n.id);
           const b = boxOf(d, env, n);
           const authored =
-            args.response_format === "detailed" ? { ...DEFAULTS[n.kind], ...n.props } : n.props;
+            args.response_format === "detailed"
+              ? { ...DEFAULTS[n.kind], ...withoutInternal(n.props) }
+              : withoutInternal(n.props);
           const full = args.resolved && b ? { ...authored, x: b[0], y: b[1], w: b[2], h: b[3] } : authored;
           const props = Object.fromEntries(
             Object.entries(full)

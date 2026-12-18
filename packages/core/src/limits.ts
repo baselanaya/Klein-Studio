@@ -8,6 +8,28 @@ export const MAX_DEPTH = 64;
 /** The longest scene a video export takes. A longer scene may be drafted (the schema allows an hour); lint says so. */
 export const MAX_EXPORT_SECONDS = 120;
 
+/**
+ * The components an instance may show besides its own through instance-swap properties: every value of its
+ * `properties`, of its component's variant layers' and of its `o:…:properties` overrides that names a component.
+ * Counted as if all were shown at once, which can only over-count.
+ */
+export function swapsOf(nodes: ReadonlyMap<Id, Node>, instance: Node): Id[] {
+  const out = new Set<Id>();
+  const add = (values: unknown) => {
+    if (typeof values !== "object" || values === null) return;
+    for (const v of Object.values(values)) {
+      const c = typeof v === "string" ? nodes.get(v as Id) : undefined;
+      if (c?.kind === "frame" && c.props.component === true) out.add(c.id);
+    }
+  };
+  add(instance.props.properties);
+  for (const [k, v] of Object.entries(instance.props)) if (k.endsWith(":properties")) add(v);
+  const c = nodes.get(instance.props.component as Id);
+  for (const layer of Object.values((c?.props.variants ?? {}) as Record<string, Record<string, unknown>>))
+    for (const [k, v] of Object.entries(layer)) if (k === "properties" || k.endsWith(":properties")) add(v);
+  return [...out];
+}
+
 /** Why a node table is too big or too deep, if it is. Never recurses. */
 export function limitProblem(nodes: ReadonlyMap<Id, Node>): string | undefined {
   if (nodes.size > MAX_NODES)
@@ -59,19 +81,29 @@ function expansionProblem(nodes: ReadonlyMap<Id, Node>, depth: ReadonlyMap<Id, n
     let size = 0;
     let height = 0;
     for (const child of childrenOf(doc, n.id)) {
-      const inner =
-        child.kind === "instance" ? component(child.props.component as Id, chain + 1) : below(child, chain);
+      const inner = child.kind === "instance" ? shown(child, chain + 1) : below(child, chain);
       size += 1 + inner.size;
       height = Math.max(height, 1 + inner.height);
     }
     return { size, height };
+  };
+  /** An instance's component and every component it may swap in, with its own children (slot content). */
+  const shown = (n: Node, chain: number): Size => {
+    const all = [n.props.component as Id, ...swapsOf(nodes, n)].map((id) => component(id, chain));
+    const kids = below(n, chain);
+    return {
+      size: all.reduce((a, s) => a + s.size, 0) + kids.size,
+      height: Math.max(...all.map((s) => s.height), 0) + kids.height,
+    };
   };
   const cycle = componentCycle(nodes);
   if (cycle) return cycle; // with none, each component's size below is the same wherever it is counted
   let total = nodes.size;
   for (const n of nodes.values()) {
     if (n.kind !== "instance") continue;
-    const e = component(n.props.component as Id, 1);
+    // its own children (slot content) are real nodes, counted where they are
+    const all = [n.props.component as Id, ...swapsOf(nodes, n)].map((id) => component(id, 1));
+    const e = { size: all.reduce((a, s) => a + s.size, 0), height: Math.max(0, ...all.map((s) => s.height)) };
     total += e.size;
     const level = (depth.get(n.id) ?? 0) + e.height;
     if (level > MAX_DEPTH)
@@ -91,6 +123,7 @@ export function componentCycle(nodes: ReadonlyMap<Id, Node>): string | undefined
       if (up.kind === "frame" && up.props.component === true) {
         const set = uses.get(up.id) ?? new Set<Id>();
         set.add(n.props.component as Id);
+        for (const s of swapsOf(nodes, n)) set.add(s);
         uses.set(up.id, set);
       }
       up = up.parent === null ? undefined : nodes.get(up.parent);

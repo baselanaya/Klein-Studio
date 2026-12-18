@@ -13,7 +13,7 @@ export { blockName, ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
 export type { Replica, ReplicaMessage } from "./replica.ts";
 export { openReplica, snapshotOf, txOf } from "./replica.ts";
 export type { Orphan } from "./resolve.ts";
-export { orphansOf, resolveDoc, sourceOf } from "./resolve.ts";
+export { layersOf, orphansOf, resolveDoc, sourceOf, variantOf, withoutInternal } from "./resolve.ts";
 export type {
   AssetInfo,
   Clip,

@@ -1,6 +1,6 @@
 import type { Op } from "./apply.ts";
 import { childrenOf } from "./index-derived.ts";
-import { resolveDoc } from "./resolve.ts";
+import { resolveDoc, withoutInternal } from "./resolve.ts";
 import type { Doc, Id, Node, TempRef } from "./types.ts";
 
 /**
@@ -21,7 +21,7 @@ export function detachOps(doc: Doc, instance: Id): Op[] {
       kind: n.kind,
       name: n.name,
       at: first ? { parent, after: instance } : { parent },
-      props: { ...n.props },
+      props: withoutInternal(n.props),
     });
     for (const child of childrenOf(resolved, n.id)) visit(child, ref, false);
   };
