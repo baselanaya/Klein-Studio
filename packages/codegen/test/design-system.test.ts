@@ -321,3 +321,39 @@ test("a text property on a text inside a nested instance is passed on (brief 1's
   expect(text["F.tsx"]).toMatch(/<Card [^>]*cta="Start free"/);
   expect(compile(files)).toBe("");
 }, 60_000);
+
+test("a variant picked for a nested instance is not a class override: the nested component keeps its padding (brief 1 run 2)", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "column" },
+      [
+        [
+          "frame",
+          "button",
+          {
+            component: true,
+            layout: "row",
+            padding: [14, 24, 14, 24],
+            axes: { style: ["primary", "secondary"] },
+            variants: { "style=secondary": { fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+          },
+          [["text", "label", { content: "Go" }]],
+        ],
+        [
+          "frame",
+          "card",
+          { component: true, layout: "column" },
+          [["instance", "inner", { component: "button" }]],
+        ],
+        ["instance", "c1", { component: "card", "o:inner:variant": { style: "secondary" } }],
+      ],
+    ],
+  ]);
+  const { files, text } = gen(doc);
+  expect(text["components/Button.tsx"]).toMatch(/py-\[14px\]/);
+  expect(text["components/Card.tsx"]).not.toMatch(/Class=\{/);
+  expect(text["F.tsx"]).not.toMatch(/Class=""/);
+  expect(compile(files)).toBe("");
+}, 60_000);

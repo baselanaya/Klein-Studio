@@ -227,6 +227,8 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   /** An instance is a call of its component when the component is still there. */
   const callable = (raw: Node) => isComponent(raw.props.component);
   /** The overrides of one instance by the node path they change: the component root for the instance's own look. */
+  const NOT_LOOKS = new Set(["swapTo", "variant", "properties", "inSlot", "mode"]);
+  // shortcut: a nested instance's variant set by an override is not passed on (the call keeps the base), until a variant slot exists
   const overridesOf = (raw: Node, comp: Id) => {
     const out = new Map<string, Set<string>>();
     // what properties set is passed as those properties
@@ -239,7 +241,8 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
             )
           ? [undefined, ""]
           : [comp as string, key];
-      if (node && prop !== "swapTo") out.set(node, new Set([...(out.get(node) ?? []), prop]));
+      // a nested instance's variant, properties or slot are not classes: as a class slot they passed "" and wiped its look
+      if (node && !NOT_LOOKS.has(prop)) out.set(node, new Set([...(out.get(node) ?? []), prop]));
     }
     return out;
   };
