@@ -14,7 +14,10 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Component** | A frame marked reusable. | An instance |
 | **Instance** | A node that shows a component and may differ from it through overrides. | A copy |
 | **Override** | One property of one node inside an instance set differently from the component. | |
-| **Variable** | A named value (colour, number or string) that properties can be bound to. | Token, style |
+| **NodeAddr** | Where a node is drawn: its id, or for a node inside an instance the ids of the instances it is in, then its own, joined by slashes. | An id |
+| **Detach** | Turn an instance into plain layers that no longer follow the component. | Delete |
+| **Variable** | A named value (a colour or a number) that properties can be bound to. | Token, style |
+| **Binding** | A property of a node that takes its value from a variable; the node keeps a plain value as the fallback. | An override |
 | **Scene** | A timed composition with a duration and frame rate; what a video is exported from. | A page |
 | **Block** | One animated change: a property of a node goes to a value over a time span with an easing. | Keyframe, track |
 | **Rest value** | A property's value in the document with no blocks applied. | |

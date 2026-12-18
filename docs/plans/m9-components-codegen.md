@@ -209,4 +209,23 @@ klein_export_code in { doc, node, save_as } out { files: string[], path }   // s
 
 ## Deviations
 
-(filled in as built)
+- **Bindings** are a `bind` map from property path to variable id with the plain value kept as the fallback
+  (Figma's `boundVariables`), not an inline `{ "$var": id }`: every property schema stays as it was, and a gone
+  variable leaves a valid document. Paths: `fills[0].color`, `strokes[0].color`, `radius`, `gap`, any number prop.
+- **Variables** are a colour or a number, one mode. No collections, modes or strings.
+- **Override paths** hold only instance hops and the target, not the frames between. `component` is never
+  overridable (security review: a nested instance could otherwise be swapped for anything).
+- **Limits**: instances count as what they expand to; component cycles are refused by parse and apply (`cycle`),
+  and evaluate refuses a document past the limits before expanding it (security review, two rounds).
+- **Detach** flattens nested instances too: the result is plain layers only.
+- **No `instanceOps` helper**: the editor's Create instance is one create op; only `detachOps` exists.
+- **Editor** selection stops at the instance: a node inside an instance cannot be selected or overridden from the
+  canvas yet (agents can, by NodeAddr). Blocks cannot target a NodeAddr yet.
+- **Codegen**: Tailwind v4 arbitrary values (`w-[390px]`) except where a variable exists (`bg-surface`,
+  `rounded-(--radius-card)`); Yoga's semantics mapped explicitly (`shrink-0`, `flex-1 basis-0 min-w-0` for fill,
+  `self-stretch`, `items-start`), centred strokes as `outline` with a negative offset. An instance is a call of its
+  component when its overrides reach one level; its props are text, path data, or a class string per overridden
+  node (a slot carries all the class groups any instance overrides there). Images are referenced by asset hash, not
+  copied. Box comparison: 88 elements per fixture, max delta 0.984 px, mean 0.365 px.
+- **`klein_get_schema` notes** for components, overrides, variables and export are added for frame, instance and
+  variable kinds; `klein_apply` no longer names the lint codes, to stay under the definition budget (4,981 tokens).

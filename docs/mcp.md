@@ -520,3 +520,17 @@ them.
 | | cancel answers `cancelled` at once; the sidecar is killed and the temp file removed before the next job starts | |
 | Person's exports | the dialog asks the daemon over the tab's socket (`{type: "tool"}`, only these two tools), as `PERSON`, for the tab's own document | the same tool, so the same caps and paths |
 
+## 16. As built in M9
+
+One tool joins: `klein_export_code` (19 tools, 14,943 bytes / 3 = 4,981 tokens of the 5,000). To fit,
+`klein_apply` no longer lists the lint codes by name; the kinds list in `klein_get_schema` gains `instance` and
+`variable`, and its notes, for frames, instances and variables, say how components, NodeAddr overrides, bindings
+and code export work.
+
+| | As built | Why |
+|---|---|---|
+| `klein_export_code` | in `{doc, node, save_as}`; `node` a frame or an instance; `save_as` a plain folder name. Out `{path, files}` | one call, one folder an app can copy |
+| | writes `klein-out/<save_as>/`: `<Screen>.tsx`, `components/<Name>.tsx`, `index.ts`, `theme.css`. Built whole in a hidden folder beside it and renamed into place, replacing an earlier export. A name with a path, a leading dot, or a link at `klein-out` or the name is refused, as for `exportPath` | never half an export; nothing outside the root |
+| Overrides | `klein_apply` `set` with `id` `"<instance>/<node>"` (deeper: `"<instance>/<nested instance>/<node>"`) writes `o:` overrides on the outermost instance; `null` takes one away; `component` is refused there | agents read NodeAddrs from `addr` and write them back |
+| Lint | `orphan`: an override or binding that no longer resolves, or an instance whose component is gone | the file stays valid; the agent is told |
+

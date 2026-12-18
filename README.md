@@ -84,9 +84,20 @@ from the dialog at 1080p60 ([the dialog](docs/demo/m8-1-export-dialog.png), [don
 shell, `klein export video launch.klein --scene <id> -o launch.mp4`. Encoding on this computer needs the
 sidecar: `cargo build --release` (FFmpeg's development packages and libclang), or set `KLEIN_ENCODE`.
 
-Status: milestones M0 to M8 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
+### Components, variables and code export (M9)
+
+![The exported React + Tailwind settings screen in Chrome beside Klein's own render of it](docs/demo/m9-5-export-side-by-side.png)
+
+From [`scripts/demo-m9.ts`](scripts/demo-m9.ts): the settings screen rebuilt on two components and nine
+variables ([an instance with overrides](docs/demo/m9-1-instance.png), [fields bound to variables](docs/demo/m9-2-binding.png),
+[Accent changed once](docs/demo/m9-3-variable-ripple.png), [and on the phone](docs/demo/m9-4-variable-on-phone.png)).
+`klein_export_code` writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables,
+components as React components ([the example](docs/demo/m9-export/)). Built in Chrome, every element's box is
+within a pixel of Klein's (`e2e/codegen.spec.ts`).
+
+Status: milestones M0 to M9 of the [roadmap](docs/roadmap.md) are done (document core, headless rendering,
 daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion, the 3D stage, video
-export).
+export, components and code export).
 Nothing is published to npm yet.
 
 ## Try it

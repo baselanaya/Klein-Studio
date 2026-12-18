@@ -173,7 +173,8 @@ recorded as the consensus (section 16).
   (a fractional index). Children are derived, never stored.
 - Everything is a **Node** of some kind: `document`, `page`, `frame`, `rect`, `ellipse`, `line`, `path`, `text`, `image`, `group`,
   `instance`, `variable`, `scene`, `block`, `stage`, `device`, `camera`. Static design is the document
-  with no blocks.
+  with no blocks. Instances and bindings count toward the node and depth limits as what they expand to; a
+  document past them is refused by parse, apply and evaluate before any expansion.
 - One table (`PROPS`, a zod schema per kind) is the only place property names, types, defaults and "animatable"
   live. Stored properties are sparse: a property that is absent has its default, and validation never writes
   defaults in. Override keys are validated by the same table: the path is resolved to the target's kind and the
@@ -181,11 +182,20 @@ recorded as the consensus (section 16).
   reference are all derived from it.
 - A **Component** is a frame with `component: true`; an **Instance** is a node whose `component` property names
   one. Turning a frame into a component is an ordinary `set`.
-- A value may be bound to a **Variable**: `{ "$var": "<id>" }`.
+- A value may be bound to a **Variable** (kind `variable`, a child of the document, `value` a colour or a number). As
+  built (M9) a binding is not an inline `{ "$var": id }`: a node's `bind` property maps a property path to a variable
+  id, `{ "fills[0].color": "<id>", "radius": "<id>" }`, and the plain value stays beside it as the fallback, as
+  Figma's `boundVariables` does. A binding whose variable is gone or of the wrong type leaves the plain value.
 - An **Override** is a property on an instance named `o:<path>:<prop>`, where `<path>` is the slash-joined chain of
-  ids from the instance down to the target inside its component. Nested instances work the same way.
-- A **NodeAddr** is an id, or `instanceId/…/sourceId` for a node that exists only inside an instance. Blocks and
-  overrides target NodeAddrs. `evaluate` produces these addresses, so agents can read them and use them.
+  ids from the instance down to the target inside its component. Nested instances work the same way: the path
+  holds only instance hops and the target (`o:<nested instance>/<target>:<prop>`), never the frames between.
+  `component` is never overridable, so an override cannot swap a nested instance (M9). An override that no longer
+  resolves or no longer fits is ignored and reported by lint as `orphan`; a gone component draws an empty box.
+  An instance's own frame properties (size, fill, layout) win over its component's; `x` and `y` are its own.
+- A **NodeAddr** is an id, or `instanceId/…/sourceId` for a node that exists only inside an instance. Overrides
+  target NodeAddrs: a `set` whose id is a NodeAddr writes the override on the outermost instance. `evaluate`
+  produces these addresses on every layer (`addr`), so agents can read them and use them. As built, blocks still
+  target ids only.
 - Allowed parent/child kinds are one table (`CHILD_KINDS`), checked when ops are applied. A component may not
   contain an instance of itself, directly or through other components (`cycle`).
 - Temp refs are resolved only in `ref`, `id`, `at.*` and in properties whose schema type is a node reference
@@ -195,7 +205,7 @@ Hierarchy:
 
 ```
 document
-  variable*                          collection and per-mode values
+  variable*                          a colour or a number (no collections or modes as built)
   page*
     frame | instance | rect | ellipse | line | path | text | image | group ...
   scene*                             duration, fps, size, background
@@ -448,7 +458,7 @@ manifest ([devices.md](devices.md)); without one every device is procedural.
 Stages, each a pure function of the previous:
 
 1. **Expand** instances into their component's subtree, addressing each copy by NodeAddr and applying overrides.
-2. **Bind** variables for the active mode.
+2. **Bind** variables (one mode as built). Stages 1 and 2 are `resolveDoc`, memoised per document.
 3. **Sample** blocks at `t` (section 4.5). Skipped when the target is a page or frame.
 4. **Layout** with Yoga: auto-layout frames, hug/fill sizing, text measured through `env.text`.
 5. **Flatten** to paint-ordered layers with world transforms and clips; build the stage if the scene has one.
