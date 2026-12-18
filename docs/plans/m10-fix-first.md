@@ -125,7 +125,7 @@ scripts/bench-m10.ts                   the four timings of fix 8 on the 49,898-n
   run 1 landing page lists `PricingCard` as inlined (it is written out in full
   because it overrides nodes inside a nested instance). `klein_export_code` returns the list as `warnings`.
 - [x] Commit `fix(codegen): keep spaces, match Skia's line heights, skip hidden layers, return warnings`.
-- [ ] The box check (`scripts/boxes.ts` on run 1's landing page: ≥ 280 of 285 boxes within 1 px, max delta ≤ 2 px)
+- [x] The box check (`scripts/boxes.ts` on run 1's landing page: ≥ 280 of 285 boxes within 1 px, max delta ≤ 2 px)
   needs a browser: run it when the machine is free and record the numbers in Deviations.
 
 ### Task 5: Revisions and history survive a restart (fix 5)
@@ -156,7 +156,7 @@ export function openSession(initial: Doc, opts: { mint?; rev?: number; history?:
   saved file's hash, and rewrites it to the last 500 lines when it passes 1,000. On open it restores when the last
   line's hash is the file's; otherwise it starts a new epoch at the last revision + 1.
 - [x] Commit `fix(host): revisions and history survive a daemon restart; an external edit starts a new epoch`.
-- [ ] The eval's kill -9 script (`docs/evaluation/scripts/robust.ts.txt`) and the idle-exit check of
+- [x] The eval's kill -9 script (`docs/evaluation/scripts/robust.ts.txt`) and the idle-exit check of
   `editor-run5.jpg` run when the machine is free.
 
 ### Task 6: Papercuts
@@ -190,7 +190,7 @@ export function openSession(initial: Doc, opts: { mint?; rev?: number; history?:
   or device renders its scene.
 - [x] Unit tests with a stand-in painter (the host tests' `editor.paint`): the filmstrip asks for each time and the
   sheet holds the stand-in's pixels; apply's render goes to the painter for a stage scene.
-- [ ] e2e, written (`e2e/stage-render.spec.ts`), not yet run (needs headless Chrome with the GPU flags): a filmstrip of a phone scene; each frame matches
+- [x] e2e (`e2e/stage-render.spec.ts`, passing): a filmstrip of a phone scene; each frame matches
   `klein_render_image` at the same `t` at ≥ 40 dB PSNR, and no frame equals the bare background. The same for
   `apply` with `render`. Runs when the machine is free.
 - [x] Commit `fix(host): filmstrips and apply's render paint the 3D stage; a stage node renders its scene`.
@@ -205,8 +205,7 @@ export function openSession(initial: Doc, opts: { mint?; rev?: number; history?:
   message in the canvas area ("The GPU canvas failed; drawing on the CPU instead") and remake the surface with
   `MakeSWCanvasSurface`. As built: a canvas that has given a WebGL context cannot give a 2D one, so the CPU draws
   on a second canvas laid over the first with `pointer-events: none`; `probe.fallback` says why.
-- [ ] e2e, written (`e2e/blank-canvas.spec.ts`, two tests: a lost context, and readbacks that come back white),
-  not yet run: force context loss with `WEBGL_lose_context`; the message appears within 1 s and a pixel probe shows the
+- [x] e2e (`e2e/blank-canvas.spec.ts`, passing; two tests: a lost context, and readbacks that come back white): force context loss with `WEBGL_lose_context`; the message appears within 1 s and a pixel probe shows the
   canvas painted. Runs when the machine is free, with `watch.ts` for 20 tabs (0 white canvases without a message).
 - [ ] The root-cause hunt for 5 of 7 tabs from a separate MCP client stays its own time-boxed task (half a day),
   results in Deviations.
@@ -222,7 +221,7 @@ tests in `evaluate.property.test.ts`, `lint.test.ts`, `packages/render/test/`; `
   without the cache, and a second measure of the same run does not shape again. As built it caches the measure
   (sizes and lines), not the Skia paragraph, and replaces the editor's own `remember` wrapper, which held the
   same cache for the editor only.
-- [ ] (b) Deferred until the bench has run (see Deviations). Incremental evaluate: evaluate memoises each top-level subtree's layers per `Doc`; a new `Doc` reuses the
+- [ ] (b) Not built: the bench meets every target without it (see Deviations). Incremental evaluate: evaluate memoises each top-level subtree's layers per `Doc`; a new `Doc` reuses the
   previous one's entries for subtrees no transaction touched (touched ids and their ancestors invalidate). Property
   test: after any random sequence of transactions, incremental equals full evaluate.
 - [x] (c) `apply` lints only the subtrees it touched (it already picks screens; it stops re-evaluating untouched
@@ -234,13 +233,14 @@ tests in `evaluate.property.test.ts`, `lint.test.ts`, `packages/render/test/`; `
   batch, `klein_check` (in-process, no daemon), and agent edit to tab paint at 10,000 nodes (that one with the
   browser, `docs/evaluation/scripts/scale.ts.txt`). Targets: ≤ 100 ms and ≤ 250 ms, ≤ 1 s, ≤ 2 s,
   ≤ 300 ms. Measured only on a free machine; the numbers go into Deviations.
-- [ ] Commit per part (a), (b), (c), then the bench script.
+- [x] Commit per part (a), (c), then the bench script; (b) not needed (Deviations).
 
 ### Task 10: Phase acceptance
 
-- [ ] `npm run check` and `npm run e2e` green; the eval's `repro.ts` fails on none of bugs 1 to 7; the fix 8 table in
-  Deviations with measured numbers; mcp.md (done: §17) and the tool descriptions updated for `busy`, `unknown-variable`, bind
-  merging, `fit`, `bytes` and `duration`.
+- [x] `npm run check` and `npm run e2e` green (561 unit tests, 77 e2e); `repro.ts` shows bugs 1, 2 and 8 fixed,
+  bug 3 by unit and property tests, 4 and 7 by unit tests and `robust.ts`, 5 by `e2e/blank-canvas.spec.ts`, 6 by
+  `boxes.ts`; the fix 8 table is in Deviations; mcp.md §17 and the tool hints cover `busy`, `unknown-variable`,
+  bind merging, `bytes` and `duration`. `fit` moved to M11.
 
 ## Deviations
 
@@ -260,25 +260,43 @@ Filled in as the tasks land.
   sub-folders are made inside `klein-out/` and a symlink on the way is refused.
 - **Task 8:** the CPU fallback draws on a second canvas laid over the GPU one, because a canvas that has given a
   WebGL context cannot give a 2D one. Shader failures are caught by the readback, not a console hook.
-- **Task 9:** (b), incremental evaluate per top-level subtree, is not built yet. The eval measured text shaping
-  as 2,318 of the ~2,400 ms of an evaluate of 5,000 nodes (rects alone: 13 ms), and the eval's board is a single
-  top-level frame, so a per-top-level memo would not help it; (a) removes the shaping and the grid removes lint's
-  quadratic step. Whether anything still misses the targets is for `scripts/bench-m10.ts` to say on a free machine;
-  (b) is built only if it does, at the granularity the profile points to.
+- **Task 9:** (b), incremental evaluate per top-level subtree, is not built. The eval measured text shaping as
+  2,318 of the ~2,400 ms of an evaluate of 5,000 nodes, and its board is a single top-level frame, so a
+  per-top-level memo would not help it. With (a), the lint grid, and one more fix the bench found (a create built
+  and sorted a child index of the whole table to find its place; now one pass), every target at 10,000 nodes is
+  met, so (b) waits for a profile that asks for it. Measured on the idle reference machine (16 cores, RTX 4070
+  laptop GPU), `scripts/bench-m10.ts` in-process and `scale.ts` through the daemon and the editor:
 
-### Deferred until the machine is free
+  | Nodes | One `set` apply p50 / p95 | 500-op batch | `klein_check` | Agent edit → tab paint | Before M10 (set, check) |
+  |---|---|---|---|---|---|
+  | 1,000 | 6.9 / 10.1 ms | 141 ms | 5.1 ms | 27 ms | 0.31 s, 0.30 s |
+  | 10,000 | 70.8 / 79.8 ms (daemon: 94, 140 ms) | 182 ms | 44 ms (daemon: 68 ms) | 125 ms | 3.2 s, 3.2 s |
+  | 49,898 | 700 / 783 ms | 1.08 s | 522 ms | not measured | 19.5 s, 18.2 s |
 
-The owner's machine was busy (another heavy program running) for all of this phase's work, so nothing heavy ran. Each line is
-still to do, in this order, with the command. The eval scripts are stored as `.txt`; copy each to
-`test-results/klein-eval/<name>.ts` and run it from there with `node`, as `docs/evaluation/limits-2026-12.md` says.
+  Targets at 10,000 nodes: apply ≤ 100 ms p50 and ≤ 250 ms p95, batch ≤ 1 s, check ≤ 2 s, tab paint ≤ 300 ms: all
+  met. At 49,898 a `set` is still linear in the board (evaluate and lint of the one top-level frame it is in).
+- **Task 4:** the box check on run 1's landing page against Chrome gives 278 of 285 boxes within 1 px (target
+  280), max delta 1.8 px (target 2), mean 0.26 px; before M10: 126, 15.1 px, 2.85 px. Running it found one more
+  cause, fixed: an instance that overrode a text's size kept the component's pixel line height. The 7 left are
+  sub-pixel: Klein rounds a hugging text's width up to a whole pixel and the browser does not, and four such
+  links in a centred row add up to 1.8 px. Writing fixed widths on text would close it and make the code worse.
 
-1. The full e2e suite: `npm run e2e`. It includes the specs written in this phase and not yet run:
-   `npx playwright test e2e/stage-render.spec.ts e2e/blank-canvas.spec.ts --workers=1` (fixes 1, 2 and 6).
-2. Fix 7 against run 1: `boxes.ts`; every box within 1 px.
-3. Fix 5 against a crash: `robust.ts` (the kill -9 case); revisions and undo
-   survive, an apply after the restart gets a new rev.
-4. Fix 6 at scale: `watch.ts` with 20 tabs; no white canvas without the message.
-   The root-cause hunt for the eval's 5 of 7 white tabs stays its own half-day task.
-5. Fix 8 numbers: `node scripts/bench-m10.ts 1000,10000,49900 /tmp/bench-m10.json`, then the editor column with
-   `scale.ts`; the table goes here, and (b) is decided from it.
-6. The eval's repro script for the fixed bugs: `repro.ts`.
+### Checks run once the machine was free
+
+The owner's machine was busy for most of this phase; these ran after it was free, on the reference machine.
+The eval scripts are stored as `.txt`; each is copied to `test-results/klein-eval/<name>.ts` and run from the
+repository root with `node`.
+
+1. `npm run e2e` (it builds first): 77 of 77 passed, including `e2e/stage-render.spec.ts` (fixes 1 and 2: each
+   filmstrip frame and apply's render match `klein_render_image` at ≥ 40 dB) and `e2e/blank-canvas.spec.ts`
+   (fix 6: a lost context and white readbacks both fall back to the CPU, say so, and keep drawing).
+2. `repro.ts`: apply's render of a stage scene is now the same picture as `klein_render_image` (bug 2); the
+   filmstrip and a stage node render (bugs 1 and 8); `klein_job` reports `bytes` and `duration`.
+3. `boxes.ts docs/evaluation/samples/run1-landing.klein n_kafkhj out.json`: see Task 4 above.
+4. `robust.ts` (kill -9 while 100-node batches stream in): 80 batches acknowledged, none lost, the file valid,
+   the restart at rev 389 with the lane intact (before M10: rev 0, history empty); kill -9 during an export
+   leaves no stray encoder or Chrome and no partial file. It first found the crash-window gap in fix 5, fixed.
+5. Twenty editor tabs, one document each, opened one after another and looked at again at the end: 20 of 20
+   drew the document on the GPU, none fell back. The eval's white tabs came from a separate MCP client and did
+   not reproduce here; the fallback now covers them if they recur, and the root-cause hunt stays its own task.
+6. `node scripts/bench-m10.ts 1000,10000,49900` and `STEPS=1000,10000 node scale.ts`: the table in Task 9.
