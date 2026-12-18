@@ -11,6 +11,12 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      # Defender scans every write on the Windows runner: the history test's 1,200 saves took 10 to 23 s there
+      # (0.1 s on Linux). The repository and the temp dir the tests write in are not scanned.
+      - name: No antivirus scan of the workspace (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP", "$env:TEMP"
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
