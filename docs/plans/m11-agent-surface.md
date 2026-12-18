@@ -111,8 +111,8 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 5: Bind by `$ref` and name
 
-- [ ] `bind` values take a variable id, a `$ref` created earlier in the same call, or `name:<variable name>`.
-- [ ] Test: one apply creates 36 variables and binds them.
+- [x] `bind` values take a variable id, a `$ref` created earlier in the same call, or `name:<variable name>`.
+- [x] Test: one apply creates 36 variables and binds them.
 
 ### Task 6: Resolved reads
 

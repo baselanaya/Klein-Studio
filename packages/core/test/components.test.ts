@@ -72,6 +72,50 @@ describe("components", () => {
     ]);
     expect(r.doc.nodes.get("plain" as Id)?.props.bind).toEqual({ "fills[0].color": r.refs.$v });
   });
+  test("one apply creates 36 variables and binds them by $ref and by name:", () => {
+    const ops: unknown[] = [];
+    for (let i = 0; i < 36; i++)
+      ops.push({
+        op: "create",
+        ref: `$v${i}`,
+        kind: "variable",
+        name: `tone/${i}`,
+        at: { parent: "doc" },
+        props: { value: i },
+      });
+    for (let i = 0; i < 36; i++)
+      ops.push({
+        op: "create",
+        ref: `$f${i}`,
+        kind: "frame",
+        at: { parent: "p1" },
+        props: { bind: { radius: i % 2 ? `$v${i}` : `name:tone/${i}` } },
+      });
+    const r = ok(ops);
+    for (let i = 0; i < 36; i++)
+      expect(r.doc.nodes.get(r.refs[`$f${i}`] as Id)?.props.bind).toEqual({ radius: r.refs[`$v${i}`] });
+  });
+  test("name: finds a variable by its name; a missing or shared name is refused", () => {
+    const doc = ok([
+      {
+        op: "create",
+        ref: "$v",
+        kind: "variable",
+        name: "space",
+        at: { parent: "doc" },
+        props: { value: 4 },
+      },
+      { op: "create", kind: "variable", name: "twin", at: { parent: "doc" }, props: { value: 1 } },
+      { op: "create", kind: "variable", name: "twin", at: { parent: "doc" }, props: { value: 2 } },
+    ]);
+    const bindTo = (id: string, v: unknown) => [{ op: "set", id, props: { bind: { radius: v } } }];
+    expect(ok(bindTo("plain", "name:space"), doc.doc).doc.nodes.get("plain" as Id)?.props.bind).toEqual({
+      radius: doc.refs.$v,
+    });
+    expect(problems(bindTo("plain", "name:card"), doc.doc)).toEqual([[0, "unknown-variable"]]);
+    expect(problems(bindTo("plain", "name:twin"), doc.doc)).toEqual([[0, "unknown-variable"]]);
+    expect(problems(bindTo("i1/title", "name:nope"), doc.doc)).toEqual([[0, "unknown-variable"]]);
+  });
   test("a binding to a variable that does not exist is refused, not left as an orphan", () => {
     const doc = ok([
       { op: "create", ref: "$v", kind: "variable", at: { parent: "doc" }, props: { value: 4 } },

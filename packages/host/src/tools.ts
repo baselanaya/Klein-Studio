@@ -389,7 +389,7 @@ const MOTION_NOTES = [
 const SYSTEM_NOTES = [
   "A component is a frame with component: true. An instance (kind instance, component: <frame id>) shows it; a frame property set on the instance itself wins over the component's.",
   'Inside an instance a node is addressed "<instance id>/<node id>" ("<instance id>/<nested instance id>/<node id>" deeper). A set with that id overrides those properties in that instance only; null takes an override away. A change to the component reaches every instance, and overrides survive it.',
-  'A variable is a child of the document with value: a colour or a number. Bind it on a node with bind: { "fills[0].color": "<variable id>", "radius": "<variable id>" }; changing its value changes every bound node. The plain value stays, as the fallback. On an instance, or a node inside one, bind merges per path over its component: { "radius": null } drops one inherited binding, {} drops them all.',
+  'A variable is a child of the document with value: a colour or a number. Bind it on a node with bind: { "fills[0].color": "<variable id>", "radius": "<variable id>" }, where a value is an id, a $ref made earlier in the same call, or "name:<variable name>"; changing its value changes every bound node. The plain value stays, as the fallback. On an instance, or a node inside one, bind merges per path over its component: { "radius": null } drops one inherited binding, {} drops them all.',
   "klein_export_code writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components.",
 ];
 

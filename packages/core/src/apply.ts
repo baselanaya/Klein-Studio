@@ -321,13 +321,26 @@ export function applyBatch(
     const pointed = (kind: Kind, given: Record<string, unknown> = {}) => {
       let values = given;
       const bind = values.bind;
-      // a binding may name a variable made earlier in the batch
+      // a binding may name a variable made earlier in the batch, by $ref, or any variable by `name:<its name>`
       if (typeof bind === "object" && bind !== null && !Array.isArray(bind))
         values = {
           ...values,
           bind: Object.fromEntries(
             Object.entries(bind).map(([path, v]) => {
               if (typeof v !== "string") return [path, v];
+              if (v.startsWith("name:")) {
+                const wanted = v.slice(5);
+                const found = [...nodes.values()].filter((n) => n.kind === "variable" && n.name === wanted);
+                if (found.length !== 1)
+                  bad(
+                    "unknown-variable",
+                    `props.bind.${path}`,
+                    found.length
+                      ? `${found.length} variables are named "${wanted}": bind by id`
+                      : `there is no variable named "${wanted}"`,
+                  );
+                return [path, found.length === 1 ? (found[0] as Node).id : null];
+              }
               const variable = v.startsWith("$") ? resolve(v, `props.bind.${path}`) : nodes.get(v as Id);
               if (variable && variable.kind !== "variable")
                 bad("unknown-variable", `props.bind.${path}`, `"${v}" is a ${variable.kind}, not a variable`);

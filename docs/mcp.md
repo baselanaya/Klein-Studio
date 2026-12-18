@@ -195,7 +195,7 @@ override. `move`, `copy` and `delete` do not accept a NodeAddr: the structure of
 | Create a component | `set` `{ component: true }` on a frame (new or existing) |
 | Use a component | `create` kind `instance` with `props: { component: "<id>" }` |
 | Override inside an instance | `set` on the address `"<instanceId>/<childId>"` |
-| Create and bind a variable | `create` kind `variable`; then `set` `{ fills: [{ kind: "solid", color: { "$var": "$brand" } }] }` |
+| Create and bind a variable | `create` kind `variable` with `ref: "$brand"`; then `set` `{ bind: { "fills[0].color": "$brand" } }` in the same call, or `"name:brand"` in any call |
 | Repeat a card five times | `copy` five times, then `set` the differing text |
 | Animate a property | `create` kind `block` under the scene: `{ target, prop: "opacity", from: 0, to: 1, t0: 0.2, t1: 0.7, ease: { spring: { bounce: 0 } } }` |
 | Put a screen on a device | `create` kind `device` under the stage: `{ model: "phone", screen: "<frameId>" }` |
@@ -546,7 +546,7 @@ No tool or input was added: the tool list is at 4,981 of its 5,000 tokens until 
 | | As built | Why |
 |---|---|---|
 | `busy` | `klein_export_video` of a document that already has a job running is refused with `busy`, naming the job; the hint says to wait for it with `klein_job` or cancel it there | two exports of one document raced for the same encoder and file (eval bug 4) |
-| Bindings | an instance's `bind` merges per path with its component's; `null` for one path drops that binding; an empty map `{}` still drops them all. A bind to an id that is not a variable is `unknown-variable` at apply time | a second binding no longer wipes the first (eval bug 3) |
+| Bindings | an instance's `bind` merges per path with its component's; `null` for one path drops that binding; an empty map `{}` still drops them all. A bind value is a variable id, a `$ref` made earlier in the call, or `name:<variable name>`; one that names no variable (or a name two variables share) is `unknown-variable` at apply time | a second binding no longer wipes the first (eval bug 3) |
 | Scenes | a scene longer than 120 s (the export limit) gets the lint issue `export-limit` at apply; overflow and overlap in a scene are judged among layers shown at the same moment | one limit for lint and export; eval friction 12 |
 | Stage stills | `klein_render_filmstrip` of a scene with a stage paints every frame through the stage painter, and is `bad-value` without a browser; `klein_apply`'s `render` of one does too (a dry run says it cannot, in `render_error`); `klein_render_image` of a stage, camera or device renders its scene | the 2D path drew the bare background (eval bugs 1 and 2) |
 | Code export | `klein_export_code` returns `warnings` (at most 50) for instances written out in full and frames without auto layout; text keeps runs of spaces; line heights are Skia's, in px | the code matches the render (eval bug 6) |
