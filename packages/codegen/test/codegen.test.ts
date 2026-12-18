@@ -102,6 +102,8 @@ describe("settings-system.klein: components and variables", () => {
       /<SettingRow className="self-stretch h-\[52px\] shrink-0" [^\n]*label="Language"/,
     );
     expect(text["Settings.tsx"]).toMatch(/<SettingRow [^\n]*value="English"/);
+    // an instance that changes only the colour still passes the whole slot: the slot replaces its alignment too
+    expect(text["Settings.tsx"]).toContain('toggleClass="p-[2px] justify-end rounded-[13px] bg-[#E0447C]"');
     expect(text["components/Toggle.tsx"]).toContain(
       'toggleClass = "p-[2px] justify-end rounded-[13px] bg-accent"',
     );

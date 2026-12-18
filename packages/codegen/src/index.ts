@@ -152,7 +152,7 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   const placeOf = (n: Node, root: string): Place => {
     if (n.id === root) return "root";
     const parent = n.parent === null ? undefined : doc.nodes.get(n.parent);
-    if (!parent || parent.kind !== "frame") return "none";
+    if (parent?.kind !== "frame") return "none";
     const l = propsOf(parent).layout;
     return l === "row" || l === "column" ? l : "none";
   };
@@ -473,10 +473,9 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
           else if (slot.kind === "d" && props.has("d") && PATH_DATA.test(String(propsOf(target).d)))
             args.push(attr(slot.prop, String(propsOf(target).d)));
           else if (slot.kind === "class" && [...props].some((x) => x !== "content" && x !== "d")) {
-            const groups = new Set([...props].flatMap(groupsOf));
-            args.push(
-              attr(slot.prop, pick(classes(target, placeOf(target, nodeId === comp ? n.id : "")), groups)),
-            );
+            // the whole slot, not only what this instance overrides: the slot replaces every group in it
+            const place = placeOf(target, nodeId === comp ? n.id : "");
+            args.push(attr(slot.prop, pick(classes(target, place), slot.groups)));
           }
         }
       if (!p.visible) return [];
@@ -493,7 +492,7 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     const base = joinClasses(all, slotted);
     const extra = [
       ...slots.filter((s) => s.kind === "class").map((s) => `\${${s.prop}}`),
-      ...(isRoot && scope.comp ? ["${className}"] : []),
+      ...(isRoot && scope.comp ? [`\${className}`] : []),
     ];
     const className = extra.length
       ? `className={\`${[base, ...extra].filter(Boolean).join(" ")}\`}`
