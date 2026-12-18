@@ -153,8 +153,9 @@ describe("instances count toward the limits as the nodes they expand to", () => 
   };
   test("an exponential nesting is refused quickly, by parse, by apply, and by evaluate", () => {
     const doc = laughs(10, 10);
+    const text = serialize(doc);
     const t0 = performance.now();
-    const parsed = reparse(doc);
+    const parsed = parse(JSON.parse(text));
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.problems[0]).toMatchObject({ code: "limit" });
     expect(
@@ -163,7 +164,9 @@ describe("instances count toward the limits as the nodes they expand to", () => 
       ]),
     ).toEqual([[-1, "limit"]]);
     expect(() => evaluate(doc, id("p1"), 0, fakeEnv)).toThrow(/at most 50000 nodes/);
-    expect(performance.now() - t0).toBeLessThan(100);
+    const took = performance.now() - t0;
+    console.log(`refused 10^10 expanded nodes in ${took.toFixed(1)} ms`);
+    expect(took).toBeLessThan(100); // 10^10 nodes if it were expanded
   });
   test("a chain of components deeper than the depth limit is refused", () => {
     const doc = laughs(MAX_DEPTH, 1);

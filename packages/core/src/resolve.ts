@@ -5,7 +5,7 @@
  * sampler and the flattener need nothing new.
  */
 import { childrenOf } from "./index-derived.ts";
-import { MAX_DEPTH, MAX_NODES } from "./limits.ts";
+import { limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
 import { BIND_PATH, DEFAULTS, OVERRIDE, validateProps } from "./schema.ts";
 import type { Doc, Id, Kind, Node } from "./types.ts";
 
@@ -42,6 +42,10 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
     memo.set(doc, same);
     return same;
   }
+  // parse and apply refuse a document that expands past the limits; one built some other way is refused here,
+  // before any work, and the counts below stop expansion at the limits whatever the estimate said
+  const over = limitProblem(doc.nodes);
+  if (over) throw new Error(over);
   const nodes = new Map<Id, Node>(doc.nodes);
   const report = (id: string, message: string) => orphans.push({ id, message });
 
