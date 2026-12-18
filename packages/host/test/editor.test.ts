@@ -614,6 +614,8 @@ describe("approval of a destructive transaction", () => {
   test("the person's setting: auto applies without asking, and is told to every tab", async () => {
     const { cookie, key } = await signIn();
     const t = await tab(cookie, key);
+    // settings follow the snapshot as their own message: on a slow runner they arrive after tab() returns
+    await t.until(() => !!got(t, "settings"));
     expect(got(t, "settings")).toMatchObject({ approvals: "ask" });
     t.ws.send(JSON.stringify({ type: "approvals", value: "auto" }));
     await t.until(() => t.notes.filter((m) => m.type === "settings").length === 2);
