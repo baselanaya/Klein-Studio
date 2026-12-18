@@ -140,3 +140,14 @@ test("shadows and blur become a filter; an image is embedded and cut to its shap
   );
   expect(svg([layer({ style: { fills: [image] } })])).not.toContain("<image");
 });
+
+test("per-side strokes are bands inside the box; caps and dashes are stroke attributes (M12)", () => {
+  const blue = { kind: "solid", color: "#0000FFFF" } as const;
+  const sided = svg([layer({ style: { fills: [], strokes: [blue], strokeWidths: [0, 0, 2, 0] } })]);
+  expect(sided).toContain('<rect x="0" y="18" width="40" height="2" fill="#0000FF"/>');
+  expect(sided.match(/<rect /g)?.length).toBe(1);
+  const dashed = svg([
+    layer({ style: { fills: [], strokes: [blue], strokeCap: "round", strokeDash: [4, 2] } }),
+  ]);
+  expect(dashed).toContain('stroke-linecap="round" stroke-dasharray="4 2"');
+});

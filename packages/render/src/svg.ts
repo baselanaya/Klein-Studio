@@ -127,19 +127,40 @@ export function toSvg(
           .map((line) => `<tspan x="${n(line.x)}" y="${n(line.baseline)}">${esc(line.text)}</tspan>`)
           .join("");
         inner.push(
-          `<text font-family="'${esc(l.text.font)}'" font-size="${n(l.text.size)}" font-weight="${n(l.text.weight)}" xml:space="preserve"${paintAttrs("fill", fill, l)}>${spans}</text>`,
+          // shortcut: runs (another weight, size or colour for a range) are drawn in the text's own style here;
+          // split each line's tspan at the run edges when SVG export needs them.
+          `<text font-family="'${esc(l.text.font)}'" font-size="${n(l.text.size)}" font-weight="${n(l.text.weight)}"${l.text.letterSpacing ? ` letter-spacing="${n(l.text.letterSpacing)}"` : ""} xml:space="preserve"${paintAttrs("fill", fill, l)}>${spans}</text>`,
         );
       } else inner.push(shape(l, paintAttrs("fill", fill, l)));
     }
-    if (!l.text && l.style.strokeWidth > 0)
+    const sides = l.style.strokeWidths;
+    if (!l.text && sides && l.kind === "rect") {
+      // per side, inside the box: a band along each side (shortcut: square corners)
+      const [t, r, b, lf] = sides;
+      const bands = [
+        [0, 0, w, t],
+        [w - r, 0, r, h],
+        [0, h - b, w, b],
+        [0, 0, lf, h],
+      ].filter((band) => (band[2] as number) > 0 && (band[3] as number) > 0);
+      for (const stroke of l.style.strokes)
+        if (stroke.kind !== "image")
+          for (const [x, y, bw, bh] of bands)
+            inner.push(
+              `<rect x="${n(x as number)}" y="${n(y as number)}" width="${n(bw as number)}" height="${n(bh as number)}"${paintAttrs("fill", stroke, l)}/>`,
+            );
+    } else if (!l.text && l.style.strokeWidth > 0) {
+      const cap = l.style.strokeCap ? ` stroke-linecap="${l.style.strokeCap}"` : "";
+      const dash = l.style.strokeDash ? ` stroke-dasharray="${l.style.strokeDash.map(n).join(" ")}"` : "";
       for (const stroke of l.style.strokes)
         if (stroke.kind !== "image")
           inner.push(
             shape(
               l,
-              ` fill="none"${paintAttrs("stroke", stroke, l)} stroke-width="${n(l.style.strokeWidth)}"`,
+              ` fill="none"${paintAttrs("stroke", stroke, l)} stroke-width="${n(l.style.strokeWidth)}"${cap}${dash}`,
             ),
           );
+    }
     if (!inner.length) return ""; // nothing to paint with
     const filter = filterOf(l);
     const drawn =

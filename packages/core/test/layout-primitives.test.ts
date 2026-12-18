@@ -140,3 +140,22 @@ test("a hugging text is as wide as it was shaped, to the fraction of a pixel", (
   const f: T = ["frame", "f", { layout: "row" }, [["text", "t", { content: "abc", size: 15 }]]];
   expect(boxes([f], "f", "t")?.[0]?.[2]).toBe(22.5);
 });
+
+test("a page's background is its scene's; strokes per side, caps and dashes reach the layer", async () => {
+  const { evaluate } = await import("../src/evaluate.ts");
+  const doc = docOf([
+    "rect",
+    "r",
+    { w: 10, h: 10, strokeWidths: [0, 0, 2, 0], strokeCap: "round", strokeDash: [4, 2] },
+  ]);
+  const nodes = new Map(doc.nodes);
+  const page = nodes.get("p1" as Id);
+  if (page) nodes.set(page.id, { ...page, props: { background: "#101214" } });
+  const s = evaluate({ ...doc, nodes }, "p1" as Id, 0, fakeEnv);
+  expect(s.background).toBe("#101214FF");
+  expect(s.layers[0]?.style).toMatchObject({
+    strokeWidths: [0, 0, 2, 0],
+    strokeCap: "round",
+    strokeDash: [4, 2],
+  });
+});

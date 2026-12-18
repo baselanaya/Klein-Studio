@@ -222,6 +222,9 @@ export function evaluate(
             radius: p.radius ?? 0,
             shadows: (p.shadows ?? []).map((s) => ({ ...s, color: rgba(s.color) })),
             blur: p.blur ?? 0,
+            ...(p.strokeWidths ? { strokeWidths: p.strokeWidths } : {}),
+            ...(p.strokeCap === "round" || p.strokeCap === "square" ? { strokeCap: p.strokeCap } : {}),
+            ...(p.strokeDash?.some((d: number) => d > 0) ? { strokeDash: p.strokeDash } : {}),
           },
           ...(n.kind === "text"
             ? { text: { ...textRun(p), lines: env.text.measure(textRun(p), w).lines } }
@@ -265,7 +268,11 @@ export function evaluate(
       layers,
     };
   }
-  return { size, t, duration: 0, fps: 0, background: "#00000000", stage: null, layers };
+  const background =
+    root.kind === "page" && typeof root.props.background === "string"
+      ? rgba(root.props.background)
+      : "#00000000";
+  return { size, t, duration: 0, fps: 0, background, stage: null, layers };
 }
 
 /** Only a scene's stage at `t`, without laying out its 2D layers: what a stage view needs each frame. */

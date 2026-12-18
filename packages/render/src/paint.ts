@@ -118,6 +118,8 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return image;
   };
 
+  const runKey = (run: TextRun) =>
+    `${run.size}|${run.weight}|${run.lineHeight}|${run.align}|${run.font}|${run.letterSpacing ?? 0}|${run.runs ? JSON.stringify(run.runs) : ""}|${run.content}`;
   /** A laid-out paragraph. The caller deletes it. */
   const paragraph = (run: TextRun, width: number, fill?: SkPaint): Paragraph => {
     const textStyle = {
@@ -128,6 +130,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       fontVariations: [{ axis: "wght", value: run.weight }],
       heightMultiplier: run.lineHeight,
       halfLeading: true,
+      ...(run.letterSpacing ? { letterSpacing: run.letterSpacing } : {}),
     };
     const align = { left: ck.TextAlign.Left, center: ck.TextAlign.Center, right: ck.TextAlign.Right }[
       run.align
@@ -138,7 +141,42 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       provider,
     );
     if (fill) builder.pushPaintStyle(new ck.TextStyle(textStyle), fill, clear);
-    builder.addText(run.content);
+    // runs: each range between two cuts is drawn with every run that covers it
+    const cuts = [...new Set([0, run.content.length, ...(run.runs ?? []).flatMap((r) => [r.start, r.end])])]
+      .filter((c) => c >= 0 && c <= run.content.length)
+      .sort((a, b) => a - b);
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const [a, b] = [cuts[i] as number, cuts[i + 1] as number];
+      const on = (run.runs ?? []).filter((r) => r.start <= a && r.end >= b);
+      if (!on.length) {
+        builder.addText(run.content.slice(a, b));
+        continue;
+      }
+      const style = { ...textStyle, fontFamilies: [...textStyle.fontFamilies] } as typeof textStyle & {
+        decoration?: number;
+      };
+      let ink: string | undefined;
+      for (const r of on) {
+        if (r.size) style.fontSize = r.size;
+        if (r.weight) {
+          style.fontStyle = { weight: ck.FontWeight[WEIGHTS[Math.round(r.weight / 100) - 1] ?? "Normal"] };
+          style.fontVariations = [{ axis: "wght", value: r.weight }];
+        }
+        if (r.font) style.fontFamilies = [r.font, fallback];
+        if (r.underline) style.decoration = ck.UnderlineDecoration;
+        if (r.color) ink = r.color;
+      }
+      const sk = ink ? new ck.Paint() : fill;
+      if (ink && sk) {
+        sk.setColor(color(ink));
+        sk.setAntiAlias(true);
+      }
+      if (sk) builder.pushPaintStyle(new ck.TextStyle(style), sk, clear);
+      else builder.pushStyle(new ck.TextStyle(style));
+      builder.addText(run.content.slice(a, b));
+      builder.pop();
+      if (ink) sk?.delete();
+    }
     const p = builder.build();
     builder.delete();
     // a hugging text's box is its shaped width to the fraction of a pixel (layout.ts); laid out at exactly that
@@ -155,7 +193,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
   const inkedOnes = new Map<string, Paragraph>();
   const INKED_MOST = 4000;
   const inked = (run: TextRun, width: number, hex: string, fill: SkPaint): Paragraph => {
-    const key = `${width}|${hex}|${run.size}|${run.weight}|${run.lineHeight}|${run.align}|${run.font}|${run.content}`;
+    const key = `${width}|${hex}|${runKey(run)}`;
     let p = inkedOnes.get(key);
     if (p) return p;
     p = paragraph(run, width, fill);
@@ -182,7 +220,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
   const text: TextMeasurer = {
     families,
     measure(run, maxWidth) {
-      const key = `${maxWidth}|${run.size}|${run.weight}|${run.lineHeight}|${run.align}|${run.font}|${run.content}`;
+      const key = `${maxWidth}|${runKey(run)}`;
       const known = young.get(key);
       if (known) return known;
       const m = old.get(key) ?? shape(run, maxWidth);
@@ -337,14 +375,34 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
             const sk = paintOf(fill, w, h);
             if (sk) canvas.drawPath(shape, sk);
           }
-          // shortcut: strokes are centred on the edge; add inside and outside alignment with the editor (M4).
-          for (const stroke of strokeWidth > 0 ? strokes : []) {
-            const sk = paintOf(stroke, w, h);
-            if (!sk) continue;
-            sk.setStyle(ck.PaintStyle.Stroke);
-            sk.setStrokeWidth(strokeWidth);
-            canvas.drawPath(shape, sk);
+          const sides = l.style.strokeWidths;
+          if (sides && l.kind === "rect") {
+            // per side: the band between the box and the box inset by each side, inside, as CSS borders are
+            const [t, r, b, lft] = sides;
+            const outer = box(w, h, l.style.radius);
+            const ir = Math.max(0, l.style.radius - Math.max(...sides));
+            const inner = ck.RRectXY(ck.LTRBRect(lft, t, Math.max(lft, w - r), Math.max(t, h - b)), ir, ir);
+            for (const stroke of strokes) {
+              const sk = paintOf(stroke, w, h);
+              if (sk) canvas.drawDRRect(outer, inner, sk);
+            }
           }
+          // shortcut: strokes are centred on the edge; add inside and outside alignment with the editor (M4).
+          else
+            for (const stroke of strokeWidth > 0 ? strokes : []) {
+              const sk = paintOf(stroke, w, h);
+              if (!sk) continue;
+              sk.setStyle(ck.PaintStyle.Stroke);
+              sk.setStrokeWidth(strokeWidth);
+              if (l.style.strokeCap)
+                sk.setStrokeCap(l.style.strokeCap === "round" ? ck.StrokeCap.Round : ck.StrokeCap.Square);
+              const dash = l.style.strokeDash;
+              if (dash)
+                sk.setPathEffect(
+                  keep(ck.PathEffect.MakeDash(dash.length % 2 ? [...dash, ...dash] : [...dash], 0)),
+                );
+              canvas.drawPath(shape, sk);
+            }
         }
       }
       canvas.restoreToCount(saved);

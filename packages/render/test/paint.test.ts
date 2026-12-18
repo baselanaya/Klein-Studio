@@ -284,3 +284,56 @@ test("a run measured again is not shaped again, and measures as it did (M10 fix 
     shape.mockRestore();
   }
 });
+
+describe("M12 paint", () => {
+  test("letter spacing widens a text by the spacing after each letter", () => {
+    const plain = r.text.measure(run(), null).w;
+    expect(r.text.measure(run({ letterSpacing: 2 }), null).w).toBeCloseTo(plain + 5 * 2, 0);
+  });
+  test("a run with another weight or size changes the shape; a coloured run draws in its colour", () => {
+    const plain = r.text.measure(run(), null);
+    expect(r.text.measure(run({ runs: [{ start: 0, end: 5, weight: 900 }] }), null).w).toBeGreaterThan(
+      plain.w,
+    );
+    expect(r.text.measure(run({ runs: [{ start: 0, end: 1, size: 32 }] }), null).h).toBeGreaterThan(plain.h);
+    const text = {
+      ...run({ content: "MM", size: 40, weight: 900, runs: [{ start: 1, end: 2, color: "#0000FFFF" }] }),
+      lines: [],
+    };
+    const png = r.toPng(scene([layer({ kind: "text", size: { w: 90, h: 52 }, text })], 90, 52), 1);
+    const half = r.text.measure(run({ content: "M", size: 40, weight: 900 }), null).w;
+    const inks = (from: number, to: number) => {
+      const seen = new Set<string>();
+      for (let x = Math.ceil(from); x < to; x++)
+        for (let y = 0; y < 52; y += 2) {
+          const [rr, , b, a] = pixel(png, x, y);
+          if (a === 255) seen.add(rr === 255 ? "red" : b === 255 ? "blue" : "other");
+        }
+      return [...seen].sort();
+    };
+    expect(inks(1, half - 1)).toEqual(["red"]);
+    expect(inks(half + 1, 2 * half - 1)).toEqual(["blue"]);
+  });
+  test("per-side strokes draw inside the box, only on their sides", () => {
+    const blue: Paint = { kind: "solid", color: "#0000FFFF" };
+    const png = r.toPng(
+      scene([layer({ style: { fills: [], strokes: [blue], strokeWidths: [0, 0, 3, 0] } })]),
+      1,
+    );
+    expect(pixel(png, 5, 8)).toEqual([0, 0, 255, 255]);
+    expect(pixel(png, 5, 1)[3]).toBe(0);
+    expect(pixel(png, 0, 5)[3]).toBe(0);
+  });
+  test("a dashed stroke leaves gaps", () => {
+    const line = layer({
+      kind: "line",
+      size: { w: 40, h: 0 },
+      transform: [1, 0, 0, 1, 0, 5],
+      style: { fills: [], strokes: [red], strokeWidth: 2, strokeDash: [4, 4] },
+    });
+    const png = r.toPng(scene([line], 40, 10), 1);
+    const row = Array.from({ length: 16 }, (_, x) => pixel(png, x, 5)[3]);
+    expect(row.filter((a) => a === 255).length).toBeGreaterThan(4);
+    expect(row.filter((a) => a === 0).length).toBeGreaterThan(4);
+  });
+});

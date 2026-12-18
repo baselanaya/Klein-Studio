@@ -66,6 +66,11 @@ export interface ResolvedStyle {
   radius: number;
   shadows: readonly Shadow[];
   blur: number;
+  /** Per side, top right bottom left, drawn inside the box; when set, in place of `strokeWidth`. */
+  strokeWidths?: readonly [number, number, number, number];
+  strokeCap?: "round" | "square";
+  /** Dash and gap lengths, repeated. */
+  strokeDash?: readonly number[];
 }
 export interface ResolvedText extends TextRun {
   lines: readonly LineBox[];

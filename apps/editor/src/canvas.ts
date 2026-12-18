@@ -592,7 +592,10 @@ export function createCanvas(
     const c = t.canvas;
     const canvas: Canvas = surface.getCanvas();
     const state = store.get();
-    canvas.clear(color(t.surface.canvas));
+    // a page may pick its own background (M12); else the pasteboard's
+    const own = page ? doc?.nodes.get(page)?.props.background : undefined;
+    const pasteboard = typeof own === "string" ? own.slice(0, 7) : t.surface.canvas;
+    canvas.clear(color(pasteboard));
 
     // the document: only the pictures that meet what is on screen
     canvas.save();
@@ -945,7 +948,7 @@ export function createCanvas(
     // the pasteboard is cleared before anything is drawn and the corner is left bare, so it must read back
     if (gr && checks > 0 && !tops.size) {
       checks--;
-      if (!shows(t.surface.canvas)) return fallBack("its first frames did not reach the screen");
+      if (!shows(pasteboard)) return fallBack("its first frames did not reach the screen");
     }
 
     const done = performance.now();
