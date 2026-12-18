@@ -72,6 +72,33 @@ describe("components", () => {
     ]);
     expect(r.doc.nodes.get("plain" as Id)?.props.bind).toEqual({ "fills[0].color": r.refs.$v });
   });
+  test("a binding to a variable that does not exist is refused, not left as an orphan", () => {
+    const doc = ok([
+      { op: "create", ref: "$v", kind: "variable", at: { parent: "doc" }, props: { value: 4 } },
+    ]).doc;
+    const bindTo = (id: string, v: unknown) => [{ op: "set", id, props: { bind: { radius: v } } }];
+    expect(problems(bindTo("plain", "nope"), doc)).toEqual([[0, "unknown-variable"]]);
+    expect(problems(bindTo("plain", "card"), doc)).toEqual([[0, "unknown-variable"]]);
+    expect(problems(bindTo("i1/title", "nope"), doc)).toEqual([[0, "unknown-variable"]]);
+    expect(problems(bindTo("plain", null), doc)).toEqual([]);
+  });
+  test("overriding a binding on a node inside an instance merges with the overrides before it", () => {
+    const r = ok([
+      { op: "create", ref: "$a", kind: "variable", at: { parent: "doc" }, props: { value: "#5B7CFF" } },
+      { op: "create", ref: "$b", kind: "variable", at: { parent: "doc" }, props: { value: 4 } },
+      { op: "set", id: "i1/title", props: { bind: { "fills[0].color": "$a" } } },
+      { op: "set", id: "i1/title", props: { bind: { size: "$b" } } },
+    ]);
+    expect(r.doc.nodes.get("i1" as Id)?.props["o:title:bind"]).toEqual({
+      "fills[0].color": r.refs.$a,
+      size: r.refs.$b,
+    });
+    const later = ok([{ op: "set", id: "i1/title", props: { bind: { size: null } } }], r.doc);
+    expect(later.doc.nodes.get("i1" as Id)?.props["o:title:bind"]).toEqual({
+      "fills[0].color": r.refs.$a,
+      size: null,
+    });
+  });
   test("a component may not hold an instance of itself, directly or through another", () => {
     expect(
       problems([{ op: "create", kind: "instance", at: { parent: "card" }, props: { component: "card" } }]),

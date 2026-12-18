@@ -112,6 +112,8 @@ const MAX_STRING = 2000;
 const HINTS: Record<string, string> = {
   "unknown-node":
     "Ids come from klein_get_outline or klein_find_nodes; a $ref must be created earlier in the same call.",
+  "unknown-variable":
+    "klein_find_nodes with kind variable lists the variables; one made in the same call is bound by its $ref.",
   "unknown-prop": "klein_get_schema lists the properties of this kind.",
   "bad-value": "klein_get_schema gives the type of every property.",
   "bad-parent": "klein_get_schema lists which kinds each kind can hold (allowed_children).",
@@ -378,7 +380,7 @@ const MOTION_NOTES = [
 const SYSTEM_NOTES = [
   "A component is a frame with component: true. An instance (kind instance, component: <frame id>) shows it; a frame property set on the instance itself wins over the component's.",
   'Inside an instance a node is addressed "<instance id>/<node id>" ("<instance id>/<nested instance id>/<node id>" deeper). A set with that id overrides those properties in that instance only; null takes an override away. A change to the component reaches every instance, and overrides survive it.',
-  'A variable is a child of the document with value: a colour or a number. Bind it on a node with bind: { "fills[0].color": "<variable id>", "radius": "<variable id>" }; changing its value changes every bound node. The plain value stays, as the fallback.',
+  'A variable is a child of the document with value: a colour or a number. Bind it on a node with bind: { "fills[0].color": "<variable id>", "radius": "<variable id>" }; changing its value changes every bound node. The plain value stays, as the fallback. On an instance, or a node inside one, bind merges per path over its component: { "radius": null } drops one inherited binding, {} drops them all.',
   "klein_export_code writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components.",
 ];
 

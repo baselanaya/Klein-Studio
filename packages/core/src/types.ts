@@ -41,6 +41,7 @@ export interface Doc {
 
 export type ProblemCode =
   | "unknown-node"
+  | "unknown-variable"
   | "unknown-prop"
   | "bad-value"
   | "bad-parent"

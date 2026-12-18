@@ -298,10 +298,15 @@ export function applyBatch(
         values = {
           ...values,
           bind: Object.fromEntries(
-            Object.entries(bind).map(([path, v]) => [
-              path,
-              typeof v === "string" && v.startsWith("$") ? (resolve(v, `props.bind.${path}`)?.id ?? v) : v,
-            ]),
+            Object.entries(bind).map(([path, v]) => {
+              if (typeof v !== "string") return [path, v];
+              const variable = v.startsWith("$") ? resolve(v, `props.bind.${path}`) : nodes.get(v as Id);
+              if (variable && variable.kind !== "variable")
+                bad("unknown-variable", `props.bind.${path}`, `"${v}" is a ${variable.kind}, not a variable`);
+              else if (!variable && !v.startsWith("$"))
+                bad("unknown-variable", `props.bind.${path}`, `there is no variable "${v}"`);
+              return [path, variable?.id ?? v];
+            }),
           ),
         };
       const key =
@@ -419,8 +424,16 @@ export function applyBatch(
       if ("component" in given)
         bad("bad-value", "props.component", "an instance inside another cannot be swapped");
       if (failed()) continue;
-      for (const [prop, value] of Object.entries(given))
-        run({ op: "set", id: instance.id, prop: `o:${rest.join("/")}:${prop}`, value });
+      for (const [prop, value] of Object.entries(given)) {
+        const key = `o:${rest.join("/")}:${prop}`;
+        const before = instance.props[key];
+        // per bind path, over the overrides made before (eval bug 3); null on the whole prop still resets it
+        const merged =
+          prop === "bind" && value && before && Object.keys(value).length
+            ? { ...(before as object), ...(value as object) }
+            : value;
+        run({ op: "set", id: instance.id, prop: key, value: merged });
+      }
     } else if (op.op === "set") {
       const node = resolve(op.id, "id");
       if (op.name === undefined && !op.props) bad("bad-value", "op", "set needs a name, props, or both");

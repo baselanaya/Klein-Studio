@@ -182,6 +182,30 @@ describe("binding variables", () => {
     const rebound = set(doc, "i1", { "o:dot:bind": { "fills[0].color": "rose" } });
     expect(fill(at(rebound, "i1/dot"))).toBe("#E0447CFF");
   });
+  test("an override of one binding keeps the others (eval bug 3); null drops one inherited binding", () => {
+    const comp = set(cards(), "card", { radius: 12, bind: { "fills[0].color": "fill", radius: "round" } });
+    const doc = withVars(set(comp, "dot", { bind: { "fills[0].color": "fill", w: "round" } }), {
+      fill: "#5B7CFF",
+      alt: "#E0447C",
+      round: 40,
+    });
+    // the instance's own bind map overrides the component root's per path
+    const own = set(doc, "i1", { bind: { "fills[0].color": "alt" } });
+    expect(fill(at(own, "i1"))).toBe("#E0447CFF");
+    expect(at(own, "i1").style.radius).toBe(40);
+    // an override of a child's bind map, too
+    const child = set(doc, "i1", { "o:dot:bind": { "fills[0].color": "alt" } });
+    expect(fill(at(child, "i1/dot"))).toBe("#E0447CFF");
+    expect(at(child, "i1/dot").size.w).toBe(40);
+    // null drops one inherited binding: the plain value shows, and lint does not call it an orphan
+    const dropped = set(doc, "i1", { "o:dot:bind": { w: null }, bind: { radius: null } });
+    expect(at(dropped, "i1/dot").size.w).toBe(8);
+    expect(fill(at(dropped, "i1/dot"))).toBe("#5B7CFFFF");
+    expect(at(dropped, "i1").style.radius).toBe(12);
+    expect(lint(dropped, "p1" as Id, fakeEnv).filter((i) => i.code === "orphan")).toEqual([]);
+    // an empty map drops them all, as it always did
+    expect(at(set(doc, "i1", { bind: {} }), "i1").style.radius).toBe(12);
+  });
   test("a colour variable reaches a device's screen in a scene's stage", () => {
     const base = sceneOf({}, ["stage", "st", {}, [["device", "phone", { screen: "screen" }]]]);
     const nodes = new Map(base.nodes);

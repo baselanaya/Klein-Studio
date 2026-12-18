@@ -1,4 +1,5 @@
 import * as fc from "fast-check";
+import { applyBatch, type Op } from "../src/apply.ts";
 import { evaluate } from "../src/evaluate.ts";
 import type { ResolvedLayer } from "../src/scene.ts";
 import type { Doc, Id, Node } from "../src/types.ts";
@@ -119,4 +120,83 @@ test("a change to the component reaches every instance; every override survives 
       });
     }),
   );
+});
+
+describe("bind overrides merge per path (eval bug 3)", () => {
+  // three bindable paths of a rect, each with two variables of its type; overrides go through applyBatch
+  const VARS = { ca: "#5B7CFF", cb: "#E0447C", na: 7, nb: 21, wa: 30, wb: 50 } as const;
+  const PATHS = { "fills[0].color": ["ca", "cb"], radius: ["na", "nb"], w: ["wa", "wb"] } as const;
+  type Path = keyof typeof PATHS;
+  const read = (path: Path, l: ResolvedLayer): unknown =>
+    path === "radius" ? l.style.radius : path === "w" ? l.size.w : shown("color", l);
+  const plainOf: Record<Path, unknown> = { "fills[0].color": "#000000", radius: 1, w: 10 };
+  const base = () => {
+    const vars: T[] = Object.entries(VARS).map(([id, value]) => ["variable", id, { value }]);
+    const doc = docOf(
+      [
+        "frame",
+        "comp",
+        { component: true, w: 100, h: 100 },
+        [
+          [
+            "rect",
+            "k",
+            {
+              w: 10,
+              h: 10,
+              radius: 1,
+              fills: [{ kind: "solid", color: "#000000" }],
+              bind: { "fills[0].color": "ca", radius: "na", w: "wa" },
+            },
+          ],
+        ],
+      ],
+      ["instance", "i", { component: "comp", y: 200 }],
+    );
+    // variables live under the document node
+    const nodes = new Map(doc.nodes);
+    let n = 0;
+    for (const [kind, id, props] of vars)
+      nodes.set(
+        id as Id,
+        { id: id as Id, kind, name: id, parent: doc.root, order: `z${n++}`, props } as Node,
+      );
+    return { ...doc, nodes } as Doc;
+  };
+  const override = fc.tuple(
+    fc.constantFrom(...(Object.keys(PATHS) as Path[])),
+    fc.constantFrom<0 | 1 | null>(0, 1, null),
+  );
+
+  test("after any sequence of per-path overrides, every path not overridden follows the component", () => {
+    fc.assert(
+      fc.property(fc.array(override, { maxLength: 8 }), (seq) => {
+        let doc: Doc = base();
+        let n = 0;
+        for (const [path, pick] of seq) {
+          const r = applyBatch(
+            doc,
+            [
+              { op: "set", id: "i/k", props: { bind: { [path]: pick === null ? null : PATHS[path][pick] } } },
+            ] as unknown as Op[],
+            () => `m${++n}` as Id,
+          );
+          if (!r.ok) throw new Error(JSON.stringify(r.problems));
+          doc = r.doc;
+        }
+        const last = new Map(seq.map(([path, pick]) => [path, pick]));
+        const layer = layersOf(doc).get("i/k") as ResolvedLayer;
+        for (const path of Object.keys(PATHS) as Path[]) {
+          const pick = last.get(path);
+          const want =
+            pick === undefined
+              ? VARS[PATHS[path][0]]
+              : pick === null
+                ? plainOf[path]
+                : VARS[PATHS[path][pick]];
+          expect(read(path, layer)).toEqual(want);
+        }
+      }),
+    );
+  });
 });

@@ -19,6 +19,14 @@ export const sourceOf = (addr: string): Id => addr.slice(addr.lastIndexOf("/") +
 
 const fits = (kind: Kind, prop: string, value: unknown) => validateProps(kind, { [prop]: value }).ok;
 
+type Bind = Record<string, string | null>;
+/**
+ * An override's bind map over the one it overrides, per path (eval bug 3: it used to replace the whole map). An
+ * empty map still drops every inherited binding, as it did before, so files that unbind that way keep their look.
+ */
+const overlay = (base: unknown, over: unknown): unknown =>
+  base && over && Object.keys(over).length ? { ...(base as Bind), ...(over as Bind) } : (over ?? base);
+
 const memo = new WeakMap<Doc, { doc: Doc; orphans: Orphan[] }>();
 
 /** The document with instances expanded and variables bound. The same `Doc` when there is nothing to do. */
@@ -103,7 +111,8 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
       return;
     }
     const { x: _x, y: _y, component: _c, ...shared } = component.props;
-    put(addr, source, "frame", { ...shared, ...own }, parent, depth);
+    const bind = overlay(shared.bind, own.bind);
+    put(addr, source, "frame", { ...shared, ...own, ...(bind ? { bind } : {}) }, parent, depth);
     const used = new Set<string>();
     const copy = (n: Node, under: Id, at: number) => {
       const id = `${addr}/${n.id}`;
@@ -115,12 +124,15 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
           Object.assign(plain, values);
         } else if (path.startsWith(`${n.id}/`) && n.kind === "instance") {
           used.add(path);
-          for (const [prop, value] of Object.entries(values))
-            deeper[`o:${path.slice(n.id.length + 1)}:${prop}`] = value;
+          for (const [prop, value] of Object.entries(values)) {
+            const key = `o:${path.slice(n.id.length + 1)}:${prop}`;
+            deeper[key] = prop === "bind" ? overlay(n.props[key], value) : value;
+          }
         }
       const props = { ...n.props };
       for (const [prop, value] of Object.entries(plain))
-        if (prop !== "component" && fits(n.kind, prop, value)) props[prop] = value;
+        if (prop !== "component" && fits(n.kind, prop, value))
+          props[prop] = prop === "bind" ? overlay(n.props.bind, value) : value;
         else report(addr.split("/")[0] as string, `the override of ${prop} on "${n.name}" does not fit it`);
       if (n.kind === "instance")
         return expand(id, n, { ...props, ...deeper }, under, [...stack, component.id], at);
@@ -144,6 +156,7 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
     if (!bind) continue;
     const props = { ...n.props };
     for (const [path, variable] of Object.entries(bind)) {
+      if (variable === null) continue; // an inherited binding dropped by an override
       const v = doc.nodes.get(variable as Id);
       if (v?.kind !== "variable" || v.props.value === undefined) {
         if (!id.includes("/")) report(id, `its ${path} is bound to "${variable}", which is gone`);

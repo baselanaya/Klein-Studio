@@ -42,8 +42,15 @@ const box = { ...place, w: size, h: size };
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, "expected a node id");
 /** A property path a variable can be bound to: `radius`, `padding[1]`, `fills[0].color`. */
 export const BIND_PATH = /^([a-z][A-Za-z]*)(?:\[(\d{1,3})\](\.color)?)?$/;
-/** Which variable each bound property takes its value from. The plain value stays, as the fallback. */
-const bind = z.record(z.string().regex(BIND_PATH, "expected a property path such as fills[0].color"), id);
+/**
+ * Which variable each bound property takes its value from. The plain value stays, as the fallback. On an instance
+ * (or an override of a node inside one) the map is merged per path over the component's: null drops one inherited
+ * binding, and an empty map drops them all.
+ */
+const bind = z.record(
+  z.string().regex(BIND_PATH, "expected a property path such as fills[0].color"),
+  id.nullable(),
+);
 const look = { fills: paints, strokes: paints, strokeWidth: gap, shadows: z.array(shadow), blur: gap, bind };
 const placeDefaults = { x: 0, y: 0, rotation: 0, opacity: 1, visible: true };
 const shapeDefaults = {
