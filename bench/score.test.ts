@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
@@ -10,7 +18,7 @@ import { aggregate, type RunScore, readStream, scoreRun, spacers } from "./score
 const samples = resolve("docs/evaluation/samples");
 let tmp: string;
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), "klein-score-"));
+  tmp = realpathSync(mkdtempSync(join(tmpdir(), "klein-score-"))); // macOS: /var is a link to /private/var
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -307,7 +315,8 @@ describe("aggregate", () => {
 });
 
 describe("runone.sh with a stub claude", () => {
-  it("makes a sealed, fresh run folder outside the repository and scores it", async () => {
+  it("makes a sealed, fresh run folder outside the repository and scores it", async ({ skip }) => {
+    skip(process.platform === "win32", "runone.sh and its stand-in claude are bash scripts");
     const bin = join(tmp, "bin");
     mkdirSync(bin);
     // the stub records its arguments and answers with a run that read the file and animated nothing

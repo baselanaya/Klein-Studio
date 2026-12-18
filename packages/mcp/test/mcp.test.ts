@@ -427,7 +427,7 @@ test("the workspace root is --root when given, else the folder klein mcp runs in
 test("klein mcp refuses to start in the home directory", () => {
   const r = spawnSync(process.execPath, [cli, "mcp"], {
     cwd: root,
-    env: { ...env(), HOME: root },
+    env: { ...env(), HOME: root, USERPROFILE: root },
     encoding: "utf8",
     input: "",
   });
