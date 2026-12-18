@@ -19,9 +19,17 @@ export type VideoCodec = "h264" | "hevc" | "av1";
 
 /** Every sidecar running now: killed when the daemon stops (and by their own stdin closing if it dies). */
 const live = new Set<ChildProcess>();
+/** Windows throws EINVAL for a child that never started (its spawn failed): there is nothing to stop. */
+const kill = (c: ChildProcess) => {
+  try {
+    c.kill("SIGKILL");
+  } catch {
+    // not running
+  }
+};
 export const liveEncoders = () => live.size;
 export function stopEncoders(): void {
-  for (const c of live) c.kill("SIGKILL");
+  for (const c of live) kill(c);
 }
 
 /** `KLEIN_ENCODE`, else the first of `candidates` that can be run, else `klein-encode` on PATH. */
@@ -97,7 +105,7 @@ export function encodeVideo(o: {
 
   const stop = (why = new Error("the export was cancelled")) => {
     stopped ??= why;
-    child.kill("SIGKILL");
+    kill(child);
   };
   const aborted = () => stop();
   o.signal.addEventListener("abort", aborted, { once: true });

@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { constants, existsSync, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -11,6 +11,16 @@ export class Refused extends Error {
   }
 }
 
+/**
+ * Opens a file to read, never through a symlink. Windows has no O_NOFOLLOW: there the name is looked at first
+ * (a link swapped in between needs write access to the folder, which these folders do not give others).
+ */
+export function openNoFollow(path: string): number {
+  if (!constants.O_NOFOLLOW && lstatSync(path).isSymbolicLink())
+    throw Object.assign(new Error(`${path} is a symbolic link`), { code: "ELOOP" });
+  return openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+}
+
 /** The path from `root` down to `path`, or undefined if `path` is not `root` or below it. Lexical. */
 const below = (root: string, path: string): string | undefined => {
   const rel = relative(root, path);
@@ -18,7 +28,7 @@ const below = (root: string, path: string): string | undefined => {
 };
 const hasDot = (rel: string) => rel.split(sep).some((part) => part.startsWith("."));
 
-/** The real path of a workspace root. `/`, the home directory and its ancestors are never roots. */
+/** The real path of a workspace root. `/` (or a drive), the home directory and its ancestors are never roots. */
 export function checkRoot(dir: string): string {
   let real: string;
   try {
@@ -27,7 +37,7 @@ export function checkRoot(dir: string): string {
   } catch {
     throw new Refused("bad-root", `${dir} is not a directory`);
   }
-  if (below(real, realpathSync(homedir())) !== undefined)
+  if (dirname(real) === real || below(real, realpathSync(homedir())) !== undefined)
     throw new Refused(
       "bad-root",
       `${dir} is the home directory or contains it; start Klein in a project folder instead`,

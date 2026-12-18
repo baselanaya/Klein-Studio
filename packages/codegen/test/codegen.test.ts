@@ -49,7 +49,10 @@ const compile = (files: readonly CodeFile[]) => {
     }),
   );
   try {
-    execFileSync(join(repo, "node_modules/.bin/tsc"), ["-p", dir], { encoding: "utf8", stdio: "pipe" });
+    execFileSync(process.execPath, [join(repo, "node_modules/typescript/bin/tsc"), "-p", dir], {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
     return "";
   } catch (e) {
     return String((e as { stdout?: string }).stdout ?? e);

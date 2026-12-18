@@ -158,9 +158,17 @@ const launch = (url: string) =>
     });
   });
 
-/** Detached and with no stdio of ours, so it outlives this process and never writes to our stdout. */
+/**
+ * Detached and with no stdio of ours, so it outlives this process and never writes to our stdout. Started in the
+ * runtime directory: on Windows a process's working directory cannot be removed or renamed, and the project's
+ * must not be held for as long as the daemon runs.
+ */
 const spawnDaemon = () =>
-  spawn(process.execPath, [process.argv[1] as string, "daemon"], { detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, [process.argv[1] as string, "daemon"], {
+    detached: true,
+    stdio: "ignore",
+    cwd: runtimeDir(),
+  }).unref();
 
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {

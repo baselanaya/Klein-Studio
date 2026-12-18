@@ -1,12 +1,10 @@
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
-  constants,
   fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
-  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -16,6 +14,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accept, dial, type Handler, type Link, Rejected } from "./rpc.ts";
+import { openNoFollow } from "./sandbox.ts";
 
 type Discovery = { port: number; pid: number; version: string; secret: string };
 const discoveryFile = (dir: string) => join(dir, "daemon.json");
@@ -48,7 +47,7 @@ export function readDiscovery(dir: string, file = discoveryFile(dir)): Discovery
   ownDir(dir);
   let fd: number;
   try {
-    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    fd = openNoFollow(file);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
     throw new Error(`${file} cannot be trusted as the daemon's discovery file (${(e as Error).message})`);

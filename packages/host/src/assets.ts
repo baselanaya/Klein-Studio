@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto";
 import {
   closeSync,
-  constants,
   existsSync,
   fstatSync,
   mkdirSync,
-  openSync,
   readFileSync,
   renameSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { openNoFollow } from "./sandbox.ts";
 
 export const MAX_IMAGE_SIDE = 8192;
 export const MAX_IMAGE_BYTES = 32 * 2 ** 20;
@@ -93,7 +92,7 @@ export function assetStore(dir: string): AssetStore {
       for (const ext of EXTS) {
         let fd: number;
         try {
-          fd = openSync(join(dir, `${hash}.${ext}`), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)); // never through a symlink
+          fd = openNoFollow(join(dir, `${hash}.${ext}`));
         } catch {
           continue;
         }

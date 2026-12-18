@@ -29,7 +29,9 @@ afterEach(async () => {
     await new Promise((done) => daemon?.once("exit", done));
   }
   daemon = undefined;
-  for (const d of [dir, runtime]) rmSync(d, { recursive: true, force: true });
+  // Windows releases a killed daemon's files a moment after it exits
+  for (const d of [dir, runtime])
+    rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 // never the user's own runtime directory: a daemon of theirs must not be found
 const env = () => ({ ...process.env, KLEIN_RUNTIME_DIR: runtime, KLEIN_IDLE_MS: "60000" });

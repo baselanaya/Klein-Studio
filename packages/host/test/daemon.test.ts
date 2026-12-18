@@ -17,6 +17,7 @@ import { join, resolve } from "node:path";
 import { connectDaemon, type Daemon, readDiscovery, startDaemon } from "../src/daemon.ts";
 import type { Handler } from "../src/rpc.ts";
 
+const windows = process.platform === "win32";
 let dir: string;
 let root: string;
 const daemons: Daemon[] = [];
@@ -78,7 +79,7 @@ const raw = (port: number) => {
 test("the discovery file is private, and a second daemon does not take it", async () => {
   const d = await start();
   expect(d).not.toBeNull();
-  expect(statSync(file()).mode & 0o777).toBe(0o600);
+  if (!windows) expect(statSync(file()).mode & 0o777).toBe(0o600);
   const info = readDiscovery(dir);
   expect(info).toMatchObject({ port: d?.port, pid: process.pid, version: "1" });
   expect(info?.secret).toMatch(/^[0-9a-f]{64}$/);
@@ -89,7 +90,8 @@ test("the discovery file is private, and a second daemon does not take it", asyn
   expect(existsSync(file())).toBe(false);
 });
 
-test("a runtime directory that others can enter is refused", async () => {
+// Windows has no modes: there the runtime directory is private because it is in the user's own %TEMP%
+test.skipIf(windows)("a runtime directory that others can enter is refused", async () => {
   chmodSync(dir, 0o755);
   await expect(start()).rejects.toThrow(/private/);
 });
@@ -109,7 +111,7 @@ describe("a discovery file that is not provably ours is never dialled", () => {
   });
   afterEach(() => new Promise((r) => planted.close(r)));
 
-  test("wrong mode", async () => {
+  test.skipIf(windows)("wrong mode", async () => {
     await plant((text) => writeFileSync(file(), text, { mode: 0o644 }));
     chmodSync(file(), 0o644);
     await expect(client()).rejects.toThrow(/cannot be trusted/);
@@ -126,7 +128,7 @@ describe("a discovery file that is not provably ours is never dialled", () => {
     expect(dialled).toBe(0);
   });
 
-  test("a runtime directory others can enter", async () => {
+  test.skipIf(windows)("a runtime directory others can enter", async () => {
     await plant((text) => writeFileSync(file(), text, { mode: 0o600 }));
     chmodSync(dir, 0o755);
     await expect(client()).rejects.toThrow(/private directory/);
@@ -305,5 +307,6 @@ test("klein daemon started twice at once leaves one process", async () => {
   expect(readDiscovery(dir)?.pid).toBe(alive[0]?.pid);
   alive[0]?.kill();
   await Promise.all(exits);
-  expect(existsSync(file())).toBe(false); // removed on SIGTERM
+  // removed on SIGTERM; Windows has no SIGTERM to catch, and the next client moves the stale file away
+  if (!windows) expect(existsSync(file())).toBe(false);
 });

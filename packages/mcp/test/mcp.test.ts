@@ -85,7 +85,8 @@ afterAll(async () => {
   if (pid) process.kill(pid);
   for (let i = 0; pid && alive(pid) && i < 50; i++) await sleep(20);
   if (pid) expect(alive(pid)).toBe(false);
-  for (const dir of [run, root, outside]) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [run, root, outside])
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const NAMES = [
@@ -427,7 +428,7 @@ test("the workspace root is --root when given, else the folder klein mcp runs in
 test("klein mcp refuses to start in the home directory", () => {
   const r = spawnSync(process.execPath, [cli, "mcp"], {
     cwd: root,
-    env: { ...env(), HOME: root },
+    env: { ...env(), HOME: root, USERPROFILE: root },
     encoding: "utf8",
     input: "",
   });
@@ -624,49 +625,53 @@ test("git checkout of an open file is never overwritten; the next apply works on
   expect((await call(client, "klein_revert", { doc, to_rev: 1 })).codes).toEqual(["stale-rev"]); // history was cleared
 });
 
-test("open in editor: the browser gets a one-time sign-in URL, and the agent and the logs never see it", async () => {
-  cpSync("fixtures/hello.klein", join(root, "shown.klein"));
-  const client = await connect("editor-test");
-  const doc = "shown.klein";
-  expect(await call(client, "klein_get_editor_state", { doc })).toMatchObject({ attached: false });
-  const opened = await call(client, "klein_open_in_editor", { doc });
-  expect(opened).toMatchObject({ opened: true, attached: false });
-  const urlFile = join(run, "opened-url");
-  for (let i = 0; i < 100 && !existsSync(urlFile); i++) await sleep(20);
-  const url = new URL(readFileSync(urlFile, "utf8"));
-  expect([url.hostname, url.pathname]).toEqual(["127.0.0.1", "/open"]);
-  const code = url.searchParams.get("code") as string;
-  expect(code).toMatch(/^[0-9a-f]{64}$/);
-  expect(opened.text).not.toContain(code);
-  expect(opened.text).not.toContain(url.port);
+// the stand-in browser is a shell script, which Windows cannot run
+test.skipIf(process.platform === "win32")(
+  "open in editor: the browser gets a one-time sign-in URL, and the agent and the logs never see it",
+  async () => {
+    cpSync("fixtures/hello.klein", join(root, "shown.klein"));
+    const client = await connect("editor-test");
+    const doc = "shown.klein";
+    expect(await call(client, "klein_get_editor_state", { doc })).toMatchObject({ attached: false });
+    const opened = await call(client, "klein_open_in_editor", { doc });
+    expect(opened).toMatchObject({ opened: true, attached: false });
+    const urlFile = join(run, "opened-url");
+    for (let i = 0; i < 100 && !existsSync(urlFile); i++) await sleep(20);
+    const url = new URL(readFileSync(urlFile, "utf8"));
+    expect([url.hostname, url.pathname]).toEqual(["127.0.0.1", "/open"]);
+    const code = url.searchParams.get("code") as string;
+    expect(code).toMatch(/^[0-9a-f]{64}$/);
+    expect(opened.text).not.toContain(code);
+    expect(opened.text).not.toContain(url.port);
 
-  const first = await fetch(url, { redirect: "manual" });
-  expect(first.status).toBe(303);
-  expect(first.headers.get("location")).toMatch(/^\/\?doc=[0-9a-f]{16}$/);
-  const cookie = (first.headers.get("set-cookie") ?? "").split(";")[0] as string;
-  expect((await fetch(url, { redirect: "manual" })).status).toBe(401); // once
-  expect((await fetch(new URL("/", url), { headers: { cookie } })).status).not.toBe(401);
+    const first = await fetch(url, { redirect: "manual" });
+    expect(first.status).toBe(303);
+    expect(first.headers.get("location")).toMatch(/^\/\?doc=[0-9a-f]{16}$/);
+    const cookie = (first.headers.get("set-cookie") ?? "").split(";")[0] as string;
+    expect((await fetch(url, { redirect: "manual" })).status).toBe(401); // once
+    expect((await fetch(new URL("/", url), { headers: { cookie } })).status).not.toBe(401);
 
-  // the call log of this connection: one line per call, and nothing secret in any log
-  const logs = readdirSync(join(run, "calls")).map((f) => readFileSync(join(run, "calls", f), "utf8"));
-  const mine = logs.find((text) => text.includes("editor-test")) as string;
-  const lines = mine
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
-  expect(lines.map((l) => l.tool)).toEqual(["klein_get_editor_state", "klein_open_in_editor"]);
-  for (const l of lines) {
-    expect(l).toMatchObject({ outcome: "ok", actor: expect.stringMatching(/^agent:editor-test:/) });
-    expect(typeof l.ms).toBe("number");
-    expect(l.bytes).toBeGreaterThan(0);
-  }
-  for (const text of logs) {
-    expect(text).not.toContain(code);
-    expect(text).not.toContain(cookie.split("=")[1]);
-  }
-});
+    // the call log of this connection: one line per call, and nothing secret in any log
+    const logs = readdirSync(join(run, "calls")).map((f) => readFileSync(join(run, "calls", f), "utf8"));
+    const mine = logs.find((text) => text.includes("editor-test")) as string;
+    const lines = mine
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.tool)).toEqual(["klein_get_editor_state", "klein_open_in_editor"]);
+    for (const l of lines) {
+      expect(l).toMatchObject({ outcome: "ok", actor: expect.stringMatching(/^agent:editor-test:/) });
+      expect(typeof l.ms).toBe("number");
+      expect(l.bytes).toBeGreaterThan(0);
+    }
+    for (const text of logs) {
+      expect(text).not.toContain(code);
+      expect(text).not.toContain(cookie.split("=")[1]);
+    }
+  },
+);
 
-test("klein open asks the daemon to show the document", async () => {
+test.skipIf(process.platform === "win32")("klein open asks the daemon to show the document", async () => {
   rmSync(join(run, "opened-url"), { force: true });
   const r = spawnSync(process.execPath, [cli, "open", "hello.klein"], {
     cwd: root,

@@ -36,6 +36,8 @@ exit \${FAKE_EXIT:-0}
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const frame = new Uint8Array(4 * 2 * 4);
+// the stand-in encoder is a shell script, which Windows cannot run
+const sh = test.skipIf(process.platform === "win32");
 const start = (signal = new AbortController().signal, progress: number[] = []) =>
   encodeVideo({
     binary: fake,
@@ -50,23 +52,26 @@ const start = (signal = new AbortController().signal, progress: number[] = []) =
   });
 const files = () => readdirSync(dir).filter((f) => f !== "fake-encode" && f !== "args");
 
-test("frames go in, the file appears at its name only when the encoder is done; arguments are an array", async () => {
-  const progress: number[] = [];
-  const v = start(undefined, progress);
-  await v.put(frame);
-  await v.put(frame);
-  expect(await v.done).toEqual({ encoder: "libx264" });
-  expect(readFileSync(join(dir, "a.mp4"), "utf8")).toBe("video");
-  expect(files()).toEqual(["a.mp4"]);
-  expect(progress).toEqual([2]);
-  const args = readFileSync(join(dir, "args"), "utf8");
-  expect(args).toMatch(
-    /^--width 4 --height 2 --fps 30 --frames 2 --codec h264 --out .*\/\.a\.mp4\.[0-9a-f]+\.part\n$/,
-  );
-  expect(liveEncoders()).toBe(0);
-});
+sh(
+  "frames go in, the file appears at its name only when the encoder is done; arguments are an array",
+  async () => {
+    const progress: number[] = [];
+    const v = start(undefined, progress);
+    await v.put(frame);
+    await v.put(frame);
+    expect(await v.done).toEqual({ encoder: "libx264" });
+    expect(readFileSync(join(dir, "a.mp4"), "utf8")).toBe("video");
+    expect(files()).toEqual(["a.mp4"]);
+    expect(progress).toEqual([2]);
+    const args = readFileSync(join(dir, "args"), "utf8");
+    expect(args).toMatch(
+      /^--width 4 --height 2 --fps 30 --frames 2 --codec h264 --out .*\/\.a\.mp4\.[0-9a-f]+\.part\n$/,
+    );
+    expect(liveEncoders()).toBe(0);
+  },
+);
 
-test("an encoder that fails leaves no file and says why", async () => {
+sh("an encoder that fails leaves no file and says why", async () => {
   process.env.FAKE_EXIT = "4";
   try {
     const v = start();
@@ -79,7 +84,7 @@ test("an encoder that fails leaves no file and says why", async () => {
   expect(files()).toEqual([]);
 });
 
-test("aborting kills the encoder and leaves no file, also over an older file of that name", async () => {
+sh("aborting kills the encoder and leaves no file, also over an older file of that name", async () => {
   writeFileSync(join(dir, "a.mp4"), "older");
   const stop = new AbortController();
   const v = start(stop.signal);
