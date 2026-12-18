@@ -1,0 +1,179 @@
+//! FFmpeg's libraries: RGBA → BT.709 YUV 4:2:0 with swscale, the first encoder that opens, an MP4.
+use crate::{Args, Codec, Mode, encoders};
+use ffmpeg_next::{self as ff, Dictionary, Rational, codec, color, format, software::scaling};
+use std::io::{ErrorKind, Read, Write};
+
+pub struct Failure {
+    pub message: String,
+    pub early_end: bool,
+}
+
+impl From<ff::Error> for Failure {
+    fn from(e: ff::Error) -> Self {
+        Failure { message: e.to_string(), early_end: false }
+    }
+}
+
+fn failure(message: impl Into<String>) -> Failure {
+    Failure { message: message.into(), early_end: false }
+}
+
+/// Options per encoder: constant quality, tuned for speed that still keeps flat colours clean.
+fn options(name: &str, quality: u32) -> Dictionary<'static> {
+    let mut o = Dictionary::new();
+    let q = quality.to_string();
+    if name.ends_with("_nvenc") {
+        o.set("preset", "p4");
+        o.set("tune", "hq");
+        o.set("rc", "vbr");
+        o.set("cq", &q);
+    } else if name == "libsvtav1" {
+        o.set("preset", "8");
+        o.set("crf", &q);
+    } else {
+        o.set("preset", "veryfast");
+        o.set("crf", &q);
+        if name == "libx265" {
+            o.set("x265-params", "log-level=error");
+        }
+    }
+    o
+}
+
+/// An encoder for these settings, opened, or why none could be.
+fn open(name: &str, a: &Args, global_header: bool) -> Result<ff::encoder::Video, ff::Error> {
+    let found = ff::encoder::find_by_name(name).ok_or(ff::Error::EncoderNotFound)?;
+    let mut enc = codec::context::Context::new_with_codec(found).encoder().video()?;
+    enc.set_width(a.width);
+    enc.set_height(a.height);
+    enc.set_format(format::Pixel::YUV420P);
+    enc.set_time_base(Rational::new(1, a.fps as i32));
+    enc.set_frame_rate(Some(Rational::new(a.fps as i32, 1)));
+    enc.set_bit_rate(0);
+    enc.set_colorspace(color::Space::BT709);
+    enc.set_color_range(color::Range::MPEG);
+    enc.set_color_primaries(color::Primaries::BT709);
+    enc.set_color_transfer_characteristic(color::TransferCharacteristic::BT709);
+    if global_header {
+        enc.set_flags(codec::Flags::GLOBAL_HEADER);
+    }
+    enc.open_as_with(found, options(name, a.quality))
+}
+
+/// The encoders that open on this machine, of every codec: what `--probe` prints.
+pub fn probe() -> Vec<&'static str> {
+    let _ = ff::init();
+    ff::log::set_level(ff::log::Level::Quiet);
+    let a = Args {
+        width: 256,
+        height: 256,
+        fps: 30,
+        frames: 1,
+        out: String::new(),
+        codec: Codec::H264,
+        mode: Mode::Auto,
+        quality: 18,
+    };
+    [Codec::H264, Codec::Hevc, Codec::Av1]
+        .into_iter()
+        .flat_map(|c| encoders(c, Mode::Auto))
+        .filter(|name| open(name, &a, true).is_ok())
+        .collect()
+}
+
+fn say(progress: &mut impl Write, line: String) {
+    // nobody reading the progress is no reason to stop encoding
+    let _ = writeln!(progress, "{line}").and_then(|_| progress.flush());
+}
+
+pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result<(), Failure> {
+    ff::init()?;
+    // a GPU encoder that does not open says why at length; the fallback is the answer
+    ff::log::set_level(ff::log::Level::Quiet);
+    let mut octx = format::output_as(&a.out, "mp4")?;
+    let global_header = octx.format().flags().contains(format::Flags::GLOBAL_HEADER);
+    let mut tried = Vec::new();
+    let mut chosen = None;
+    for name in encoders(a.codec, a.mode) {
+        match open(name, a, global_header) {
+            Ok(enc) => {
+                chosen = Some((name, enc));
+                break;
+            }
+            Err(e) => tried.push(format!("{name}: {e}")),
+        }
+    }
+    ff::log::set_level(ff::log::Level::Error);
+    let (name, mut encoder) =
+        chosen.ok_or_else(|| failure(format!("no encoder could be opened ({})", tried.join("; "))))?;
+    say(progress, format!("{{\"encoder\":\"{name}\"}}"));
+
+    let time_base = Rational::new(1, a.fps as i32);
+    {
+        let mut ost = octx.add_stream(ff::encoder::find_by_name(name))?;
+        ost.set_parameters(&encoder);
+        ost.set_time_base(time_base);
+        ost.set_avg_frame_rate(Rational::new(a.fps as i32, 1));
+        ost.set_rate(Rational::new(a.fps as i32, 1));
+    }
+    let mut header = Dictionary::new();
+    header.set("movflags", "+faststart");
+    octx.write_header_with(header)?;
+    let stream_tb = octx.stream(0).ok_or_else(|| failure("the stream is missing"))?.time_base();
+
+    let mut scaler = scaling::Context::get(
+        format::Pixel::RGBA,
+        a.width,
+        a.height,
+        format::Pixel::YUV420P,
+        a.width,
+        a.height,
+        scaling::Flags::BILINEAR | scaling::Flags::ACCURATE_RND,
+    )?;
+    // swscale converts with BT.601 unless told; the stream says BT.709, so the numbers must be BT.709
+    // SAFETY: the context is valid for the call; the coefficient tables are static inside swscale.
+    unsafe {
+        let bt709 = ff::ffi::sws_getCoefficients(1); // SWS_CS_ITU709
+        ff::ffi::sws_setColorspaceDetails(scaler.as_mut_ptr(), bt709, 1, bt709, 0, 0, 1 << 16, 1 << 16);
+    }
+
+    let mut rgba = ff::frame::Video::new(format::Pixel::RGBA, a.width, a.height);
+    let mut yuv = ff::frame::Video::new(format::Pixel::YUV420P, a.width, a.height);
+    let row = a.width as usize * 4;
+    let mut packet = ff::Packet::empty();
+    let mut drain = |encoder: &mut ff::encoder::Video, octx: &mut format::context::Output| -> Result<(), Failure> {
+        while encoder.receive_packet(&mut packet).is_ok() {
+            packet.set_stream(0);
+            packet.rescale_ts(time_base, stream_tb);
+            packet.write_interleaved(octx)?;
+        }
+        Ok(())
+    };
+
+    for i in 0..a.frames {
+        let stride = rgba.stride(0);
+        let data = rgba.data_mut(0);
+        for y in 0..a.height as usize {
+            if let Err(e) = input.read_exact(&mut data[y * stride..y * stride + row]) {
+                return Err(Failure {
+                    message: if e.kind() == ErrorKind::UnexpectedEof {
+                        format!("the input ended after {i} of {} frames", a.frames)
+                    } else {
+                        format!("reading frame {i}: {e}")
+                    },
+                    early_end: e.kind() == ErrorKind::UnexpectedEof,
+                });
+            }
+        }
+        scaler.run(&rgba, &mut yuv)?;
+        yuv.set_pts(Some(i as i64));
+        encoder.send_frame(&yuv)?;
+        drain(&mut encoder, &mut octx)?;
+        say(progress, format!("{{\"frame\":{}}}", i + 1));
+    }
+    encoder.send_eof()?;
+    drain(&mut encoder, &mut octx)?;
+    octx.write_trailer()?;
+    say(progress, format!("{{\"done\":{}}}", a.frames));
+    Ok(())
+}
