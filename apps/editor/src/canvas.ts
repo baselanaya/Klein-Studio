@@ -50,6 +50,7 @@ import {
   snapAngle,
   textFill,
 } from "./manip.ts";
+import type { Run } from "./runs.ts";
 import { type Distance, distances, type Guide, snapMove, snapPoint } from "./snap.ts";
 import { stagePainter } from "./stage.ts";
 import type { Store } from "./store.ts";
@@ -1538,6 +1539,7 @@ export function createCanvas(
       run.align,
       run.lineHeight,
       layer.size.w,
+      run.runs,
     ]);
     if (words?.key !== key) {
       words?.paragraph.delete();
@@ -1961,8 +1963,8 @@ export function createCanvas(
       const node = (id.includes("/") && doc ? resolveDoc(doc) : doc)?.nodes.get(id);
       if (node?.kind !== "text" || store.get().peek) return false;
       select([id]);
-      const content = (node.props as { content?: string }).content ?? "";
-      textEdit.start(id, node.name, content, opts);
+      const { content = "", runs } = node.props as { content?: string; runs?: Run[] };
+      textEdit.start(id, node.name, content, { ...opts, ...(runs ? { runs } : {}) });
       return true;
     },
     placeImage,

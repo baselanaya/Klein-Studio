@@ -229,3 +229,23 @@ test("layout primitives: a max width, an absolute child, letter spacing, and a p
   await field("Letter spacing", 1.5);
   await until(() => node("n_title").props.letterSpacing === 1.5);
 });
+
+test("Ctrl+B and Ctrl+U while typing write runs over the selected characters, and the canvas draws them", async () => {
+  await open();
+  const width = () => page.evaluate(() => window.__klein.screenRect("n_title")?.w ?? 0);
+  const before = await width();
+  const at = await middle("n_title");
+  await page.mouse.dblclick(at.x, at.y);
+  const typing = page.getByRole("textbox", { name: "Text of Title" });
+  await expect(typing).toBeFocused();
+  await page.keyboard.press("End");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect.poll(width).toBeGreaterThan(before); // drawn bold while still typing
+  await page.keyboard.press("ControlOrMeta+u");
+  await page.keyboard.press("End");
+  await page.keyboard.type("!"); // typed at the end of the run: it takes the run's style
+  await page.keyboard.press("Escape");
+  await until(() => node("n_title").props.content === "Hello!");
+  expect(node("n_title").props.runs).toEqual([{ start: 2, end: 6, weight: 700, underline: true }]);
+});
