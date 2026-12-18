@@ -25,6 +25,11 @@ jobs:
         run: |
           node packages/mcp/dist/cli.mjs render fixtures/stills/card.klein --node main -o card.png
           cmp card.png fixtures/stills/card.png
+      # shown, not gated: klein-encode is built on Linux only, so doctor reports it missing here
+      - name: klein doctor (for the log)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: node packages/mcp/dist/cli.mjs doctor || true
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
