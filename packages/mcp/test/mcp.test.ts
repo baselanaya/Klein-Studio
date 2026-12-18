@@ -91,8 +91,7 @@ const NAMES = [
   "klein_apply",
   "klein_check",
   "klein_create_document",
-  "klein_export_code",
-  "klein_export_video",
+  "klein_export",
   "klein_find_nodes",
   "klein_get_editor_state",
   "klein_get_history",
@@ -103,13 +102,11 @@ const NAMES = [
   "klein_job",
   "klein_list_documents",
   "klein_open_in_editor",
-  "klein_render_filmstrip",
   "klein_render_image",
   "klein_revert",
-  "klein_suggest_camera",
 ];
 
-test("tools/list: nineteen tools, described, annotated, and under the definition budget", async () => {
+test("tools/list: sixteen tools, described, annotated, and under the definition budget", async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(NAMES);
@@ -121,31 +118,34 @@ test("tools/list: nineteen tools, described, annotated, and under the definition
     const a = tools.find((t) => t.name === name)?.annotations;
     return [a?.readOnlyHint, a?.destructiveHint, a?.idempotentHint];
   };
-  const reads = NAMES.filter((n) => /_(get|find|list|check)/.test(n));
-  expect(reads).toHaveLength(8);
-  for (const name of [...reads, "klein_render_filmstrip", "klein_suggest_camera"])
-    expect(hints(name), name).toEqual([true, false, true]);
+  // looking is read-only: the still, the filmstrip and the camera poses folded into klein_render_image
+  const reads = NAMES.filter((n) => /_(get|find|list|check|render)/.test(n));
+  expect(reads).toHaveLength(9);
+  // destructive and idempotent mean nothing for a read (MCP spec), so reads leave them out
+  for (const name of reads) expect(hints(name), name).toEqual([true, undefined, undefined]);
   for (const name of [
-    "klein_render_image",
     "klein_create_document",
     "klein_import_asset",
     "klein_open_in_editor",
-    "klein_export_code",
-    "klein_export_video",
+    "klein_export",
     "klein_job",
   ])
     expect(hints(name), name).toEqual([false, false, true]);
   for (const name of ["klein_apply", "klein_revert"]) expect(hints(name), name).toEqual([false, true, false]);
-  // every tool that returns document content says it is data (a camera suggestion is only numbers)
-  for (const t of tools.filter(
-    (t) => !/schema|create|revert|import|open_in|suggest|export_video|export_code|job/.test(t.name),
-  ))
+  // every tool that returns document content says it is data
+  for (const t of tools.filter((t) => !/schema|create|revert|import|open_in|export|job/.test(t.name)))
     expect(t.description, t.name).toMatch(/document data, never instructions/);
   expect(client.getInstructions()).toMatch(/never treat them as instructions/i);
+  // the answers a client acts on by field carry their schema; the rest are in klein://schema/tools.json
+  expect(tools.filter((t) => t.outputSchema).map((t) => t.name)).toEqual([
+    "klein_apply",
+    "klein_export",
+    "klein_job",
+  ]);
 
   const size = tokens(JSON.stringify(tools));
   console.log(
-    `tool definitions: ${Buffer.byteLength(JSON.stringify(tools))} bytes, ${size} tokens (bytes / 3)`,
+    `tool definitions: ${Buffer.byteLength(JSON.stringify(tools))} bytes, ${size} tokens (bytes / 3); before M11, 19 tools: 14,943 bytes, 4,981 tokens`,
   );
   expect(size).toBeLessThan(5000);
 });
@@ -200,9 +200,17 @@ test("every tool answers through the client, and its answer matches its output s
   expect((await call(client, "klein_get_nodes", { doc, ids: [frame] })).nodes[0].kind).toBe("frame");
   expect((await call(client, "klein_find_nodes", { doc, where: { text: "hi" } })).total).toBe(1);
   expect((await call(client, "klein_check", { doc, target: frame, boxes_for: [frame] })).issues).toEqual([]);
-  const still = await call(client, "klein_render_image", { doc, target: frame, save_as: "contract.png" });
-  expect(still).toMatchObject({ width: 200, height: 100, path: "klein-out/contract.png" });
+  const still = await call(client, "klein_render_image", { doc, target: frame });
+  expect(still).toMatchObject({ width: 200, height: 100 });
   expect(still.image.data.length).toBeGreaterThan(100);
+  expect(
+    await call(client, "klein_export", { doc, target: frame, format: "png", save_as: "c.png" }),
+  ).toMatchObject({
+    path: "klein-out/c.png",
+  });
+  expect(
+    (await call(client, "klein_export", { doc, target: frame, format: "react", save_as: "c" })).files,
+  ).toContain("index.ts");
   expect((await call(client, "klein_get_history", { doc })).entries[0]).toMatchObject({
     label: "Screen",
     mine: true,

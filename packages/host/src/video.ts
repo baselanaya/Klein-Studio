@@ -7,6 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, renameSync, rmSync } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { MAX_EXPORT_SECONDS } from "@klein/core";
 
 /** The caps, checked again by the sidecar: a frame at most 4096 on a side and 4K in area; 1 to 120 fps; 120 s. */
@@ -164,4 +165,28 @@ export function encodeVideo(o: {
       });
     },
   };
+}
+
+/** One video frame, RGBA rows top first, as a PNG: for `png-seq`, which needs no sidecar. */
+export function rgbaToPng(rgba: Uint8Array, w: number, h: number): Uint8Array {
+  const rows = Buffer.alloc((w * 4 + 1) * h); // each row: filter 0 (none), then its pixels
+  for (let y = 0; y < h; y++) rows.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(w, 0);
+  header.writeUInt32BE(h, 4);
+  header.set([8, 6, 0, 0, 0], 8); // 8 bits, RGBA, deflate, no filter method, no interlace
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }

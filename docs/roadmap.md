@@ -50,7 +50,7 @@ klein/
 | Layout | yoga-layout | flexbox semantics that map to code export (verified, R-S1) |
 | 3D | three.js, postprocessing | WebGL2 everywhere |
 | Video | Mediabunny over WebCodecs; FFmpeg later | MPL-2.0, replaces mp4-muxer |
-| MCP | @modelcontextprotocol/sdk | official SDK |
+| MCP | @modelcontextprotocol/server and /client (v2) | official SDK |
 | Ordering | fractional-indexing | small, well-tested; subtle to write by hand |
 | CI | GitHub Actions | free for public repositories (the repository is private until the 0.x preview, decisions 19) |
 

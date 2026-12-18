@@ -506,7 +506,7 @@ test("an agent staggers five list items in one batch and checks it with a filmst
   expect((await agent.call("klein_get_history", { doc })).entries).toHaveLength(before + 1); // one change
 
   // the check: six frames across the scene, as one picture
-  const strip = await agent.raw("klein_render_filmstrip", { doc, scene: made.$scene, frames: 6, columns: 6 });
+  const strip = await agent.raw("klein_render_image", { doc, target: made.$scene, frames: 6, columns: 6 });
   expect(strip.isError).toBeFalsy();
   expect(strip.structuredContent).toMatchObject({
     times: [0, 0.24, 0.48, 0.72, 0.96, 1.2],

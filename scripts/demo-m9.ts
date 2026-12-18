@@ -52,7 +52,12 @@ try {
   ]);
 
   // the exported code, as an agent asks for it, committed as the example
-  const exported = await agent.call("klein_export_code", { doc, node: SCREEN, save_as: "settings" });
+  const exported = await agent.call("klein_export", {
+    doc,
+    target: SCREEN,
+    format: "react",
+    save_as: "settings",
+  });
   console.log(JSON.stringify(exported));
   rmSync(`${out}/m9-export`, { recursive: true, force: true });
   cpSync(join(klein.root, exported.path), `${out}/m9-export`, { recursive: true });

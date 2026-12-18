@@ -471,46 +471,60 @@ describe("write tools", () => {
     for (const compare_to of [99, "nope.klein"])
       expect(await codes("klein_render_image", { doc, target: "n_home", compare_to })).not.toEqual(["ok"]);
     expect(
-      await codes("klein_render_image", {
-        doc,
-        target: "n_home",
-        compare_to: first,
-        format: "svg",
-        save_as: "a.svg",
-      }),
+      await codes("klein_render_image", { doc, target: "n_home", compare_to: first, frames: 2 }),
     ).toEqual(["bad-value"]);
   });
 
-  test("render_image: size cap, save_as inside klein-out only, svg as an export", async () => {
+  test("render_image: size cap on the long edge or the width; it writes nothing", async () => {
     const r = await ok("klein_render_image", { doc, target: "n_home", max_px: 100 });
     expect(sniff(new Uint8Array(Buffer.from(r.image.data, "base64")))).toMatchObject({ h: 100 });
     expect(r).toMatchObject({ height: 100, rev: 0 });
     const twice = await ok("klein_render_image", { doc, target: "n_home", scale: 2, max_px: 2048 });
     expect([twice.width, twice.height]).toEqual([780, 1688]);
-    const saved = await ok("klein_render_image", { doc, target: "n_home", save_as: "a.png" });
-    expect(saved.path).toBe("klein-out/a.png");
+    // a 390 px wide page read at its own width (M10 deferred fit)
+    const wide = await ok("klein_render_image", { doc, target: "n_home", max_px: 390, fit: "width" });
+    expect([wide.width, wide.height]).toEqual([390, 844]);
+    expect(await codes("klein_render_image", { doc, target: "nope" })).toEqual(["unknown-node"]);
+    expect(await codes("klein_render_image", { doc, target: "n_home", max_px: 4096 })).toEqual(["bad-value"]);
+    expect(await codes("klein_render_image", { doc, target: "n_home", save_as: "a.png" })).toEqual([
+      "bad-value",
+    ]);
+    expect(existsSync(join(root, "klein-out"))).toBe(false);
+  });
+
+  test("export png and svg: a still, written inside klein-out only", async () => {
+    const saved = await ok("klein_export", { doc, target: "n_home", format: "png", save_as: "a.png" });
+    expect(saved).toMatchObject({ path: "klein-out/a.png", width: 390, height: 844, rev: 0 });
+    expect(saved.image).toBeUndefined();
     expect(sniff(new Uint8Array(readFileSync(join(root, "klein-out/a.png"))))).toMatchObject({
       w: 390,
       h: 844,
     });
-    const svg = await ok("klein_render_image", { doc, target: "n_home", format: "svg", save_as: "a.svg" });
+    const big = await ok("klein_export", {
+      doc,
+      target: "n_home",
+      format: "png",
+      save_as: "b.png",
+      scale: 3,
+    });
+    expect([big.width, big.height]).toEqual([1170, 2532]); // an export is not held to 1024
+    const svg = await ok("klein_export", { doc, target: "n_home", format: "svg", save_as: "a.svg" });
     expect(svg).toMatchObject({ width: 390, height: 844, path: "klein-out/a.svg" });
-    expect(svg.image).toBeUndefined();
     expect(readFileSync(join(root, "klein-out/a.svg"), "utf8")).toMatch(/^<svg/);
     expect(
-      (await ok("klein_render_image", { doc, target: "n_home", save_as: "shots/home@2x.png" })).path,
+      (await ok("klein_export", { doc, target: "n_home", format: "png", save_as: "shots/home@2x.png" })).path,
     ).toBe("klein-out/shots/home@2x.png");
     for (const save_as of ["../a.png", "a.sh", ".a.png", "sub/../a.png", "a.svg"])
-      expect(await codes("klein_render_image", { doc, target: "n_home", save_as })).toEqual(["bad-path"]);
-    expect(await codes("klein_render_image", { doc, target: "n_home", format: "svg" })).toEqual([
-      "bad-value",
-    ]);
-    expect(await codes("klein_render_image", { doc, target: "nope" })).toEqual(["unknown-node"]);
-    expect(await codes("klein_render_image", { doc, target: "n_home", max_px: 4096 })).toEqual(["bad-value"]);
+      expect(await codes("klein_export", { doc, target: "n_home", format: "png", save_as })).toEqual([
+        "bad-path",
+      ]);
+    expect(
+      await codes("klein_export", { doc, target: "n_home", format: "png", save_as: "a.png", t: 1 }),
+    ).toEqual(["bad-value"]);
     expect(readdirSync(root).sort()).toEqual([".git", "hello.klein", "klein-out", "overflow.klein"]);
     rmSync(join(root, "klein-out"), { recursive: true });
     symlinkSync(outside, join(root, "klein-out"));
-    expect(await codes("klein_render_image", { doc, target: "n_home", save_as: "a.png" })).toEqual([
+    expect(await codes("klein_export", { doc, target: "n_home", format: "png", save_as: "a.png" })).toEqual([
       "outside-root",
     ]);
     expect(existsSync(join(outside, "a.png"))).toBe(false);
@@ -816,9 +830,9 @@ describe("motion", () => {
     ).refs.$s as string;
   const bytes = (r: { image?: { data: string } }) => r.image?.data ?? "";
 
-  test("render_filmstrip: eight frames from start to end by default, on one image", async () => {
+  test("render_image frames: a filmstrip of n frames from start to end, on one image", async () => {
     const id = await scene();
-    const r = await ok("klein_render_filmstrip", { doc, scene: id });
+    const r = await ok("klein_render_image", { doc, target: id, frames: 8 });
     expect(r.times).toHaveLength(8);
     expect([r.times[0], r.times[7]]).toEqual([0, 2]);
     expect(r).toMatchObject({ duration: 2, fps: 30, rev: 1 });
@@ -827,29 +841,38 @@ describe("motion", () => {
     expect(tokens(JSON.stringify({ ...r, image: undefined }))).toBeLessThan(200);
   });
 
-  test("render_filmstrip: chosen times are kept inside the scene; frames, columns and size are limited", async () => {
+  test("render_image frames: chosen times are kept inside the scene; frames, columns and size are limited", async () => {
     const id = await scene();
-    const r = await ok("klein_render_filmstrip", {
+    const r = await ok("klein_render_image", {
       doc,
-      scene: id,
-      times: [0.5, 99, -1],
+      target: id,
+      frames: [0.5, 99, -1],
       columns: 1,
       max_px: 600,
     });
     expect(r.times).toEqual([0.5, 2, 0]);
     expect(r.height).toBeGreaterThan(r.width); // one column
     expect(Math.max(r.width, r.height)).toBeLessThanOrEqual(600);
-    expect((await ok("klein_render_filmstrip", { doc, scene: id, frames: 24 })).times).toHaveLength(24);
+    expect((await ok("klein_render_image", { doc, target: id, frames: 24 })).times).toHaveLength(24);
+    // a node in the scene gives the scene's filmstrip
+    const inside = await ok("klein_apply", {
+      doc,
+      label: "x",
+      ops: [{ op: "create", ref: "$r", kind: "rect", at: { parent: id } }],
+    });
+    const box = inside.refs.$r;
+    expect((await ok("klein_render_image", { doc, target: box, frames: 2 })).times).toEqual([0, 2]);
     const bad = (args: Record<string, unknown>) =>
-      codes("klein_render_filmstrip", { doc, scene: id, ...args });
+      codes("klein_render_image", { doc, target: id, frames: 4, ...args });
     expect(await bad({ frames: 25 })).toEqual(["bad-value"]);
-    expect(await bad({ times: Array.from({ length: 25 }, () => 0) })).toEqual(["bad-value"]);
-    expect(await bad({ times: [] })).toEqual(["bad-value"]);
+    expect(await bad({ frames: 1 })).toEqual(["bad-value"]);
+    expect(await bad({ frames: Array.from({ length: 25 }, () => 0) })).toEqual(["bad-value"]);
+    expect(await bad({ frames: [] })).toEqual(["bad-value"]);
     expect(await bad({ max_px: 4096 })).toEqual(["bad-value"]);
     expect(await bad({ columns: 0 })).toEqual(["bad-value"]);
-    expect(await bad({ scene: "p1" })).toEqual(["bad-value"]);
-    expect(await bad({ scene: "nope" })).toEqual(["unknown-node"]);
-    expect(await bad({ save_as: "a.png" })).toEqual(["bad-value"]); // it writes nothing
+    expect(await bad({ t: 1 })).toEqual(["bad-value"]);
+    expect(await bad({ target: "p1" })).toEqual(["bad-value"]);
+    expect(await bad({ target: "nope" })).toEqual(["unknown-node"]);
   });
 
   test("render_image takes t for a scene: the same t the same picture, another t another", async () => {
@@ -906,10 +929,14 @@ exit ${o.encoderExit ?? 0}
       throw new Error("the job did not end");
     };
 
-    test("export_video starts a job of the scene's frames at an even size; klein_job follows it to the file", async () => {
+    test("export mp4 starts a job of the scene's frames at an even size; klein_job follows it to the file", async () => {
       const id = await scene();
       const { c, asked } = exporting();
-      const r = await ok("klein_export_video", { doc, scene: id, save_as: "launch.mp4", scale: 0.5 }, c);
+      const r = await ok(
+        "klein_export",
+        { doc, target: id, format: "mp4", save_as: "launch.mp4", scale: 0.5 },
+        c,
+      );
       expect(r).toMatchObject({
         state: "queued",
         frames: 60,
@@ -931,7 +958,11 @@ exit ${o.encoderExit ?? 0}
       expect(readFileSync(join(root, "klein-out", "launch.mp4"), "utf8")).toBe("video");
       expect(readdirSync(join(root, "klein-out"))).toEqual(["launch.mp4"]);
       // an odd side is rounded up to even
-      const odd = await ok("klein_export_video", { doc, scene: id, save_as: "odd.mp4", scale: 0.3 }, c);
+      const odd = await ok(
+        "klein_export",
+        { doc, target: id, format: "mp4", save_as: "odd.mp4", scale: 0.3 },
+        c,
+      );
       expect([odd.width, odd.height]).toEqual([96, 54]);
       await until(c, odd.job, ["done", "failed"]);
       // a connection without that root does not see the job
@@ -942,22 +973,59 @@ exit ${o.encoderExit ?? 0}
     test("cancelling leaves no file; an encoder that fails leaves no file and the job says why", async () => {
       const id = await scene();
       const slow = exporting({ slow: true });
-      const r = await ok("klein_export_video", { doc, scene: id, save_as: "launch.mp4" }, slow.c);
+      const r = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "launch.mp4" }, slow.c);
       await until(slow.c, r.job, ["running"]);
       expect((await ok("klein_job", { id: r.job, cancel: true }, slow.c)).state).toBe("cancelled");
       await slow.jobs.stopAll();
       expect(readdirSync(join(root, "klein-out"))).toEqual([]);
       const broken = exporting({ encoderExit: 4 });
-      const b = await ok("klein_export_video", { doc, scene: id, save_as: "launch.mp4" }, broken.c);
+      const b = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "launch.mp4" }, broken.c);
       expect(await until(broken.c, b.job, ["done", "failed"])).toMatchObject({ state: "failed" });
       expect(readdirSync(join(root, "klein-out"))).toEqual([]);
+    });
+
+    test("export png-seq writes the scene's frames as PNGs into a folder, whole; cancelled, nothing", async () => {
+      const id = await scene();
+      const { c } = exporting();
+      const r = await ok(
+        "klein_export",
+        { doc, target: id, format: "png-seq", save_as: "frames", scale: 0.1 },
+        c,
+      );
+      expect(r).toMatchObject({ frames: 60, width: 32, height: 18, path: "klein-out/frames" });
+      expect(await until(c, r.job, ["done", "failed"])).toMatchObject({
+        state: "done",
+        encoder: "png",
+        frame: 60,
+      });
+      const files = readdirSync(join(root, "klein-out/frames"));
+      expect(files).toHaveLength(60);
+      expect(files[0]).toBe("frame-00000.png");
+      expect(
+        sniff(new Uint8Array(readFileSync(join(root, "klein-out/frames", files[59] as string)))),
+      ).toMatchObject({
+        w: 32,
+        h: 18,
+      });
+      expect(decodePng(readFileSync(join(root, "klein-out/frames/frame-00000.png"))).rgba.length).toBe(
+        32 * 18 * 4,
+      );
+      expect(
+        await codes("klein_export", { doc, target: id, format: "png-seq", save_as: "f.mp4" }, c),
+      ).toEqual(["bad-path"]);
+      const slow = exporting({ slow: true });
+      const s2 = await ok("klein_export", { doc, target: id, format: "png-seq", save_as: "gone" }, slow.c);
+      await until(slow.c, s2.job, ["running"]);
+      await ok("klein_job", { id: s2.job, cancel: true }, slow.c);
+      await slow.jobs.stopAll();
+      expect(readdirSync(join(root, "klein-out")).sort()).toEqual(["frames"]);
     });
 
     test("a second export of the same document while one is queued or running is refused as busy, naming it", async () => {
       const id = await scene();
       const { c, jobs } = exporting({ slow: true });
-      const first = await ok("klein_export_video", { doc, scene: id, save_as: "a.mp4" }, c);
-      const second = await callTool(c, "klein_export_video", { doc, scene: id, save_as: "b.mp4" });
+      const first = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "a.mp4" }, c);
+      const second = await callTool(c, "klein_export", { doc, target: id, format: "mp4", save_as: "b.mp4" });
       const refused = "problems" in second ? second.problems : [];
       expect(refused.map((p) => p.code)).toEqual(["busy"]);
       expect(refused[0]?.message).toContain(first.job);
@@ -967,17 +1035,17 @@ exit ${o.encoderExit ?? 0}
       await ok("klein_job", { id: first.job, cancel: true }, c);
       await jobs.stopAll();
       // once it has ended, the document may export again
-      const again = await ok("klein_export_video", { doc, scene: id, save_as: "b.mp4" }, c);
+      const again = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "b.mp4" }, c);
       await ok("klein_job", { id: again.job, cancel: true }, c);
       await jobs.stopAll();
     });
 
-    test("export_video refuses a non-scene, a bad name, a size over 4K, more than 120 s or 120 fps, and no encoder", async () => {
+    test("export mp4 refuses a non-scene, a bad name, a size over 4K, more than 120 s or 120 fps, and no encoder", async () => {
       const id = await scene();
       const { c } = exporting();
       const bad = (args: Record<string, unknown>, as = c) =>
-        codes("klein_export_video", { doc, scene: id, save_as: "a.mp4", ...args }, as);
-      expect(await bad({ scene: "p1" })).toEqual(["bad-value"]);
+        codes("klein_export", { doc, target: id, format: "mp4", save_as: "a.mp4", ...args }, as);
+      expect(await bad({ target: "p1" })).toEqual(["bad-value"]);
       expect(await bad({ save_as: "a.mov" })).toEqual(["bad-path"]);
       expect(await bad({ save_as: "../a.mp4" })).toEqual(["bad-path"]);
       expect(await bad({ scale: 4 })).toEqual(["ok"]); // 1280 × 720
@@ -1037,21 +1105,41 @@ describe("the stage", () => {
     return r.refs as Record<string, string>;
   };
 
-  test("klein_suggest_camera frames a device; it refuses what is not a device on the stage", async () => {
+  test("render_image suggest_camera: poses per view framing a device, with no browser needed", async () => {
     const refs = await staged();
-    const front = await ok("klein_suggest_camera", {
-      doc,
-      scene: refs.$scene,
-      target: refs.$phone,
-      view: "front",
-    });
+    // no editor: the still cannot be painted, the poses still come back
+    const r = await ok("klein_render_image", { doc, target: refs.$phone, suggest_camera: true });
+    expect(Object.keys(r.cameras)).toEqual(["front", "hero-left", "hero-right", "top-down", "close-up"]);
+    const front = r.cameras.front;
     expect(front.lookAt).toEqual([0, 0, 0]);
     expect(front.position[2]).toBeGreaterThan(20);
     expect(front.fov).toBe(30);
-    expect(
-      await codes("klein_suggest_camera", { doc, scene: refs.$scene, target: "n_home", view: "front" }),
-    ).toEqual(["bad-value"]);
-    expect(await codes("klein_suggest_camera", { doc, scene: "p1", view: "front" })).toEqual(["bad-value"]);
+    expect(r.render_error).toMatch(/3D|paint/);
+    expect(r.image).toBeUndefined();
+    // the whole scene, and a smaller fill, which pulls the camera back
+    const all = await ok("klein_render_image", { doc, target: refs.$scene, suggest_camera: 0.4 });
+    expect(all.cameras.front.position[2]).toBeGreaterThan(front.position[2]);
+    const { editor } = painter([1, 2, 3]);
+    const painted = await ok(
+      "klein_render_image",
+      { doc, target: refs.$scene, suggest_camera: true },
+      { ...ctx, editor },
+    );
+    expect(painted.image.mimeType).toBe("image/png");
+    expect(painted.cameras.front).toEqual(front);
+    expect(await codes("klein_render_image", { doc, target: "n_home", suggest_camera: true })).toEqual([
+      "bad-value",
+    ]);
+    const bare = (
+      await ok("klein_apply", {
+        doc,
+        label: "s",
+        ops: [{ op: "create", ref: "$e", kind: "scene", at: { parent: "doc" } }],
+      })
+    ).refs.$e;
+    expect(await codes("klein_render_image", { doc, target: bare, suggest_camera: true })).toEqual([
+      "bad-value",
+    ]);
   });
 
   test("a still of a stage is painted by the editor's browser; without one it is refused plainly", async () => {
@@ -1082,7 +1170,7 @@ describe("the stage", () => {
     expect(asked).toHaveLength(1);
     expect(
       await codes(
-        "klein_render_image",
+        "klein_export",
         { doc, target: refs.$scene, format: "svg", save_as: "a.svg" },
         { ...ctx, editor },
       ),
@@ -1107,7 +1195,7 @@ describe("the stage", () => {
   test("a filmstrip of a stage scene asks the stage painter for every frame (eval bug 1)", async () => {
     const refs = await staged();
     const { asked, editor } = painter([200, 30, 90]);
-    const r = await ok("klein_render_filmstrip", { doc, scene: refs.$scene, frames: 3 }, { ...ctx, editor });
+    const r = await ok("klein_render_image", { doc, target: refs.$scene, frames: 3 }, { ...ctx, editor });
     expect(asked.map((a) => [a.target, a.t])).toEqual([
       [refs.$scene, 0],
       [refs.$scene, 2.5],
@@ -1120,9 +1208,7 @@ describe("the stage", () => {
     ];
     expect(at(16 + Math.floor((r.width - 32) / 3 / 2), 16 + 20)).toEqual([200, 30, 90]);
     // with no painter it is refused, never drawn without its stage
-    expect(await codes("klein_render_filmstrip", { doc, scene: refs.$scene, frames: 2 })).toEqual([
-      "bad-value",
-    ]);
+    expect(await codes("klein_render_image", { doc, target: refs.$scene, frames: 2 })).toEqual(["bad-value"]);
   });
 
   test("apply's render of a stage scene, and a render of a stage, camera or device node, show the stage (eval bug 2)", async () => {
@@ -1256,12 +1342,13 @@ test("get_nodes resolved: an instance with an overridden binding, after variable
   expect(plain.missing).toEqual([`${refs.$i}/${refs.$t}`]);
 });
 
-describe("klein_export_code", () => {
+describe("klein_export react", () => {
   beforeEach(() => cpSync("fixtures/settings-system.klein", join(root, "settings.klein")));
   test("writes React and Tailwind files for a frame into klein-out/<save_as>/", async () => {
-    const r = await ok("klein_export_code", {
+    const r = await ok("klein_export", {
       doc: "settings.klein",
-      node: "n_6lxnp4",
+      target: "n_6lxnp4",
+      format: "react",
       save_as: "settings-app",
     });
     expect(r.path).toBe("klein-out/settings-app");
@@ -1277,26 +1364,34 @@ describe("klein_export_code", () => {
     );
     // again: the folder is replaced, nothing old is left in it
     writeFileSync(join(root, "klein-out/settings-app/stale.txt"), "x");
-    await ok("klein_export_code", { doc: "settings.klein", node: "n_6lxnp4", save_as: "settings-app" });
+    await ok("klein_export", {
+      doc: "settings.klein",
+      target: "n_6lxnp4",
+      format: "react",
+      save_as: "settings-app",
+    });
     expect(existsSync(join(root, "klein-out/settings-app/stale.txt"))).toBe(false);
     expect(readdirSync(join(root, "klein-out")).filter((f) => f.startsWith("."))).toEqual([]);
   });
   test("says which instances are written out in full (eval: PricingCard was silently inlined)", async () => {
     cpSync("docs/evaluation/samples/run1-landing.klein", join(root, "landing.klein"));
-    const r = await ok("klein_export_code", { doc: "landing.klein", node: "n_kafkhj", save_as: "landing" });
+    const r = await ok("klein_export", {
+      doc: "landing.klein",
+      target: "n_kafkhj",
+      format: "react",
+      save_as: "landing",
+    });
     expect(r.warnings.join("\n")).toMatch(/Pricing Card.*in full/);
   });
   test("refuses a path, a dot name, a link, and what is not a frame", async () => {
-    const args = { doc: "settings.klein", node: "n_6lxnp4" };
+    const args = { doc: "settings.klein", target: "n_6lxnp4", format: "react" };
     for (const save_as of ["../x", "a/../b", ".git", ""])
-      expect(await codes("klein_export_code", { ...args, save_as })).toEqual(["bad-path"]);
-    expect(await codes("klein_export_code", { ...args, node: "p1", save_as: "x" })).toEqual(["bad-value"]);
-    expect(await codes("klein_export_code", { ...args, node: "nope", save_as: "x" })).toEqual([
-      "unknown-node",
-    ]);
+      expect(await codes("klein_export", { ...args, save_as })).toEqual(["bad-path"]);
+    expect(await codes("klein_export", { ...args, target: "p1", save_as: "x" })).toEqual(["bad-value"]);
+    expect(await codes("klein_export", { ...args, target: "nope", save_as: "x" })).toEqual(["unknown-node"]);
     mkdirSync(join(root, "klein-out"), { recursive: true });
     symlinkSync(outside, join(root, "klein-out/linked"));
-    expect(await codes("klein_export_code", { ...args, save_as: "linked" })).toEqual(["outside-root"]);
+    expect(await codes("klein_export", { ...args, save_as: "linked" })).toEqual(["outside-root"]);
     expect(readdirSync(outside).filter((f) => !f.startsWith("journal"))).toEqual([]);
   });
 });

@@ -171,9 +171,9 @@ try {
           return { op: "create", kind: "block", at: { parent: scene }, props: { target: tx.refs[`$t${i % 200}`], prop: "opacity", from: 0, to: 1, t0, t1: t0 + 1, ease: { spring: { bounce: 0.2 } } } };
         }));
     });
-    const [fs, filmMs] = await timed(() => a.raw("klein_render_filmstrip", { doc, scene, frames: 24 }));
+    const [fs, filmMs] = await timed(() => a.raw("klein_render_image", { doc, target: scene, frames: 24 }));
     const [st, stillMs] = await timed(() => a.raw("klein_render_image", { doc, target: scene, t: 1800 }));
-    const [ex, exMs] = await timed(() => a.raw("klein_export_video", { doc, scene, save_as: "hour.mp4" }));
+    const [ex, exMs] = await timed(() => a.raw("klein_export", { doc, target: scene, format: "mp4", save_as: "hour.mp4" }));
     const [chk, chkMs] = await timed(() => a.raw("klein_check", { doc, target: scene }));
     res.long_scene = { duration_s: 3600, blocks: 2000, blocks_ms: blocksMs, filmstrip_ms: filmMs, filmstrip_err: err(fs), still_t1800_ms: stillMs, still_err: err(st), export_ms: exMs, export: err(ex) ?? JSON.stringify(ex.structuredContent), check_ms: chkMs, check: err(chk) ?? `${chk.structuredContent?.issues?.length} issues`, file_bytes: statSync(join(klein.root, doc)).size };
     if (!ex.isError) await a.call("klein_job", { id: ex.structuredContent.job, cancel: true });

@@ -48,8 +48,8 @@ From [`scripts/demo-m5.ts`](scripts/demo-m5.ts) ([recording](docs/demo/m5-review
 Since M6 a document can move. A scene sits beside the pages with a length and a frame rate, and blocks on its
 timeline take a layer's property to a value over a span of time, with a curve or a spring. The timeline scrubs
 and plays the scene on the canvas; blocks drag, trim and take keys; with Record on, a change at the playhead
-becomes a pose there. An agent animates with the same four ops and checks its work with
-`klein_render_filmstrip`.
+becomes a pose there. An agent animates with the same four ops and checks its work with a filmstrip,
+`klein_render_image` with `frames`.
 
 ![A scene playing: the title has settled, the list is coming in line by line](docs/demo/m6-8-playing-stagger.png)
 
@@ -63,7 +63,7 @@ From [`scripts/demo-m6.ts`](scripts/demo-m6.ts) ([recording](docs/demo/m6-motion
 Since M7 a scene can hold a 3D stage: a phone, tablet or laptop drawn by Klein whose screen is a frame from
 the pages, live, and a camera that moves with blocks like anything else. Change a button on the page and the
 phone shows it at once. Select the camera and drag on the scene to turn it; with Record on each drag is a shot.
-An agent asks `klein_suggest_camera` for framing, and `klein_render_image` paints a stage even with the editor
+An agent asks `klein_render_image` with `suggest_camera` for framing, and the same tool paints a stage even with the editor
 closed: the daemon starts a headless Chrome for it. Bought device models can replace Klein's own
 ([docs/devices.md](docs/devices.md)).
 
@@ -80,7 +80,7 @@ From [`scripts/demo-m7.ts`](scripts/demo-m7.ts) ([recording](docs/demo/m7-stage.
 
 From [`scripts/demo-m8.ts`](scripts/demo-m8.ts): the M7 phone with its camera move and a title card, exported
 from the dialog at 1080p60 ([the dialog](docs/demo/m8-1-export-dialog.png), [done](docs/demo/m8-3-done.png),
-[the MP4](docs/demo/m8-export.mp4)). An agent does the same with `klein_export_video` and `klein_job`; from a
+[the MP4](docs/demo/m8-export.mp4)). An agent does the same with `klein_export` (`format: "mp4"`) and `klein_job`; from a
 shell, `klein export video launch.klein --scene <id> -o launch.mp4`. Encoding on this computer needs the
 sidecar: `cargo build --release` (FFmpeg's development packages and libclang), or set `KLEIN_ENCODE`.
 
@@ -91,7 +91,7 @@ sidecar: `cargo build --release` (FFmpeg's development packages and libclang), o
 From [`scripts/demo-m9.ts`](scripts/demo-m9.ts): the settings screen rebuilt on two components and nine
 variables ([an instance with overrides](docs/demo/m9-1-instance.png), [fields bound to variables](docs/demo/m9-2-binding.png),
 [Accent changed once](docs/demo/m9-3-variable-ripple.png), [and on the phone](docs/demo/m9-4-variable-on-phone.png)).
-`klein_export_code` writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables,
+`klein_export` with `format: "react"` writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables,
 components as React components ([the example](docs/demo/m9-export/)). Built in Chrome, every element's box is
 within a pixel of Klein's (`e2e/codegen.spec.ts`).
 

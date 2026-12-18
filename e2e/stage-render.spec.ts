@@ -80,7 +80,13 @@ test("a filmstrip of a phone scene shows the stage in every frame, as klein_rend
   const ids = await stageScene(agent);
   const times = [0, 1, 2];
   const sheet = imageOf(
-    await agent.raw("klein_render_filmstrip", { doc, scene: ids.$scene, times, columns: 3, max_px: 1600 }),
+    await agent.raw("klein_render_image", {
+      doc,
+      target: ids.$scene,
+      frames: times,
+      columns: 3,
+      max_px: 1600,
+    }),
   );
   await matchesStills(agent, sheet, ids.$scene, times, 3);
 });

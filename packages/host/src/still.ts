@@ -56,14 +56,22 @@ async function open(assetsDir: string) {
 export async function renderStill(
   doc: Doc,
   target: Id,
-  opts: { assetsDir: string; format: "png" | "svg"; scale?: number; maxSide?: number; t?: number },
+  opts: {
+    assetsDir: string;
+    format: "png" | "svg";
+    scale?: number;
+    maxSide?: number;
+    /** What `maxSide` bounds: the long edge (default) or the width, for a tall page read at its own width. */
+    fit?: "long-edge" | "width";
+    t?: number;
+  },
 ): Promise<Uint8Array | string> {
   if (!((opts.scale ?? 1) > 0)) throw new Error("scale must be more than 0");
   const { renderer, env, read } = await open(opts.assetsDir);
   const scene = evaluate(doc, target, opts.t ?? 0, env);
-  // `maxSide` lowers the scale until the long edge fits
-  const long = Math.max(scene.size.w, scene.size.h);
-  const scale = Math.min(opts.scale ?? 1, long > 0 ? (opts.maxSide ?? Infinity) / long : Infinity);
+  // `maxSide` lowers the scale until the bounded edge fits
+  const edge = opts.fit === "width" ? scene.size.w : Math.max(scene.size.w, scene.size.h);
+  const scale = Math.min(opts.scale ?? 1, edge > 0 ? (opts.maxSide ?? Infinity) / edge : Infinity);
   const [w, h] = [Math.ceil(scene.size.w * scale), Math.ceil(scene.size.h * scale)];
   if (!(w > 0 && h > 0)) throw new Error(`nothing to draw: "${target}" has no area`);
   if (w > MAX_STILL_SIDE || h > MAX_STILL_SIDE)

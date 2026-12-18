@@ -1,4 +1,4 @@
-// Box accuracy of klein_export_code on an agent-made frame: build with Vite + Tailwind, compare every element's box.
+// Box accuracy of klein_export (format react) on an agent-made frame: build with Vite + Tailwind, compare every element's box.
 // usage: node boxes.ts <file.klein> <frameId> <out.json> [screenshot.png]
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

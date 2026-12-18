@@ -27,7 +27,7 @@ try {
   };
   const run = async (label: string, scene: string, args: Record<string, unknown>) => {
     const t = performance.now();
-    const r = await a.raw("klein_export_video", { doc, scene, ...args });
+    const r = await a.raw("klein_export", { doc, target: scene, format: "mp4", ...args });
     if (r.isError) { res.push({ label, refused: r.content[0].text.slice(0, 400) }); return; }
     const { job, frames, width, height, path } = r.structuredContent;
     let st: Record<string, unknown> = {};
@@ -62,8 +62,8 @@ try {
   const s121 = await mkScene(121);
   await run("121 s", s121, { save_as: "h.mp4" });
   // two jobs at once on one document
-  const r1 = await a.raw("klein_export_video", { doc, scene: s10, save_as: "i.mp4" });
-  const r2 = await a.raw("klein_export_video", { doc, scene: s10, save_as: "j.mp4" });
+  const r1 = await a.raw("klein_export", { doc, target: s10, format: "mp4", save_as: "i.mp4" });
+  const r2 = await a.raw("klein_export", { doc, target: s10, format: "mp4", save_as: "j.mp4" });
   res.push({ label: "second job while one runs", first: r1.isError ? r1.content[0].text : "started", second: r2.isError ? r2.content[0].text.slice(0, 300) : "started" });
   if (!r1.isError) await a.call("klein_job", { id: r1.structuredContent.job, cancel: true });
   if (!r2.isError) await a.call("klein_job", { id: r2.structuredContent.job, cancel: true });

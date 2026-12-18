@@ -95,12 +95,12 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 **Files:** `packages/host/src/tools.ts`, `server.ts`, e2e, demos, docs, eval scripts.
 
-- [ ] `klein_render_filmstrip` → `klein_render_image frames: n`; `klein_suggest_camera` → `klein_render_image
+- [x] `klein_render_filmstrip` → `klein_render_image frames: n`; `klein_suggest_camera` → `klein_render_image
   suggest_camera: true`; `klein_export_video` + `klein_export_code` → `klein_export format: mp4 | webm | gif |
   png-seq | react | html`.
-- [ ] `outputSchema` on `klein_apply`, `klein_export`, `klein_job`; the rest in `klein://schema/tools.json`.
-- [ ] `max_px` takes `fit: width | long-edge`.
-- [ ] Print the tools/list token count before and after.
+- [x] `outputSchema` on `klein_apply`, `klein_export`, `klein_job`; the rest in `klein://schema/tools.json`.
+- [x] `max_px` takes `fit: width | long-edge`.
+- [x] Print the tools/list token count before and after.
 
 ### Task 4: Jobs: long-poll, progress, Tasks
 

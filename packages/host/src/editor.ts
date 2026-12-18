@@ -168,7 +168,7 @@ export async function startEditorServer(opts: {
   /** Bought device models, served read-only at /devices/ (docs/devices.md). None if absent. */
   devicesDir?: string;
   /**
-   * The daemon's tools a tab may call, for the export dialog: only klein_export_video and klein_job, always on
+   * The daemon's tools a tab may call, for the export dialog: only klein_export and klein_job, always on
    * the tab's own document (the daemon puts it in `args`), as the person.
    */
   tool?: (real: string, name: string, args: unknown) => Promise<unknown>;
@@ -588,7 +588,7 @@ export async function startEditorServer(opts: {
         if (m?.type === "approve") return decide(key, m);
         if (m?.type === "tool" && Number.isInteger(m.n) && !render) {
           const n = m.n;
-          const allowed = m.name === "klein_export_video" || m.name === "klein_job";
+          const allowed = m.name === "klein_export" || m.name === "klein_job";
           if (!allowed || !opts.tool)
             return send(ws, {
               type: "result",

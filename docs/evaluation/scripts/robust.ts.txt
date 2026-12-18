@@ -151,7 +151,7 @@ try {
     { op: "create", ref: "$x", kind: "text", at: { parent: "$s" }, props: { content: "kill test", size: 80, fills: [{ kind: "solid", color: "#FFFFFF" }] } },
     { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "$x", prop: "x", from: 0, to: 1000, t0: 0, t1: 20 } },
   ]);
-  const job = await c.call("klein_export_video", { doc, scene: sc.refs.$s, save_as: "killed.mp4" });
+  const job = await c.call("klein_export", { doc, target: sc.refs.$s, format: "mp4", save_as: "killed.mp4" });
   await sleep(3000);
   const st = await c.call("klein_job", { id: job.job });
   const pid2 = JSON.parse(readFileSync(join(klein.run, "daemon.json"), "utf8")).pid;

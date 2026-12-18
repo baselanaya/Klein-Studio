@@ -106,8 +106,10 @@ try {
   ).refs as Record<string, string>;
   const scene = made.$scene as string;
   // two shots from Klein's own framing, joined by two blocks: pose to pose
-  const shot = (view: string, fill: number) =>
-    agent.call("klein_suggest_camera", { doc, scene, target: made.$phone, view, fill });
+  const shot = async (view: string, fill: number) =>
+    (await agent.call("klein_render_image", { doc, target: made.$phone, suggest_camera: fill })).cameras[
+      view
+    ];
   const [hero, front] = [await shot("hero-left", 0.72), await shot("front", 0.86)];
   const move = (prop: string, from: unknown, to: unknown, t0: number, t1: number) => ({
     op: "create",

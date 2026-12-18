@@ -431,7 +431,7 @@ describe("a tab may change the document, as the person", () => {
 });
 
 describe("a tab exports video, as the person", () => {
-  test("only klein_export_video and klein_job reach the daemon's tools, with the tab's own document", async () => {
+  test("only klein_export and klein_job reach the daemon's tools, with the tab's own document", async () => {
     const calls: unknown[] = [];
     await server.close();
     server = await startEditorServer({
@@ -446,14 +446,14 @@ describe("a tab exports video, as the person", () => {
     const { cookie, key } = await signIn();
     const t = await tab(cookie, key);
     expect(
-      await t.ask({ type: "tool", name: "klein_export_video", args: { scene: "s", doc: "../other.klein" } }),
+      await t.ask({ type: "tool", name: "klein_export", args: { target: "s", doc: "../other.klein" } }),
     ).toEqual({
       structured: { job: "j1" },
     });
     expect(await t.ask({ type: "tool", name: "klein_apply", args: {} })).toMatchObject({
       problems: [{ code: "bad-value" }],
     });
-    expect(calls).toEqual([[file, "klein_export_video", { scene: "s", doc: "../other.klein" }]]);
+    expect(calls).toEqual([[file, "klein_export", { target: "s", doc: "../other.klein" }]]);
   });
 });
 

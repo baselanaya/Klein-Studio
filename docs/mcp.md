@@ -85,7 +85,8 @@ Latency target: under 100 ms for reads and applies, under 300 ms for a 2D still 
 
 ## 5. Tools
 
-Nineteen at launch. Schemas are sketched in TypeScript notation; `?` marks optional fields.
+Nineteen at launch, sixteen since M11 (§18): the filmstrip and the camera framing fold into `klein_render_image`,
+the three exports into `klein_export`. Schemas are sketched in TypeScript notation; `?` marks optional fields.
 
 ### 5.1 Find and read
 
@@ -265,49 +266,37 @@ out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | 
        boxes?: Record<Id, { x; y; w; h; lines?: number }> }
 ```
 
-**`klein_render_image`**: a picture the agent can look at, or an exported asset.
+**`klein_render_image`**: a picture the agent can look at. Read-only: it writes nothing (exports are `klein_export`).
 ```ts
-in:  { doc; target: Id | NodeAddr /* node, frame, page or scene */; t?: number /* seconds, scenes only */;
-       format?: "png" | "svg" /* svg: 2D only */; max_px?: number /* long edge, default 1024, max 2048 */;
-       background?: "transparent" | "checker" | "document";
-       annotate?: boolean /* draw ids and boxes of direct children on the image */;
-       save_as?: string /* file name inside the export directory */;
+in:  { doc; target: Id /* node, frame, page or scene */; t?: number /* seconds, scenes only */;
+       scale?: number; max_px?: number /* default 1024, max 2048 */; fit?: "long-edge" | "width" /* what max_px bounds */;
+       frames?: number | number[] /* a filmstrip of the scene: n frames start to end, or these seconds (max 24) */;
+       columns?: number /* filmstrip, default 4 */;
+       suggest_camera?: boolean | number /* camera poses per view; a number is the part of the frame height to fill */;
        compare_to?: number | string /* a rev, or another .klein path: the image is before, after and a heat map */ }
-out: content: [image]; structuredContent: { width; height; rev; t?; path?;
-                                          changed?: [x, y, w, h][] /* with compare_to, in the target's coordinates */ }
+out: content: [image]; structuredContent: { width; height; rev; t?; times?; duration?; fps?;
+       changed?: [x, y, w, h][] /* with compare_to, in the target's coordinates */;
+       cameras?: Record<"front" | "hero-left" | "hero-right" | "top-down" | "close-up", { position; lookAt; fov }>;
+       render_error? /* the poses came back but the still could not be painted */ }
 ```
-
-**`klein_render_filmstrip`**: one contact sheet of a scene over time, with the time printed under each frame.
-```ts
-in:  { doc; scene: Id; frames?: number /* default 8, max 24 */; times?: number[]; columns?: number; max_px? }
-out: content: [image/png]; structuredContent: { times: number[]; duration; fps; rev; width; height }
-```
-
-**`klein_suggest_camera`**: camera maths the agent should not do by hand. Read-only; returns values to put in ops.
-```ts
-in:  { doc; scene: Id; target: Id /* device or node */; view: "front" | "hero-left" | "hero-right" | "top-down" | "close-up";
-       fill?: number /* 0..1 of frame height, default 0.8 */ }
-out: { position: [x, y, z]; lookAt: [x, y, z]; fov: number }
-```
+The filmstrip is one contact sheet of a scene over time, the time printed under each frame (`max_px` default 1600
+for the sheet). `suggest_camera` is camera maths the agent should not do by hand: values to put in ops, framing
+the target if it is a device, else every device on the scene's stage.
 
 ### 5.5 Export
 
 All exports write under the export directory (default `klein-out/` in the workspace root) and nowhere else.
 
-**`klein_export_code`**
+**`klein_export`**: one tool for every file Klein writes besides documents.
 ```ts
-in:  { doc; node: Id; target?: "react-tailwind" /* v1: "html-css" */; component_name?: string;
-       write?: boolean /* true: write files under the export directory; false (default): return them */ }
-out: { files: { path: string; content?: string; bytes: number }[]; assets: { path; hash }[];
-       warnings: { id; message }[] /* e.g. absolute positioning kept because the frame has no auto-layout */ }
+in:  { doc; target: Id; format: "png" | "svg" | "react" | "mp4" | "png-seq";
+       save_as: string /* a file name, or for react and png-seq a folder name, inside the export directory */;
+       t?: number /* png, svg */; scale?: number; codec?: "h264" | "hevc" | "av1" /* mp4 */ }
+out: { path; width?; height?; rev?; files?; warnings?; job?; state?; frames? }
 ```
-
-**`klein_export_video`**: starts a job and returns at once.
-```ts
-in:  { doc; scene: Id; save_as: string /* file name inside the export directory */;
-       preset?: "1080p30" | "1080p60" /* v1: "4k60", codec options */; range?: [number, number] }
-out: { job: string; frames: number; path: string }
-```
+`png` and `svg` write a still; `react` writes a frame as React + Tailwind files (replacing the folder); `mp4` and
+`png-seq` start a job and return at once. Not built: `webm`, `gif` (the sidecar encodes H.264, HEVC and AV1
+only) and `html` (codegen writes React).
 
 **`klein_job`**: status or cancellation of a job.
 ```ts
@@ -327,9 +316,8 @@ Annotations are static per tool, so each tool carries its worst case.
 
 | Tool | readOnly | destructive | idempotent |
 |---|---|---|---|
-| `klein_list_documents`, `klein_get_outline`, `klein_get_nodes`, `klein_find_nodes`, `klein_get_editor_state`, `klein_get_schema`, `klein_get_history`, `klein_check`, `klein_render_filmstrip`, `klein_suggest_camera` | true | false | true |
-| `klein_render_image` (may write a file under the export directory) | false | false | true |
-| `klein_create_document`, `klein_import_asset`, `klein_open_in_editor`, `klein_export_code`, `klein_export_video` | false | false | true |
+| `klein_list_documents`, `klein_get_outline`, `klein_get_nodes`, `klein_find_nodes`, `klein_get_editor_state`, `klein_get_schema`, `klein_get_history`, `klein_check`, `klein_render_image` | true | (left out: meaningless for a read) | (left out) |
+| `klein_create_document`, `klein_import_asset`, `klein_open_in_editor`, `klein_export` | false | false | true |
 | `klein_apply` (can delete) | false | true | false (true only with `key`) |
 | `klein_revert` | false | true | false |
 | `klein_job` (can cancel) | false | true | true |
@@ -563,8 +551,22 @@ No tool or input was added: the tool list is at 4,981 of its 5,000 tokens until 
 
 ## 18. As built in M11
 
+The server moves to the v2 SDK and the tool list is restructured to make room
+([plans/m11-agent-surface.md](plans/m11-agent-surface.md)): 19 tools at 14,943 bytes / 3 = 4,981 tokens become
+16 at 14,272 bytes = 4,758 tokens, with three output schemas published and `resolved` and `compare_to` added.
+
 | | As built | Why |
 |---|---|---|
+| SDK | `@modelcontextprotocol/server` 2.6.0 (`/client` for tests and e2e). `klein mcp` serves through `serveStdio`, so a 2026-07-28 client (`server/discover`, the per-request `_meta` envelope) and a 2025-era `initialize` are answered by one server factory. Contract tests run against both | 2026-07-28 is current; older clients still connect |
+| `tools/list`, `tools/call` | Klein's own handlers, registered with the SDK's public `setRequestHandler`: the table's definitions in the table's order (asserted stable), no `$schema`, `execution` or a record's `propertyNames`; schema refusals answer as `problems` (`bad-value`, the path, a hint); an unknown tool name too | no private SDK internals; deterministic order for prompt caching |
+| Roots | not asked for: the workspace is `klein mcp --root <dir>`, else the folder `klein mcp` runs in. The actor's name comes from the request envelope on 2026-07-28 and from `initialize` before | Roots are deprecated in 2026-07-28 |
+| Folds | `klein_render_filmstrip` → `klein_render_image` `frames: n | number[]` (and `columns`); `klein_suggest_camera` → `klein_render_image` `suggest_camera: true | fill`, which returns `cameras` for all five views with the still (a device as target frames only it); `klein_export_video` + `klein_export_code` → `klein_export` `format: "mp4" | "png-seq" | "react"` (`target` in place of `scene` and `node`) | 19 → 16 tools |
+| Stills are exports | `klein_render_image` no longer takes `save_as` or `format: "svg"`: a still written to `klein-out/` is `klein_export` `format: "png" | "svg"`, not held to 1,024 px. `klein_render_image` is now read-only, as the filmstrip and the camera were | read-only folds only into read-only: looking needs no write permission from the client |
+| `png-seq` | a job like `mp4` that writes `frame-00000.png` … into the folder `save_as`, built hidden and renamed into place; needs no sidecar | frames for a compositor |
+| `fit` | `max_px` takes `fit: "long-edge"` (default) or `"width"`, on `klein_render_image` and `klein_apply`'s `render` | a 390 px page at 390 px wide (M10 deferred) |
+| `outputSchema` | published for `klein_apply`, `klein_export` and `klein_job`; the others' stay unpublished (the contract tests still hold every answer to its schema) | the answers a client acts on by field |
+| Budget | annotations of read-only tools leave out `destructiveHint` and `idempotentHint` (meaningless when `readOnlyHint` is true, per the spec); what `doc`, `limit` and `cursor` mean is said once in the server instructions instead of in fourteen schemas; output schemas drop `additionalProperties: false` | room for M11's later arguments |
 | Bind values | a variable id, a `$ref` made earlier in the call, or `name:<variable name>`; a name no variable has, or one two variables share, is `unknown-variable` | run 4 needed two calls and 36 hand-tracked ids |
-| `klein_render_image compare_to` | a rev this session remembers (the last 500) or a `.klein` path in the workspace. One PNG: before, after and a heat map side by side, fitting `max_px` together; `changed` lists one box per group of changed pixels (changes within about 8 px join), outward to whole units. A page is compared in its own coordinates. 2D only: a stage or `svg` is `bad-value`. `klein diff a.klein b.klein [-o diff.png] [--node id]` is the same on the command line, exiting 1 when anything changed. In the editor, a lane chip's menu shows its transaction's comparison, small, drawn in the tab once the menu opens | agents verified a change by rendering twice and comparing by eye |
+| `klein_render_image compare_to` | a rev this session remembers (the last 500) or a `.klein` path in the workspace. One PNG: before, after and a heat map side by side, fitting `max_px` together; `changed` lists one box per group of changed pixels (changes within about 8 px join), outward to whole units. A page is compared in its own coordinates. 2D only: a stage, a filmstrip or cameras with it is `bad-value`. `klein diff a.klein b.klein [-o diff.png] [--node id]` is the same on the command line, exiting 1 when anything changed. In the editor, a lane chip's menu shows its transaction's comparison, small, drawn in the tab once the menu opens | agents verified a change by rendering twice and comparing by eye |
 | `klein_get_nodes resolved` | the resolved document: instances expanded (ids inside them are `<instance>/<node>` addresses, and an instance reads as a `frame`), overrides and bindings applied, and `x`, `y`, `w`, `h` the laid-out box. Scenes are read at rest, not at a time | agents verified tokens by change, render, revert |
+| Not built | `klein_export` formats `webm`, `gif` (the sidecar encodes H.264, HEVC, AV1) and `html` (codegen writes React) | sidecar and codegen work |

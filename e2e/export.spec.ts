@@ -101,9 +101,10 @@ test("golden frames: the MP4 has every frame, the exact duration, and each frame
   test.setTimeout(330_000); // CI paints the stage with software GL: about 1 s a frame there
   const agent = await klein.agent();
   const refs = await filmScene(agent);
-  const started = await agent.call("klein_export_video", {
+  const started = await agent.call("klein_export", {
     doc,
-    scene: refs.$scene,
+    target: refs.$scene,
+    format: "mp4",
     save_as: "film.mp4",
     scale: 0.5,
   });
@@ -145,9 +146,10 @@ test("a colour variable's new value is in the exported video's frames", async ()
     ])
   ).refs as { $brand: string };
   await agent.apply(doc, "Brand goes rose", [{ op: "set", id: $brand, props: { value: "#E0306A" } }]);
-  const started = await agent.call("klein_export_video", {
+  const started = await agent.call("klein_export", {
     doc,
-    scene: refs.$scene,
+    target: refs.$scene,
+    format: "mp4",
     save_as: "brand.mp4",
     scale: 0.25,
   });
@@ -167,9 +169,10 @@ test("cancelling an export leaves no file, no temp file and no encoder running",
   test.setTimeout(120_000);
   const agent = await klein.agent();
   const refs = await filmScene(agent, 20);
-  const started = await agent.call("klein_export_video", {
+  const started = await agent.call("klein_export", {
     doc,
-    scene: refs.$scene,
+    target: refs.$scene,
+    format: "mp4",
     save_as: "long.mp4",
     scale: 0.5,
   });
@@ -188,9 +191,10 @@ test("cancelling an export leaves no file, no temp file and no encoder running",
   for (let i = 0; i < 100 && left().length; i++) await new Promise((r) => setTimeout(r, 20));
   expect(left()).toEqual([]);
   // the next export runs: the cancelled one is out of the way
-  const next = await agent.call("klein_export_video", {
+  const next = await agent.call("klein_export", {
     doc,
-    scene: refs.$scene,
+    target: refs.$scene,
+    format: "mp4",
     save_as: "short.mp4",
     scale: 0.25,
   });
@@ -215,9 +219,10 @@ test("a 10-second 1080p60 scene exports in 20 s or less; x264 and 4K60 measured"
     const agent = await klein.agent();
     const refs = await filmScene(agent, 10); // 1280 × 720 × 1.5 = 1920 × 1080
     const began = performance.now();
-    const started = await agent.call("klein_export_video", {
+    const started = await agent.call("klein_export", {
       doc,
-      scene: refs.$scene,
+      target: refs.$scene,
+      format: "mp4",
       save_as: "ten.mp4",
       scale,
     });

@@ -230,12 +230,8 @@ test("the stage looks as it did: a phone from the hero angle, lit, with its shad
   test.skip(!!process.env.CI, "baselines are from a machine with a GPU");
   const agent = await klein.agent("claude-code");
   const ids = await stageScene(agent);
-  const hero = await agent.call("klein_suggest_camera", {
-    doc,
-    scene: ids.$scene,
-    view: "hero-left",
-    fill: 0.7,
-  });
+  const hero = (await agent.call("klein_render_image", { doc, target: ids.$scene, suggest_camera: 0.7 }))
+    .cameras["hero-left"];
   await agent.apply(doc, "Hero angle", [{ op: "set", id: ids.$camera, props: hero }]);
   // the person's visible tab paints it on the GPU: the whole scene, without the editor around it
   await showStage(page, agent);

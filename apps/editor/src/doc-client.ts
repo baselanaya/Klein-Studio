@@ -91,10 +91,7 @@ export interface DocClient {
    * An export tool on the daemon, as the person, on this document (the export dialog). Absent where there is no
    * daemon (the hosted demo): there the browser encodes. Undefined: the daemon did not answer.
    */
-  tool?(
-    name: "klein_export_video" | "klein_job",
-    args: Record<string, unknown>,
-  ): Promise<ToolAnswer | undefined>;
+  tool?(name: "klein_export" | "klein_job", args: Record<string, unknown>): Promise<ToolAnswer | undefined>;
 }
 export type ToolAnswer =
   { structured: Record<string, unknown> } | { problems: { code: string; message: string }[] };

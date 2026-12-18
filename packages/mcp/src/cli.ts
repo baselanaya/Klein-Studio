@@ -164,7 +164,7 @@ async function daemon(): Promise<void> {
         } catch (e) {
           return { problems: [{ code: "bad-root", message: (e as Error).message }] };
         }
-        const own = name === "klein_export_video" ? { doc: basename(real) } : {};
+        const own = name === "klein_export" ? { doc: basename(real) } : {};
         return callTool({ actor: PERSON, roots, workspace, editor, video }, name, {
           ...(args as Record<string, unknown>),
           ...own,
@@ -353,9 +353,10 @@ async function exportVideo(
   };
   process.once("SIGINT", cancel);
   try {
-    const started = await call("klein_export_video", {
+    const started = await call("klein_export", {
       doc: basename(real),
-      scene: o.scene,
+      target: o.scene,
+      format: "mp4",
       save_as: o.out,
       ...(o.scale === undefined ? {} : { scale: Number(o.scale) }),
       ...(o.codec === undefined ? {} : { codec: o.codec }),

@@ -35,7 +35,7 @@ try {
   const scene = s.refs.$s as string;
   const viaApply = await a.raw("klein_apply", { doc: "settings-system.klein", label: "nudge", ops: [{ op: "set", id: scene, props: { background: "#000001" } }], render: scene });
   const still = await a.raw("klein_render_image", { doc: "settings-system.klein", target: scene, t: 1 });
-  const film = await a.raw("klein_render_filmstrip", { doc: "settings-system.klein", scene, frames: 2 });
+  const film = await a.raw("klein_render_image", { doc: "settings-system.klein", target: scene, frames: 2 });
   const stageTarget = await a.raw("klein_render_image", { doc: "settings-system.klein", target: s.refs.$st });
   const save = async (r: { content: { type: string; data?: string }[] }, name: string) => {
     const d = r.content.find((x) => x.type === "image")?.data;
@@ -51,10 +51,10 @@ try {
   const sch2 = await a.raw("klein_get_schema", { kinds: ["nope"] });
   res.schema_unknown_kind = sch2.isError ? sch2.content[0].text.slice(0, 600) : JSON.stringify(sch2.structuredContent).slice(0, 300);
   // 6. export code: warnings? deep-override instance inlined?
-  const ex = await a.raw("klein_export_code", { doc: "settings-system.klein", node: "n_6lxnp4", save_as: "x" });
+  const ex = await a.raw("klein_export", { doc: "settings-system.klein", target: "n_6lxnp4", format: "react", save_as: "x" });
   res.export_code_answer = JSON.stringify(ex.structuredContent).slice(0, 400);
   // 7. job answer has no byte size
-  const job = await a.call("klein_export_video", { doc: "settings-system.klein", scene, save_as: "s.mp4" });
+  const job = await a.call("klein_export", { doc: "settings-system.klein", target: scene, format: "mp4", save_as: "s.mp4" });
   for (;;) { const j = await a.call("klein_job", { id: job.job }); if (j.state !== "running" && j.state !== "queued") { res.job_done = j; break; } await new Promise((r) => setTimeout(r, 500)); }
 } finally {
   writeFileSync(OUT, JSON.stringify(res, null, 2));

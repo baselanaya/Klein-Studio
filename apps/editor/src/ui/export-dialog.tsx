@@ -73,7 +73,13 @@ export function ExportDialog({
   const onDaemon = async () => {
     const tool = client.tool;
     if (!tool || !size) return;
-    const started = await tool("klein_export_video", { scene: scene.id, save_as: name, scale, codec });
+    const started = await tool("klein_export", {
+      target: scene.id,
+      format: "mp4",
+      save_as: name,
+      scale,
+      codec,
+    });
     if (!started || "problems" in started) return setRun({ state: "failed", message: problem(started) });
     const job = String(started.structured.job);
     const cancel = () => void tool("klein_job", { id: job, cancel: true });

@@ -408,11 +408,11 @@ console.log(`  ${again.issues.length} issue(s)`);
 if (again.issues.length) throw new Error(`still has issues: ${JSON.stringify(again.issues)}`);
 
 // 6. the still
-const still = await call("klein_render_image", {
+const still = await call("klein_export", {
   doc,
   target: screen,
+  format: "png",
   scale: 2,
-  max_px: 2048,
   save_as: "m2-settings.png",
 });
 console.log(`  ${still.width} x ${still.height} at rev ${still.rev}, saved as ${still.path}`);

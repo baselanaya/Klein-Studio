@@ -265,7 +265,7 @@ try {
   );
   await sleep(1400);
   await shot("m6-6-agent-stagger");
-  const strip = await agent.raw("klein_render_filmstrip", { doc, scene: made.$scene, frames: 8, columns: 4 });
+  const strip = await agent.raw("klein_render_image", { doc, target: made.$scene, frames: 8, columns: 4 });
   const image = strip.content.find((c: { type: string }) => c.type === "image");
   writeFileSync(`${out}/m6-7-filmstrip.png`, Buffer.from(image.data, "base64"));
   console.log(`the agent's filmstrip: ${JSON.stringify(strip.structuredContent)}`);
