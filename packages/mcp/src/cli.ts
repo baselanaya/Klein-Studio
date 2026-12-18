@@ -44,7 +44,7 @@ import {
 } from "@klein/host";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pkg from "../package.json" with { type: "json" };
-import { createServer } from "./server.ts";
+import { createServer, MODES, type Mode } from "./server.ts";
 
 const USAGE = `usage:
   klein validate <file>
@@ -57,7 +57,9 @@ const USAGE = `usage:
   klein open <file>                        show the document in the browser, live
   klein export video <file> --scene <id> -o <name.mp4> [--scale <n>] [--codec h264|hevc|av1]
                                            an MP4 in klein-out/ beside the file
-  klein mcp [--root <dir>]                 the MCP server for agents, on stdio; the workspace is --root or the folder it runs in
+  klein mcp [--root <dir>] [--tools all|design|motion|review]
+                                           the MCP server for agents, on stdio; the workspace is --root or the
+                                           folder it runs in; --tools offers a subset (review: read, look, undo)
   klein daemon                             the background process that owns open documents (started by klein mcp)`;
 
 // Exit codes: 0 done, 1 the document or the transaction has problems, 2 usage or I/O error.
@@ -390,7 +392,7 @@ async function exportVideo(
  * The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. The
  * workspace root is `--root`, else the folder it was started in; MCP roots are not used (deprecated in 2026-07-28).
  */
-async function mcp(dir: string): Promise<void> {
+async function mcp(dir: string, mode: Mode): Promise<void> {
   let root: string;
   try {
     root = checkRoot(dir);
@@ -414,7 +416,7 @@ async function mcp(dir: string): Promise<void> {
   };
   process.stdin.on("close", () => process.exit(0)); // the client has gone
   // one server per connection, answering 2026-07-28 and the 2025 handshake alike
-  serveStdio(() => createServer(call, pkg.version), {
+  serveStdio(() => createServer(call, pkg.version, mode), {
     onerror: (e) => console.error(`klein mcp: ${e.message}`),
   });
 }
@@ -458,6 +460,7 @@ async function main(argv: string[]): Promise<void> {
       scene: { type: "string" },
       codec: { type: "string" },
       root: { type: "string" },
+      tools: { type: "string" },
     },
   });
   const [command, file, txFile, ...rest] = positionals;
@@ -475,7 +478,11 @@ async function main(argv: string[]): Promise<void> {
   }[command ?? ""];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
   if (command === "daemon") return daemon();
-  if (command === "mcp") return mcp(values.root ?? process.cwd());
+  if (command === "mcp") {
+    const mode = values.tools ?? "all";
+    if (!Object.hasOwn(MODES, mode)) throw new Failure(2, USAGE);
+    return mcp(values.root ?? process.cwd(), mode as Mode);
+  }
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);
   if (command === "diff") return diff(file, txFile as string, values.node, values.out);

@@ -30,6 +30,21 @@ const json = (shape: z.ZodRawShape, io: "input" | "output") =>
  */
 const PUBLISHED = new Set(["klein_apply", "klein_export", "klein_job"]);
 
+/**
+ * `klein mcp --tools <mode>`: the tools a session is offered. `review` reads, looks, and undoes, and changes
+ * nothing else; `design` leaves out the export job (`klein_job`); `motion` leaves out image import. A tool outside
+ * the mode is refused if called anyway.
+ */
+export const MODES = {
+  all: Object.keys(TOOLS),
+  design: Object.keys(TOOLS).filter((n) => n !== "klein_job"),
+  motion: Object.keys(TOOLS).filter((n) => n !== "klein_import_asset"),
+  review: Object.keys(TOOLS).filter((n) =>
+    /^klein_(list|get|find|check|render)_|^klein_check$|^klein_revert$/.test(n),
+  ),
+} as const;
+export type Mode = keyof typeof MODES;
+
 /** Who is calling, as the client said: per request on 2026-07-28, from initialize on 2025-11-25. */
 const clientName = (server: McpServer, ctx: ServerContext) =>
   (ctx.mcpReq.envelope as Record<string, { name?: string }> | undefined)?.[CLIENT_INFO_META_KEY]?.name ??
@@ -45,25 +60,40 @@ const clientName = (server: McpServer, ctx: ServerContext) =>
 export function createServer(
   call: (name: string, args: unknown, client: string) => Promise<unknown>,
   version: string,
+  mode: Mode = "all",
 ): McpServer {
   const server = new McpServer({ name: "klein-mcp-server", version }, { instructions: INSTRUCTIONS });
-  const tools: Tool[] = Object.entries(TOOLS).map(([name, t]) => ({
-    name,
-    title: t.title,
-    description: t.description,
-    inputSchema: json(t.input, "input"),
-    ...(PUBLISHED.has(name) ? { outputSchema: json(t.output, "output") } : {}),
-    annotations: t.annotations,
-  }));
+  const offered: readonly string[] = MODES[mode];
+  const tools: Tool[] = Object.entries(TOOLS)
+    .filter(([name]) => offered.includes(name))
+    .map(([name, t]) => ({
+      name,
+      title: t.title,
+      description: t.description,
+      inputSchema: json(t.input, "input"),
+      ...(PUBLISHED.has(name) ? { outputSchema: json(t.output, "output") } : {}),
+      annotations: t.annotations,
+    }));
   const outputs = new Map(tools.map((t) => [t.name, t.outputSchema]));
-  const inputs = new Map(Object.entries(TOOLS).map(([name, t]) => [name, z.object(t.input)]));
+  const inputs = new Map(
+    Object.entries(TOOLS)
+      .filter(([name]) => offered.includes(name))
+      .map(([name, t]) => [name, z.object(t.input)]),
+  );
   server.server.registerCapabilities({ tools: { listChanged: false } });
   server.server.setRequestHandler("tools/list", () => ({ tools }));
   server.server.setRequestHandler("tools/call", async (request, ctx) => {
     const { name, arguments: args = {} } = request.params;
     const input = inputs.get(name);
     const answer = async () => {
-      if (!input) return one("bad-value", `there is no tool named ${name}`, "tools/list names the tools.");
+      if (!input)
+        return one(
+          "bad-value",
+          Object.hasOwn(TOOLS, name)
+            ? `${name} is not offered in this session's ${mode} mode`
+            : `there is no tool named ${name}`,
+          "tools/list names the tools.",
+        );
       const parsed = input.safeParse(args);
       if (!parsed.success)
         return failure(

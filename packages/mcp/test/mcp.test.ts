@@ -150,6 +150,50 @@ test("tools/list: sixteen tools, described, annotated, and under the definition 
   expect(size).toBeLessThan(5000);
 });
 
+test("klein mcp --tools: each mode a subset of all, in the table's order and under the budget; others refused", async () => {
+  const all = (await (await connect()).listTools()).tools.map((t) => t.name);
+  const sizes: string[] = [];
+  for (const mode of ["design", "motion", "review", "all"]) {
+    const client = await connect(`mode-${mode}`, false, ["mcp", "--tools", mode]);
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    expect(names, mode).toEqual(all.filter((n) => names.includes(n)));
+    const size = tokens(JSON.stringify(tools));
+    sizes.push(`${mode} ${tools.length} tools ${size} tokens`);
+    expect(size, mode).toBeLessThan(5000);
+    if (mode === "review") {
+      expect(names).toEqual([
+        "klein_list_documents",
+        "klein_get_outline",
+        "klein_get_nodes",
+        "klein_find_nodes",
+        "klein_get_schema",
+        "klein_check",
+        "klein_render_image",
+        "klein_get_editor_state",
+        "klein_get_history",
+        "klein_revert",
+      ]);
+      // nothing a review session is not offered can be called
+      const refused = await call(client, "klein_apply", {
+        doc: "hello.klein",
+        label: "x",
+        ops: [{ op: "delete", id: "n_card" }],
+      });
+      expect(refused).toMatchObject({ isError: true, codes: ["bad-value"] });
+      expect(refused.text).toMatch(/not offered/);
+    }
+  }
+  console.log(`tool modes: ${sizes.join("; ")}`);
+  const r = spawnSync(process.execPath, [cli, "mcp", "--tools", "everything"], {
+    cwd: root,
+    env: env(),
+    encoding: "utf8",
+    input: "",
+  });
+  expect(r.status).toBe(2);
+});
+
 test.each([
   ["2026-07-28", false],
   ["2025-11-25", true],

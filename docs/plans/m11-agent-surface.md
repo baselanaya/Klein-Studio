@@ -136,7 +136,7 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 9: Tool modes
 
-- [ ] `klein mcp --tools design | motion | review | all` (default `all`); `review` is read, render, history and
+- [x] `klein mcp --tools design | motion | review | all` (default `all`); `review` is read, render, history and
   revert only. Test: each mode is a subset of `all`; sizes printed.
 
 ### Task 10: The Klein skills
