@@ -286,7 +286,7 @@ export function createCanvas(
     );
     const rect = union(layers.map((l) => l.rect));
     const bounds = { x: rect.x - spill, y: rect.y - spill, w: rect.w + 2 * spill, h: rect.h + 2 * spill };
-    const own = layers.find((l) => l.source === id)?.rect ?? rect;
+    const own = layers.find((l) => l.addr === id)?.rect ?? rect;
     return {
       id,
       name: node.name,
@@ -309,8 +309,9 @@ export function createCanvas(
     for (const t of tops.values())
       for (const l of t.layers) {
         count++;
-        topOf.set(l.source, t.id);
-        if (!layerById.has(l.source)) layerById.set(l.source, l);
+        if (l.addr.includes("/")) continue; // inside an instance: only the instance is a node of the document
+        topOf.set(l.addr as Id, t.id);
+        if (!layerById.has(l.addr as Id)) layerById.set(l.addr as Id, l);
       }
     probe.layers = count;
     probe.pictures.total = tops.size;
@@ -1108,7 +1109,9 @@ export function createCanvas(
   const frameAt = (p: Point): { id: Id; transform: Mat2D } | undefined => {
     const d = doc;
     if (!d) return undefined;
-    const frames = layersInView().filter((l) => d.nodes.get(l.source)?.kind === "frame");
+    const frames = layersInView().filter(
+      (l) => !l.addr.includes("/") && d.nodes.get(l.source)?.kind === "frame",
+    );
     const id = hit(frames, p.x, p.y, 0);
     const layer = id ? layerById.get(id) : undefined;
     return layer ? { id: layer.source, transform: layer.transform } : undefined;
@@ -1511,6 +1514,7 @@ export function createCanvas(
       .filter((l) => {
         const parent = d.nodes.get(l.source)?.parent;
         return (
+          !l.addr.includes("/") &&
           !moving.has(l.source) &&
           !within(l.source) &&
           (around.has(l.source) || (!!parent && parents.has(parent)))

@@ -21,6 +21,7 @@ import {
   type Problem,
   parse,
   type Rect,
+  resolveDoc,
   stageAt,
   suggestCamera,
 } from "@klein/core";
@@ -132,6 +133,7 @@ const LINT_HINTS: Record<string, string> = {
   overlap: 'Put the texts in an auto-layout frame (layout "column" or "row") or move one.',
   "missing-font": "klein_get_schema with fonts: true lists the bundled fonts.",
   "missing-asset": "Import the image with klein_import_asset and use the hash it returns.",
+  orphan: "Set the override, binding or component to null, or point it at something that exists.",
 };
 
 class Problems extends Error {
@@ -248,7 +250,7 @@ function boxOf(doc: Doc, env: Env, node: Node): [number, number, number, number]
   }
   let boxes = pages.get(page.id);
   if (!boxes) {
-    boxes = layout(doc, page.id, env);
+    boxes = layout(resolveDoc(doc), page.id, env); // an instance's box comes from its component
     pages.set(page.id, boxes);
   }
   const box = boxes.get(node.id);

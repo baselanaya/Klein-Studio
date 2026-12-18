@@ -11,6 +11,8 @@ export type { Ease, Sampled, Span, Track } from "./motion.ts";
 export { blockName, ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
 export type { Replica, ReplicaMessage } from "./replica.ts";
 export { openReplica, snapshotOf, txOf } from "./replica.ts";
+export type { Orphan } from "./resolve.ts";
+export { orphansOf, resolveDoc, sourceOf } from "./resolve.ts";
 export type {
   AssetInfo,
   Clip,
@@ -31,7 +33,16 @@ export type {
   Vec3,
 } from "./scene.ts";
 export type { Paint, Shadow } from "./schema.ts";
-export { CHILD_KINDS, DEFAULTS, isId, isTempRef, PROPS, validateProps } from "./schema.ts";
+export {
+  BIND_PATH,
+  CHILD_KINDS,
+  DEFAULTS,
+  isId,
+  isTempRef,
+  OVERRIDE,
+  PROPS,
+  validateProps,
+} from "./schema.ts";
 export type {
   Gesture,
   HistoryEntry,

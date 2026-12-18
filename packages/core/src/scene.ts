@@ -57,8 +57,8 @@ export interface ResolvedText extends TextRun {
   lines: readonly LineBox[];
 }
 export interface ResolvedLayer {
-  /** The same as `source` until instances exist. */
-  addr: Id;
+  /** The NodeAddr: the id, or `instance/…/source` for a layer drawn inside an instance. */
+  addr: string;
   source: Id;
   kind: "rect" | "ellipse" | "line" | "path" | "text";
   /** From the layer's own box (0, 0, size.w, size.h) to scene space. */

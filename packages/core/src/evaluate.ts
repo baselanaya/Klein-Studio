@@ -1,6 +1,7 @@
 import { childrenOf } from "./index-derived.ts";
 import { layout, textRun } from "./layout.ts";
 import { sampleScene } from "./motion.ts";
+import { resolveDoc, sourceOf } from "./resolve.ts";
 import type {
   Clip,
   Env,
@@ -59,16 +60,17 @@ const PAINT_KIND = { frame: "rect", rect: "rect", image: "rect", ellipse: "ellip
  * else `t` is only carried through.
  */
 export function evaluate(
-  source: Doc,
+  input: Doc,
   target: Id,
   t: number,
   env: Env,
   /** `inPlace`: a node directly on a page is drawn where it is on the page, turned as it is, not at the origin. */
   opts: { inPlace?: boolean } = {},
 ): ResolvedScene {
+  const source = resolveDoc(input);
   let doc = source;
   let root = doc.nodes.get(target);
-  if (!root || root.kind === "document" || root.kind === "block")
+  if (!root || root.kind === "document" || root.kind === "block" || root.kind === "variable")
     throw new Error(`cannot evaluate "${target}": it is not a page, a scene or a node on one`);
   let scene: Node | undefined = root;
   while (scene && scene.kind !== "scene") scene = scene.parent ? doc.nodes.get(scene.parent) : undefined;
@@ -100,7 +102,7 @@ export function evaluate(
           n.kind === "image" && p.asset ? [{ kind: "image", asset: p.asset, fit: p.fit }] : [];
         layers.push({
           addr: n.id,
-          source: n.id,
+          source: sourceOf(n.id),
           kind:
             n.kind === "text" || n.kind === "path" ? n.kind : PAINT_KIND[n.kind as keyof typeof PAINT_KIND],
           transform,
@@ -161,7 +163,8 @@ export function evaluate(
 }
 
 /** Only a scene's stage at `t`, without laying out its 2D layers: what a stage view needs each frame. */
-export function stageAt(doc: Doc, scene: Id, t: number, env: Env): ResolvedStage | null {
+export function stageAt(source: Doc, scene: Id, t: number, env: Env): ResolvedStage | null {
+  const doc = resolveDoc(source);
   if (doc.nodes.get(scene)?.kind !== "scene") return null;
   return stageOf(doc, sampleScene(doc, scene, t).doc, scene, t, env);
 }

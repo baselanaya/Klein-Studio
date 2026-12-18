@@ -1,20 +1,25 @@
 import { evaluate } from "./evaluate.ts";
+import { orphansOf, resolveDoc } from "./resolve.ts";
 import type { Env, Rect, ResolvedLayer } from "./scene.ts";
 import type { Doc, Id } from "./types.ts";
 
-export type LintCode = "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset";
+export type LintCode = "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan";
 export type LintIssue = { code: LintCode; id: Id; message: string; rect: Rect };
 
 const SLACK = 0.5; // pixels; below this a difference is rounding, not a mistake
 const px = (n: number) => `${Math.round(n * 10) / 10}px`;
 
-/** Automatic checks on a page or a design node. One issue per node per code, in paint order. */
-export function lint(doc: Doc, target: Id, env: Env): readonly LintIssue[] {
+/**
+ * Automatic checks on a page or a design node. One issue per node per code, in paint order. A layer inside an
+ * instance is reported by its NodeAddr, which `set` accepts.
+ */
+export function lint(input: Doc, target: Id, env: Env): readonly LintIssue[] {
+  const doc = resolveDoc(input);
   const { layers } = evaluate(doc, target, 0, env);
-  const bySource = new Map(layers.map((l) => [l.source, l]));
+  const bySource = new Map(layers.map((l) => [l.addr, l]));
   const issues: LintIssue[] = [];
   const report = (l: ResolvedLayer, code: LintCode, message: string) =>
-    issues.push({ code, id: l.source, message, rect: l.rect });
+    issues.push({ code, id: l.addr as Id, message, rect: l.rect });
   const name = (id: Id) => JSON.stringify(doc.nodes.get(id)?.name ?? id);
 
   /** The layer of the nearest frame above `id`, no higher than the target. */
@@ -26,9 +31,13 @@ export function lint(doc: Doc, target: Id, env: Env): readonly LintIssue[] {
     return;
   };
 
+  const orphans = new Map<string, string[]>();
+  for (const o of orphansOf(doc)) orphans.set(o.id, [...(orphans.get(o.id) ?? []), o.message]);
   const texts: ResolvedLayer[] = [];
   for (const l of layers) {
-    const frame = frameOf(l.source);
+    const lost = orphans.get(l.addr);
+    if (lost) report(l, "orphan", lost.join("; "));
+    const frame = frameOf(l.addr as Id);
     if (frame) {
       const a = l.rect;
       const b = frame.rect;

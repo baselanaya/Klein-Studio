@@ -71,7 +71,7 @@ export const invert = (m: Mat2D): Mat2D => {
 };
 
 /**
- * The topmost layer under a page point: inside the layer's own box, turned as it is, and inside every frame
+ * The topmost selectable node under a page point: inside the layer's own box, turned as it is, and inside every frame
  * that clips it. A thin layer (a line) is given `slack` page units either side so it can be picked at all.
  * shortcut: tests boxes, so the empty corners of an ellipse or a rounded card still pick it; test the shape
  * when that is in the way.
@@ -81,9 +81,11 @@ export function hit(layers: readonly ResolvedLayer[], x: number, y: number, slac
     const p = apply(invert(m), { x, y });
     return p.x >= -pad && p.x < w + pad && p.y >= -pad && p.y < h + pad;
   };
-  return layers.findLast(
-    (l) =>
-      within(l.transform, l.size.w, l.size.h, l.size.w < 2 * slack || l.size.h < 2 * slack ? slack : 0) &&
-      l.clips.every((c) => within(c.transform, c.w, c.h, 0)),
-  )?.source;
+  return layers
+    .findLast(
+      (l) =>
+        within(l.transform, l.size.w, l.size.h, l.size.w < 2 * slack || l.size.h < 2 * slack ? slack : 0) &&
+        l.clips.every((c) => within(c.transform, c.w, c.h, 0)),
+    )
+    ?.addr.split("/")[0] as Id | undefined; // inside an instance, the instance is what is picked
 }
