@@ -210,3 +210,15 @@ test("a swap written through a variant layer is counted when it is written", asy
   );
   expect(r.ok ? [] : r.problems.map((p) => p.code)).toEqual(["limit"]);
 });
+
+test("a component's axes multiply to at most MAX_VARIANTS combinations", async () => {
+  const { MAX_VARIANTS } = await import("../src/schema.ts");
+  const axesOf = (n: number, per: number) =>
+    Object.fromEntries(
+      Array.from({ length: n }, (_, i) => [`a${i}`, Array.from({ length: per }, (_, j) => `v${j}`)]),
+    );
+  expect(MAX_VARIANTS).toBe(256);
+  expect(validateProps("frame", { component: true, axes: axesOf(4, 4) }).ok).toBe(true); // 256
+  expect(validateProps("frame", { component: true, axes: axesOf(8, 32) }).ok).toBe(false);
+  expect(validateProps("frame", { component: true, axes: axesOf(3, 7) }).ok).toBe(false); // 343
+});

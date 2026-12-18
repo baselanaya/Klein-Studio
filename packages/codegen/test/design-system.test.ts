@@ -283,3 +283,17 @@ describe("a responsive set", () => {
     expect(compile(files)).toBe("");
   }, 60_000);
 });
+
+test("a component whose axes multiply past the limit is counted, not listed: the base only, at once", () => {
+  const axes = Object.fromEntries(
+    Array.from({ length: 8 }, (_, i) => [`a${i}`, Array.from({ length: 32 }, (_, j) => `v${j}`)]),
+  );
+  const doc = build([
+    ["frame", "f", { w: 100, h: 100, layout: "row" }, [["frame", "big", { component: true, axes }]]],
+  ]);
+  const started = performance.now();
+  const { text, warnings } = gen(doc);
+  expect(performance.now() - started).toBeLessThan(2000);
+  expect(warnings.some((w) => /more than 64 variants/.test(w))).toBe(true);
+  expect(text["components/Big.tsx"]).toBeDefined();
+});

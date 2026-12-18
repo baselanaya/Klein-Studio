@@ -436,13 +436,16 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   for (const c of components.values()) {
     const node = source.nodes.get(c.id) as Node;
     const axes = axesOf(node).filter(([a]) => a !== "width");
+    // counted before anything is listed: the product of many axes is too big to list
+    let count = 1;
+    for (const [, values] of axes) count = Math.min(count * values.length, MAX_COMBOS + 1);
+    if (count > MAX_COMBOS) {
+      warn(`"${node.name}" has more than ${MAX_COMBOS} variants; only the base is written`);
+      continue;
+    }
     let combos: Record<string, string>[] = [{}];
     for (const [axis, values] of axes)
       combos = combos.flatMap((k) => values.map((v) => ({ ...k, [axis]: v })));
-    if (combos.length > MAX_COMBOS) {
-      warn(`"${node.name}" has ${combos.length} variants; only the base is written`);
-      combos = [{}];
-    }
     if (axes.length) c.combos = combos.map((values) => ({ values, inst: drawAt(c.id, values) }));
   }
   /** A responsive set: the target's breakpoints, widest first after the base, each drawn as an instance. */

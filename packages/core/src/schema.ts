@@ -144,9 +144,17 @@ const frameShape = {
   mode: label, // the mode of every collection that has it, for this subtree
 };
 /** A component's named axes; the first value of each is the base (the component as drawn). */
-const axes = z.record(axisName, z.array(label).min(1).max(32)).refine((a) => Object.keys(a).length <= 8, {
-  message: "at most 8 axes",
-});
+/** At most this many combinations of a component's axes: every one may be drawn (codegen, the variant picker). */
+export const MAX_VARIANTS = 256;
+const axes = z
+  .record(axisName, z.array(label).min(1).max(32))
+  .refine((a) => Object.keys(a).length <= 8, { message: "at most 8 axes" })
+  .refine(
+    (a) => Object.values(a).reduce((n, v) => Math.min(n * v.length, MAX_VARIANTS + 1), 1) <= MAX_VARIANTS,
+    {
+      message: `at most ${MAX_VARIANTS} combinations of axis values`,
+    },
+  );
 /** A variant key: "size=sm", or a combination "style=ghost,size=sm". Its props are checked by validateProps. */
 export const VARIANT_KEY =
   /^[a-z][A-Za-z0-9]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,31}(?:,[a-z][A-Za-z0-9]{0,31}=[A-Za-z0-9][A-Za-z0-9_.-]{0,31})*$/;
