@@ -268,16 +268,16 @@ Filled in as the tasks land.
 ### Deferred until the machine is free
 
 The owner's machine was busy (another heavy program running) for all of this phase's work, so nothing heavy ran. Each line is
-still to do, in this order, with the command:
+still to do, in this order, with the command. The eval scripts are stored as `.txt`; copy each to
+`test-results/klein-eval/<name>.ts` and run it from there with `node`, as `docs/evaluation/limits-2026-12.md` says.
 
 1. The full e2e suite: `npm run e2e`. It includes the specs written in this phase and not yet run:
    `npx playwright test e2e/stage-render.spec.ts e2e/blank-canvas.spec.ts --workers=1` (fixes 1, 2 and 6).
-2. Fix 7 against run 1: `node docs/evaluation/scripts/boxes.ts.txt` (copy to `.ts` first, as the eval did); every
-   box within 1 px.
-3. Fix 5 against a crash: `docs/evaluation/scripts/robust.ts.txt` (the kill -9 case); revisions and undo
+2. Fix 7 against run 1: `boxes.ts`; every box within 1 px.
+3. Fix 5 against a crash: `robust.ts` (the kill -9 case); revisions and undo
    survive, an apply after the restart gets a new rev.
-4. Fix 6 at scale: `docs/evaluation/scripts/watch.ts.txt` with 20 tabs; no white canvas without the message.
+4. Fix 6 at scale: `watch.ts` with 20 tabs; no white canvas without the message.
    The root-cause hunt for the eval's 5 of 7 white tabs stays its own half-day task.
 5. Fix 8 numbers: `node scripts/bench-m10.ts 1000,10000,49900 /tmp/bench-m10.json`, then the editor column with
-   `docs/evaluation/scripts/scale.ts.txt`; the table goes here, and (b) is decided from it.
-6. The eval's repro script for the fixed bugs: `docs/evaluation/scripts/repro.ts.txt`.
+   `scale.ts`; the table goes here, and (b) is decided from it.
+6. The eval's repro script for the fixed bugs: `repro.ts`.
