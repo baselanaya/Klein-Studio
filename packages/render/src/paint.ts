@@ -257,7 +257,14 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
         whole.setAlphaf(l.opacity);
         if (blur > 0)
           whole.setImageFilter(keep(ck.ImageFilter.MakeBlur(blur / 2, blur / 2, ck.TileMode.Decal, null)));
-        canvas.saveLayer(whole);
+        // bounded: an unbounded layer is a whole-frame offscreen, 16x the cost of the paint at 1080p.
+        // Outset by all that draws past the box: blur and shadows (3 sigma), strokes, glyph overhang.
+        const out =
+          1.5 * blur +
+          strokeWidth +
+          (l.text ? l.text.size : 0) +
+          Math.max(0, ...shadows.map((s) => Math.max(Math.abs(s.x), Math.abs(s.y)) + 1.5 * s.blur));
+        canvas.saveLayer(whole, ck.LTRBRect(-out, -out, w + out, h + out));
       }
       if (l.text) {
         for (const fill of fills) {

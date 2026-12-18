@@ -209,7 +209,8 @@ test("a recorded picture and a direct draw give the same pixels as a still", () 
   console.log(
     `picture replay against still: ${differing} of ${a.length} channel values differ, by at most ${worst}`,
   );
-  expect(worst).toBeLessThanOrEqual(2);
+  // 4 of 255: a recorded picture folds a faded layer's bounded offscreen into one translucent draw
+  expect(worst).toBeLessThanOrEqual(4);
 });
 
 test("a video frame is the still's pixels as RGBA, stage under, at an even size with background in the spare column", () => {
@@ -247,4 +248,15 @@ test("painting frames gives back their memory: 60 frames of 1000 × 1000 do not 
     r.toRgba(s, 1000, 1000);
   }
   expect(heap() - before).toBeLessThan(16 * 2 ** 20);
+});
+
+test("a faded layer costs about what an opaque one does: its offscreen layer is only as big as the layer", () => {
+  const s = (opacity: number) => scene([layer({ size: { w: 40, h: 20 }, opacity })], 1920, 1080);
+  const time = (opacity: number) => {
+    r.toFrame(s(opacity), 1920, 1080);
+    const t = performance.now();
+    for (let i = 0; i < 5; i++) r.toFrame(s(opacity), 1920, 1080);
+    return performance.now() - t;
+  };
+  expect(time(0.5)).toBeLessThan(3 * time(1));
 });
