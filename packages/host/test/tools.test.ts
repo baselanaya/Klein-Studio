@@ -443,7 +443,10 @@ describe("write tools", () => {
     expect(svg).toMatchObject({ width: 390, height: 844, path: "klein-out/a.svg" });
     expect(svg.image).toBeUndefined();
     expect(readFileSync(join(root, "klein-out/a.svg"), "utf8")).toMatch(/^<svg/);
-    for (const save_as of ["../a.png", "a.sh", ".a.png", "sub/a.png", "a.svg"])
+    expect((await ok("klein_render_image", { doc, target: "n_home", save_as: "shots/home@2x.png" })).path).toBe(
+      "klein-out/shots/home@2x.png",
+    );
+    for (const save_as of ["../a.png", "a.sh", ".a.png", "sub/../a.png", "a.svg"])
       expect(await codes("klein_render_image", { doc, target: "n_home", save_as })).toEqual(["bad-path"]);
     expect(await codes("klein_render_image", { doc, target: "n_home", format: "svg" })).toEqual([
       "bad-value",
@@ -1063,7 +1066,7 @@ describe("klein_export_code", () => {
   });
   test("refuses a path, a dot name, a link, and what is not a frame", async () => {
     const args = { doc: "settings.klein", node: "n_6lxnp4" };
-    for (const save_as of ["../x", "a/b", ".git", ""])
+    for (const save_as of ["../x", "a/../b", ".git", ""])
       expect(await codes("klein_export_code", { ...args, save_as })).toEqual(["bad-path"]);
     expect(await codes("klein_export_code", { ...args, node: "p1", save_as: "x" })).toEqual(["bad-value"]);
     expect(await codes("klein_export_code", { ...args, node: "nope", save_as: "x" })).toEqual([

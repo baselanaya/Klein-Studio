@@ -129,7 +129,7 @@ const HINTS: Record<string, string> = {
   "not-found": "klein_list_documents shows the documents that exist; klein_create_document makes one.",
   exists: "Pick another file name, or work on the existing document.",
   "bad-path":
-    "A document path ends in .klein; an export name is a plain file name with the format's extension.",
+    "A document path ends in .klein; an export name is a file name with the format's extension, in klein-out/ or a sub-folder of it.",
   "bad-asset": "Only PNG, JPEG and WebP images up to 32 MiB and 8192 px a side can be imported.",
   "too-large": "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
   busy: "Wait for that job with klein_job (or cancel it there), then export again.",

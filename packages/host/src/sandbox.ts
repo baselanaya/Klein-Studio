@@ -87,16 +87,27 @@ export function resolveInside(
 }
 
 /** The path of a file in the export directory, `<root>/klein-out`, which is made if needed. `name` is a plain file name. */
+/** One folder or file name under klein-out: never a dot name, so never `..` or `.git`. */
+const EXPORT_NAME = /^[A-Za-z0-9@][A-Za-z0-9@._-]{0,99}$/;
 export function exportPath(root: string, name: string): string {
-  if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(name))
-    throw new Refused("bad-path", "expected a plain file name: letters, digits, dot, dash and underscore");
-  const dir = join(root, "klein-out");
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, name);
-  if (realpathSync(dir) !== dir || lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink())
+  const parts = typeof name === "string" ? name.split("/") : [];
+  if (!parts.length || parts.length > 4 || name.length > 200 || !parts.every((p) => EXPORT_NAME.test(p)))
     throw new Refused(
-      "outside-root",
-      "the export directory klein-out is a link; Klein writes only inside the root",
+      "bad-path",
+      "expected a file name of letters, digits, @ . - _, in at most 3 sub-folders of klein-out (shots/home@2x.png)",
     );
+  let dir = join(root, "klein-out");
+  mkdirSync(dir, { recursive: true });
+  const linked = () =>
+    new Refused("outside-root", "a folder in klein-out is a link; Klein writes only inside the root");
+  if (realpathSync(dir) !== dir) throw linked();
+  for (const part of parts.slice(0, -1)) {
+    dir = join(dir, part);
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw linked();
+    mkdirSync(dir, { recursive: true });
+    if (realpathSync(dir) !== dir) throw linked();
+  }
+  const file = join(dir, parts.at(-1) as string);
+  if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw linked();
   return file;
 }
