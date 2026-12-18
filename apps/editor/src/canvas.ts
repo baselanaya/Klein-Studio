@@ -9,6 +9,7 @@ import {
   type Op,
   type Rect,
   type ResolvedLayer,
+  resolveDoc,
   sampleScene,
   stageAt,
   tracksOf,
@@ -398,9 +399,9 @@ export function createCanvas(
     for (const t of tops.values())
       for (const l of t.layers) {
         count++;
+        if (!layerById.has(l.addr as Id)) layerById.set(l.addr as Id, l); // a NodeAddr inside an instance too
         if (l.addr.includes("/")) continue; // inside an instance: only the instance is a node of the document
         topOf.set(l.addr as Id, t.id);
-        if (!layerById.has(l.addr as Id)) layerById.set(l.addr as Id, l);
       }
     probe.layers = count;
     probe.pictures.total = tops.size;
@@ -1173,7 +1174,8 @@ export function createCanvas(
     if (!d) return [];
     return (outer ? outermost(d, ids) : ids).flatMap((id) => {
       const own = layerById.get(id);
-      if (own) return itemOf(d, own) ?? [];
+      // a layer inside an instance is read as the instance shows it; moving it writes an override
+      if (own) return itemOf(id.includes("/") ? resolveDoc(d) : d, own) ?? [];
       const node = d.nodes.get(id);
       const rect = rectOf(id);
       if (!node || !rect) return [];
@@ -1591,6 +1593,10 @@ export function createCanvas(
   const onDouble = (e: MouseEvent) => {
     const s = local(e);
     const id = store.get().tool === "move" ? hitAt(s)?.id : undefined;
+    // into an instance: the layer under the pointer, whose changes are overrides on this instance only
+    const p = toPage(view, s.x, s.y);
+    const deep = id && doc?.nodes.get(id)?.kind === "instance" ? hit(layersInView(), p.x, p.y, 0, true) : id;
+    if (deep && deep !== id) return select([deep]);
     if (!id || !api.editText(id)) return;
     const at = textAt(toPage(view, s.x, s.y));
     if (at !== null) textEdit.setRange(at, at);
@@ -1798,7 +1804,10 @@ export function createCanvas(
       else if (state.tool !== "move") store.set({ tool: "move" });
       else if (state.selection.length) {
         // out one level, then out of the selection altogether
-        const parent = d?.nodes.get(state.selection[0] as Id)?.parent;
+        const first = state.selection[0] as Id;
+        const parent = first.includes("/")
+          ? (first.slice(0, first.lastIndexOf("/")) as Id)
+          : d?.nodes.get(first)?.parent;
         select(parent && d?.nodes.get(parent)?.kind !== "page" ? [parent] : []);
       } else return; // nothing to leave
     } else if (arrow && chosen.length) {
@@ -1817,7 +1826,8 @@ export function createCanvas(
     } else if ((e.key === "Delete" || e.key === "Backspace") && chosen.length) {
       act(
         `Delete ${name}`,
-        chosen.map((i) => ({ op: "delete", id: i.id })),
+        // a layer inside an instance is its component's to delete; hide it there with an override instead
+        chosen.flatMap((i): Op[] => (i.id.includes("/") ? [] : [{ op: "delete", id: i.id }])),
       );
     } else if (mod && e.key.toLowerCase() === "a" && d && page) {
       select(childrenOf(d, page).map((n) => n.id));
@@ -1948,7 +1958,7 @@ export function createCanvas(
     layerOf: (id) => layerById.get(id),
     items: (ids) => itemsOf(ids, true),
     editText(id, opts = {}) {
-      const node = doc?.nodes.get(id);
+      const node = (id.includes("/") && doc ? resolveDoc(doc) : doc)?.nodes.get(id);
       if (node?.kind !== "text" || store.get().peek) return false;
       select([id]);
       const content = (node.props as { content?: string }).content ?? "";

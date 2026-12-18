@@ -159,7 +159,10 @@ export function Inspector({
   const t = useUi(store, (s) => s.t);
   // in a scene the fields show a layer as it is at the playhead, which is what a pose there changes
   const posed = doc && page && doc.nodes.get(page)?.kind === "scene" ? sampleScene(doc, page, t).doc : doc;
-  const nodes = selection.flatMap((id) => posed?.nodes.get(id) ?? []);
+  // a layer inside an instance (a NodeAddr) is read as the instance shows it; a set on it is an override
+  const nodes = selection.flatMap(
+    (id) => (id.includes("/") && posed ? resolveDoc(posed) : posed)?.nodes.get(id) ?? [],
+  );
   const key = selection.join(" ");
 
   // A drag on a grip or in the picker previews through one gesture; letting go commits it.
@@ -718,7 +721,7 @@ export function Inspector({
         )}
       </div>
       {alert}
-      {only && doc && <ComponentSection node={only} doc={doc} actions={actions} />}
+      {only && doc && <ComponentSection node={only} doc={doc} actions={actions} client={client} />}
       {has("x") && (
         <div className="k-section" style={{ paddingTop: 8 }}>
           <div className="k-arrange" role="toolbar" aria-label="Arrange">
@@ -1213,7 +1216,17 @@ type Edit3<T> = { onPreview(v: T): void; onCommit(v: T): void; onCancel(): void 
 type EditOf = <T>(label: string, ops: (v: T) => Op[]) => Edit3<T>;
 
 /** A component says so and can place an instance; an instance names its component and can leave it. */
-function ComponentSection({ node, doc, actions }: { node: Node; doc: Doc; actions: Action[] }) {
+function ComponentSection({
+  node,
+  doc,
+  actions,
+  client,
+}: {
+  node: Node;
+  doc: Doc;
+  actions: Action[];
+  client: DocClient;
+}) {
   const button = (id: string) => {
     const a = actions.find((x) => x.id === id);
     return (
@@ -1238,6 +1251,35 @@ function ComponentSection({ node, doc, actions }: { node: Node; doc: Doc; action
         <div className="k-row k-row--one">{button("create-instance")}</div>
       </div>
     );
+  if (node.id.includes("/")) {
+    // inside an instance: what is set here is an override on the outermost instance, for it alone
+    const [head, ...rest] = node.id.split("/");
+    const instance = doc.nodes.get(head as Id);
+    const mine = Object.keys(instance?.props ?? {}).filter((k) => k.startsWith(`o:${rest.join("/")}:`));
+    return (
+      <div className="k-section" style={{ paddingTop: 8 }}>
+        <div className="k-section-head">Override</div>
+        <p className="c-3">
+          Inside {instance?.name ?? "an instance"}: changes here apply to this instance only.
+        </p>
+        {instance && mine.length > 0 && (
+          <div className="k-actions">
+            <button
+              type="button"
+              className="k-btn k-btn--sm k-btn--secondary"
+              onClick={() =>
+                client.apply(`Reset ${node.name}`, [
+                  { op: "set", id: instance.id, props: Object.fromEntries(mine.map((k) => [k, null])) },
+                ])
+              }
+            >
+              Reset overrides
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
   if (node.kind !== "instance") return null;
   const component = doc.nodes.get(node.props.component as Id);
   return (

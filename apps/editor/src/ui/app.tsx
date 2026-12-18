@@ -1,5 +1,5 @@
 import type { Env, Id } from "@klein/core";
-import { childrenOf } from "@klein/core";
+import { childrenOf, resolveDoc } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
@@ -160,7 +160,8 @@ export function App(props: {
       view.setDoc(d, current, shown === current && peeked === peek ? touched : undefined);
       shown = current;
       peeked = peek;
-      const live = store.get().selection.filter((id) => d.nodes.has(id));
+      // a layer inside an instance (a NodeAddr) lives as long as the instance still shows it
+      const live = store.get().selection.filter((id) => (id.includes("/") ? resolveDoc(d) : d).nodes.has(id));
       if (live.length !== store.get().selection.length) store.set({ selection: live });
       if (change.tx?.actor.kind === "agent") {
         const who = agents(props.client.history).find((a) => a.id === change.tx?.actor.id);

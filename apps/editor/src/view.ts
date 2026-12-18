@@ -76,16 +76,22 @@ export const invert = (m: Mat2D): Mat2D => {
  * shortcut: tests boxes, so the empty corners of an ellipse or a rounded card still pick it; test the shape
  * when that is in the way.
  */
-export function hit(layers: readonly ResolvedLayer[], x: number, y: number, slack = 3): Id | undefined {
+export function hit(
+  layers: readonly ResolvedLayer[],
+  x: number,
+  y: number,
+  slack = 3,
+  /** The layer itself, inside an instance too (a NodeAddr), not the instance that holds it. */
+  deep = false,
+): Id | undefined {
   const within = (m: Mat2D, w: number, h: number, pad: number) => {
     const p = apply(invert(m), { x, y });
     return p.x >= -pad && p.x < w + pad && p.y >= -pad && p.y < h + pad;
   };
-  return layers
-    .findLast(
-      (l) =>
-        within(l.transform, l.size.w, l.size.h, l.size.w < 2 * slack || l.size.h < 2 * slack ? slack : 0) &&
-        l.clips.every((c) => within(c.transform, c.w, c.h, 0)),
-    )
-    ?.addr.split("/")[0] as Id | undefined; // inside an instance, the instance is what is picked
+  const addr = layers.findLast(
+    (l) =>
+      within(l.transform, l.size.w, l.size.h, l.size.w < 2 * slack || l.size.h < 2 * slack ? slack : 0) &&
+      l.clips.every((c) => within(c.transform, c.w, c.h, 0)),
+  )?.addr;
+  return (deep ? addr : addr?.split("/")[0]) as Id | undefined; // inside an instance, the instance is picked
 }

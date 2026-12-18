@@ -63,7 +63,7 @@ const centre = (item: Item): Point => apply(item.transform, { x: item.w / 2, y: 
 const set = (id: Id, props: Record<string, number>): Op => ({ op: "set", id, props });
 
 export function itemOf(doc: Doc, layer: ResolvedLayer): Item | undefined {
-  const node = doc.nodes.get(layer.source);
+  const node = doc.nodes.get(layer.addr as Id); // a NodeAddr when the doc is resolved
   if (!node) return undefined;
   const p = { ...DEFAULTS[node.kind], ...node.props } as { x?: number; y?: number; rotation?: number };
   return {
