@@ -39,7 +39,12 @@ const place = {
   visible: z.boolean(),
 };
 const box = { ...place, w: size, h: size };
-const look = { fills: paints, strokes: paints, strokeWidth: gap, shadows: z.array(shadow), blur: gap };
+const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, "expected a node id");
+/** A property path a variable can be bound to: `radius`, `padding[1]`, `fills[0].color`. */
+export const BIND_PATH = /^([a-z][A-Za-z]*)(?:\[(\d{1,3})\](\.color)?)?$/;
+/** Which variable each bound property takes its value from. The plain value stays, as the fallback. */
+const bind = z.record(z.string().regex(BIND_PATH, "expected a property path such as fills[0].color"), id);
+const look = { fills: paints, strokes: paints, strokeWidth: gap, shadows: z.array(shadow), blur: gap, bind };
 const placeDefaults = { x: 0, y: 0, rotation: 0, opacity: 1, visible: true };
 const shapeDefaults = {
   ...placeDefaults,
@@ -54,22 +59,24 @@ const shapeDefaults = {
 const black: Paint[] = [{ kind: "solid", color: "#000000" }];
 
 /** The one table of property names and types per kind. Every property is optional; defaults live in DEFAULTS. */
+const frameShape = {
+  ...box,
+  ...look,
+  radius: gap,
+  clip: z.boolean(),
+  layout: z.enum(["none", "row", "column"]),
+  gap,
+  padding: z.tuple([gap, gap, gap, gap]), // top, right, bottom, left
+  mainAlign: z.enum(["start", "center", "end", "space-between"]),
+  crossAlign: z.enum(["start", "center", "end"]), // a child stretches by having size "fill"
+};
 const table = {
   document: z.strictObject({}),
   page: z.strictObject({}),
-  frame: z
-    .strictObject({
-      ...box,
-      ...look,
-      radius: gap,
-      clip: z.boolean(),
-      layout: z.enum(["none", "row", "column"]),
-      gap,
-      padding: z.tuple([gap, gap, gap, gap]), // top, right, bottom, left
-      mainAlign: z.enum(["start", "center", "end", "space-between"]),
-      crossAlign: z.enum(["start", "center", "end"]), // a child stretches by having size "fill"
-    })
-    .partial(),
+  frame: z.strictObject({ ...frameShape, component: z.boolean() }).partial(),
+  // shows a component; a property it does not set is the component's. Overrides are "o:<path>:<prop>" keys.
+  instance: z.strictObject({ ...frameShape, component: id }).partial(),
+  variable: z.strictObject({ value: z.union([color, z.number()]) }).partial(),
   rect: z.strictObject({ ...box, ...look, radius: gap }).partial(),
   ellipse: z.strictObject({ ...box, ...look }).partial(),
   line: z.strictObject({ ...box, ...look }).partial(), // drawn along the top edge of its box
@@ -89,6 +96,7 @@ const table = {
     .strictObject({
       ...box,
       fills: paints,
+      bind,
       content: z.string(),
       size: z.number().positive(),
       weight: z.number().min(100).max(900),
@@ -152,7 +160,7 @@ const table = {
 export const PROPS: { readonly [K in Kind]: z.ZodObject } = table;
 
 export type Size = z.infer<typeof size>;
-type NotDesign = "scene" | "block" | "stage" | "camera" | "device";
+type NotDesign = "scene" | "block" | "stage" | "camera" | "device" | "instance" | "variable";
 /** Every property of every kind with its type, for reading a node's props over its defaults. A kind that lacks a property reads undefined. */
 type Set<T> = { [P in keyof T]-?: Exclude<T[P], undefined> };
 export type AnyProps = {
@@ -166,6 +174,7 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
   page: {},
   frame: {
     ...shapeDefaults,
+    component: false,
     radius: 0,
     clip: false,
     layout: "none",
@@ -192,6 +201,8 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
     lineHeight: 1.3,
   },
   group: placeDefaults,
+  instance: {}, // what it does not set comes from its component
+  variable: {},
   scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
   block: { t0: 0, t1: 0.5, ease: "linear" },
   stage: { environment: "studio", floor: -10, shadow: 0.45, bloom: 0.2 },
@@ -199,12 +210,24 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
   device: { model: "phone", position: [0, 0, 0], rotation: [0, 0, 0], finish: "graphite" },
 };
 
-const DESIGN: readonly Kind[] = ["frame", "rect", "ellipse", "line", "path", "image", "text", "group"];
+const DESIGN: readonly Kind[] = [
+  "frame",
+  "rect",
+  "ellipse",
+  "line",
+  "path",
+  "image",
+  "text",
+  "group",
+  "instance",
+];
 export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
-  document: ["page", "scene"],
+  document: ["page", "scene", "variable"],
   page: DESIGN,
   frame: DESIGN,
   group: DESIGN,
+  instance: [],
+  variable: [],
   rect: [],
   ellipse: [],
   line: [],
@@ -239,6 +262,11 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
   const shape = PROPS[kind].shape;
   const issues: PropIssue[] = [];
   for (const [key, value] of Object.entries(props as object)) {
+    if (kind === "instance" && key.startsWith("o:")) {
+      const issue = overrideIssue(key, value);
+      if (issue) issues.push(issue);
+      continue;
+    }
     const schema = Object.hasOwn(shape, key) ? shape[key] : undefined;
     if (!schema) {
       const known = Object.keys(shape).join(", ") || "none";
@@ -249,6 +277,10 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
       });
       continue;
     }
+    if (key === "bind" && typeof value === "object" && value !== null && Object.hasOwn(value, "__proto__")) {
+      issues.push({ path: "bind.__proto__", message: "not a property path", code: "bad-value" });
+      continue; // zod's records step over this key, so it is refused here
+    }
     // the schemas are optional, which would let undefined through, and undefined cannot be saved
     const r = value === undefined ? undefined : schema.safeParse(value);
     if (!r) issues.push({ path: key, message: "value is undefined", code: "bad-value" });
@@ -257,4 +289,23 @@ export function validateProps(kind: Kind, props: unknown): { ok: true } | { ok: 
         issues.push({ path: pathOf([key, ...i.path]), message: i.message, code: "bad-value" });
   }
   return issues.length ? { ok: false, issues } : { ok: true };
+}
+
+/** An override key: `o:<path>:<prop>`, the path the ids from the instance down to the node it changes. */
+export const OVERRIDE = /^o:([a-z][a-z0-9_]{0,31}(?:\/[a-z][a-z0-9_]{0,31})*):([A-Za-z]+)$/;
+const OVERRIDABLE = [...DESIGN].filter((k) => k !== "group");
+
+/**
+ * Whether an override could be right without knowing what its path names: its prop must exist on some design kind
+ * and the value must fit it there. `evaluate` checks it again against the kind it reaches.
+ */
+function overrideIssue(key: string, value: unknown): PropIssue | undefined {
+  const m = OVERRIDE.exec(key);
+  if (!m) return { path: key, message: 'expected an override "o:<path>:<prop>"', code: "unknown-prop" };
+  const prop = m[2] as string;
+  const kinds = OVERRIDABLE.filter((k) => Object.hasOwn(PROPS[k].shape, prop));
+  if (!kinds.length)
+    return { path: key, message: `no design kind has a property "${prop}"`, code: "unknown-prop" };
+  if (value !== undefined && kinds.some((k) => validateProps(k, { [prop]: value }).ok)) return;
+  return { path: key, message: `not a value "${prop}" can take`, code: "bad-value" };
 }

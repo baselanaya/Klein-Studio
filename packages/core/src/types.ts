@@ -13,6 +13,8 @@ export type Kind =
   | "image"
   | "text"
   | "group"
+  | "instance"
+  | "variable"
   | "scene"
   | "block"
   | "stage"

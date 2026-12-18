@@ -50,8 +50,11 @@ test("validation never adds or changes anything", () => {
 test("defaults cover exactly the schema and are valid", () => {
   for (const kind of Object.keys(PROPS) as Kind[]) {
     // no default: an asset (absent means none), what a block must say for itself, a device's screen
+    // nor a binding, an instance (its component's values), a variable (its value is its own)
     const none = [
       "asset",
+      "bind",
+      ...(kind === "instance" || kind === "variable" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "block" ? ["target", "prop", "from", "to"] : []),
       ...(kind === "device" ? ["screen"] : []),
     ];
@@ -62,7 +65,7 @@ test("defaults cover exactly the schema and are valid", () => {
 });
 
 test("child kinds", () => {
-  expect(CHILD_KINDS.document).toEqual(["page", "scene"]);
+  expect(CHILD_KINDS.document).toEqual(["page", "scene", "variable"]);
   expect(CHILD_KINDS.scene).toEqual([...CHILD_KINDS.page, "block", "stage"]);
   expect(CHILD_KINDS.stage).toEqual(["camera", "device"]);
   expect(CHILD_KINDS.block).toEqual([]);
@@ -139,4 +142,52 @@ test("text hugs by default and is visible; groups and frames hold every design k
   expect(CHILD_KINDS.frame).toContain("group");
   expect(CHILD_KINDS.rect).toEqual([]);
   for (const kind of Object.keys(PROPS) as Kind[]) expect(codes(kind, DEFAULTS[kind]), kind).toEqual([]); // every default is a valid value
+});
+
+describe("components, instances and variables (M9)", () => {
+  const paint = [{ kind: "solid", color: "#5B7CFF" }];
+  test("a frame may be a component; an instance takes every frame property and names its component", () => {
+    expect(validateProps("frame", { component: true }).ok).toBe(true);
+    expect(
+      validateProps("instance", { component: "c1", x: 4, w: "fill", fills: paint, layout: "row" }).ok,
+    ).toBe(true);
+    expect(validateProps("instance", { component: 3 }).ok).toBe(false);
+  });
+  test("a variable holds one colour or one number", () => {
+    expect(validateProps("variable", { value: "#5B7CFF" }).ok).toBe(true);
+    expect(validateProps("variable", { value: 12 }).ok).toBe(true);
+    expect(validateProps("variable", { value: "blue" }).ok).toBe(false);
+    expect(validateProps("variable", { value: [1] }).ok).toBe(false);
+  });
+  test("bind maps a property path to a variable id", () => {
+    expect(
+      validateProps("rect", { bind: { "fills[0].color": "v1", radius: "v2", "padding[1]": "v3" } }).ok,
+    ).toBe(true);
+    expect(validateProps("text", { bind: { "fills[0].color": "v1" } }).ok).toBe(true);
+    for (const bind of [{ "fills[0].colour": "v1" }, { radius: "V 1" }, { "fills.color": "v1" }])
+      expect(validateProps("rect", { bind }).ok).toBe(false);
+    expect(validateProps("rect", { bind: JSON.parse('{"__proto__": "v1"}') }).ok).toBe(false);
+  });
+  test("override keys are o:<path>:<prop>, with a value that fits that prop", () => {
+    expect(
+      validateProps("instance", { "o:c2:fills": paint, "o:j/d1:content": "Hi", "o:c3:bind": {} }).ok,
+    ).toBe(true);
+    for (const props of [
+      { "o:c2:fills": 3 },
+      { "o:C2:x": 1 },
+      { "o::x": 1 },
+      { "o:c2:nope": 1 },
+      { "o:c2/:x": 1 },
+    ])
+      expect(validateProps("instance", props).ok, JSON.stringify(props)).toBe(false);
+    expect(validateProps("frame", { "o:c2:x": 1 }).ok).toBe(false);
+  });
+  test("where they live", () => {
+    expect(CHILD_KINDS.document).toContain("variable");
+    for (const k of ["page", "frame", "group", "scene"] as const)
+      expect(CHILD_KINDS[k]).toContain("instance");
+    expect(CHILD_KINDS.instance).toEqual([]);
+    expect(CHILD_KINDS.variable).toEqual([]);
+    expect(DEFAULTS.frame.component).toBe(false);
+  });
 });
