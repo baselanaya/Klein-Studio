@@ -300,11 +300,14 @@ only) and `html` (codegen writes React).
 
 **`klein_job`**: status or cancellation of a job.
 ```ts
-in:  { job: string; action?: "status" | "cancel" /* default status */; wait_seconds?: number /* long-poll, max 25; not built: M11 */ }
-out: { status: "queued" | "running" | "done" | "failed" | "cancelled"; progress: number; frame?; path?; bytes?; error?; hint? }
+in:  { id: string; cancel?: boolean; wait_seconds?: number /* long-poll: answers when the job ends, max 25 */ }
+out: { id; state: "queued" | "running" | "done" | "failed" | "cancelled"; frame; frames; path; encoder?; error?;
+       seconds?; bytes?; duration? }
 ```
-Progress notifications are also sent when the client supplies a progress token (not built: M11). MCP's experimental tasks [R-C15] are
-not relied on because client support is uneven (inference).
+While a `wait_seconds` call waits, a client that sent a progress token gets `notifications/progress` (frames done of
+`frames`). A client that negotiates the Tasks extension (`io.modelcontextprotocol/tasks`) gets `klein_export`'s job as
+a task: `tasks/get` reports `running: frame n of N` and, once it ends, `klein_job`'s answer as the result;
+`tasks/cancel` cancels the job. Other clients get the job id and use `klein_job`, the fallback.
 
 **`klein_open_in_editor`**: open the document in the browser so a person can watch and review. The daemon launches
 the browser itself with a one-time code; no URL or secret is returned.
@@ -570,4 +573,5 @@ The server moves to the v2 SDK and the tool list is restructured to make room
 | `klein_render_image compare_to` | a rev this session remembers (the last 500) or a `.klein` path in the workspace. One PNG: before, after and a heat map side by side, fitting `max_px` together; `changed` lists one box per group of changed pixels (changes within about 8 px join), outward to whole units. A page is compared in its own coordinates. 2D only: a stage, a filmstrip or cameras with it is `bad-value`. `klein diff a.klein b.klein [-o diff.png] [--node id]` is the same on the command line, exiting 1 when anything changed. In the editor, a lane chip's menu shows its transaction's comparison, small, drawn in the tab once the menu opens | agents verified a change by rendering twice and comparing by eye |
 | `klein_get_nodes resolved` | the resolved document: instances expanded (ids inside them are `<instance>/<node>` addresses, and an instance reads as a `frame`), overrides and bindings applied, and `x`, `y`, `w`, `h` the laid-out box. Scenes are read at rest, not at a time | agents verified tokens by change, render, revert |
 | Tool modes | `klein mcp --tools all | design | motion | review` (default `all`). `review` offers the reads, `klein_render_image`, `klein_get_history` and `klein_revert` only (10 tools, 2,353 tokens); `design` leaves out `klein_job` (15, 4,501); `motion` leaves out `klein_import_asset` (15, 4,586). A tool outside the mode is refused as `bad-value` if called; an unknown mode is a usage error (exit 2) | a reviewer agent cannot edit; a smaller list where a session needs less |
+| Jobs | `klein_job wait_seconds` (≤ 25, inside common client tool timeouts) answers when the job ends or the wait runs out; while it waits, a call with a progress token gets one progress notification per new frame count (polled each 500 ms). `klein_export` returns a task to a client whose request declares the Tasks extension: the front end follows the daemon's job with `klein_job` long-polls and completes, fails or cancels the task; without the extension the answer is the job id as before. A `png-seq` job's `bytes` is left out (a folder) | jobs without busy polling; the 2026-07-28 way where the client has it |
 | Not built | `klein_export` formats `webm`, `gif` (the sidecar encodes H.264, HEVC, AV1) and `html` (codegen writes React) | sidecar and codegen work |

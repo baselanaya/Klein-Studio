@@ -1,5 +1,17 @@
 import { TOKEN_CAP, TOOLS, type ToolProblem, type ToolResult, tokens } from "@klein/host";
-import { CLIENT_INFO_META_KEY, McpServer, type ServerContext, type Tool } from "@modelcontextprotocol/server";
+import {
+  type CallToolResult,
+  CLIENT_INFO_META_KEY,
+  McpServer,
+  type ServerContext,
+  type Tool,
+} from "@modelcontextprotocol/server";
+import {
+  declaresTasksExtension,
+  InMemoryTaskStore,
+  type TaskHandle,
+  TasksExtension,
+} from "@modelcontextprotocol/server/ext/tasks";
 import { z } from "zod";
 
 const INSTRUCTIONS = `Klein Studio: design tools over .klein files in this workspace. No editor needs to be open.
@@ -13,6 +25,24 @@ const failure = (problems: ToolProblem[]) => ({
 });
 const one = (code: string, message: string, hint: string) =>
   failure([{ op_index: -1, code, path: "", message, hint }]);
+
+type Answer = ToolResult | { problems: ToolProblem[] };
+/** A tool's answer as an MCP result: the structured part, the same as text, and the image if there is one. */
+function result(r: Answer): CallToolResult {
+  if ("problems" in r) return failure(r.problems);
+  const text = JSON.stringify(r.structured);
+  if (tokens(text) > TOKEN_CAP)
+    return one(
+      "too-large",
+      `the answer would be about ${tokens(text)} tokens; the cap is ${TOKEN_CAP}`,
+      "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
+    );
+  return {
+    content: [...(r.image ? [{ type: "image" as const, ...r.image }] : []), { type: "text" as const, text }],
+    structuredContent: r.structured,
+  };
+}
+const ENDED = ["done", "failed", "cancelled"];
 
 /**
  * A tool's input or output as JSON Schema, without what a model gains nothing from against the budget:
@@ -62,7 +92,54 @@ export function createServer(
   version: string,
   mode: Mode = "all",
 ): McpServer {
-  const server = new McpServer({ name: "klein-mcp-server", version }, { instructions: INSTRUCTIONS });
+  // an export started by a client that negotiates the Tasks extension is a task; klein_job stays the fallback
+  const store = new InMemoryTaskStore();
+  const tasks = new TasksExtension(store, { defaultPollIntervalMs: 1000 });
+  const server = new McpServer(
+    { name: "klein-mcp-server", version },
+    { instructions: INSTRUCTIONS, extensions: [tasks] },
+  );
+  /** Follows a job to its end on the daemon, writing it to the task; cancelling the task cancels the job. */
+  const follow = async (id: string, handle: TaskHandle, client: string) => {
+    handle.signal.addEventListener(
+      "abort",
+      () => void call("klein_job", { id, cancel: true }, client).catch(() => {}),
+    );
+    try {
+      for (;;) {
+        const r = (await call("klein_job", { id, wait_seconds: 1 }, client)) as Answer;
+        if (handle.signal.aborted) return;
+        const job =
+          "problems" in r ? undefined : (r.structured as { state: string; frame: number; frames: number });
+        if (!job || ENDED.includes(job.state))
+          return await handle.complete({ ...result(r), ...(job?.state === "done" ? {} : { isError: true }) });
+        await handle.status(`${job.state}: frame ${job.frame} of ${job.frames}`);
+      }
+    } catch (e) {
+      await handle.fail({ code: -32603, message: (e as Error).message }).catch(() => {});
+    }
+  };
+  /**
+   * While `klein_job` long-polls for a client that sent a progress token: the frames done so far, as progress
+   * notifications. Returns the function that stops them.
+   */
+  const progress = (ctx: ServerContext, token: string | number, id: string, client: string) => {
+    let last = -1;
+    const timer = setInterval(async () => {
+      const r = (await call("klein_job", { id }, client).catch(() => undefined)) as Answer | undefined;
+      if (!r || "problems" in r) return;
+      const { frame, frames, state } = r.structured as { frame: number; frames: number; state: string };
+      if (frame <= last) return;
+      last = frame;
+      await ctx.mcpReq
+        .notify({
+          method: "notifications/progress",
+          params: { progressToken: token, progress: frame, total: frames, message: state },
+        })
+        .catch(() => {});
+    }, 500);
+    return () => clearInterval(timer);
+  };
   const offered: readonly string[] = MODES[mode];
   const tools: Tool[] = Object.entries(TOOLS)
     .filter(([name]) => offered.includes(name))
@@ -107,29 +184,33 @@ export function createServer(
             hint: "The tool's input schema (tools/list) gives each argument's type and limits.",
           })),
         );
-      let r: ToolResult | { problems: ToolProblem[] };
+      const client = clientName(server, ctx);
+      const token = request.params._meta?.progressToken;
+      const waiting = name === "klein_job" && (parsed.data as { wait_seconds?: number }).wait_seconds;
+      const stop =
+        token !== undefined && waiting
+          ? progress(ctx, token, String((args as { id: unknown }).id), client)
+          : undefined;
+      let r: Answer;
       try {
-        r = (await call(name, args, clientName(server, ctx))) as typeof r;
+        r = (await call(name, args, client)) as Answer;
       } catch (e) {
         return one("internal", (e as Error).message, "Read the document again before retrying.");
+      } finally {
+        stop?.();
       }
-      if ("problems" in r) return failure(r.problems);
-      const text = JSON.stringify(r.structured);
-      if (tokens(text) > TOKEN_CAP)
-        return one(
-          "too-large",
-          `the answer would be about ${tokens(text)} tokens; the cap is ${TOKEN_CAP}`,
-          "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
-        );
-      return {
-        content: [
-          ...(r.image ? [{ type: "image" as const, ...r.image }] : []),
-          { type: "text" as const, text },
-        ],
-        structuredContent: r.structured,
-      };
+      if (name === "klein_export" && !("problems" in r) && r.structured.job && declaresTasksExtension(ctx)) {
+        const task = await tasks.create(ctx, { context: { job: r.structured.job } });
+        void follow(String(r.structured.job), store.handle(task.taskId), client);
+        return task;
+      }
+      return result(r);
     };
-    return server.server.projectCallToolResult(await answer(), outputs.get(name));
+    const answered = await answer();
+    // a task handle is the wire result as it is (the Tasks extension)
+    return "resultType" in answered
+      ? answered
+      : server.server.projectCallToolResult(answered, outputs.get(name));
   });
   return server;
 }

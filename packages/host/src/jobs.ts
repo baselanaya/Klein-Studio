@@ -35,6 +35,8 @@ export interface Jobs {
   /** Cancels a queued or running job; one that has ended stays as it ended. */
   cancel(id: string): Job | undefined;
   onChange(fn: (job: Job) => void): () => void;
+  /** The job once it has ended, or as it is when `ms` have passed: a long-poll. Undefined for an unknown id. */
+  waitFor(id: string, ms: number): Promise<Job | undefined>;
   /** True while a job is queued or running. */
   busy(): boolean;
   /** Cancels every job and waits for the running one to end. */
@@ -111,6 +113,21 @@ export function createJobs(): Jobs {
     onChange(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    waitFor(id, ms) {
+      const ended = (j: Job | undefined) => !j || !controls.has(j.id);
+      if (ended(all.get(id))) return Promise.resolve(copy(all.get(id)));
+      return new Promise((done) => {
+        const finish = () => {
+          clearTimeout(timer);
+          off();
+          done(copy(all.get(id)));
+        };
+        const timer = setTimeout(finish, ms);
+        const off = this.onChange((j) => {
+          if (j.id === id && ended(all.get(id))) finish();
+        });
+      });
     },
     busy: () => controls.size > 0,
     async stopAll() {

@@ -1404,8 +1404,13 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
 
   klein_job: {
     title: "Job",
-    description: "State and progress of an export job; cancel: true stops it and leaves no file.",
-    input: { id: z.string(), cancel: z.boolean().optional() },
+    description:
+      "State and progress of an export job; cancel: true stops it and leaves no file. wait_seconds answers once it ends.",
+    input: {
+      id: z.string(),
+      cancel: z.boolean().optional(),
+      wait_seconds: z.number().min(0).max(25).optional(),
+    },
     output: {
       id: z.string(),
       state: z.enum(["queued", "running", "done", "failed", "cancelled"]),
@@ -1419,19 +1424,22 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       duration: z.number().optional(),
     },
     annotations: ADD,
-    async run(ctx, args: { id: string; cancel?: boolean }) {
+    async run(ctx, args: { id: string; cancel?: boolean; wait_seconds?: number }) {
       const seen = ctx.video?.jobs.get(args.id);
       if (!seen || !ctx.roots.includes(seen.root))
         throw new Refused("unknown-node", `there is no job "${cut(args.id, 40)}"`);
-      const job = (args.cancel ? ctx.video?.jobs.cancel(args.id) : seen) as Job;
+      let job = (args.cancel ? ctx.video?.jobs.cancel(args.id) : seen) as Job;
+      // a long-poll, inside common client tool timeouts (as approvals wait, mcp.md §6)
+      if (args.wait_seconds)
+        job = ((await ctx.video?.jobs.waitFor(job.id, args.wait_seconds * 1000)) ?? job) as Job;
       const { root, doc: _, fps, ...out } = job;
       // once done: the file's size, and how long the video is
       const size =
-        job.state === "done" ? statSync(join(root, job.path), { throwIfNoEntry: false })?.size : undefined;
+        job.state === "done" ? statSync(join(root, job.path), { throwIfNoEntry: false }) : undefined;
       return {
         structured: {
           ...out,
-          ...(size === undefined ? {} : { bytes: size }),
+          ...(size?.isFile() ? { bytes: size.size } : {}), // a png-seq folder has no one size
           ...(job.state === "done" && fps ? { duration: Math.round((job.frames / fps) * 1000) / 1000 } : {}),
         },
       };

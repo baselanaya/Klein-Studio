@@ -970,6 +970,21 @@ exit ${o.encoderExit ?? 0}
       expect(await codes("klein_job", { id: r.job }, elsewhere)).toEqual(["unknown-node"]);
     });
 
+    test("klein_job wait_seconds answers when the job ends, in one call; at most 25 s", async () => {
+      const id = await scene();
+      const { c } = exporting({ slow: true });
+      const r = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "w.mp4", scale: 0.1 }, c);
+      const began = performance.now();
+      const short = await ok("klein_job", { id: r.job, wait_seconds: 0.05 }, c); // runs out first
+      expect(["queued", "running"]).toContain(short.state);
+      expect(await ok("klein_job", { id: r.job, wait_seconds: 25 }, c)).toMatchObject({
+        state: "done",
+        frame: 60,
+      });
+      expect(performance.now() - began).toBeLessThan(20_000);
+      expect(await codes("klein_job", { id: r.job, wait_seconds: 26 }, c)).toEqual(["bad-value"]);
+    });
+
     test("cancelling leaves no file; an encoder that fails leaves no file and the job says why", async () => {
       const id = await scene();
       const slow = exporting({ slow: true });

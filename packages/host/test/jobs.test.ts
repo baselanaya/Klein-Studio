@@ -92,3 +92,19 @@ test("stopAll cancels everything and resolves once the running job has ended", a
   expect([jobs.get(first.id)?.state, jobs.get(second.id)?.state]).toEqual(["cancelled", "cancelled"]);
   expect(jobs.busy()).toBe(false);
 });
+
+test("waitFor answers when the job ends, or when the wait runs out with the job as it is then", async () => {
+  const jobs = createJobs();
+  const b = body();
+  const job = jobs.start(spec, b.run);
+  const began = performance.now();
+  expect((await jobs.waitFor(job.id, 30))?.state).toBe("running"); // ran out
+  expect(performance.now() - began).toBeGreaterThanOrEqual(25);
+  const waiting = jobs.waitFor(job.id, 10_000);
+  b.progress(3);
+  b.finish("x");
+  expect(await waiting).toMatchObject({ state: "done", frame: 10 });
+  expect(performance.now() - began).toBeLessThan(5000);
+  expect((await jobs.waitFor(job.id, 10_000))?.state).toBe("done"); // already ended: at once
+  expect(await jobs.waitFor("nope", 10)).toBeUndefined();
+});

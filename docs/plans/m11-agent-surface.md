@@ -104,10 +104,10 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 4: Jobs: long-poll, progress, Tasks
 
-- [ ] `klein_job wait_seconds` (≤ 25 s) returns when the job ends or the wait runs out.
-- [ ] Progress notifications when the call carries a progress token.
-- [ ] The Tasks extension on `klein_export` where the client negotiates it; `klein_job` stays the fallback.
-- [ ] Contract tests for each with the SDK client.
+- [x] `klein_job wait_seconds` (≤ 25 s) returns when the job ends or the wait runs out.
+- [x] Progress notifications when the call carries a progress token.
+- [x] The Tasks extension on `klein_export` where the client negotiates it; `klein_job` stays the fallback.
+- [x] Contract tests for each with the SDK client.
 
 ### Task 5: Bind by `$ref` and name
 
