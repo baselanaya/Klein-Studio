@@ -6,6 +6,7 @@ import {
   type ServerContext,
   type Tool,
 } from "@modelcontextprotocol/server";
+import type { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import {
   declaresTasksExtension,
   InMemoryTaskStore,
@@ -92,13 +93,15 @@ export function createServer(
   call: (name: string, args: unknown, client: string) => Promise<unknown>,
   version: string,
   mode: Mode = "all",
+  /** The Klein skills, served over the Skills extension (skill://<name>/SKILL.md, also in resources/list). */
+  skills?: SkillsExtension,
 ): McpServer {
   // an export started by a client that negotiates the Tasks extension is a task; klein_job stays the fallback
   const store = new InMemoryTaskStore();
   const tasks = new TasksExtension(store, { defaultPollIntervalMs: 1000 });
   const server = new McpServer(
     { name: "klein-mcp-server", version },
-    { instructions: INSTRUCTIONS, extensions: [tasks] },
+    { instructions: INSTRUCTIONS, extensions: skills ? [tasks, skills] : [tasks] },
   );
   /** Follows a job to its end on the daemon, writing it to the task; cancelling the task cancels the job. */
   const follow = async (id: string, handle: TaskHandle, client: string) => {

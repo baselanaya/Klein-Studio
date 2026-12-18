@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { type Doc, emptyDoc, type Id, type Node, parse, serialize } from "@klein/core";
 import { readDiscovery, TOOLS, tokens } from "@klein/host";
 import { Client } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 
@@ -207,6 +208,8 @@ test.each([
     ),
     "klein://schema/document.json",
     "klein://schema/tools.json",
+    // the skills, for clients without the Skills extension too
+    ...["klein-design", "klein-motion", "klein-review"].map((s) => `skill://${s}/SKILL.md`),
   ]);
   for (const uri of uris) {
     const [c] = (await client.readResource({ uri })).contents as {
@@ -221,8 +224,15 @@ test.each([
       const topic = uri.slice("klein://docs/".length);
       const r = await client.callTool({ name: "klein_get_schema", arguments: { topic } });
       expect((r.structuredContent as { text: string }).text).toBe(c?.text);
-    } else JSON.parse(c?.text ?? "");
+    } else if (uri.startsWith("skill://")) expect(c?.text).toMatch(/^---\nname: klein-/);
+    else JSON.parse(c?.text ?? "");
   }
+  // the Skills extension: listed, and each SKILL.md read and verified against its digest
+  const skills = new SkillsClient(client);
+  expect(skills.supported).toBe(true);
+  const { skills: entries } = await skills.list();
+  expect(entries.map((e) => e.frontmatter.name)).toEqual(["klein-design", "klein-motion", "klein-review"]);
+  for (const e of entries) expect((await skills.read(e)).body).toContain("klein_");
   const tools = JSON.parse(
     ((await client.readResource({ uri: "klein://schema/tools.json" })).contents[0] as { text: string }).text,
   );
@@ -235,7 +245,10 @@ test.each([
   expect(kinds).toEqual(expect.arrayContaining(["frame", "text", "scene", "device", "variable"]));
   // a document's outline, by template
   const { resourceTemplates } = await client.listResourceTemplates();
-  expect(resourceTemplates.map((t) => t.uriTemplate)).toEqual(["klein://doc/{path}/outline"]);
+  expect(resourceTemplates.map((t) => t.uriTemplate)).toEqual([
+    "skill://{+path}",
+    "klein://doc/{path}/outline",
+  ]);
   const outline = await client.readResource({ uri: "klein://doc/hello.klein/outline" });
   expect(JSON.parse((outline.contents[0] as { text: string }).text).nodes.length).toBeGreaterThan(1);
   await expect(client.readResource({ uri: "klein://doc/nope.klein/outline" })).rejects.toThrow();

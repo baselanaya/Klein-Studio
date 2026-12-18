@@ -18,7 +18,8 @@
   "files": [
     "dist",
     "editor",
-    "fonts"
+    "fonts",
+    "skills"
   ],
   "scripts": {
     "build": "tsdown && node scripts/copy-assets.ts"

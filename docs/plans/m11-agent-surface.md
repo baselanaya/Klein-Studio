@@ -141,7 +141,7 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ### Task 10: The Klein skills
 
-- [ ] `skills/klein-design`, `klein-motion`, `klein-review` in the npm package, with the recipes the eval's agents
+- [x] `skills/klein-design`, `klein-motion`, `klein-review` in the npm package, with the recipes the eval's agents
   rediscovered; `klein skill install` copies them for Claude Code.
 
 ### Task 11: `klein doctor`

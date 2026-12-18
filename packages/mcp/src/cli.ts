@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -42,9 +43,11 @@ import {
   type ToolResult,
   type Verdict,
 } from "@klein/host";
+import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pkg from "../package.json" with { type: "json" };
 import { createServer, MODES, type Mode } from "./server.ts";
+import { installSkills, SKILLS_DIR } from "./skills.ts";
 
 const USAGE = `usage:
   klein validate <file>
@@ -60,6 +63,8 @@ const USAGE = `usage:
   klein mcp [--root <dir>] [--tools all|design|motion|review]
                                            the MCP server for agents, on stdio; the workspace is --root or the
                                            folder it runs in; --tools offers a subset (review: read, look, undo)
+  klein skill install [--dir <path>] [--force]
+                                           copy the Klein skills into ~/.claude/skills (or --dir) for Claude Code
   klein daemon                             the background process that owns open documents (started by klein mcp)`;
 
 // Exit codes: 0 done, 1 the document or the transaction has problems, 2 usage or I/O error.
@@ -415,8 +420,10 @@ async function mcp(dir: string, mode: Mode): Promise<void> {
     return (await client).call(tool, args);
   };
   process.stdin.on("close", () => process.exit(0)); // the client has gone
+  // one catalog for every connection; read once, at start
+  const skills = await loadSkills(SKILLS_DIR, { strict: true });
   // one server per connection, answering 2026-07-28 and the 2025 handshake alike
-  serveStdio(() => createServer(call, pkg.version, mode), {
+  serveStdio(() => createServer(call, pkg.version, mode, skills), {
     onerror: (e) => console.error(`klein mcp: ${e.message}`),
   });
 }
@@ -461,6 +468,8 @@ async function main(argv: string[]): Promise<void> {
       codec: { type: "string" },
       root: { type: "string" },
       tools: { type: "string" },
+      dir: { type: "string" },
+      force: { type: "boolean" },
     },
   });
   const [command, file, txFile, ...rest] = positionals;
@@ -475,8 +484,20 @@ async function main(argv: string[]): Promise<void> {
     daemon: 1,
     export: 3,
     diff: 3,
+    skill: 2,
   }[command ?? ""];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
+  if (command === "skill") {
+    if (file !== "install") throw new Failure(2, USAGE);
+    let done: ReturnType<typeof installSkills>;
+    try {
+      done = installSkills(values.dir ?? join(homedir(), ".claude", "skills"), values.force ?? false);
+    } catch (e) {
+      throw new Failure(1, `klein skill install: ${(e as Error).message}`);
+    }
+    for (const { path, state } of done) console.log(`${state === "written" ? "wrote" : "unchanged"} ${path}`);
+    return;
+  }
   if (command === "daemon") return daemon();
   if (command === "mcp") {
     const mode = values.tools ?? "all";

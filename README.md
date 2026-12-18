@@ -123,6 +123,7 @@ node scripts/demo-m2.ts       # the agent session that drew the picture above
 | `klein check <file> [--node <id>]` | lint: overflow, clipped text, overlapping text, missing fonts and assets |
 | `klein diff a.klein b.klein [-o diff.png] [--node <id>]` | compares the two pictures of a node (default: the first page): before, after and a heat map, and the changed boxes; exits 1 when they differ, for CI |
 | `klein mcp` | the MCP server, on stdio |
+| `klein skill install [--dir <path>] [--force]` | copies the Klein skills (`klein-design`, `klein-motion`, `klein-review`) into `~/.claude/skills/` for Claude Code; refuses to overwrite a different skill of the same name unless `--force` |
 | `klein daemon` | the background process that owns open documents; `klein mcp` starts it |
 
 ## Connect an agent
