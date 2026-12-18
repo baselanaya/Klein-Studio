@@ -109,7 +109,14 @@ const CLI_NAME = "klein-cli";
 
 /** The sidecar: KLEIN_ENCODE, else the repository's release build (packages/mcp/{src,dist} → target), else PATH. */
 const encoder = () =>
-  findEncoder(process.env, [fileURLToPath(new URL("../../../target/release/klein-encode", import.meta.url))]);
+  findEncoder(process.env, [
+    fileURLToPath(
+      new URL(
+        `../../../target/release/klein-encode${process.platform === "win32" ? ".exe" : ""}`,
+        import.meta.url,
+      ),
+    ),
+  ]);
 
 /**
  * A connection to the daemon that is already running, for a command on the file at a real path: null if there is none, or if

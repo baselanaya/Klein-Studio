@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { findChrome, headlessChrome } from "../src/headless.ts";
 
 const alive = (pid: number | undefined) => {
@@ -41,4 +43,18 @@ test.skipIf(!binary)("idle, it stops by itself", async () => {
   const pid = chrome.pid;
   for (let i = 0; i < 60 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
   expect(alive(pid)).toBe(false);
+});
+
+test("on Windows, Chrome is found where its installer puts it, which is not on PATH", () => {
+  const dir = mkdtempSync(join(tmpdir(), "klein-chrome-find-"));
+  try {
+    const exe = join(dir, "Google", "Chrome", "Application", "chrome.exe");
+    mkdirSync(dirname(exe), { recursive: true });
+    writeFileSync(exe, "", { mode: 0o755 });
+    expect(findChrome({ LOCALAPPDATA: dir, PATH: "" }, "win32")).toBe(exe);
+    expect(findChrome({ PATH: "" }, "win32")).toBeUndefined();
+    expect(findChrome({ KLEIN_CHROME: exe }, "win32")).toBe(exe);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

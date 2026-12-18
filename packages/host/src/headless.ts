@@ -10,19 +10,29 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 
-/** `KLEIN_CHROME`, else the first Chrome or Chromium on PATH. */
-export function findChrome(env: NodeJS.ProcessEnv = process.env): string | undefined {
+/** `KLEIN_CHROME`, else Chrome or Chromium where their installers put them, else on PATH. */
+export function findChrome(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
   if (env.KLEIN_CHROME) return env.KLEIN_CHROME;
   const names =
-    process.platform === "darwin"
-      ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
-      : process.platform === "win32"
-        ? ["chrome.exe"]
+    platform === "darwin"
+      ? [
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+          "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        ]
+      : platform === "win32"
+        ? // the installer does not put Chrome on PATH: per machine, then per user
+          [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA]
+            .filter((d): d is string => !!d)
+            .map((d) => join(d, "Google", "Chrome", "Application", "chrome.exe"))
+            .concat("chrome.exe")
         : ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"];
   for (const name of names) {
-    const candidates = name.includes("/")
+    const candidates = isAbsolute(name)
       ? [name]
       : (env.PATH ?? "").split(delimiter).map((d) => join(d, name));
     for (const c of candidates)
@@ -36,8 +46,15 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env): string | undef
   return undefined;
 }
 
-/** WebGL on the GPU through ANGLE on desktop GL: ANGLE on Vulkan loses the context after the first frame headless. */
-export const GPU = ["--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"];
+/**
+ * WebGL on the GPU. On Linux through ANGLE on desktop GL: ANGLE on Vulkan loses the context after the first frame
+ * headless. Elsewhere ANGLE's own default (D3D11 on Windows, Metal on macOS).
+ */
+export const GPU = [
+  ...(process.platform === "linux" ? ["--use-angle=gl"] : []),
+  "--ignore-gpu-blocklist",
+  "--enable-gpu",
+];
 export const SOFTWARE = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 
 export interface Headless {

@@ -32,7 +32,7 @@ test("a machine with everything passes every check, and the report exits 0", asy
   const { text, code } = report(checks);
   expect(code).toBe(0);
   expect(text.split("\n")).toHaveLength(checks.length);
-  expect(text).toMatch(/chrome.*\/usr\/bin\/google-chrome.*Chrome 159.*--use-angle=gl/);
+  expect(text).toMatch(/chrome.*\/usr\/bin\/google-chrome.*Chrome 159.*--enable-gpu/);
   expect(text).toMatch(/encoder.*NVENC/);
 });
 

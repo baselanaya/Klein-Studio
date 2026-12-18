@@ -30,7 +30,7 @@ export function findEncoder(env: NodeJS.ProcessEnv, candidates: readonly string[
   const onPath = (env.PATH ?? "")
     .split(delimiter)
     .filter(Boolean)
-    .map((d) => join(d, "klein-encode"));
+    .map((d) => join(d, process.platform === "win32" ? "klein-encode.exe" : "klein-encode"));
   return [...candidates, ...onPath].find((c) => {
     try {
       accessSync(c, constants.X_OK);
