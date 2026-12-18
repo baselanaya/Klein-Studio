@@ -123,6 +123,7 @@ export type Probe = {
   stage: { renders: number; w: number; h: number };
   view: { x: number; y: number; zoom: number };
   screenRect(id: string): { x: number; y: number; w: number; h: number } | undefined;
+  fill(addr: string): string | null;
 };
 let kit: Promise<import("canvaskit-wasm").CanvasKit> | undefined;
 /** The RGBA of one pixel of a PNG (a screenshot), decoded by CanvasKit as the stills are. */

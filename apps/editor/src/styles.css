@@ -1838,3 +1838,100 @@ dialog.ex-dialog {
 .k-dialog p.ex-status.is-error {
   color: var(--k-danger-text);
 }
+
+/* Components and variables (M9). A bound field shows the variable as a pill: its value's chip, its name, and the
+   way to detach it, in the place of the field it stands for. */
+.k-bindable {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.k-bindable > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.k-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  min-width: 0;
+  padding: 0 0 0 6px;
+  border-radius: var(--k-radius-sm);
+  background: color-mix(in oklab, var(--k-user-solid) 18%, var(--k-surface-raised));
+  color: var(--k-text-primary);
+}
+.k-pill > .trunc {
+  flex: 1;
+}
+.k-varchip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--k-surface-overlay);
+  color: var(--k-text-secondary);
+  font-size: 10px;
+}
+.k-varmenu {
+  width: 220px;
+  padding: 4px;
+}
+.k-varmenu:popover-open {
+  display: block;
+}
+.k-varmenu [role="menu"] {
+  display: grid;
+  gap: 1px;
+}
+.k-varmenu p {
+  padding: 6px;
+}
+.k-varmenu-item {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--k-radius-sm);
+  background: transparent;
+  color: var(--k-text-primary);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.k-varmenu-item:hover,
+.k-varmenu-item:focus-visible {
+  background: var(--k-surface-raised);
+  outline: none;
+}
+.k-varmenu-item:focus-visible {
+  box-shadow: inset 0 0 0 var(--k-focus-ring-width) var(--k-focus-ring);
+}
+.k-row--var {
+  grid-template-columns: 1fr 1fr 24px;
+  gap: 4px;
+  align-items: center;
+}
+.k-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+/* the bind button is there when wanted and quiet when not: tertiary until hovered or focused */
+.k-bindable > [aria-haspopup="menu"],
+.k-field > [aria-haspopup="menu"] {
+  color: var(--k-text-tertiary);
+}
+.k-bindable > [aria-haspopup="menu"]:hover,
+.k-field > [aria-haspopup="menu"]:hover,
+.k-bindable > [aria-haspopup="menu"]:focus-visible,
+.k-field > [aria-haspopup="menu"]:focus-visible {
+  color: var(--k-text-primary);
+}

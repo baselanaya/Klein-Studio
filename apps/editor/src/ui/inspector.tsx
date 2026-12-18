@@ -1,12 +1,15 @@
 import {
   blockName,
+  childrenOf,
   DEFAULTS,
+  type Doc,
   type Id,
   type Kind,
   type Node,
   type Op,
   type Paint,
   PROPS,
+  resolveDoc,
   type Shadow,
   sampleScene,
 } from "@klein/core";
@@ -21,16 +24,18 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   CornerUpRight,
+  Hash,
   type LucideIcon,
   Minus,
   MoveHorizontal,
   MoveVertical,
+  Palette,
   Plus,
   Scan,
   SquareDashed,
 } from "lucide-react";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type ActionContext, actions as actionsOf } from "../actions.ts";
+import { type Action, type ActionContext, actions as actionsOf } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import { parseColor } from "../color.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
@@ -40,6 +45,7 @@ import { type Store, useUi } from "../store.ts";
 import { Swatch } from "./picker.tsx";
 import { Scrub } from "./scrub.tsx";
 import { Tip, tip } from "./tip.tsx";
+import { BindMenu, Pill, type VarType, variablesOf } from "./variables.tsx";
 
 /** What "Curve" starts as: the editor's own ease-out. */
 const EASE_OUT = [0.2, 0, 0, 1];
@@ -384,11 +390,67 @@ export function Inspector({
         <p className="c-3" style={{ padding: 12 }}>
           Select a layer on the canvas or in the list to change its properties.
         </p>
+        {doc && <Variables doc={doc} client={client} edit={edit as EditOf} />}
       </aside>
     );
   }
 
-  const read = (node: Node) => ({ ...DEFAULTS[node.kind], ...node.props }) as Record<string, unknown>;
+  // an instance shows what it draws: its component's properties under its own
+  const resolved = posed && nodes.some((n) => n.kind === "instance") ? resolveDoc(posed) : null;
+  const read = (node: Node) =>
+    (node.kind === "instance"
+      ? { ...DEFAULTS.frame, ...resolved?.nodes.get(node.id)?.props }
+      : { ...DEFAULTS[node.kind], ...node.props }) as Record<string, unknown>;
+  const bindOf = (node: Node) => (node.props.bind ?? {}) as Record<string, string>;
+  /** The variable every selected layer binds this property to; null when unbound or not the same. */
+  const boundTo = (path: string) => {
+    const id = shared((node) => bindOf(node)[path] ?? null);
+    return id === null ? null : (doc?.nodes.get(id as Id) ?? null);
+  };
+  /** Binds a property path to a variable, or (null) detaches it, writing the variable's value as the plain one. */
+  const bindOps = (path: string, to: Node | null, plain: (node: Node, value: unknown) => object): Op[] =>
+    nodes.map((node) => {
+      const { [path]: was, ...rest } = bindOf(node);
+      const variable = to ?? (was ? doc?.nodes.get(was as Id) : undefined);
+      const next = to ? { ...rest, [path]: to.id } : rest;
+      return {
+        op: "set",
+        id: node.id,
+        props: {
+          bind: Object.keys(next).length ? next : null,
+          ...(variable ? plain(node, variable.props.value) : {}),
+        },
+      };
+    });
+  /** A field that can be bound: the pill when it is, else the field and the button that binds it. */
+  const bindable = (
+    label: string,
+    path: string,
+    type: VarType,
+    field: ReactNode,
+    plain: (node: Node, value: unknown) => object,
+  ) => {
+    const variable = boundTo(path);
+    const apply = (to: Node | null) =>
+      client
+        .apply(
+          to ? `Bind ${label.toLowerCase()} to ${to.name}` : `Detach ${label.toLowerCase()}`,
+          bindOps(path, to, plain),
+        )
+        .then(told);
+    return variable ? (
+      <Pill variable={variable} onDetach={() => apply(null)} />
+    ) : (
+      <div className="k-bindable">
+        {field}
+        <BindMenu
+          label={`Apply variable to ${label.toLowerCase()}`}
+          variables={doc ? variablesOf(doc, type) : []}
+          onPick={apply}
+        />
+      </div>
+    );
+  };
   /** Every selected layer has this property. */
   const has = (prop: string) => nodes.every((node) => prop in PROPS[node.kind].shape);
   /** The value they share; null when they differ. */
@@ -416,10 +478,15 @@ export function Inspector({
       step?: number;
       scale?: number;
       of?: (node: Node) => number;
+      bind?: true;
     } = {},
-  ) => {
+  ): ReactNode => {
     const scale = more.scale ?? 1;
     const value = shared(more.of ?? ((node) => Number(read(node)[name])));
+    if (more.bind) {
+      const { bind: _, ...plain } = more;
+      return bindable(label, name, "number", number(label, name, grip, plain), (_n, v) => ({ [name]: v }));
+    }
     return (
       <Scrub
         label={label}
@@ -462,7 +529,15 @@ export function Inspector({
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: paints have no identity but their place
             <div key={i} className="k-row k-row--fill">
-              {p.kind === "solid" ? (
+              {p.kind === "solid" && boundTo(`${name}[${i}].color`) ? (
+                <div style={{ gridColumn: "span 2" }}>
+                  {bindable(`${title}${nth} colour`, `${name}[${i}].color`, "color", null, (node, v) => ({
+                    [name]: (read(node)[name] as Paint[]).map((x, j) =>
+                      j === i && x.kind === "solid" ? { ...x, color: v } : x,
+                    ),
+                  }))}
+                </div>
+              ) : p.kind === "solid" ? (
                 <>
                   <div className="k-field">
                     <Swatch
@@ -476,6 +551,22 @@ export function Inspector({
                       label={`${title}${nth} hex`}
                       color={p.color}
                       onCommit={(hex) => colour.onCommit(put(i, { kind: "solid", color: hex }))}
+                    />
+                    <BindMenu
+                      label={`Apply variable to ${lower}${nth}`}
+                      variables={doc ? variablesOf(doc, "color") : []}
+                      onPick={(v) =>
+                        client
+                          .apply(
+                            `Bind ${lower} to ${v.name}`,
+                            bindOps(`${name}[${i}].color`, v, (node, value) => ({
+                              [name]: (read(node)[name] as Paint[]).map((x, j) =>
+                                j === i && x.kind === "solid" ? { ...x, color: value } : x,
+                              ),
+                            })),
+                          )
+                          .then(told)
+                      }
                     />
                   </div>
                   <Scrub
@@ -625,6 +716,7 @@ export function Inspector({
         )}
       </div>
       {alert}
+      {only && doc && <ComponentSection node={only} doc={doc} actions={actions} />}
       {has("x") && (
         <div className="k-section" style={{ paddingTop: 8 }}>
           <div className="k-arrange" role="toolbar" aria-label="Arrange">
@@ -669,7 +761,8 @@ export function Inspector({
           )}
           <div className="k-row">
             {number("Rotation", "rotation", <CornerUpRight className="i i--sm" />, { unit: "°" })}
-            {has("radius") && number("Corner radius", "radius", <Scan className="i i--sm" />, { min: 0 })}
+            {has("radius") &&
+              number("Corner radius", "radius", <Scan className="i i--sm" />, { min: 0, bind: true })}
           </div>
           <div className="k-row k-row--label">
             <span className="c-2">Opacity</span>
@@ -696,7 +789,7 @@ export function Inspector({
             <>
               <div className="k-row k-row--label">
                 <span className="c-2">Gap</span>
-                {number("Gap", "gap", undefined, { min: 0 })}
+                {number("Gap", "gap", undefined, { min: 0, bind: true })}
               </div>
               <div className="k-row k-row--pad">
                 {sides ? (
@@ -1110,6 +1203,129 @@ function Stage3D(props: {
       {vec("Position", "position", "cm")}
       <div className="c-2 k-label">Rotation</div>
       {vec("Rotation", "rotation", "°")}
+    </div>
+  );
+}
+
+type Edit3<T> = { onPreview(v: T): void; onCommit(v: T): void; onCancel(): void };
+type EditOf = <T>(label: string, ops: (v: T) => Op[]) => Edit3<T>;
+
+/** A component says so and can place an instance; an instance names its component and can leave it. */
+function ComponentSection({ node, doc, actions }: { node: Node; doc: Doc; actions: Action[] }) {
+  const button = (id: string) => {
+    const a = actions.find((x) => x.id === id);
+    return (
+      a?.enabled && (
+        <button key={id} type="button" className="k-btn k-btn--sm" onClick={a.run} title={a.keys}>
+          {a.title}
+        </button>
+      )
+    );
+  };
+  if (node.kind === "frame" && node.props.component === true)
+    return (
+      <div className="k-section" style={{ paddingTop: 8 }}>
+        <div className="k-section-head">Component</div>
+        <p className="c-3">Every instance shows this frame. Change it here and they all follow.</p>
+        <div className="k-row k-row--one">{button("create-instance")}</div>
+      </div>
+    );
+  if (node.kind !== "instance") return null;
+  const component = doc.nodes.get(node.props.component as Id);
+  return (
+    <div className="k-section" style={{ paddingTop: 8 }}>
+      <div className="k-section-head">Instance</div>
+      <p className="c-2 trunc">{component ? `Instance of ${component.name}` : "Its component is gone"}</p>
+      <div className="k-actions">
+        {button("go-to-component")}
+        {button("reset-overrides")}
+        {button("detach-instance")}
+      </div>
+    </div>
+  );
+}
+
+/** With nothing selected: the document's variables, to add, rename, change and remove. */
+function Variables({ doc, client, edit }: { doc: Doc; client: DocClient; edit: EditOf }) {
+  const all = childrenOf(doc, doc.root).filter((n) => n.kind === "variable");
+  const add = (type: VarType) => {
+    const word = type === "color" ? "Colour" : "Number";
+    const n = variablesOf(doc, type).length + 1;
+    client.apply(`Add ${word.toLowerCase()} variable`, [
+      {
+        op: "create",
+        kind: "variable",
+        name: `${word} ${n}`,
+        at: { parent: doc.root },
+        props: { value: type === "color" ? "#3358F0" : 8 },
+      },
+    ]);
+  };
+  const value = (v: Node) =>
+    edit(`Set ${v.name}`, (x: unknown): Op[] => [{ op: "set", id: v.id, props: { value: x } }]);
+  return (
+    <div className="k-section">
+      <div className="k-section-head">
+        Variables
+        <button
+          type="button"
+          className="k-iconbtn k-iconbtn--sm"
+          aria-label="Add colour variable"
+          {...tip("tip-add-colour-var")}
+          onClick={() => add("color")}
+        >
+          <Palette className="i" aria-hidden="true" />
+        </button>
+        <Tip id="tip-add-colour-var">Add colour variable</Tip>
+        <button
+          type="button"
+          className="k-iconbtn k-iconbtn--sm"
+          aria-label="Add number variable"
+          {...tip("tip-add-number-var")}
+          onClick={() => add("number")}
+        >
+          <Hash className="i" aria-hidden="true" />
+        </button>
+        <Tip id="tip-add-number-var">Add number variable</Tip>
+      </div>
+      {all.length === 0 && (
+        <p className="c-3">
+          A variable is a colour or number that layers share: change it once, and every layer bound to it
+          follows.
+        </p>
+      )}
+      {all.map((v) => (
+        <div key={v.id} className="k-row k-row--var">
+          <input
+            className="k-field"
+            aria-label={`Name of ${v.name}`}
+            defaultValue={v.name}
+            key={v.name}
+            maxLength={200}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            onBlur={(e) => {
+              const name = e.target.value.trim();
+              if (name && name !== v.name) client.apply(`Rename ${v.name}`, [{ op: "set", id: v.id, name }]);
+            }}
+          />
+          {typeof v.props.value === "string" ? (
+            <div className="k-field">
+              <Swatch color={v.props.value} label={`${v.name} colour`} {...value(v)} />
+              <Hex label={`${v.name} hex`} color={v.props.value} onCommit={(hex) => value(v).onCommit(hex)} />
+            </div>
+          ) : (
+            <Scrub label={`${v.name} value`} value={Number(v.props.value)} {...value(v)} />
+          )}
+          <button
+            type="button"
+            className="k-iconbtn k-iconbtn--sm"
+            aria-label={`Remove ${v.name}`}
+            onClick={() => client.apply(`Remove ${v.name}`, [{ op: "delete", id: v.id }])}
+          >
+            <Minus className="i" aria-hidden="true" />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

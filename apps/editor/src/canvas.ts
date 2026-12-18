@@ -124,6 +124,8 @@ export type Probe = {
   view: View;
   /** Where a layer is on screen, in CSS pixels from the canvas's top left. */
   screenRect(id: string): Rect | undefined;
+  /** The first fill of the layer drawn at a NodeAddr, when it is a solid colour. */
+  fill(addr: string): string | null;
 };
 
 export interface CanvasView {
@@ -223,6 +225,12 @@ export function createCanvas(
     stage: { renders: 0, w: 0, h: 0 },
     get view() {
       return view;
+    },
+    fill(addr) {
+      for (const t of tops.values())
+        for (const l of t.layers)
+          if (l.addr === addr && l.style.fills[0]?.kind === "solid") return l.style.fills[0].color;
+      return null;
     },
     screenRect(id) {
       const r = rectOf(id as Id);
@@ -1797,7 +1805,14 @@ export function createCanvas(
       const blocks = changed?.some((id) => (next.nodes.get(id) ?? before?.nodes.get(id))?.kind === "block");
       if (blocks) for (const id of [...moving, ...animated]) stale.add(id);
       moving = animated;
-      if (samePage && changed && before) {
+      // a variable or a component reaches layers that are not under it: what binds it, and its instances
+      const shared = (d: Doc | null | undefined, id: Id) => {
+        for (let n = d?.nodes.get(id); n; n = n.parent ? d?.nodes.get(n.parent) : undefined)
+          if (n.kind === "variable" || n.props.component === true) return true;
+        return false;
+      };
+      const wide = changed?.some((id) => shared(before, id) || shared(next, id));
+      if (samePage && changed && before && !wide) {
         // only the top-level layers a transaction reached: where its nodes were, and where they are now
         for (const id of changed) {
           const was = topOf.get(id) ?? topAncestor(before, id, nextPage);
@@ -1805,7 +1820,8 @@ export function createCanvas(
           if (was) stale.add(was);
           if (is) stale.add(is);
         }
-      } else {
+      } else if (samePage && wide) for (const id of order) stale.add(id);
+      else {
         for (const t of tops.values()) {
           dropImage(t);
           t.picture.delete();

@@ -1,4 +1,4 @@
-import { childrenOf, type Id, type Op, type Place } from "@klein/core";
+import { childrenOf, detachOps, type Id, type Op, type Place } from "@klein/core";
 import type { CanvasView } from "./canvas.ts";
 import { copyData, pasteOps } from "./clipboard.ts";
 import type { DocClient, Edit } from "./doc-client.ts";
@@ -402,6 +402,72 @@ export function actions(ctx: ActionContext): Action[] {
       elsewhere: true,
       enabled: !!canvas,
       run: () => canvas?.zoomBy(0.8),
+    },
+    {
+      id: "make-component",
+      title: "Create component",
+      group: "Edit",
+      keys: "Ctrl+Alt+K",
+      enabled: live && only?.kind === "frame" && only.props.component !== true,
+      run: () =>
+        only &&
+        run(ctx, `Make ${only.name} a component`, [{ op: "set", id: only.id, props: { component: true } }]),
+    },
+    {
+      id: "create-instance",
+      title: "Create instance",
+      group: "Edit",
+      enabled: live && only?.kind === "frame" && only.props.component === true && !!only.parent,
+      run: () => {
+        if (!only?.parent) return;
+        const box = canvas?.layerOf(only.id)?.rect;
+        const x = (Number(only.props.x) || 0) + (box?.w ?? (Number(only.props.w) || 0)) + 40;
+        const at = { parent: only.parent, after: only.id };
+        const props = { component: only.id, x, y: Number(only.props.y) || 0 };
+        run(
+          ctx,
+          `Place ${only.name}`,
+          [{ op: "create", ref: "$i", kind: "instance", name: only.name, at, props }],
+          ["$i"],
+        );
+      },
+    },
+    {
+      id: "go-to-component",
+      title: "Go to component",
+      group: "Edit",
+      enabled: !!doc && only?.kind === "instance" && doc.nodes.has(only.props.component as Id),
+      run: () => {
+        const c = doc?.nodes.get(only?.props.component as Id);
+        if (!doc || !c) return;
+        let pageId: Id | null = c.id;
+        while (pageId && doc.nodes.get(pageId)?.parent !== doc.root)
+          pageId = doc.nodes.get(pageId)?.parent ?? null;
+        store.set({ ...(pageId ? { page: pageId } : {}), selection: [c.id] });
+      },
+    },
+    {
+      id: "reset-overrides",
+      title: "Reset overrides",
+      group: "Edit",
+      enabled: live && only?.kind === "instance" && Object.keys(only.props).some((k) => k.startsWith("o:")),
+      run: () => {
+        if (!only) return;
+        const props = Object.fromEntries(
+          Object.keys(only.props)
+            .filter((k) => k.startsWith("o:"))
+            .map((k) => [k, null]),
+        );
+        run(ctx, `Reset ${only.name}`, [{ op: "set", id: only.id, props }]);
+      },
+    },
+    {
+      id: "detach-instance",
+      title: "Detach instance",
+      group: "Edit",
+      keys: "Ctrl+Alt+B",
+      enabled: live && only?.kind === "instance",
+      run: () => doc && only && run(ctx, `Detach ${only.name}`, detachOps(doc, only.id), ["$detach0"]),
     },
     {
       id: "accept-all",

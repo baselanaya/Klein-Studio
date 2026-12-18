@@ -4,6 +4,8 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  Component,
+  Diamond,
   Frame,
   Group,
   Image,
@@ -55,7 +57,7 @@ export function Layers(props: {
   const [focus, setFocus] = useState<Id | null>(null);
   const tree = useRef<HTMLDivElement>(null);
   const list = doc && page ? rows(doc, page, expanded, props.touched) : [];
-  const pages = doc ? childrenOf(doc, doc.root) : [];
+  const pages = doc ? childrenOf(doc, doc.root).filter((p) => p.kind !== "variable") : [];
   // the row that takes Tab: the focused one, else the first selected one, else the first
   const stop =
     list.find((r) => r.id === focus)?.id ?? list.find((r) => selection.includes(r.id))?.id ?? list[0]?.id;
@@ -299,7 +301,12 @@ export function Layers(props: {
           }}
         >
           {list.map((r) => {
-            const Icon = ICONS[r.kind] ?? Square;
+            const Icon =
+              r.kind === "instance"
+                ? Diamond
+                : r.kind === "frame" && doc?.nodes.get(r.id as Id)?.props.component === true
+                  ? Component
+                  : (ICONS[r.kind] ?? Square);
             const agent = r.agent === undefined ? undefined : props.agents.find((a) => a.index === r.agent);
             return (
               // biome-ignore lint/a11y/useKeyWithClickEvents: the keys are handled once, on the tree

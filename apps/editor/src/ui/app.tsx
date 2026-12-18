@@ -147,7 +147,7 @@ export function App(props: {
       const peek = store.get().peek?.doc;
       const d = peek ?? props.client.doc;
       if (!d) return;
-      const pages = childrenOf(d, d.root);
+      const pages = childrenOf(d, d.root).filter((p) => p.kind !== "variable");
       let current = store.get().page;
       if (!current || !d.nodes.has(current)) {
         current = pages[0]?.id ?? null;
@@ -200,7 +200,7 @@ export function App(props: {
     document.title = client.name ? `${client.name} · Klein` : "Klein";
   }, [client.name]);
 
-  const pages = doc ? childrenOf(doc, doc.root) : [];
+  const pages = doc ? childrenOf(doc, doc.root).filter((p) => p.kind !== "variable") : [];
   const pageNode = pages.find((p) => p.id === page);
   const empty = doc && page ? childrenOf(doc, page).length === 0 : false;
   const status =
