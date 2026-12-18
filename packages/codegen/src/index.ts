@@ -288,9 +288,20 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       const p: Property = { name, prop: uniqueProp(c, name), type: d.type as Property["type"], node: d.node };
       c.properties.push(p);
       if (p.type === "text") {
-        const slot: Slot = { kind: "content", prop: p.prop, groups: new Set() };
+        // a text inside a nested instance: the nested component takes it as a prop too, passed on from this one
+        const via = through(p.node);
+        const slot: Slot = {
+          kind: "content",
+          prop: p.prop,
+          groups: new Set(),
+          ...(via ? { via: p.node } : {}),
+        };
         c.slots.set(p.node, [...(c.slots.get(p.node) ?? []), slot]);
         c.props.set(p.prop, slot);
+        if (via) {
+          const inner = source.nodes.get(via[0]) as Node;
+          need(componentOf(inner.props.component as Id), new Map([[via[1], new Set(["content"])]]));
+        }
       }
     }
     const slots = slotsOf(source, id);

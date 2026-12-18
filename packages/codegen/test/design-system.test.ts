@@ -297,3 +297,27 @@ test("a component whose axes multiply past the limit is counted, not listed: the
   expect(warnings.some((w) => /more than 64 variants/.test(w))).toBe(true);
   expect(text["components/Big.tsx"]).toBeDefined();
 });
+
+test("a text property on a text inside a nested instance is passed on (brief 1's pricing card CTA)", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "column" },
+      [
+        ["frame", "button", { component: true, layout: "row" }, [["text", "label", { content: "Go" }]]],
+        [
+          "frame",
+          "card",
+          { component: true, layout: "column", properties: { cta: { type: "text", node: "inner/label" } } },
+          [["instance", "inner", { component: "button" }]],
+        ],
+        ["instance", "c1", { component: "card", properties: { cta: "Start free" } }],
+      ],
+    ],
+  ]);
+  const { files, text } = gen(doc);
+  expect(text["components/Card.tsx"]).toMatch(/<Button [^>]*label=\{cta\}/);
+  expect(text["F.tsx"]).toMatch(/<Card [^>]*cta="Start free"/);
+  expect(compile(files)).toBe("");
+}, 60_000);
