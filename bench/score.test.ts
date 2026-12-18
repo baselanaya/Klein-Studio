@@ -344,7 +344,16 @@ describe("runone.sh with a stub claude", () => {
       readFileSync(join(samples, "run1-landing.klein"), "utf8"),
     );
     expect(JSON.parse(readFileSync(join(dir, "mcp.json"), "utf8"))).toEqual({
-      mcpServers: { klein: { command: "node", args: [cli, "mcp"] } },
+      mcpServers: {
+        klein: {
+          command: "node",
+          args: [cli, "mcp"],
+          env: {
+            KLEIN_RUNTIME_DIR: join(dir, ".klein-run"),
+            KLEIN_BROWSER: join(dir, ".klein-run", "browser.sh"),
+          },
+        },
+      },
     });
     const args = readFileSync(join(dir, "args.txt"), "utf8").split("\0");
     expect(args[1]).toBe(readFileSync("bench/briefs/brief5.txt", "utf8").trimEnd());

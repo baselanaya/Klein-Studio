@@ -36,8 +36,15 @@ git -C "$dir" init -q
 
 cp "$here/briefs/brief$brief.txt" "$dir/brief.txt"
 if [ "$brief" = 5 ]; then cp "$repo/docs/evaluation/samples/run1-landing.klein" "$dir/landing.klein"; fi
+# The run's own daemon, and a stand-in browser that records the editor URL: a run never shares the person's
+# daemon or opens tabs in their browser (brief 5 calls klein_open_in_editor).
+mkdir -m 700 "$dir/.klein-run"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "%s/opened-urls"\n' "$dir" >"$dir/.klein-run/browser.sh"
+chmod 700 "$dir/.klein-run/browser.sh"
+q() { node -p 'JSON.stringify(process.argv[1])' "$1"; }
 cat >"$dir/mcp.json" <<EOF
-{ "mcpServers": { "klein": { "command": "node", "args": [$(node -p 'JSON.stringify(process.argv[1])' "$cli"), "mcp"] } } }
+{ "mcpServers": { "klein": { "command": "node", "args": [$(q "$cli"), "mcp"],
+  "env": { "KLEIN_RUNTIME_DIR": $(q "$dir/.klein-run"), "KLEIN_BROWSER": $(q "$dir/.klein-run/browser.sh") } } } }
 EOF
 
 # Every built-in tool Claude Code 2.1 has, denied by name on top of --tools "".
