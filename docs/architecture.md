@@ -194,13 +194,23 @@ recorded as the consensus (section 16).
 - An **Override** is a property on an instance named `o:<path>:<prop>`, where `<path>` is the slash-joined chain of
   ids from the instance down to the target inside its component. Nested instances work the same way: the path
   holds only instance hops and the target (`o:<nested instance>/<target>:<prop>`), never the frames between.
-  `component` is never overridable, so an override cannot swap a nested instance (M9). An override that no longer
+  `component` is never overridable, so an override cannot swap a nested instance (M9; M12's swap property can). An override that no longer
   resolves or no longer fits is ignored and reported by lint as `orphan`; a gone component draws an empty box.
   An instance's own frame properties (size, fill, layout) win over its component's; `x` and `y` are its own.
 - A **NodeAddr** is an id, or `instanceId/…/sourceId` for a node that exists only inside an instance. Overrides
   target NodeAddrs: a `set` whose id is a NodeAddr writes the override on the outermost instance. `evaluate`
   produces these addresses on every layer (`addr`), so agents can read them and use them. As built, blocks still
   target ids only.
+- **Design system (M12)**, all in `resolveDoc`, so render, lint and codegen see one result. A component's `axes`
+  name the values it varies along; `variants` maps `axis=value[,axis=value]` to override layers in the instance
+  format, applied over the base in order of how many pairs they name, so a combination wins over one axis. A set
+  on `<component>@<key>[/<path>]` writes a layer. An instance picks `variant` and sets `properties` (text, boolean
+  and swap, lowered to overrides; a swap is the only way to change a nested instance's component, and the limits
+  count every component it may swap in). A frame with `slot: true` in a component takes the instance's own
+  children (`inSlot` picks another slot); they are moved under the slot's address. A **collection** names modes;
+  its variables carry `values` per mode, aliases and strings; a frame's `mode` holds for its subtree. A **style**
+  (text props or effects) wins over a node's own values. Expansion is bounded as in M9: a swapped component and
+  slot content count at the depth they are drawn at.
 - Allowed parent/child kinds are one table (`CHILD_KINDS`), checked when ops are applied. A component may not
   contain an instance of itself, directly or through other components (`cycle`).
 - Temp refs are resolved only in `ref`, `id`, `at.*` and in properties whose schema type is a node reference
@@ -463,7 +473,8 @@ manifest ([devices.md](devices.md)); without one every device is procedural.
 Stages, each a pure function of the previous:
 
 1. **Expand** instances into their component's subtree, addressing each copy by NodeAddr and applying overrides.
-2. **Bind** variables (one mode as built). Stages 1 and 2 are `resolveDoc`, memoised per document.
+2. **Bind** variables in the mode of the nearest frame that picks one, and apply styles. Stages 1 and 2 are
+   `resolveDoc`, memoised per document.
 3. **Sample** blocks at `t` (section 4.5). Skipped when the target is a page or frame.
 4. **Layout** with Yoga: auto-layout frames, hug/fill sizing, text measured through `env.text`.
 5. **Flatten** to paint-ordered layers with world transforms and clips; build the stage if the scene has one.
