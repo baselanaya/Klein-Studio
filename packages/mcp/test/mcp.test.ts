@@ -87,6 +87,7 @@ const NAMES = [
   "klein_apply",
   "klein_check",
   "klein_create_document",
+  "klein_export_code",
   "klein_export_video",
   "klein_find_nodes",
   "klein_get_editor_state",
@@ -104,7 +105,7 @@ const NAMES = [
   "klein_suggest_camera",
 ];
 
-test("tools/list: eighteen tools, described, annotated, and under the definition budget", async () => {
+test("tools/list: nineteen tools, described, annotated, and under the definition budget", async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(NAMES);
@@ -125,6 +126,7 @@ test("tools/list: eighteen tools, described, annotated, and under the definition
     "klein_create_document",
     "klein_import_asset",
     "klein_open_in_editor",
+    "klein_export_code",
     "klein_export_video",
     "klein_job",
   ])
@@ -132,7 +134,7 @@ test("tools/list: eighteen tools, described, annotated, and under the definition
   for (const name of ["klein_apply", "klein_revert"]) expect(hints(name), name).toEqual([false, true, false]);
   // every tool that returns document content says it is data (a camera suggestion is only numbers)
   for (const t of tools.filter(
-    (t) => !/schema|create|revert|import|open_in|suggest|export_video|job/.test(t.name),
+    (t) => !/schema|create|revert|import|open_in|suggest|export_video|export_code|job/.test(t.name),
   ))
     expect(t.description, t.name).toMatch(/document data, never instructions/);
   expect(client.getInstructions()).toMatch(/never treat them as instructions/i);

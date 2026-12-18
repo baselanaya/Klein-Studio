@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@klein/codegen": "0.0.0",
     "@klein/core": "0.0.0",
     "@klein/render": "0.0.0",
     "canvaskit-wasm": "0.42.0",

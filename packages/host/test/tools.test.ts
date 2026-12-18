@@ -1006,3 +1006,43 @@ describe("the stage", () => {
     ).toEqual(["bad-value"]);
   });
 });
+
+describe("klein_export_code", () => {
+  beforeEach(() => cpSync("fixtures/settings-system.klein", join(root, "settings.klein")));
+  test("writes React and Tailwind files for a frame into klein-out/<save_as>/", async () => {
+    const r = await ok("klein_export_code", {
+      doc: "settings.klein",
+      node: "n_6lxnp4",
+      save_as: "settings-app",
+    });
+    expect(r.path).toBe("klein-out/settings-app");
+    expect(r.files).toEqual([
+      "Settings.tsx",
+      "components/SettingRow.tsx",
+      "components/Toggle.tsx",
+      "index.ts",
+      "theme.css",
+    ]);
+    expect(readFileSync(join(root, "klein-out/settings-app/components/Toggle.tsx"), "utf8")).toContain(
+      "export function Toggle(",
+    );
+    // again: the folder is replaced, nothing old is left in it
+    writeFileSync(join(root, "klein-out/settings-app/stale.txt"), "x");
+    await ok("klein_export_code", { doc: "settings.klein", node: "n_6lxnp4", save_as: "settings-app" });
+    expect(existsSync(join(root, "klein-out/settings-app/stale.txt"))).toBe(false);
+    expect(readdirSync(join(root, "klein-out")).filter((f) => f.startsWith("."))).toEqual([]);
+  });
+  test("refuses a path, a dot name, a link, and what is not a frame", async () => {
+    const args = { doc: "settings.klein", node: "n_6lxnp4" };
+    for (const save_as of ["../x", "a/b", ".git", ""])
+      expect(await codes("klein_export_code", { ...args, save_as })).toEqual(["bad-path"]);
+    expect(await codes("klein_export_code", { ...args, node: "p1", save_as: "x" })).toEqual(["bad-value"]);
+    expect(await codes("klein_export_code", { ...args, node: "nope", save_as: "x" })).toEqual([
+      "unknown-node",
+    ]);
+    mkdirSync(join(root, "klein-out"), { recursive: true });
+    symlinkSync(outside, join(root, "klein-out/linked"));
+    expect(await codes("klein_export_code", { ...args, save_as: "linked" })).toEqual(["outside-root"]);
+    expect(readdirSync(outside).filter((f) => !f.startsWith("journal"))).toEqual([]);
+  });
+});

@@ -1,6 +1,16 @@
-import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, sep } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { generate } from "@klein/codegen";
 import {
   type Actor,
   CHILD_KINDS,
@@ -364,6 +374,13 @@ const MOTION_NOTES = [
   "Look at motion with klein_render_filmstrip; klein_render_image takes t.",
 ];
 
+const SYSTEM_NOTES = [
+  "A component is a frame with component: true. An instance (kind instance, component: <frame id>) shows it; a frame property set on the instance itself wins over the component's.",
+  'Inside an instance a node is addressed "<instance id>/<node id>" ("<instance id>/<nested instance id>/<node id>" deeper). A set with that id overrides those properties in that instance only; null takes an override away. A change to the component reaches every instance, and overrides survive it.',
+  'A variable is a child of the document with value: a colour or a number. Bind it on a node with bind: { "fills[0].color": "<variable id>", "radius": "<variable id>" }; changing its value changes every bound node. The plain value stays, as the fallback.',
+  "klein_export_code writes a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components.",
+];
+
 /** A node that is a scene, or a refusal that says what it is. */
 function sceneIn(doc: Doc, id: string): Node {
   const node = nodeIn(doc, id, "scene");
@@ -644,7 +661,7 @@ export const TOOLS: Record<string, Tool> = {
         .array(z.string())
         .max(12)
         .describe(
-          'e.g. ["frame", "text"]; kinds: document, page, frame, rect, ellipse, line, path, image, text, group, scene, block',
+          'e.g. ["frame", "text"]; kinds: document, page, frame, rect, ellipse, line, path, image, text, group, instance, variable, scene, block',
         ),
       fonts: z.boolean().optional(),
     },
@@ -689,7 +706,13 @@ export const TOOLS: Record<string, Tool> = {
         structured: {
           kinds,
           defs: all.$defs ?? {},
-          notes: args.kinds.some((k) => k === "scene" || k === "block") ? [...NOTES, ...MOTION_NOTES] : NOTES,
+          notes: [
+            ...NOTES,
+            ...(args.kinds.some((k) => k === "scene" || k === "block") ? MOTION_NOTES : []),
+            ...(args.kinds.some((k) => k === "frame" || k === "instance" || k === "variable")
+              ? SYSTEM_NOTES
+              : []),
+          ],
           ...(args.fonts ? { fonts: FONTS } : {}),
         },
       };
@@ -706,7 +729,7 @@ Ops:
 {"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}} (duplicates the subtree)
 {"op":"delete","id":"<id>"}
 "at" places a node last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node created earlier in the same call. Property names and values are in klein_get_schema.
-The result lists lint issues (overflow, clipped text, overlap) in what was touched: fix them. Deletes apply at once and klein_revert undoes them, except deleting a page or a scene: with the document open in the editor the person is asked first, and the call fails with approval-denied or approval-pending (nothing applied) unless they allow it. ${DATA}`,
+The result lists lint issues in what was touched: fix them. Deletes apply at once and klein_revert undoes them, except deleting a page or a scene: with the document open in the editor the person is asked first, and the call fails with approval-denied or approval-pending (nothing applied) unless they allow it. ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -1095,6 +1118,36 @@ The result lists lint issues (overflow, clipped text, overlap) in what was touch
         },
       );
       return { structured: { job: job.id, state: job.state, frames, width, height, path: job.path } };
+    },
+  },
+
+  klein_export_code: {
+    title: "Export code",
+    description: "Write a frame as React + Tailwind files to klein-out/<save_as>/, replacing that folder.",
+    input: { doc, node: z.string(), save_as: z.string().describe("Folder name") },
+    output: { path: z.string(), files: z.array(z.string()) },
+    annotations: ADD,
+    async run(ctx, args: { doc: string; node: string; save_as: string }) {
+      const o = openDoc(ctx, args.doc);
+      const d = o.session.doc;
+      const node = nodeIn(d, args.node, "node");
+      if (node.kind !== "frame" && node.kind !== "instance")
+        throw new Refused("bad-value", `"${node.id}" is a ${node.kind}; export a frame or an instance`);
+      const files = generate(d, node.id, await stillEnv(o.assetsDir));
+      const dir = exportPath(o.root, args.save_as);
+      // written whole into a hidden folder beside it, then put in its place: never half an export at the name
+      const part = join(dirname(dir), `.${basename(dir)}.${randomBytes(6).toString("hex")}.part`);
+      try {
+        for (const f of files) {
+          mkdirSync(dirname(join(part, f.path)), { recursive: true });
+          writeFileSync(join(part, f.path), f.text, { flag: "wx" });
+        }
+        if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) rmSync(dir, { recursive: true });
+        renameSync(part, dir);
+      } finally {
+        rmSync(part, { recursive: true, force: true });
+      }
+      return { structured: { path: posix(relative(o.root, dir)), files: files.map((f) => f.path) } };
     },
   },
 
