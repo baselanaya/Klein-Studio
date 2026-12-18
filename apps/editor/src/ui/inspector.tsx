@@ -652,7 +652,7 @@ export function Inspector({
                 })}
               </div>
             )}
-            {has("strokeCap") && (
+            {has("strokeCap") && nodes.every((n) => n.kind === "line" || n.kind === "path") && (
               <div className="k-row k-row--label">
                 <span className="c-2">Cap</span>
                 <Seg
@@ -923,18 +923,19 @@ export function Inspector({
               {sizing("Height", "h")}
             </div>
           )}
-          {has("minW") && (inLayout || hugs) && (
-            <>
-              <div className="k-row">
-                {limit("Min width", "minW", "≥W")}
-                {limit("Max width", "maxW", "≤W")}
-              </div>
-              <div className="k-row">
-                {limit("Min height", "minH", "≥H")}
-                {limit("Max height", "maxH", "≤H")}
-              </div>
-            </>
-          )}
+          {has("minW") &&
+            nodes.some((n) => typeof read(n).w !== "number" || typeof read(n).h !== "number") && (
+              <>
+                <div className="k-row">
+                  {limit("Min width", "minW", "≥W")}
+                  {limit("Max width", "maxW", "≤W")}
+                </div>
+                <div className="k-row">
+                  {limit("Min height", "minH", "≥H")}
+                  {limit("Max height", "maxH", "≤H")}
+                </div>
+              </>
+            )}
           {has("absolute") && inLayout && (
             <div className="k-row k-row--one">
               <Seg
