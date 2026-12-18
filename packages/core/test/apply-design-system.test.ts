@@ -1,0 +1,312 @@
+import { readFileSync } from "node:fs";
+import { applyBatch, type Op } from "../src/apply.ts";
+import { parse } from "../src/codec.ts";
+import { resolveDoc } from "../src/resolve.ts";
+import type { Doc, Id } from "../src/types.ts";
+
+const mint = () => {
+  let n = 0;
+  return () => `t${++n}` as Id;
+};
+const base = (): Doc => {
+  const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
+  if (!r.ok) throw new Error("fixture does not parse");
+  return r.doc;
+};
+const apply = (ops: unknown[], doc = base()) => {
+  const r = applyBatch(doc, ops as Op[], mint());
+  if (!r.ok) throw new Error(JSON.stringify(r.problems));
+  return r;
+};
+const problems = (ops: unknown[], doc = base()) => {
+  const r = applyBatch(doc, ops as Op[], mint());
+  return r.ok ? [] : r.problems.map((p) => [p.opIndex, p.code, p.path]);
+};
+const solid = (color: string) => [{ kind: "solid", color }];
+const fillOf = (doc: Doc, id: string) =>
+  ((resolveDoc(doc).nodes.get(id as Id)?.props.fills as { color: string }[] | undefined) ?? [])[0]?.color;
+
+/** Brief 4's button set: 5 styles (disabled as a state) × 2 sizes, in one call. */
+const BUTTON_SET: unknown[] = [
+  {
+    op: "create",
+    ref: "$btn",
+    kind: "frame",
+    name: "Button",
+    at: { parent: "p1" },
+    props: {
+      component: true,
+      layout: "row",
+      w: "hug",
+      h: "hug",
+      padding: [10, 16, 10, 16],
+      radius: 8,
+      fills: solid("#5B7CFF"),
+      axes: {
+        style: ["primary", "secondary", "ghost", "danger"],
+        size: ["md", "sm"],
+        state: ["default", "hover", "disabled"],
+      },
+    },
+  },
+  {
+    op: "create",
+    ref: "$label",
+    kind: "text",
+    name: "Label",
+    at: { parent: "$btn" },
+    props: { content: "Button", fills: solid("#FFFFFF") },
+  },
+  { op: "set", id: "$btn", props: { properties: { label: { type: "text", node: "$label" } } } },
+  { op: "set", id: "$btn@style=secondary", props: { fills: solid("#E8ECFF") } },
+  { op: "set", id: "$btn@style=ghost", props: { fills: [] } },
+  { op: "set", id: "$btn@style=danger", props: { fills: solid("#E5484D") } },
+  { op: "set", id: "$btn@size=sm", props: { padding: [6, 12, 6, 12] } },
+  { op: "set", id: "$btn@state=hover", props: { opacity: 0.9 } },
+  { op: "set", id: "$btn@state=disabled", props: { opacity: 0.4 } },
+];
+
+describe("variants by address", () => {
+  test("brief 4's set is one call of at most 12 ops; a change to the base reaches every variant", () => {
+    expect(BUTTON_SET.length).toBeLessThanOrEqual(12);
+    const r = apply(BUTTON_SET);
+    const btn = r.refs.$btn as Id;
+    const label = r.refs.$label as Id;
+    const variants = r.doc.nodes.get(btn)?.props.variants as Record<string, unknown>;
+    expect(Object.keys(variants).sort()).toEqual([
+      "size=sm",
+      "state=disabled",
+      "state=hover",
+      "style=danger",
+      "style=ghost",
+      "style=secondary",
+    ]);
+    const sheet = apply(
+      [
+        {
+          op: "create",
+          ref: "$a",
+          kind: "instance",
+          at: { parent: "p1" },
+          props: {
+            component: btn,
+            variant: { style: "danger", size: "sm" },
+            properties: { label: "Delete" },
+          },
+        },
+        { op: "set", id: label, props: { weight: 600 } },
+      ],
+      r.doc,
+    );
+    const a = sheet.refs.$a as Id;
+    const d = resolveDoc(sheet.doc);
+    expect(fillOf(sheet.doc, a)).toBe("#E5484D");
+    expect(d.nodes.get(a)?.props.padding).toEqual([6, 12, 6, 12]);
+    expect(d.nodes.get(`${a}/${label}` as Id)?.props).toMatchObject({ content: "Delete", weight: 600 });
+  });
+  test("a node inside a variant is addressed component@key/path; null takes the value away", () => {
+    const r = apply([
+      {
+        op: "create",
+        ref: "$c",
+        kind: "frame",
+        at: { parent: "p1" },
+        props: { component: true, axes: { tone: ["light", "dark"] } },
+      },
+      { op: "create", ref: "$t", kind: "text", at: { parent: "$c" }, props: { content: "Hi" } },
+    ]);
+    const c = r.refs.$c as Id;
+    const t = r.refs.$t as Id;
+    const r2 = apply(
+      [{ op: "set", id: `${c}@tone=dark/${t}`, props: { fills: solid("#FFFFFF"), content: "Night" } }],
+      r.doc,
+    );
+    expect(r2.doc.nodes.get(c)?.props.variants).toEqual({
+      "tone=dark": { [`o:${t}:fills`]: solid("#FFFFFF"), [`o:${t}:content`]: "Night" },
+    });
+    const r3 = apply(
+      [{ op: "set", id: `${c}@tone=dark/${t}`, props: { fills: null, content: null } }],
+      r2.doc,
+    );
+    expect(r3.doc.nodes.get(c)?.props.variants).toBeUndefined();
+    expect(r3.inverse.length).toBe(1); // one undo step
+  });
+  test("unknown axes, values, nodes and non-components are refused with the axes listed", () => {
+    const r = apply([
+      {
+        op: "create",
+        ref: "$c",
+        kind: "frame",
+        at: { parent: "p1" },
+        props: { component: true, axes: { tone: ["light", "dark"] } },
+      },
+    ]);
+    const c = r.refs.$c as string;
+    expect(problems([{ op: "set", id: `${c}@tone=dim`, props: { x: 1 } }], r.doc)).toEqual([
+      [0, "bad-value", "id"],
+    ]);
+    expect(problems([{ op: "set", id: `${c}@size=sm`, props: { x: 1 } }], r.doc)).toEqual([
+      [0, "bad-value", "id"],
+    ]);
+    expect(problems([{ op: "set", id: `${c}@tone=dark/nope`, props: { x: 1 } }], r.doc)).toEqual([
+      [0, "unknown-node", "id"],
+    ]);
+    expect(problems([{ op: "set", id: "n_home@tone=dark", props: { x: 1 } }])).toEqual([
+      [0, "bad-value", "id"],
+    ]);
+    expect(problems([{ op: "set", id: `${c}@tone=dark`, props: { component: "x" } }], r.doc)).toEqual([
+      [0, "bad-value", "props.component"],
+    ]);
+  });
+  test("an instance's variant and property values are checked against its component", () => {
+    const r = apply([
+      {
+        op: "create",
+        ref: "$c",
+        kind: "frame",
+        at: { parent: "p1" },
+        props: {
+          component: true,
+          axes: { tone: ["light", "dark"] },
+          properties: { on: { type: "boolean", node: "x1" } },
+        },
+      },
+    ]);
+    const c = r.refs.$c as string;
+    expect(
+      problems(
+        [
+          {
+            op: "create",
+            kind: "instance",
+            at: { parent: "p1" },
+            props: { component: c, variant: { tone: "dim" } },
+          },
+        ],
+        r.doc,
+      ),
+    ).toEqual([[0, "bad-value", "props.variant.tone"]]);
+    expect(
+      problems(
+        [
+          {
+            op: "create",
+            kind: "instance",
+            at: { parent: "p1" },
+            props: { component: c, properties: { on: "yes" } },
+          },
+        ],
+        r.doc,
+      ),
+    ).toEqual([[0, "bad-value", "props.properties.on"]]);
+    expect(
+      problems(
+        [
+          {
+            op: "create",
+            kind: "instance",
+            at: { parent: "p1" },
+            props: { component: c, properties: { off: true } },
+          },
+        ],
+        r.doc,
+      ),
+    ).toEqual([[0, "bad-value", "props.properties.off"]]);
+  });
+});
+
+describe("references by $ref and name", () => {
+  test("aliases, styles and slots take $refs and names", () => {
+    const r = apply([
+      {
+        op: "create",
+        ref: "$theme",
+        kind: "collection",
+        name: "Theme",
+        at: { parent: "doc" },
+        props: { modes: ["light", "dark"] },
+      },
+      {
+        op: "create",
+        ref: "$white",
+        kind: "variable",
+        name: "white",
+        at: { parent: "$theme" },
+        props: { value: "#FFFFFF", values: { dark: "#000000" } },
+      },
+      {
+        op: "create",
+        ref: "$bg",
+        kind: "variable",
+        name: "bg",
+        at: { parent: "$theme" },
+        props: { value: { alias: "$white" }, values: { dark: { alias: "name:white" } } },
+      },
+      {
+        op: "create",
+        ref: "$h1",
+        kind: "style",
+        name: "Heading",
+        at: { parent: "doc" },
+        props: { size: 40 },
+      },
+      {
+        op: "create",
+        ref: "$f",
+        kind: "frame",
+        at: { parent: "p1" },
+        props: { mode: "dark", fills: solid("#777777"), bind: { "fills[0].color": "$bg" } },
+      },
+      {
+        op: "create",
+        ref: "$t",
+        kind: "text",
+        at: { parent: "$f" },
+        props: { content: "Hi", textStyle: "name:Heading" },
+      },
+    ]);
+    const bg = r.doc.nodes.get(r.refs.$bg as Id)?.props;
+    expect(bg).toEqual({ value: { alias: r.refs.$white }, values: { dark: { alias: r.refs.$white } } });
+    expect(fillOf(r.doc, r.refs.$f as string)).toBe("#000000");
+    expect(resolveDoc(r.doc).nodes.get(r.refs.$t as Id)?.props.size).toBe(40);
+    expect(
+      problems([{ op: "create", kind: "text", at: { parent: "p1" }, props: { textStyle: "name:Nope" } }]),
+    ).toEqual([[0, "unknown-variable", "props.textStyle"]]);
+  });
+  test("a swap that would make a component show itself is a cycle", () => {
+    const r = apply([
+      { op: "create", ref: "$a", kind: "frame", at: { parent: "p1" }, props: { component: true } },
+      { op: "create", ref: "$b", kind: "frame", at: { parent: "p1" }, props: { component: true } },
+    ]);
+    const a = r.refs.$a as string;
+    const b = r.refs.$b as string;
+    // b holds an instance of a whose icon property may swap in b: b would show itself
+    const r2 = apply(
+      [{ op: "create", ref: "$i", kind: "instance", at: { parent: b }, props: { component: a } }],
+      r.doc,
+    );
+    const i = r2.refs.$i as string;
+    const r3 = apply(
+      [{ op: "set", id: a, props: { properties: { icon: { type: "swap", node: "q" } } } }],
+      r2.doc,
+    );
+    expect(problems([{ op: "set", id: i, props: { properties: { icon: b } } }], r3.doc)).toEqual([
+      [0, "cycle", "op"],
+    ]);
+  });
+  test("an instance takes children: slot content", () => {
+    const r = apply([
+      {
+        op: "create",
+        ref: "$c",
+        kind: "frame",
+        at: { parent: "p1" },
+        props: { component: true, layout: "column" },
+      },
+      { op: "create", ref: "$s", kind: "frame", at: { parent: "$c" }, props: { slot: true } },
+      { op: "create", ref: "$i", kind: "instance", at: { parent: "p1" }, props: { component: "$c" } },
+      { op: "create", ref: "$k", kind: "rect", at: { parent: "$i" }, props: { inSlot: "$s" } },
+    ]);
+    expect(resolveDoc(r.doc).nodes.get(r.refs.$k as Id)?.parent).toBe(`${r.refs.$i}/${r.refs.$s}`);
+  });
+});

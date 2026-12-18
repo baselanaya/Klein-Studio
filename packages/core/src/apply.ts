@@ -4,7 +4,7 @@ import { componentCycle, limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts"
 import { blockIssues, blockName } from "./motion.ts";
 import { orderBetween } from "./order.ts";
 import { resolveDoc, sourceOf } from "./resolve.ts";
-import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
+import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, VARIANT_KEY, validateProps } from "./schema.ts";
 import { screenIssues } from "./stage.ts";
 import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
 
@@ -350,6 +350,61 @@ export function applyBatch(
             }),
           ),
         };
+      // a $ref made earlier in the batch, wherever a node names another: alias, styles, slot, swap values
+      const refOf = (v: unknown, path: string) =>
+        typeof v === "string" && v.startsWith("$") ? (resolve(v, path)?.id ?? v) : v;
+      const nameOf = (v: unknown, path: string, kinds: Kind[]) => {
+        if (typeof v !== "string" || !v.startsWith("name:")) return refOf(v, path);
+        const found = [...nodes.values()].filter((n) => kinds.includes(n.kind) && n.name === v.slice(5));
+        if (found.length !== 1)
+          bad(
+            "unknown-variable",
+            path,
+            found.length
+              ? `${found.length} are named "${v.slice(5)}": use the id`
+              : `there is no ${kinds.join(" or ")} named "${v.slice(5)}"`,
+          );
+        return found.length === 1 ? (found[0] as Node).id : null;
+      };
+      for (const k of ["textStyle", "effectStyle"] as const)
+        if (k in values) values = { ...values, [k]: nameOf(values[k], `props.${k}`, ["style"]) };
+      if ("inSlot" in values) values = { ...values, inSlot: refOf(values.inSlot, "props.inSlot") };
+      const aliased = (v: unknown, path: string) =>
+        typeof v === "object" && v !== null && "alias" in v
+          ? { ...v, alias: nameOf((v as { alias: unknown }).alias, `${path}.alias`, ["variable"]) }
+          : v;
+      if (kind === "variable") {
+        if ("value" in values) values = { ...values, value: aliased(values.value, "props.value") };
+        if (typeof values.values === "object" && values.values !== null)
+          values = {
+            ...values,
+            values: Object.fromEntries(
+              Object.entries(values.values).map(([m, v]) => [m, aliased(v, `props.values.${m}`)]),
+            ),
+          };
+      }
+      if (kind === "frame" && typeof values.properties === "object" && values.properties !== null)
+        values = {
+          ...values,
+          properties: Object.fromEntries(
+            Object.entries(values.properties).map(([k, d]) => {
+              const node = (d as { node?: unknown })?.node;
+              if (typeof node !== "string" || !node.startsWith("$")) return [k, d];
+              const [head, ...rest] = node.split("/");
+              return [
+                k,
+                { ...(d as object), node: [refOf(head, `props.properties.${k}.node`), ...rest].join("/") },
+              ];
+            }),
+          ),
+        };
+      if (kind === "instance" && typeof values.properties === "object" && values.properties !== null)
+        values = {
+          ...values,
+          properties: Object.fromEntries(
+            Object.entries(values.properties).map(([k, v]) => [k, refOf(v, `props.properties.${k}`)]),
+          ),
+        };
       const key =
         kind === "block"
           ? "target"
@@ -442,6 +497,46 @@ export function applyBatch(
           props: { ...n.props, ...(target ? { target } : {}) },
         });
       }
+    } else if (op.op === "set" && op.id.includes("@")) {
+      // a variant of a component: "<component>@<axis>=<value>[,…]" for its own look, "…/<path>" for a node in it
+      const at = op.id.indexOf("@");
+      const [key = "", ...rest] = op.id.slice(at + 1).split("/");
+      const component = resolve(op.id.slice(0, at), "id");
+      if (!component) continue;
+      const axes = (component.props.axes ?? {}) as Record<string, string[]>;
+      const pairs = key.split(",").map((p) => p.split("="));
+      if (component.kind !== "frame" || component.props.component !== true)
+        bad("bad-value", "id", `"${component.id}" is not a component`);
+      else if (!VARIANT_KEY.test(key) || pairs.some(([a, v]) => !axes[a as string]?.includes(v as string)))
+        bad(
+          "bad-value",
+          "id",
+          `"${key}" is not a variant of "${component.name}": its axes are ${JSON.stringify(axes)}`,
+        );
+      if (op.name !== undefined) bad("bad-value", "name", "a variant takes its component's name");
+      if (!op.props) bad("bad-value", "op", "set needs props");
+      if (failed()) continue;
+      const path = rest.join("/");
+      const kind = path ? nodes.get(sourceOf(path))?.kind : "instance";
+      if (!kind || (path && !contains(nodes, component.id, sourceOf(path)))) {
+        bad("unknown-node", "id", `"${component.name}" holds nothing at "${path}"`);
+        continue;
+      }
+      const given = pointed(kind, op.props);
+      checkProps(kind, given);
+      for (const p of ["component", "variant", "axes", "variants"])
+        if (p in given) bad("bad-value", `props.${p}`, `a variant cannot set ${p}`);
+      if (failed()) continue;
+      const all = { ...((component.props.variants ?? {}) as Record<string, Record<string, unknown>>) };
+      const layer = { ...all[key] };
+      for (const [prop, value] of Object.entries(given)) {
+        const k = path ? `o:${path}:${prop}` : prop;
+        if (value === null) delete layer[k];
+        else layer[k] = value;
+      }
+      if (Object.keys(layer).length) all[key] = layer;
+      else delete all[key];
+      run({ op: "set", id: component.id, prop: "variants", value: Object.keys(all).length ? all : null });
     } else if (op.op === "set" && op.id.includes("/")) {
       // a node inside an instance: the set is an override on the outermost instance (architecture §4.1)
       const [head, ...rest] = op.id.split("/") as [string, ...string[]];
@@ -483,9 +578,12 @@ export function applyBatch(
       if (node) checkProps(node.kind, given);
       if (op.name !== undefined) checkName(op.name);
       if (!node || failed()) continue;
-      if (checked(node.kind) && (node.kind !== "instance" || "component" in given))
+      if (
+        checked(node.kind) &&
+        (node.kind !== "instance" || "component" in given || "variant" in given || "properties" in given)
+      )
         blocks.set(node.id, opIndex);
-      if ("component" in given) structural = opIndex;
+      if ("component" in given || (node.kind === "instance" && "properties" in given)) structural = opIndex;
       if (op.name !== undefined) run({ op: "rename", id: node.id, name: op.name });
       for (const [prop, value] of Object.entries(given)) run({ op: "set", id: node.id, prop, value });
     } else if (op.op === "move") {
@@ -587,5 +685,34 @@ function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: s
   const c = nodes.get(id as Id);
   if (c?.kind !== "frame" || c.props.component !== true)
     return [{ path: "component", message: `"${id}" is not a component: set component: true on a frame` }];
-  return [];
+  const out: { path: string; message: string }[] = [];
+  const axes = (c.props.axes ?? {}) as Record<string, string[]>;
+  for (const [axis, value] of Object.entries((instance.props.variant ?? {}) as Record<string, string>))
+    if (!axes[axis]?.includes(value))
+      out.push({
+        path: `variant.${axis}`,
+        message: axes[axis]
+          ? `"${c.name}" has no ${axis} "${value}"; it has ${axes[axis].join(", ")}`
+          : `"${c.name}" has no axis "${axis}"${Object.keys(axes).length ? `; it has ${Object.keys(axes).join(", ")}` : ""}`,
+      });
+  const defs = (c.props.properties ?? {}) as Record<string, { type: string }>;
+  for (const [name, value] of Object.entries((instance.props.properties ?? {}) as Record<string, unknown>)) {
+    const def = Object.hasOwn(defs, name) ? defs[name] : undefined;
+    const swapTo = def?.type === "swap" ? nodes.get(value as Id) : undefined;
+    if (!def)
+      out.push({
+        path: `properties.${name}`,
+        message: `"${c.name}" has no property "${name}"${Object.keys(defs).length ? `; it has ${Object.keys(defs).join(", ")}` : ""}`,
+      });
+    else if (def.type === "text" && typeof value !== "string")
+      out.push({ path: `properties.${name}`, message: `${name} is a text property: give a string` });
+    else if (def.type === "boolean" && typeof value !== "boolean")
+      out.push({ path: `properties.${name}`, message: `${name} is a boolean property: give true or false` });
+    else if (def.type === "swap" && (swapTo?.kind !== "frame" || swapTo.props.component !== true))
+      out.push({
+        path: `properties.${name}`,
+        message: `${name} swaps an instance: give the id of a component`,
+      });
+  }
+  return out;
 }
