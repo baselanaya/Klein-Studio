@@ -3,6 +3,7 @@ import { childrenOf } from "./index-derived.ts";
 import { limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
 import { blockIssues, blockName } from "./motion.ts";
 import { orderBetween } from "./order.ts";
+import { resolveDoc, sourceOf } from "./resolve.ts";
 import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, validateProps } from "./schema.ts";
 import { screenIssues } from "./stage.ts";
 import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
@@ -188,7 +189,7 @@ export function applyResolved(doc: Doc, ops: readonly ResolvedOp[]): Doc {
  * applied. `mint` must return a new id on each call.
  */
 /** Kinds whose references are checked once the whole batch has run. */
-const checked = (kind: Kind) => kind === "block" || kind === "device";
+const checked = (kind: Kind) => kind === "block" || kind === "device" || kind === "instance";
 
 export function applyBatch(
   doc: Doc,
@@ -213,8 +214,11 @@ export function applyBatch(
   /** The blocks and devices this batch wrote or moved, and the op that did it last: checked whole once every op has run. */
   const blocks = new Map<Id, number>();
 
+  /** The last op that could have made a component hold itself: checked once every op has run. */
+  let structural = -1;
   for (const [opIndex, op] of ops.entries()) {
     const start = problems.length;
+    if (op?.op === "create" || op?.op === "copy" || op?.op === "move") structural = opIndex;
     const bad = (code: ProblemCode, path: string, message: string) =>
       problems.push({ opIndex, code, path, message });
     const shape = OpShape.safeParse(op);
@@ -286,8 +290,28 @@ export function applyBatch(
     };
     const failed = () => problems.length > start || dependsOnFailure;
     /** A block's `target` and a device's `screen` may name a node made earlier in the batch. */
-    const pointed = (kind: Kind, values: Record<string, unknown> = {}) => {
-      const key = kind === "block" ? "target" : kind === "device" ? "screen" : undefined;
+    const pointed = (kind: Kind, given: Record<string, unknown> = {}) => {
+      let values = given;
+      const bind = values.bind;
+      // a binding may name a variable made earlier in the batch
+      if (typeof bind === "object" && bind !== null && !Array.isArray(bind))
+        values = {
+          ...values,
+          bind: Object.fromEntries(
+            Object.entries(bind).map(([path, v]) => [
+              path,
+              typeof v === "string" && v.startsWith("$") ? (resolve(v, `props.bind.${path}`)?.id ?? v) : v,
+            ]),
+          ),
+        };
+      const key =
+        kind === "block"
+          ? "target"
+          : kind === "device"
+            ? "screen"
+            : kind === "instance"
+              ? "component"
+              : undefined;
       const name = key && values[key];
       if (!key || typeof name !== "string" || !name.startsWith("$")) return values;
       return { ...values, [key]: resolve(name, `props.${key}`)?.id ?? name };
@@ -371,13 +395,39 @@ export function applyBatch(
           props: { ...n.props, ...(target ? { target } : {}) },
         });
       }
+    } else if (op.op === "set" && op.id.includes("/")) {
+      // a node inside an instance: the set is an override on the outermost instance (architecture §4.1)
+      const [head, ...rest] = op.id.split("/") as [string, ...string[]];
+      const instance = resolve(head, "id");
+      if (!instance) continue;
+      if (instance.kind !== "instance") {
+        bad("bad-value", "id", `"${head}" is a ${instance.kind}, not an instance`);
+        continue;
+      }
+      const addr = [instance.id, ...rest].join("/");
+      const target = resolveDoc({ ...doc, nodes }).nodes.get(addr as Id);
+      const kind = nodes.get(sourceOf(addr))?.kind;
+      if (!target || !kind) {
+        bad("unknown-node", "id", `instance "${head}" shows nothing at "${rest.join("/")}"`);
+        continue;
+      }
+      if (op.name !== undefined)
+        bad("bad-value", "name", "a node inside an instance takes its component's name");
+      if (!op.props && op.name === undefined) bad("bad-value", "op", "set needs props");
+      const given = pointed(kind, op.props);
+      checkProps(kind, given);
+      if (failed()) continue;
+      for (const [prop, value] of Object.entries(given))
+        run({ op: "set", id: instance.id, prop: `o:${rest.join("/")}:${prop}`, value });
     } else if (op.op === "set") {
       const node = resolve(op.id, "id");
       if (op.name === undefined && !op.props) bad("bad-value", "op", "set needs a name, props, or both");
       const given = node ? pointed(node.kind, op.props) : {};
       if (node) checkProps(node.kind, given);
       if (!node || failed()) continue;
-      if (checked(node.kind)) blocks.set(node.id, opIndex);
+      if (checked(node.kind) && (node.kind !== "instance" || "component" in given))
+        blocks.set(node.id, opIndex);
+      if ("component" in given) structural = opIndex;
       if (op.name !== undefined) run({ op: "rename", id: node.id, name: op.name });
       for (const [prop, value] of Object.entries(given)) run({ op: "set", id: node.id, prop, value });
     } else if (op.op === "move") {
@@ -415,7 +465,13 @@ export function applyBatch(
   for (const [id, opIndex] of blocks) {
     const block = nodes.get(id);
     const issues =
-      block?.kind === "block" ? blockIssues(nodes, block) : block ? screenIssues(nodes, block) : [];
+      block?.kind === "block"
+        ? blockIssues(nodes, block)
+        : block?.kind === "instance"
+          ? instanceIssues(nodes, block)
+          : block
+            ? screenIssues(nodes, block)
+            : [];
     for (const issue of issues)
       problems.push({
         opIndex,
@@ -424,6 +480,8 @@ export function applyBatch(
         message: issue.message,
       });
   }
+  const cycle = problems.length || structural < 0 ? undefined : componentCycle(nodes);
+  if (cycle) problems.push({ opIndex: structural, code: "cycle", path: "op", message: cycle });
   // a backstop: each op was checked before it ran
   const over = problems.length ? undefined : limitProblem(nodes);
   if (over) problems.push({ opIndex: -1, code: "limit", path: "ops", message: over });
@@ -436,4 +494,50 @@ export function applyBatch(
     forward,
     inverse: steps.toReversed().flatMap((s) => s.inverse),
   };
+}
+
+/** What is wrong with an instance's component, if anything. */
+function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: string; message: string }[] {
+  const id = instance.props.component;
+  if (typeof id !== "string")
+    return [{ path: "component", message: "an instance needs the id of its component" }];
+  const c = nodes.get(id as Id);
+  if (c?.kind !== "frame" || c.props.component !== true)
+    return [{ path: "component", message: `"${id}" is not a component: set component: true on a frame` }];
+  return [];
+}
+
+/** A component that holds an instance of itself, directly or through other components, if there is one. */
+function componentCycle(nodes: ReadonlyMap<Id, Node>): string | undefined {
+  const uses = new Map<Id, Set<Id>>(); // component -> the components its instances show
+  for (const n of nodes.values()) {
+    if (n.kind !== "instance") continue;
+    for (let up = n.parent === null ? undefined : nodes.get(n.parent); up; ) {
+      if (up.kind === "frame" && up.props.component === true) {
+        const set = uses.get(up.id) ?? new Set<Id>();
+        set.add(n.props.component as Id);
+        uses.set(up.id, set);
+      }
+      up = up.parent === null ? undefined : nodes.get(up.parent);
+    }
+  }
+  const done = new Set<Id>();
+  const path: Id[] = [];
+  const visit = (c: Id): Id[] | undefined => {
+    if (path.includes(c)) return [...path.slice(path.indexOf(c)), c];
+    if (done.has(c)) return;
+    path.push(c);
+    for (const next of uses.get(c) ?? []) {
+      const ring = visit(next);
+      if (ring) return ring;
+    }
+    path.pop();
+    done.add(c);
+    return;
+  };
+  for (const c of uses.keys()) {
+    const ring = visit(c);
+    if (ring) return `a component cannot show itself: ${ring.map((id) => `"${id}"`).join(" holds ")}`;
+  }
+  return;
 }
