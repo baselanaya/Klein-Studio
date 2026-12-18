@@ -3,6 +3,7 @@ import { applyBatch, applyResolved, type Op, type ResolvedOp } from "../src/appl
 import { parse, serialize } from "../src/codec.ts";
 import { childrenOf } from "../src/index-derived.ts";
 import type { Doc, Id, ProblemCode } from "../src/types.ts";
+import { docOf } from "./env.ts";
 
 const id = (s: string) => s as Id;
 const mint = () => {
@@ -449,4 +450,23 @@ describe("scenes and blocks", () => {
       problems([{ op: "move", id: made.refs.$b!, at: { parent: made.refs.$other! } }], made.doc),
     ).toEqual([[0, "bad-value", "props.target"]]);
   });
+});
+
+test("huge or non-finite numbers and control characters are refused on write (eval Part 2)", () => {
+  const doc = docOf(["frame", "f"], ["text", "t", { content: "ok" }]);
+  const codes = (ops: unknown[]) => {
+    const r = applyBatch(doc, ops as Op[], () => "z1" as Id);
+    return r.ok ? [] : r.problems.map((p) => [p.code, p.path]);
+  };
+  expect(codes([{ op: "set", id: "f", props: { x: 1e308 } }])).toEqual([["bad-value", "props.x"]]);
+  expect(codes([{ op: "set", id: "f", props: { x: Number.POSITIVE_INFINITY } }])).toHaveLength(1);
+  expect(codes([{ op: "set", id: "f", props: { padding: [0, 0, 0, -2e9] } }])).toEqual([
+    ["bad-value", "props.padding[3]"],
+  ]);
+  expect(codes([{ op: "set", id: "t", props: { content: "a\u0000b" } }])).toEqual([
+    ["bad-value", "props.content"],
+  ]);
+  expect(codes([{ op: "set", id: "t", name: "x\u001b[31m" }])).toEqual([["bad-value", "name"]]);
+  expect(codes([{ op: "set", id: "t", props: { content: "line\n\ttab\r\n" }, name: "Fine" }])).toEqual([]);
+  expect(codes([{ op: "set", id: "f", props: { x: -1e7 } }])).toEqual([]);
 });

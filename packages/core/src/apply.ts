@@ -268,7 +268,15 @@ export function applyBatch(
         if (value === null && Object.hasOwn(PROPS[kind].shape, key)) continue; // reset to default
         const r = validateProps(kind, Object.fromEntries([[key, value]]));
         if (!r.ok) for (const issue of r.issues) bad(issue.code, `props.${issue.path}`, issue.message);
+        else {
+          const why = oddValue(value);
+          if (why) bad("bad-value", `props.${key}${why.path}`, why.message);
+        }
       }
+    };
+    const checkName = (name: string) => {
+      const why = oddValue(name);
+      if (why) bad("bad-value", "name", why.message);
     };
     /** Checked before an op runs, so a batch cannot grow past a limit on its way to failing (copies double). */
     const room = (parent: Node, added: number, height: number) => {
@@ -349,6 +357,7 @@ export function applyBatch(
         bad("bad-parent", "at.parent", `a ${kind} cannot be inside a ${parent.kind}`);
       const given = op.op === "create" ? pointed(op.kind, op.props) : {};
       if (op.op === "create") checkProps(op.kind, given);
+      if (op.op === "create" && op.name !== undefined) checkName(op.name);
       // list the whole subtree before creating anything, so a copy placed inside its source is not copied again
       const inside = source ? below(nodes, source.id) : { list: [], height: 1 };
       if (parent && !failed()) room(parent, inside.list.length + 1, inside.height);
@@ -439,6 +448,7 @@ export function applyBatch(
       if (op.name === undefined && !op.props) bad("bad-value", "op", "set needs a name, props, or both");
       const given = node ? pointed(node.kind, op.props) : {};
       if (node) checkProps(node.kind, given);
+      if (op.name !== undefined) checkName(op.name);
       if (!node || failed()) continue;
       if (checked(node.kind) && (node.kind !== "instance" || "component" in given))
         blocks.set(node.id, opIndex);
@@ -509,6 +519,31 @@ export function applyBatch(
     forward,
     inverse: steps.toReversed().flatMap((s) => s.inverse),
   };
+}
+
+/** Larger than any length, time or count a document needs; a guard against 1e308 and its overflow. */
+export const MAX_NUMBER = 1e7;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters refused
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+/**
+ * A number past ±MAX_NUMBER or a string with a control character (other than tab and line breaks), anywhere in
+ * a value written by an op. Checked on writes only, so files written before stay readable.
+ */
+export function oddValue(value: unknown, path = ""): { path: string; message: string } | undefined {
+  if (typeof value === "number")
+    return Number.isFinite(value) && Math.abs(value) <= MAX_NUMBER
+      ? undefined
+      : { path, message: `${value} is out of range: numbers are at most ${MAX_NUMBER} either way` };
+  if (typeof value === "string")
+    return CONTROL.test(value)
+      ? { path, message: "control characters are not allowed (tab and line breaks are)" }
+      : undefined;
+  if (typeof value === "object" && value !== null)
+    for (const [k, v] of Object.entries(value)) {
+      const why = oddValue(v, Array.isArray(value) ? `${path}[${k}]` : `${path}.${k}`);
+      if (why) return why;
+    }
+  return;
 }
 
 /** What is wrong with an instance's component, if anything. */

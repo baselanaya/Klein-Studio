@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkRoot, exportPath, Refused, resolveInside } from "../src/sandbox.ts";
@@ -95,7 +103,16 @@ test("the export directory takes names with @ in up to 3 sub-folders, never a do
   expect(exportPath(root, "a.png")).toBe(join(root, "klein-out/a.png"));
   expect(exportPath(root, "shots/mobile/home@2x.png")).toBe(join(root, "klein-out/shots/mobile/home@2x.png"));
   expect(existsSync(join(root, "klein-out/shots/mobile"))).toBe(true);
-  for (const name of ["../a.png", "a/../b.png", "a/.git/b.png", ".a.png", "", "a b.png", "/a.png", "a//b.png"])
+  for (const name of [
+    "../a.png",
+    "a/../b.png",
+    "a/.git/b.png",
+    ".a.png",
+    "",
+    "a b.png",
+    "/a.png",
+    "a//b.png",
+  ])
     expect(code(() => exportPath(root, name))).toBe("bad-path");
   expect(code(() => exportPath(root, "a/b/c/d/e.png"))).toBe("bad-path");
   symlinkSync(outside, join(root, "klein-out/out"));

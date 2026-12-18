@@ -443,9 +443,9 @@ describe("write tools", () => {
     expect(svg).toMatchObject({ width: 390, height: 844, path: "klein-out/a.svg" });
     expect(svg.image).toBeUndefined();
     expect(readFileSync(join(root, "klein-out/a.svg"), "utf8")).toMatch(/^<svg/);
-    expect((await ok("klein_render_image", { doc, target: "n_home", save_as: "shots/home@2x.png" })).path).toBe(
-      "klein-out/shots/home@2x.png",
-    );
+    expect(
+      (await ok("klein_render_image", { doc, target: "n_home", save_as: "shots/home@2x.png" })).path,
+    ).toBe("klein-out/shots/home@2x.png");
     for (const save_as of ["../a.png", "a.sh", ".a.png", "sub/../a.png", "a.svg"])
       expect(await codes("klein_render_image", { doc, target: "n_home", save_as })).toEqual(["bad-path"]);
     expect(await codes("klein_render_image", { doc, target: "n_home", format: "svg" })).toEqual([
