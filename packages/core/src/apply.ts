@@ -4,7 +4,16 @@ import { componentCycle, limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts"
 import { blockIssues, blockName } from "./motion.ts";
 import { orderBetween } from "./order.ts";
 import { resolveDoc, sourceOf } from "./resolve.ts";
-import { CHILD_KINDS, isTempRef, KINDS, PROPS, pathOf, VARIANT_KEY, validateProps } from "./schema.ts";
+import {
+  CHILD_KINDS,
+  isTempRef,
+  KINDS,
+  OVERRIDE,
+  PROPS,
+  pathOf,
+  VARIANT_KEY,
+  validateProps,
+} from "./schema.ts";
 import { screenIssues } from "./stage.ts";
 import type { Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";
 
@@ -286,6 +295,7 @@ export function applyBatch(
     const checkProps = (kind: Kind, values: Record<string, unknown>) => {
       for (const [key, value] of Object.entries(values)) {
         if (value === null && Object.hasOwn(PROPS[kind].shape, key)) continue; // reset to default
+        if (value === null && kind === "instance" && OVERRIDE.test(key)) continue; // an override taken away
         const r = validateProps(kind, Object.fromEntries([[key, value]]));
         if (!r.ok) for (const issue of r.issues) bad(issue.code, `props.${issue.path}`, issue.message);
         else {

@@ -354,3 +354,22 @@ test("brief 5's mobile page: a width axis and a 390 breakpoint in one call; edit
   expect(shown(edited)).toMatchObject({ content: "Ride the tide", size: 36 });
   expect(edited.nodes.get(page as Id)?.props.w).toBe(1440);
 });
+
+test("null on an instance's override key takes the override away (the editor's Reset overrides)", () => {
+  const made = apply([
+    { op: "create", ref: "$c", kind: "frame", name: "C", at: { parent: "p1" }, props: { component: true } },
+    { op: "create", ref: "$t", kind: "text", name: "T", at: { parent: "$c" }, props: { content: "Buy" } },
+    {
+      op: "create",
+      ref: "$i",
+      kind: "instance",
+      name: "I",
+      at: { parent: "p1" },
+      props: { component: "$c" },
+    },
+  ]);
+  const { $t: t, $i: i } = made.refs as Record<string, string>;
+  const over = apply([{ op: "set", id: `${i}/${t}`, props: { content: "Sell" } }], made.doc);
+  const reset = apply([{ op: "set", id: i, props: { [`o:${t}:content`]: null } }], over.doc);
+  expect(reset.doc.nodes.get(i as Id)?.props).not.toHaveProperty(`o:${t}:content`);
+});
