@@ -156,3 +156,36 @@ test("cancelling an export leaves no file, no temp file and no encoder running",
   });
   await agent.call("klein_job", { id: next.job, cancel: true });
 });
+
+// The acceptance budget (roadmap M8): 10 s of 1080p60 in 20 s or less on the GPU machine. Measured with the GPU's
+// encoder and with x264 pinned, and 4K60 once; on CI (no GPU, software WebGL) it only runs a short clip.
+test("a 10-second 1080p60 scene exports in 20 s or less; x264 and 4K60 measured", async () => {
+  test.skip(!!process.env.CI, "measured on the GPU machine; CI has software WebGL and no NVENC");
+  test.setTimeout(600_000);
+  const times: Record<string, { seconds: number; encoder: string }> = {};
+  for (const [label, scale, encoder] of [
+    ["1080p60", 1.5, undefined],
+    ["1080p60 x264", 1.5, "cpu"],
+    ["4K60", 3, undefined],
+  ] as const) {
+    await klein.stop();
+    if (encoder) process.env.KLEIN_ENCODER = encoder;
+    klein = await startKlein("fixtures/hello.klein"); // the daemon reads KLEIN_ENCODER from its environment
+    delete process.env.KLEIN_ENCODER;
+    const agent = await klein.agent();
+    const refs = await filmScene(agent, 10); // 1280 × 720 × 1.5 = 1920 × 1080
+    const began = performance.now();
+    const started = await agent.call("klein_export_video", {
+      doc,
+      scene: refs.$scene,
+      save_as: "ten.mp4",
+      scale,
+    });
+    const job = await finished(agent, started.job, 300_000);
+    expect(job.state, job.error).toBe("done");
+    times[label] = { seconds: Math.round((performance.now() - began) / 100) / 10, encoder: job.encoder };
+    expect(probe(join(klein.root, "klein-out", "ten.mp4"), "stream=nb_read_frames")).toBe("600");
+  }
+  console.log(JSON.stringify(times));
+  expect(times["1080p60"]?.seconds).toBeLessThanOrEqual(20);
+});

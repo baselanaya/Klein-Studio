@@ -234,3 +234,17 @@ test("a video frame is the still's pixels as RGBA, stage under, at an even size 
   expect([...even.slice(0, 4)]).toEqual([255, 0, 0, 255]);
   expect([...even.slice(11 * 4, 12 * 4)]).toEqual([0, 255, 0, 255]);
 });
+
+test("painting frames gives back their memory: 60 frames of 1000 × 1000 do not grow CanvasKit's heap", () => {
+  const s = scene([layer()]);
+  const heap = () => (ck as unknown as { HEAPU8: Uint8Array }).HEAPU8.buffer.byteLength;
+  r.toFrame(s, 1000, 1000);
+  r.toPng(s, 100);
+  const before = heap();
+  for (let i = 0; i < 20; i++) {
+    r.toFrame(s, 1000, 1000);
+    r.toPng(s, 100);
+    r.toRgba(s, 1000, 1000);
+  }
+  expect(heap() - before).toBeLessThan(16 * 2 ** 20);
+});
