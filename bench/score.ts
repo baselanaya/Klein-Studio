@@ -10,7 +10,7 @@
 //
 // A criterion is true, false or null (not measured). Any call to a tool other than mcp__klein__* fails the run.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
 import { type Doc, type Id, type Node, PROPS, parse } from "@klein/core";
 import { stillEnv } from "@klein/host";
@@ -176,7 +176,7 @@ async function brief1(x: Ctx): Promise<Criterion[]> {
     out.push({ name: "boxes ≥ 95 % within 1 px", pass: false, detail: "nothing exported" });
     return out;
   }
-  const node = String(last.input.node) as Id;
+  const node = String(last.input.target ?? last.input.node) as Id; // klein_export names it target; klein_export_code named it node
   const used = new Set<Id>();
   const { subtree } = tree(x.doc);
   const visit = (id: Id) => {
@@ -223,7 +223,8 @@ async function brief1(x: Ctx): Promise<Criterion[]> {
 /** Where an export call wrote: the path its answer names, else klein-out/<save_as>. */
 function exportDir(dir: string, call: Call): string {
   const path = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(call.result)?.[1];
-  return path ? JSON.parse(`"${path}"`) : join(dir, "klein-out", String(call.input.save_as));
+  // the answer's path is relative to the workspace (the run folder)
+  return path ? resolve(dir, JSON.parse(`"${path}"`)) : join(dir, "klein-out", String(call.input.save_as));
 }
 
 function brief2(x: Ctx): Criterion[] {
