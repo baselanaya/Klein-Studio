@@ -79,10 +79,30 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 
 type Nodes = Map<Id, Node>;
 
-// shortcut: builds a child index of the whole table on each call; keep one for the working table when
-// batches on large documents get slow.
+/** The children of `parent` in a working table, by building a child index of the whole table: not for hot paths. */
 export const kids = (nodes: ReadonlyMap<Id, Node>, parent: Id): readonly Node[] =>
   childrenOf({ version: 0, root: parent, nodes }, parent);
+
+/**
+ * The order keys around a place among `parent`'s children in the working table: the first and last, and the
+ * nearest below and above `key`. One pass, no index: an index of the whole table on every create made a 500-op
+ * batch on a 50,000-node board take 11 s (bench-m10).
+ */
+function around(nodes: ReadonlyMap<Id, Node>, parent: Id, key: string | null) {
+  let first: string | null = null;
+  let last: string | null = null;
+  let below: string | null = null;
+  let above: string | null = null;
+  for (const n of nodes.values()) {
+    if (n.parent !== parent) continue;
+    if (first === null || n.order < first) first = n.order;
+    if (last === null || n.order > last) last = n.order;
+    if (key === null) continue;
+    if (n.order < key && (below === null || n.order > below)) below = n.order;
+    if (n.order > key && (above === null || n.order < above)) above = n.order;
+  }
+  return { first, last, below, above };
+}
 
 /** True if `a` is `b` or an ancestor of `b`. */
 export const contains = (nodes: ReadonlyMap<Id, Node>, a: Id, b: Id): boolean => {
@@ -247,11 +267,10 @@ export function applyBatch(
       return node;
     };
     const place = (parent: Node, to: Place): string | undefined => {
-      const siblings = kids(nodes, parent.id);
-      if (to.after === null) return orderBetween(null, siblings[0]?.order ?? null);
+      if (to.after === null) return orderBetween(null, around(nodes, parent.id, null).first);
       const side = to.after !== undefined ? "after" : "before";
       const name = to[side];
-      if (name == null) return orderBetween(siblings.at(-1)?.order ?? null, null);
+      if (name == null) return orderBetween(around(nodes, parent.id, null).last, null);
       const sibling = resolve(name, `at.${side}`);
       if (!sibling) return;
       if (sibling.parent !== parent.id) {
@@ -259,9 +278,10 @@ export function applyBatch(
         return;
       }
       // siblings with equal order keys cannot be split, so step over the whole tie
+      const near = around(nodes, parent.id, sibling.order);
       return side === "after"
-        ? orderBetween(sibling.order, siblings.find((n) => n.order > sibling.order)?.order ?? null)
-        : orderBetween(siblings.findLast((n) => n.order < sibling.order)?.order ?? null, sibling.order);
+        ? orderBetween(sibling.order, near.above)
+        : orderBetween(near.below, sibling.order);
     };
     const checkProps = (kind: Kind, values: Record<string, unknown>) => {
       for (const [key, value] of Object.entries(values)) {
