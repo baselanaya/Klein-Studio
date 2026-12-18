@@ -44,12 +44,12 @@ test("a lost GPU context: the canvas says so and keeps drawing on the CPU", asyn
   await expect(page.getByRole("alert")).toContainText("drawing on the CPU");
   expect(await page.evaluate(() => window.__klein.fallback)).toMatch(/took the GPU context away/);
   await expect.poll(() => drawsHome(page)).toBe(true);
-  // the canvas still takes the pointer: a click on Home selects it
+  // the canvas still takes the pointer: a click on Home, below its text, selects it
   const r = await page.evaluate(() => window.__klein.screenRect("n_home"));
   await page
     .locator(".ed-canvas canvas")
     .first()
-    .click({ position: { x: (r?.x ?? 0) + 4, y: (r?.y ?? 0) + 4 } });
+    .click({ position: { x: (r?.x ?? 0) + (r?.w ?? 0) / 2, y: (r?.y ?? 0) + (r?.h ?? 0) - 10 } });
   await expect(
     page.getByRole("tree", { name: "Layers" }).getByRole("treeitem", { name: "Home" }),
   ).toHaveAttribute("aria-selected", "true");
