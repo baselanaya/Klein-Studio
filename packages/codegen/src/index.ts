@@ -1437,4 +1437,5 @@ export function tokens(doc: Doc): Record<string, unknown> {
   }
   return out;
 }
+export { canCopy } from "./fonts.ts";
 export { generateHtml } from "./html.ts";

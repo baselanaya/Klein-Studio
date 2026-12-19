@@ -612,6 +612,46 @@ describe("write tools", () => {
   });
 });
 
+describe("fonts", () => {
+  test("import_asset: a TTF and a WOFF2 become font nodes with their licence, once each", async () => {
+    cpSync("fixtures/fonts", join(root, "fonts"), { recursive: true });
+    const r = await ok("klein_import_asset", { doc, path: "fonts/NotoSerif-Regular.ttf" });
+    expect(r).toMatchObject({ kind: "font", width: 0, height: 0, family: "Noto Serif", licence: "OFL-1.1" });
+    expect(r.warnings).toBeUndefined();
+    expect(readdirSync(join(root, "hello.klein.assets"))).toEqual([`${r.hash}.ttf`]);
+    const once = disk();
+    expect(once).toContain('"family":"Noto Serif"');
+    // the same file again: the same node, nothing written
+    expect(await ok("klein_import_asset", { doc, path: "fonts/NotoSerif-Regular.ttf" })).toEqual(r);
+    expect(disk()).toBe(once);
+    const woff2 = await ok("klein_import_asset", { doc, path: "fonts/NotoSerif-Regular.woff2" });
+    expect(woff2).toMatchObject({ kind: "font", family: "Noto Serif", licence: "OFL-1.1" });
+    const italic = await ok("klein_import_asset", { doc, path: "fonts/NotoSerif-Italic.ttf" });
+    expect(italic.family).toBe("Noto Serif");
+    expect(disk()).toContain('"licence":"OFL-1.1"');
+    expect(disk().match(/"kind":"font"/g)).toHaveLength(3);
+  });
+
+  test("import_asset: a font that forbids passing it on says so; a broken one is refused and not kept", async () => {
+    const b = new Uint8Array(readFileSync("fixtures/fonts/NotoSerif-Regular.ttf"));
+    const view = new DataView(b.buffer);
+    for (let i = 0; i < view.getUint16(4); i++)
+      if (String.fromCharCode(...b.subarray(12 + 16 * i, 16 + 16 * i)) === "OS/2")
+        view.setUint16(view.getUint32(12 + 16 * i + 8) + 8, 2);
+    writeFileSync(join(root, "locked.ttf"), b);
+    const r = await ok("klein_import_asset", { doc, path: "locked.ttf" });
+    expect(r.licence).toBe("OFL-1.1 (restricted embedding)");
+    expect(r.warnings).toEqual([expect.stringContaining("does not copy")]);
+
+    writeFileSync(
+      join(root, "junk.ttf"),
+      Buffer.concat([Buffer.from([0, 1, 0, 0, 0, 40]), Buffer.alloc(200, 7)]),
+    );
+    expect(await codes("klein_import_asset", { doc, path: "junk.ttf" })).toEqual(["bad-asset"]);
+    expect(readdirSync(join(root, "hello.klein.assets"))).toEqual([`${r.hash}.ttf`]);
+  });
+});
+
 describe("the editor tools", () => {
   test("with no editor the document is neither opened nor attached", async () => {
     expect(await ok("klein_open_in_editor", { doc })).toEqual({ opened: false, attached: false });
