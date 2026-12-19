@@ -9,6 +9,7 @@ const UNIT = 24;
 const STROKE = 2;
 /** A query or a name longer than this is cut: they come from an agent. */
 export const MAX_QUERY = 64;
+const MAX_WORDS = 8;
 
 type Icon = { name: string; d: string; tags: string[] };
 let all: Icon[] | undefined;
@@ -43,7 +44,7 @@ export function searchIcons(query: string, limit = 20): { name: string; tags: st
   const q = normal(query).replace(/-/g, " ").trim();
   if (!q) return [];
   const dashed = q.replace(/ /g, "-");
-  const words = q.split(" ");
+  const words = [...new Set(q.split(" "))].slice(0, MAX_WORDS);
   return icons()
     .map((icon) => ({ icon, s: Math.max(score(icon, dashed, words), score(icon, q, words)) }))
     .filter((r) => r.s > 0)
@@ -108,10 +109,14 @@ LOWERINGS.icon = (op) => {
   const props = op.props ?? {};
   if (typeof props !== "object" || props === null || Array.isArray(props))
     return { problems: [{ path: "props", message: "props must be an object" }] };
-  const icon = op.name.length <= MAX_QUERY ? iconNamed(normal(op.name)) : undefined;
+  if (op.name.length > MAX_QUERY)
+    return { problems: [{ path: "name", message: `an icon name has at most ${MAX_QUERY} characters` }] };
+  const icon = iconNamed(normal(op.name));
   if (!icon) {
     const near = searchIcons(op.name, 8).map((i) => i.name);
-    const words = op.name.split(/[\s_-]+/).flatMap((w) => searchIcons(w, 3).map((i) => i.name));
+    // each word on its own too, a few at most: "search glass" finds search
+    const each = [...new Set(op.name.split(/[\s_-]+/))].slice(0, MAX_WORDS);
+    const words = each.flatMap((w) => searchIcons(w, 3).map((i) => i.name));
     const names = [...new Set([...near, ...words])].slice(0, 8);
     return {
       problems: [

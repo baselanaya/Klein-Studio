@@ -142,7 +142,22 @@ describe("the icon op", () => {
         message: expect.stringMatching(/search/),
       }),
     ]);
-    const bad = await apply([{ op: "icon", name: "x".repeat(10_000), at: { parent: "n_home" }, size: 3 }]);
+    const bad = await apply([{ op: "icon", name: "x", at: { parent: "n_home" }, size: 3 }]);
     expect("problems" in bad && bad.problems.map((p) => p.path)).toEqual(["size"]);
+  });
+
+  test("a huge name (200 kB, under the call cap) is refused before any search", async () => {
+    for (const name of ["a ".repeat(100_000), "z".repeat(200_000)]) {
+      const t = performance.now();
+      const r = await apply([{ op: "icon", name, at: { parent: "n_home" } }]);
+      expect(performance.now() - t).toBeLessThan(50);
+      expect("problems" in r && r.problems[0]?.message).toMatch(/at most 64 characters/);
+    }
+    // words are capped too: 64 characters of one-letter words is 8 searches, not 32
+    const t = performance.now();
+    expect(
+      "problems" in (await apply([{ op: "icon", name: "q ".repeat(32), at: { parent: "n_home" } }])),
+    ).toBe(true);
+    expect(performance.now() - t).toBeLessThan(200);
   });
 });
