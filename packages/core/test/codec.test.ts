@@ -17,10 +17,12 @@ test("round trip is byte-stable", () => {
   if (r.ok) expect(serialize(r.doc)).toBe(text);
 });
 
-test("version 1 files read unchanged as version 2 (M12 migration)", () => {
-  // hello.klein as version 1 comes back byte for byte but the version; the eval's samples were written by M9
-  const v1 = parse(JSON.parse(text.replace('"version":2,', '"version":1,')));
-  expect(v1.ok && serialize(v1.doc)).toBe(text);
+test("version 1 and 2 files read unchanged as version 3 (M12 and M13 migrations)", () => {
+  // hello.klein as version 1 or 2 comes back byte for byte but the version; the eval's samples were written by M9
+  for (const old of [1, 2]) {
+    const r = parse(JSON.parse(text.replace('"version":3,', `"version":${old},`)));
+    expect(r.ok && serialize(r.doc)).toBe(text);
+  }
   const files = ["run1-landing", "run2-app", "run3-launch", "run4-system"].map(
     (f) => `docs/evaluation/samples/${f}.klein`,
   );
@@ -30,12 +32,12 @@ test("version 1 files read unchanged as version 2 (M12 migration)", () => {
     const r = parse(json);
     expect(r.ok, f).toBe(true);
     if (!r.ok) continue;
-    expect(r.doc.version).toBe(2);
+    expect(r.doc.version).toBe(3);
     expect(r.doc.nodes.size).toBe(json.nodes.length);
     for (const n of json.nodes) expect(r.doc.nodes.get(n.id)?.props, `${f} ${n.id}`).toEqual(n.props);
   }
-  const newer = { ...raw(), version: 3 };
-  expect(problemsOf(newer)[0]?.message).toMatch(/version 3.*up to version 2/);
+  const newer = { ...raw(), version: 4 };
+  expect(problemsOf(newer)[0]?.message).toMatch(/version 4.*up to version 3/);
 });
 
 test("one node per line, tree order", () => {

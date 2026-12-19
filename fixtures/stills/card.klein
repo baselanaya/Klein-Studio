@@ -1,4 +1,4 @@
-{"format":"klein","version":2,"root":"doc",
+{"format":"klein","version":3,"root":"doc",
 "nodes":[
 {"id":"doc","kind":"document","name":"Card","parent":null,"order":"a0","props":{}}
 ,{"id":"p1","kind":"page","name":"Stills","parent":"doc","order":"a0","props":{}}

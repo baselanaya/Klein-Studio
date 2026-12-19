@@ -73,6 +73,7 @@ test("defaults cover exactly the schema and are valid", () => {
       ...(kind === "instance" || kind === "variable" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "block" ? ["target", "prop", "from", "to"] : []),
       ...(kind === "device" ? ["screen"] : []),
+      ...(kind === "font" ? ["family"] : []),
     ];
     const named = Object.keys(PROPS[kind].shape).filter((k) => !none.includes(k));
     expect(Object.keys(DEFAULTS[kind]).sort()).toEqual(named.sort());
@@ -81,7 +82,7 @@ test("defaults cover exactly the schema and are valid", () => {
 });
 
 test("child kinds", () => {
-  expect(CHILD_KINDS.document).toEqual(["page", "scene", "variable", "collection", "style"]);
+  expect(CHILD_KINDS.document).toEqual(["page", "scene", "variable", "collection", "style", "font"]);
   expect(CHILD_KINDS.scene).toEqual([...CHILD_KINDS.page, "block", "stage"]);
   expect(CHILD_KINDS.stage).toEqual(["camera", "device"]);
   expect(CHILD_KINDS.block).toEqual([]);
@@ -315,5 +316,35 @@ describe("design system and layout (M12)", () => {
         bind: { "fills[0].stops[1].color": "v1", opacity: "v2", strokeWidth: "v3", "shadows[0].color": "v4" },
       }),
     ).toEqual([]);
+  });
+});
+
+describe("vector and interchange (M13)", () => {
+  test("blend modes, masks, joins, fill rules and italic", () => {
+    expect(validateProps("rect", { blend: "multiply", mask: true, strokeJoin: "round" }).ok).toBe(true);
+    expect(
+      validateProps("text", { blend: "screen", italic: true, runs: [{ start: 0, end: 2, italic: true }] }).ok,
+    ).toBe(true);
+    expect(validateProps("path", { fillRule: "evenodd", mask: true }).ok).toBe(true);
+    expect(validateProps("rect", { blend: "plus-lighter" }).ok).toBe(false);
+    expect(validateProps("rect", { fillRule: "evenodd" }).ok).toBe(false); // only paths have a fill rule
+    expect(validateProps("frame", { mask: true }).ok).toBe(false);
+  });
+
+  test("a font lives under the document and names its file by hash", () => {
+    expect(CHILD_KINDS.document).toContain("font");
+    const hash = "a".repeat(64);
+    expect(
+      validateProps("font", {
+        family: "Brand Sans",
+        weight: 700,
+        italic: false,
+        asset: hash,
+        licence: "OFL-1.1",
+      }).ok,
+    ).toBe(true);
+    expect(validateProps("font", { family: "x</style>" }).ok).toBe(false);
+    expect(validateProps("font", { asset: "../fonts/a.ttf" }).ok).toBe(false);
+    expect(validateProps("font", { licence: "x".repeat(201) }).ok).toBe(false);
   });
 });

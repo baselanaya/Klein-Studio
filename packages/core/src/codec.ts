@@ -5,7 +5,7 @@ import { isOrder, orderBetween } from "./order.ts";
 import { CHILD_KINDS, isId, KINDS, pathOf, validateProps } from "./schema.ts";
 import type { Doc, Id, Node, Problem, ProblemCode } from "./types.ts";
 
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 type Raw = Record<string, unknown>;
 /** `migrations[n]` lifts a file of version n + 1 to version n + 2. */
@@ -13,6 +13,8 @@ const migrations: readonly ((file: Raw) => Raw)[] = [
   // 1 → 2 (M12): only kinds and props were added, so a version 1 file means the same. The bump makes a build that
   // reads only version 1 refuse a newer file by its version, instead of by the first prop it does not know.
   (file) => ({ ...file, version: 2 }),
+  // 2 → 3 (M13): the font kind and the blend, mask, fill rule, join and italic props were added; nothing changed.
+  (file) => ({ ...file, version: 3 }),
 ];
 
 const isRecord = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);

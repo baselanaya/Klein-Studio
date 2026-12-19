@@ -17,6 +17,7 @@ export type Kind =
   | "variable"
   | "collection"
   | "style"
+  | "font"
   | "scene"
   | "block"
   | "stage"

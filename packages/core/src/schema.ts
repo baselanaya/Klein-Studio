@@ -69,6 +69,26 @@ const bind = z.record(
   z.string().regex(BIND_PATH, "expected a property path such as fills[0].color"),
   id.nullable(),
 );
+/** How a layer mixes with what is under it: CSS mix-blend-mode and Skia's blend modes share these names. */
+export const BLENDS = [
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "color-burn",
+  "hard-light",
+  "soft-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+] as const;
+const blend = z.enum(BLENDS);
 const look = {
   fills: paints,
   strokes: paints,
@@ -77,8 +97,10 @@ const look = {
   strokeWidths: z.tuple([gap, gap, gap, gap]),
   strokeCap: z.enum(["butt", "round", "square"]),
   strokeDash: z.array(gap).max(8), // dash, gap, dash, gap ...; empty is solid
+  strokeJoin: z.enum(["miter", "round", "bevel"]),
   shadows: z.array(shadow),
   blur: gap,
+  blend,
   bind,
   effectStyle: id, // a style whose shadows and blur win over the node's own
 };
@@ -90,6 +112,7 @@ const run = z.strictObject({
   size: z.number().positive().optional(),
   color: color.optional(),
   font: z.string().optional(),
+  italic: z.boolean().optional(),
   underline: z.boolean().optional(),
   link: z
     .string()
@@ -105,7 +128,10 @@ const textProps = {
   weight: z.number().min(100).max(900),
   lineHeight: z.number().positive(), // a multiple of size
   letterSpacing: z.number().min(-100).max(100), // pixels between letters
+  italic: z.boolean(),
 };
+/** A shape with mask: true is not drawn: its outline clips the siblings after it. */
+const mask = z.boolean();
 const placeDefaults = {
   x: 0,
   y: 0,
@@ -124,8 +150,10 @@ const shapeDefaults = {
   strokeWidth: 1,
   strokeCap: "butt",
   strokeDash: [],
+  strokeJoin: "miter",
   shadows: [],
   blur: 0,
+  blend: "normal",
 };
 const black: Paint[] = [{ kind: "solid", color: "#000000" }];
 
@@ -203,10 +231,20 @@ const table = {
         .refine((m) => new Set(m).size === m.length, "mode names repeat"),
     })
     .partial(),
+  // a font file in the document's assets; `licence` as imported (an SPDX id where one was recognised)
+  font: z
+    .strictObject({
+      family: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/, "expected a family name"),
+      weight: z.number().min(100).max(900),
+      italic: z.boolean(),
+      asset,
+      licence: z.string().max(200),
+    })
+    .partial(),
   // a text style (font, size, weight, lineHeight, letterSpacing) and/or an effect style (shadows, blur)
   style: z.strictObject({ ...textProps, shadows: z.array(shadow), blur: gap, bind }).partial(),
-  rect: z.strictObject({ ...box, ...look, radius: gap }).partial(),
-  ellipse: z.strictObject({ ...box, ...look }).partial(),
+  rect: z.strictObject({ ...box, ...look, radius: gap, mask }).partial(),
+  ellipse: z.strictObject({ ...box, ...look, mask }).partial(),
   line: z.strictObject({ ...box, ...look }).partial(), // drawn along the top edge of its box
   path: z
     .strictObject({
@@ -217,6 +255,8 @@ const table = {
         .string()
         .max(100_000)
         .regex(/^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]*$/, "expected SVG path data"),
+      fillRule: z.enum(["nonzero", "evenodd"]),
+      mask,
     })
     .partial(),
   image: z.strictObject({ ...box, ...look, radius: gap, asset, fit }).partial(),
@@ -230,6 +270,7 @@ const table = {
       align: z.enum(["left", "center", "right"]),
       runs: z.array(run).max(1000),
       textStyle: id, // a style whose text props win over the node's own
+      blend,
     })
     .partial(),
   group: z.strictObject(place).partial(), // no size of its own: it reaches around its children
@@ -289,7 +330,16 @@ export const PROPS: { readonly [K in Kind]: z.ZodObject } = table;
 
 export type Size = z.infer<typeof size>;
 type NotDesign =
-  "scene" | "block" | "stage" | "camera" | "device" | "instance" | "variable" | "collection" | "style";
+  | "scene"
+  | "block"
+  | "stage"
+  | "camera"
+  | "device"
+  | "instance"
+  | "variable"
+  | "collection"
+  | "style"
+  | "font";
 /** Every property of every kind with its type, for reading a node's props over its defaults. A kind that lacks a property reads undefined. */
 type Set<T> = { [P in keyof T]-?: Exclude<T[P], undefined> };
 export type AnyProps = {
@@ -314,10 +364,10 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
     wrap: false,
     slot: false,
   },
-  rect: { ...shapeDefaults, radius: 0 },
-  ellipse: shapeDefaults,
+  rect: { ...shapeDefaults, radius: 0, mask: false },
+  ellipse: { ...shapeDefaults, mask: false },
   line: { ...shapeDefaults, h: 0, strokes: black },
-  path: { ...shapeDefaults, d: "" },
+  path: { ...shapeDefaults, d: "", fillRule: "nonzero", mask: false },
   image: { ...shapeDefaults, radius: 0, fit: "cover" }, // no asset until one is set
   text: {
     ...placeDefaults,
@@ -331,13 +381,16 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
     align: "left",
     lineHeight: 1.3,
     letterSpacing: 0,
+    italic: false,
     runs: [],
+    blend: "normal",
   },
   group: placeDefaults,
   instance: {}, // what it does not set comes from its component
   variable: {},
   collection: { modes: ["Default"] },
   style: {},
+  font: { weight: 400, italic: false, licence: "unknown" },
   scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
   block: { t0: 0, t1: 0.5, ease: "linear" },
   stage: { environment: "studio", floor: -10, shadow: 0.45, bloom: 0.2 },
@@ -357,7 +410,7 @@ const DESIGN: readonly Kind[] = [
   "instance",
 ];
 export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
-  document: ["page", "scene", "variable", "collection", "style"],
+  document: ["page", "scene", "variable", "collection", "style", "font"],
   page: DESIGN,
   frame: DESIGN,
   group: DESIGN,
@@ -365,6 +418,7 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   variable: [],
   collection: ["variable"],
   style: [],
+  font: [],
   rect: [],
   ellipse: [],
   line: [],
