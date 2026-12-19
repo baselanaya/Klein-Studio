@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { brotliDecompressSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { fontInfo as read } from "../src/font-info.ts";
@@ -102,5 +102,65 @@ describe("fontInfo", () => {
     noise.set(serifWoff2.subarray(0, 48));
     expect(() => fontInfo(noise)).toThrow(/^not a font Klein can read: /);
     expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe("fontInfo's work is bounded", () => {
+  const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+  /** A TTF of one name table: `count` records of `id`, all pointing at one string of `text`. */
+  const named = (count: number, id: number, text: string) => {
+    const str = new Uint8Array(text.length * 2);
+    for (let i = 0; i < text.length; i++) view(str).setUint16(2 * i, text.charCodeAt(i));
+    const name = new Uint8Array(6 + 12 * count + str.length);
+    view(name).setUint16(2, count);
+    view(name).setUint16(4, 6 + 12 * count);
+    for (let i = 0; i < count; i++)
+      for (const [k, v] of [3, 1, 0x409, id, str.length, 0].entries())
+        view(name).setUint16(6 + 12 * i + 2 * k, v);
+    name.set(str, 6 + 12 * count);
+    const b = new Uint8Array(12 + 16 + name.length);
+    view(b).setUint32(0, 0x00010000);
+    view(b).setUint16(4, 1);
+    b.set(new TextEncoder().encode("name"), 12);
+    view(b).setUint32(12 + 8, 28);
+    view(b).setUint32(12 + 12, name.length);
+    b.set(name, 28);
+    return b;
+  };
+  const quick = (f: () => unknown) => {
+    const t0 = performance.now();
+    try {
+      f();
+    } catch (e) {
+      expect((e as Error).message).toMatch(/^not a font Klein can read: /);
+    }
+    return performance.now() - t0;
+  };
+
+  it("65,535 name records pointing at one 8 KB licence text", () => {
+    expect(quick(() => fontInfo(named(65_535, 13, "x".repeat(4096))))).toBeLessThan(200);
+    expect(fontInfo(named(2, 1, "Brand")).family).toBe("Brand");
+  });
+
+  it("a family of thousands of characters the document refuses", () => {
+    const b = named(1, 1, `${"-".repeat(4000)}Brand ${"é".repeat(90)}`);
+    expect(quick(() => expect(fontInfo(b).family).toBe("Brand"))).toBeLessThan(200);
+  });
+
+  it("a Brotli bomb: a small stream claiming the most tables a WOFF2 may hold", () => {
+    const tables = 64 * 2 ** 20;
+    const stream = brotliCompressSync(new Uint8Array(tables));
+    const b = new Uint8Array(57 + stream.length);
+    b.set(new TextEncoder().encode("wOF2"), 0);
+    view(b).setUint16(12, 1);
+    view(b).setUint32(20, stream.length);
+    // one table, tag "name", 64 MiB long (base128 0xa0 0x80 0x80 0x00: 2^26)
+    b.set([0x3f, 0x6e, 0x61, 0x6d, 0x65, 0xa0, 0x80, 0x80, 0x00], 48);
+    b.set(stream, 57);
+    expect(quick(() => fontInfo(b))).toBeLessThan(200);
+    // a byte more than the cap is refused before anything is decompressed
+    const over = b.slice();
+    over.set([0x3f, 0x6e, 0x61, 0x6d, 0x65, 0xa0, 0x80, 0x80, 0x01], 48);
+    expect(() => fontInfo(over)).toThrow(/more than 64 MiB/);
   });
 });

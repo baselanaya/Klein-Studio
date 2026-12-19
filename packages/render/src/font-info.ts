@@ -192,8 +192,8 @@ function sanitise(name: string): string {
   let out = "";
   for (const c of name) out += /^[A-Za-z0-9 _-]$/.test(c) ? c : " ";
   out = out.split(" ").filter(Boolean).join(" ");
-  while (out && !/^[A-Za-z0-9]$/.test(out[0] as string)) out = out.slice(1);
-  return out.slice(0, 64).trim();
+  const first = out.search(/[A-Za-z0-9]/); // once: cutting one leading character at a time is quadratic
+  return first < 0 ? "" : out.slice(first, first + 64).trim();
 }
 
 /** The licences a font says it is under, by the words of its licence description or URL. */
