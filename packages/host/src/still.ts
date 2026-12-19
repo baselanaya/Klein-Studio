@@ -162,6 +162,12 @@ export async function renderDiff(
   };
 }
 
+/** CanvasKit, loaded once per process: PathOps and SVG path parsing for lowered ops. */
+export const canvasKit = async () => {
+  loaded ??= load();
+  return (await loaded).ck;
+};
+
 /** What `evaluate`, `layout` and `lint` need for a document: real text measurement and the assets beside it. */
 export const stillEnv = async (assetsDir: string): Promise<Env> => (await open(assetsDir)).env;
 

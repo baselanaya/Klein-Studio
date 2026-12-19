@@ -1,0 +1,41 @@
+import type { Doc, Env, Id, Lower, Op, ProblemCode } from "@klein/core";
+import type { CanvasKit } from "canvaskit-wasm";
+import { assetStore } from "./assets.ts";
+import { canvasKit, stillEnv } from "./still.ts";
+
+/** What a lowering needs besides the op: the batch's working document, CanvasKit, layout and the assets. */
+export type LowerCtx = {
+  doc: Doc;
+  ref: (name: string) => Id | undefined;
+  ck: CanvasKit;
+  env: Env;
+  /** The bytes of an asset beside the document, by hash; null if there is none. */
+  asset: (hash: string) => Uint8Array | null;
+};
+type Problem = { code?: ProblemCode; path: string; message: string };
+export type LowerResult = { ops: Op[] } | { problems: Problem[] };
+/** One op `klein_apply` knows that core does not: it returns the core ops that do the same. */
+export type Lowering = (op: Record<string, unknown>, ctx: LowerCtx) => LowerResult;
+
+/** The ops the host lowers, by name. Each lives in its own module and registers here. */
+export const LOWERINGS: Record<string, Lowering> = {};
+
+/** The `lower` for one apply on a document whose assets are in `assetsDir`. */
+export async function lowerFor(assetsDir: string): Promise<Lower> {
+  const [ck, env] = await Promise.all([canvasKit(), stillEnv(assetsDir)]);
+  const store = assetStore(assetsDir);
+  return (op, at) => {
+    const name = typeof op.op === "string" ? op.op : "";
+    const lowering = Object.hasOwn(LOWERINGS, name) ? LOWERINGS[name] : undefined;
+    if (!lowering) {
+      const known = ["create", "set", "copy", "move", "delete", ...Object.keys(LOWERINGS)].join(", ");
+      return { problems: [{ path: "op", message: `there is no op "${name}" (ops: ${known})` }] };
+    }
+    try {
+      return lowering(op, { ...at, ck, env, asset: (hash) => store.read(hash)?.bytes ?? null });
+    } catch (e) {
+      // a translation that throws is a problem with this op, never a crash of the call
+      return { problems: [{ path: "op", message: (e as Error).message }] };
+    }
+  };
+}

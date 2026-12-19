@@ -470,3 +470,59 @@ test("huge or non-finite numbers and control characters are refused on write (ev
   expect(codes([{ op: "set", id: "t", props: { content: "line\n\ttab\r\n" }, name: "Fine" }])).toEqual([]);
   expect(codes([{ op: "set", id: "f", props: { x: -1e7 } }])).toEqual([]);
 });
+
+describe("lowered ops (M13)", () => {
+  // a stand-in for the host's lower(): "pair" makes a frame holding a text, named by the op's ref
+  const lower = (op: Record<string, unknown>, at: { ref: (n: string) => Id | undefined }) => {
+    if (op.op !== "pair") return { problems: [{ path: "op", message: `no op ${String(op.op)}` }] };
+    if (op.text === "") return { problems: [{ path: "text", message: "empty" }] };
+    return {
+      ops: [
+        { op: "create", ref: (op.ref as `$${string}`) ?? "$_p", kind: "frame", at: op.at, props: {} },
+        {
+          op: "create",
+          ref: "$_t",
+          kind: "text",
+          at: { parent: (op.ref as string) ?? "$_p" },
+          props: { content: op.text },
+        },
+        ...(at.ref("$card") ? [{ op: "set", id: "$card", props: { gap: 4 } }] : []),
+      ] as Op[],
+    };
+  };
+  const run = (ops: unknown[]) => applyBatch(base(), ops as Op[], mint(), lower);
+
+  test("runs in place, sees earlier refs, and its own $_ refs are not returned", () => {
+    const r = run([
+      { op: "create", ref: "$card", kind: "frame", at: { parent: "n_home" } },
+      { op: "pair", ref: "$pair", text: "Hi", at: { parent: "$card" } },
+      { op: "set", id: "$pair", props: { gap: 2 } },
+    ]);
+    if (!r.ok) throw new Error(JSON.stringify(r.problems));
+    expect(Object.keys(r.refs).sort()).toEqual(["$card", "$pair"]);
+    expect(r.doc.nodes.get(r.refs.$card!)?.props).toEqual({ gap: 4 });
+    expect(r.doc.nodes.get(r.refs.$pair!)?.props).toEqual({ gap: 2 });
+    expect(kids(r.doc, r.refs.$pair!)).toHaveLength(1);
+  });
+
+  test("a lowered op's problems carry its own op_index, and nothing applies", () => {
+    const r = run([
+      { op: "create", kind: "frame", at: { parent: "n_home" } },
+      { op: "pair", text: "", at: { parent: "n_home" } },
+      { op: "pair", text: "x", at: { parent: "nowhere" } },
+    ]);
+    expect(r.ok).toBe(false);
+    if (!r.ok)
+      expect(r.problems.map((p) => [p.opIndex, p.code, p.path])).toEqual([
+        [1, "bad-value", "text"],
+        [2, "unknown-node", "at.parent"],
+      ]);
+  });
+
+  test("without lower, an unknown op is refused; a user ref may not start with $_", () => {
+    expect(problems([{ op: "pair", at: { parent: "n_home" } }])[0]?.[1]).toBe("bad-value");
+    expect(problems([{ op: "create", ref: "$_x", kind: "frame", at: { parent: "n_home" } }])).toEqual([
+      [0, "bad-value", "ref"],
+    ]);
+  });
+});

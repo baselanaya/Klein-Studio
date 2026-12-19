@@ -1,5 +1,5 @@
-export type { Change, Op, Place, ResolvedOp } from "./apply.ts";
-export { applyResolved } from "./apply.ts";
+export type { Change, Lower, Op, Place, ResolvedOp } from "./apply.ts";
+export { applyResolved, MAX_LOWERED } from "./apply.ts";
 export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { detachOps } from "./components.ts";
 export { evaluate, stageAt } from "./evaluate.ts";

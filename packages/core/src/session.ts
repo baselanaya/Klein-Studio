@@ -4,6 +4,7 @@ import {
   contains,
   deepEqual,
   kids,
+  type Lower,
   type Op,
   protectedReason,
   type ResolvedOp,
@@ -88,7 +89,8 @@ export interface Gesture {
 export interface Session {
   readonly doc: Doc;
   readonly rev: number;
-  apply(tx: Transaction, opts?: { dryRun?: boolean }): TxResult;
+  /** `lower` turns ops core does not know into core ops (apply.ts `Lower`); the host passes it. */
+  apply(tx: Transaction, opts?: { dryRun?: boolean; lower?: Lower }): TxResult;
   gesture(actor: Actor, label: string): Gesture;
   /** Undoes the actor's latest transaction; null if there is none. What it could not safely undo is in `skipped`. */
   undo(actor: Actor): UndoResult | null;
@@ -452,7 +454,7 @@ export function openSession(
         },
       };
     },
-    apply(tx, { dryRun = false } = {}) {
+    apply(tx, { dryRun = false, lower } = {}) {
       const key = tx.key === undefined ? undefined : JSON.stringify([tx.actor.id, tx.key]);
       const first = dryRun || key === undefined ? undefined : results.get(key);
       if (first) return first;
@@ -460,7 +462,7 @@ export function openSession(
         const message = `the document is at revision ${rev}, not ${tx.baseRev}`;
         return { ok: false, problems: [{ opIndex: -1, code: "stale-rev", path: "baseRev", message }] };
       }
-      const r = applyBatch(doc, tx.ops, mint);
+      const r = applyBatch(doc, tx.ops, mint, lower);
       if (!r.ok) return r;
       if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes, preview: r.doc };
       // a transaction that changes nothing is a revision all the same, as it has been since M0

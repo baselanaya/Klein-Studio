@@ -220,10 +220,25 @@ export function applyResolved(doc: Doc, ops: readonly ResolvedOp[]): Doc {
 /** Kinds whose references are checked once the whole batch has run. */
 const checked = (kind: Kind) => kind === "block" || kind === "device" || kind === "instance";
 
+/**
+ * Turns an op core does not know (`icon`, `markup`, `boolean` …) into core ops, which run in its place under its
+ * op_index. `doc` is the batch's working state, so earlier ops' nodes are there; `ref` names them by $ref. Lowered
+ * ops may use refs that start with "$_": they are the lowering's own and are not returned. Supplied by the host.
+ */
+export type Lower = (
+  op: Record<string, unknown>,
+  at: { doc: Doc; ref: (name: string) => Id | undefined },
+) => { ops: Op[] } | { problems: { code?: ProblemCode; path: string; message: string }[] };
+/** At most this many ops come out of lowering in one batch: an import is bounded like any other batch. */
+export const MAX_LOWERED = 20_000;
+const CORE_OPS = new Set(["create", "set", "copy", "move", "delete"]);
+const OWN_REF = /^\$_[A-Za-z0-9_]{1,40}$/;
+
 export function applyBatch(
   doc: Doc,
   ops: readonly Op[],
   mint: () => Id,
+  lower?: Lower,
 ):
   | {
       ok: true;
@@ -245,11 +260,26 @@ export function applyBatch(
 
   /** The last op that could have made a component hold itself: checked once every op has run. */
   let structural = -1;
-  for (const [opIndex, op] of ops.entries()) {
+  const work = ops.map((op, i) => ({ i, op, lowered: false }));
+  let loweredCount = 0;
+  for (let k = 0; k < work.length; k++) {
+    const { i: opIndex, op, lowered } = work[k] as (typeof work)[number];
     const start = problems.length;
     if (op?.op === "create" || op?.op === "copy" || op?.op === "move") structural = opIndex;
     const bad = (code: ProblemCode, path: string, message: string) =>
       problems.push({ opIndex, code, path, message });
+    if (lower && typeof op === "object" && op !== null && !CORE_OPS.has(op.op) && !lowered) {
+      const got = lower(op as unknown as Record<string, unknown>, {
+        doc: { ...doc, nodes },
+        ref: (name) => (failedRefs.has(name) ? undefined : refs.get(name)),
+      });
+      if ("ops" in got) loweredCount += got.ops.length;
+      if ("problems" in got) for (const p of got.problems) bad(p.code ?? "bad-value", p.path, p.message);
+      else if (loweredCount > MAX_LOWERED)
+        bad("limit", "op", `one call makes at most ${MAX_LOWERED} ops from imports; split it`);
+      else work.splice(k + 1, 0, ...got.ops.map((o) => ({ i: opIndex, op: o, lowered: true })));
+      continue;
+    }
     const shape = OpShape.safeParse(op);
     if (!shape.success) {
       for (const issue of shape.error.issues) bad("bad-value", pathOf(issue.path) || "op", issue.message);
@@ -436,7 +466,8 @@ export function applyBatch(
 
     const checkRef = (ref: string | undefined) => {
       if (ref === undefined) return;
-      if (!isTempRef(ref)) bad("bad-value", "ref", 'a ref is "$", a letter, then letters, digits or _');
+      if (!isTempRef(ref) && !(lowered && OWN_REF.test(ref)))
+        bad("bad-value", "ref", 'a ref is "$", a letter, then letters, digits or _');
       else if (refs.has(ref) || failedRefs.has(ref))
         bad("duplicate-ref", "ref", `${ref} is already used in this batch`);
     };
@@ -661,7 +692,7 @@ export function applyBatch(
   return {
     ok: true,
     doc: forward.length ? { ...doc, nodes } : doc,
-    refs: Object.fromEntries(refs),
+    refs: Object.fromEntries([...refs].filter(([r]) => !OWN_REF.test(r))),
     changes: steps.flatMap((s) => s.changes),
     forward,
     inverse: steps.toReversed().flatMap((s) => s.inverse),

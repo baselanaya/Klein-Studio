@@ -42,6 +42,7 @@ import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import { MOTION_NOTES, NOTES, SYSTEM_NOTES, TOPICS, type Topic } from "./docs.ts";
 import type { Approval, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
 import type { Job, Jobs } from "./jobs.ts";
+import { lowerFor } from "./lower.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import {
   MAX_FILMSTRIP_FRAMES,
@@ -1014,6 +1015,8 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
           .digest("hex");
         return { lines, digest };
       };
+      // loaded before the approval below: nothing awaits between the person's answer and the apply
+      const lower = await lowerFor(openDoc(ctx, args.doc).assetsDir);
       if (!args.dry_run) {
         const first = openDoc(ctx, args.doc);
         const asked = effect(first);
@@ -1027,7 +1030,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       const before = o.session.doc;
       const r = o.session.apply(
         { ...tx, ...(args.key === undefined ? {} : { key: args.key }) },
-        { dryRun: args.dry_run ?? false },
+        { dryRun: args.dry_run ?? false, lower },
       );
       if (!r.ok) throw new Problems(r.problems.map(fromCore));
       const after = r.preview ?? o.session.doc;
