@@ -1,7 +1,16 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MAX_SVG_BYTES, sniffFile } from "../src/assets.ts";
 import { assetStore, MAX_IMAGE_SIDE, sniff } from "../src/index.ts";
 import { png } from "./png.ts";
 
@@ -82,7 +91,25 @@ test("a file that is not the image its name says is treated as missing", () => {
   const jpg = image("photo.jpg");
   writeFileSync(join(dir, `${sha(jpg)}.png`), jpg); // a JPEG named .png
   expect(store.read(sha(jpg))).toBeNull();
-  expect(() => store.add(text)).toThrow(/PNG, JPEG or WebP/);
+  expect(() => store.add(text)).toThrow(/PNG, JPEG, WebP or SVG/);
+});
+
+test("SVG and font files are kept by signature and size, and read back only under their own extension", () => {
+  mkdirSync(dir);
+  const store = assetStore(dir);
+  const svg = new TextEncoder().encode(
+    '\uFEFF<?xml version="1.0"?>\n<!-- logo -->\n<svg xmlns="http://www.w3.org/2000/svg"/>',
+  );
+  const hash = store.add(svg);
+  expect(store.read(hash)).toMatchObject({ ext: "svg", mime: "image/svg+xml" });
+  const ttf = new Uint8Array([0, 1, 0, 0, ...new Array(60).fill(0)]);
+  expect(store.read(store.add(ttf))).toMatchObject({ ext: "ttf" });
+  expect(sniffFile(new TextEncoder().encode("<html><svg>"))).toBeNull();
+  const huge = new TextEncoder().encode(`<svg>${" ".repeat(MAX_SVG_BYTES)}</svg>`);
+  expect(() => store.add(huge)).toThrow(/4 MiB/);
+  writeFileSync(join(dir, `${sha(svg)}.png`), svg); // an SVG named .png is not a PNG
+  rmSync(join(dir, `${hash}.svg`));
+  expect(store.read(hash)).toBeNull();
 });
 
 test("an image that claims a huge size is refused before anything decodes it", () => {

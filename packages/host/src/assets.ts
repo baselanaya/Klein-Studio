@@ -14,12 +14,18 @@ import { openNoFollow } from "./sandbox.ts";
 export const MAX_IMAGE_SIDE = 8192;
 export const MAX_IMAGE_BYTES = 32 * 2 ** 20;
 
+export const MAX_SVG_BYTES = 4 * 2 ** 20;
+export const MAX_FONT_BYTES = 16 * 2 ** 20;
+
 export type ImageInfo = { ext: "png" | "jpg" | "webp"; mime: string; w: number; h: number };
+/** An SVG or a font: kept as bytes; what is inside is checked by its own parser where it is used. */
+export type FileInfo = { ext: "svg" | "ttf" | "otf" | "woff2"; mime: string; w: 0; h: 0 };
+export type AssetInfo = ImageInfo | FileInfo;
 export interface AssetStore {
-  /** Stores an image under the SHA-256 of its bytes and returns that hash. Throws on anything `read` would refuse. */
+  /** Stores an asset under the SHA-256 of its bytes and returns that hash. Throws on anything `read` would refuse. */
   add(bytes: Uint8Array): string;
-  /** The image with that hash, or null if there is no file for it that is safe to decode. */
-  read(hash: string): (ImageInfo & { bytes: Uint8Array }) | null;
+  /** The asset with that hash, or null if there is no file for it that is safe to read. */
+  read(hash: string): (AssetInfo & { bytes: Uint8Array }) | null;
 }
 
 const ascii = (b: Uint8Array, at: number, text: string) =>
@@ -58,25 +64,44 @@ export function sniff(b: Uint8Array): ImageInfo | null {
   return null;
 }
 
-/** The image's info, or why it is not acceptable. */
-function inspect(bytes: Uint8Array): ImageInfo | string {
+/** An SVG (by its first tag) or a TTF, OTF or WOFF2 font (by its signature). Reads nothing else. */
+export function sniffFile(b: Uint8Array): FileInfo | null {
+  const file = (ext: FileInfo["ext"], mime: string): FileInfo => ({ ext, mime, w: 0, h: 0 });
+  if (b.length >= 4 && ((b[0] === 0 && b[1] === 1 && b[2] === 0 && b[3] === 0) || ascii(b, 0, "true")))
+    return file("ttf", "font/ttf");
+  if (ascii(b, 0, "OTTO")) return file("otf", "font/otf");
+  if (ascii(b, 0, "wOF2")) return file("woff2", "font/woff2");
+  // text: an optional BOM, an optional XML declaration and comments, then <svg
+  const head = new TextDecoder().decode(b.subarray(0, 4096)).replace(/^\uFEFF/, "");
+  if (/^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(head))
+    return file("svg", "image/svg+xml");
+  return null;
+}
+
+/** The asset's info, or why it is not acceptable. */
+function inspect(bytes: Uint8Array): AssetInfo | string {
   if (bytes.length > MAX_IMAGE_BYTES) return `larger than ${MAX_IMAGE_BYTES / 2 ** 20} MiB`;
+  const other = sniff(bytes) ? null : sniffFile(bytes);
+  if (other) {
+    const max = other.ext === "svg" ? MAX_SVG_BYTES : MAX_FONT_BYTES;
+    return bytes.length > max ? `larger than ${max / 2 ** 20} MiB` : other;
+  }
   const info = sniff(bytes);
-  if (!info) return "not a PNG, JPEG or WebP image";
+  if (!info) return "not a PNG, JPEG, WebP or SVG image, nor a TTF, OTF or WOFF2 font";
   if (info.w < 1 || info.h < 1 || info.w > MAX_IMAGE_SIDE || info.h > MAX_IMAGE_SIDE)
     return `${info.w} x ${info.h}; an image may be at most ${MAX_IMAGE_SIDE} on a side`;
   return info;
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const EXTS = ["png", "jpg", "webp"] as const;
+const EXTS = ["png", "jpg", "webp", "svg", "ttf", "otf", "woff2"] as const;
 
 /** The assets beside one document: files named `<sha256>.<ext>` in `dir` (`<file>.klein.assets`). */
 export function assetStore(dir: string): AssetStore {
   return {
     add(bytes) {
       const info = inspect(bytes);
-      if (typeof info === "string") throw new Error(`cannot import the image: ${info}`);
+      if (typeof info === "string") throw new Error(`cannot import the file: ${info}`);
       const hash = sha256(bytes);
       const file = join(dir, `${hash}.${info.ext}`);
       if (!existsSync(file)) {

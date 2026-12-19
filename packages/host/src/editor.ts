@@ -5,7 +5,7 @@ import { basename, extname, join, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
 import { type WebSocket, WebSocketServer } from "ws";
-import { assetStore, MAX_IMAGE_BYTES } from "./assets.ts";
+import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import type { Workspace } from "./workspace.ts";
 
 /**
@@ -256,7 +256,10 @@ export async function startEditorServer(opts: {
     if (req.method === "GET") {
       const image = hash === undefined ? null : assetStore(dir).read(hash);
       if (!image) return refuse(res, 404);
-      return res.writeHead(200, { ...HEADERS, "Content-Type": image.mime }).end(image.bytes);
+      // an SVG is never served as a page of this origin, nor a font as anything to run: bytes to fetch only
+      const type =
+        image.mime.startsWith("image/") && image.ext !== "svg" ? image.mime : "application/octet-stream";
+      return res.writeHead(200, { ...HEADERS, "Content-Type": type }).end(image.bytes);
     }
     if (req.method !== "POST") return refuse(res, 405);
     if (hash !== undefined) return refuse(res, 404);
@@ -278,7 +281,9 @@ export async function startEditorServer(opts: {
       try {
         // the assets folder is ours to write only if it is a real folder beside the document
         if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) return refuse(res, 400);
-        const stored = assetStore(dir).add(new Uint8Array(Buffer.concat(chunks)));
+        const bytes = new Uint8Array(Buffer.concat(chunks));
+        if (!sniff(bytes)) return refuse(res, 400); // the editor places images; SVG and fonts come in by import
+        const stored = assetStore(dir).add(bytes);
         answer(res, 200, { "Content-Type": "application/json" }, JSON.stringify({ hash: stored }));
       } catch {
         refuse(res, 400);
