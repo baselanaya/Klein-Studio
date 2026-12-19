@@ -148,19 +148,19 @@ describe("fontInfo's work is bounded", () => {
   });
 
   it("a Brotli bomb: a small stream claiming the most tables a WOFF2 may hold", () => {
-    const tables = 64 * 2 ** 20;
+    const tables = 32 * 2 ** 20;
     const stream = brotliCompressSync(new Uint8Array(tables));
     const b = new Uint8Array(57 + stream.length);
     b.set(new TextEncoder().encode("wOF2"), 0);
     view(b).setUint16(12, 1);
     view(b).setUint32(20, stream.length);
-    // one table, tag "name", 64 MiB long (base128 0xa0 0x80 0x80 0x00: 2^26)
-    b.set([0x3f, 0x6e, 0x61, 0x6d, 0x65, 0xa0, 0x80, 0x80, 0x00], 48);
+    // one table, tag "name", 32 MiB long (base128 0x90 0x80 0x80 0x00: 2^25)
+    b.set([0x3f, 0x6e, 0x61, 0x6d, 0x65, 0x90, 0x80, 0x80, 0x00], 48);
     b.set(stream, 57);
     expect(quick(() => fontInfo(b))).toBeLessThan(200);
     // a byte more than the cap is refused before anything is decompressed
     const over = b.slice();
-    over.set([0x3f, 0x6e, 0x61, 0x6d, 0x65, 0xa0, 0x80, 0x80, 0x01], 48);
-    expect(() => fontInfo(over)).toThrow(/more than 64 MiB/);
+    over.set([0x3f, 0x6e, 0x61, 0x6d, 0x65, 0x90, 0x80, 0x80, 0x01], 48);
+    expect(() => fontInfo(over)).toThrow(/more than 32 MiB/);
   });
 });

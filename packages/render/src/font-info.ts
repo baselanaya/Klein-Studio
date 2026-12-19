@@ -22,7 +22,7 @@ export type FontInfo = {
 };
 
 const MAX_INPUT = 16 * 2 ** 20;
-const MAX_SFNT = 64 * 2 ** 20; // a WOFF2's tables, decompressed
+const MAX_SFNT = 32 * 2 ** 20; // a WOFF2's tables, decompressed: twice what a TTF or OTF may be
 const MAX_TABLES = 1024;
 const MAX_NAME_BYTES = 8192; // of one name string; a licence text is cut there
 
