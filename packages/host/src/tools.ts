@@ -45,6 +45,7 @@ import { importFont } from "./import-font.ts";
 import { checkSvg } from "./import-svg.ts";
 import type { Job, Jobs } from "./jobs.ts";
 import { lowerFor } from "./lower.ts";
+import "./lower-markup.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import {
   MAX_FILMSTRIP_FRAMES,
