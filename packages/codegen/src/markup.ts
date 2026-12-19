@@ -661,7 +661,7 @@ export function markupOps(
 
   /** Resolves `var(--x, fallback)` against the element's own custom properties, then the document's variables. */
   const resolve = (style: Map<string, string>, v: string): { value: string; bind?: string } => {
-    const m = /^var\((--[A-Za-z0-9-]+)\s*(?:,\s*([^()]*))?\)$/.exec(v.trim());
+    const m = /^var\((--[A-Za-z0-9-]+)(?:,([^()]*))?\)$/.exec(v.trim());
     if (!m) return { value: v };
     const own = style.get(m[1] as string);
     if (own !== undefined) return { value: own };
@@ -673,8 +673,8 @@ export function markupOps(
     if (name === "font-mono") return { value: "monospace" };
     const font = name.startsWith("font-") ? families.find((f) => words(f) === name.slice(5)) : undefined;
     if (font) return { value: font };
-    if (m[2] !== undefined) return { value: m[2] };
-    warn(`var(--${name}) names no variable of the document; skipped`);
+    if (m[2] !== undefined) return { value: m[2].trim() };
+    warn(`var(--${name.slice(0, 40)}) names no variable of the document; skipped`);
     return { value: "" };
   };
 

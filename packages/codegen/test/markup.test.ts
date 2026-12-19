@@ -244,3 +244,10 @@ test("long runs of digits in a number, a length or a line height are read in lin
     expect(r.warnings.length + ("problems" in r ? 1 : 0)).toBeGreaterThan(0);
   }
 });
+
+test("a var() with a long fallback is read in linear time", () => {
+  const t = performance.now();
+  const r = run(`<div style="width: var(--w,${" ".repeat(100_000)}x" />`, "html");
+  expect(performance.now() - t).toBeLessThan(200);
+  expect(r.warnings.length).toBeGreaterThan(0);
+});
