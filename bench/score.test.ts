@@ -154,6 +154,19 @@ describe("brief 1: landing page + export", () => {
     expect(r.pass).not.toBe(true);
   });
 
+  it("records whether icons came from the icon op (v1-product §6: not from ellipses)", async () => {
+    const r = await exported();
+    expect(crit(r, "icons from the icon op")).toMatchObject({ pass: false });
+    expect(crit(r, "icons from the icon op")?.detail).toMatch(/^0 icon ops; \d+ ellipses/);
+    const doc = readFileSync(join(samples, "run1-landing.klein"), "utf8");
+    const icon = { op: "icon", name: "leaf", at: { parent: page } };
+    const withIcon = await scoreRun(
+      run(1, [{ name: k("klein_apply"), input: { ops: [icon, icon] } }], ["landing.klein", doc]),
+    );
+    expect(crit(withIcon, "icons from the icon op")).toMatchObject({ pass: true });
+    expect(crit(withIcon, "icons from the icon op")?.detail).toMatch(/^2 icon ops/);
+  });
+
   it("names a component used on the page that has no file in the export", async () => {
     const r = await exported("components/Button.tsx");
     expect(crit(r, "every component")?.pass).toBe(false);
@@ -299,6 +312,40 @@ describe("brief 5: edit someone's file", () => {
       pass: false,
       detail: "the device shows a copy inside the scene",
     });
+  });
+});
+
+describe("brief 7: SVG logo and JSX hero, then HTML", () => {
+  const site = klein([
+    { id: "p1", kind: "page", parent: "doc" },
+    { id: "n_page", kind: "frame", parent: "p1" },
+  ]);
+  const uses = (html: boolean): Use[] => [
+    { name: k("klein_import_asset"), input: { doc: "site.klein", path: "logo.svg" }, result: { hash: "ab" } },
+    { name: k("klein_apply"), input: { ops: [{ op: "markup", at: { parent: "n_page" }, svg: "ab" }] } },
+    {
+      name: k("klein_apply"),
+      input: { ops: [{ op: "markup", at: { parent: "n_page" }, jsx: "<section/>" }] },
+    },
+    {
+      name: k("klein_export"),
+      input: { doc: "site.klein", target: "n_page", format: html ? "html" : "react", save_as: "site" },
+      result: { path: "klein-out/site", files: ["index.html", "styles.css"] },
+    },
+  ];
+  it("passes an imported and placed SVG, a JSX hero and an HTML page on disk", async () => {
+    const dir = run(7, uses(true), ["site.klein", site]);
+    mkdirSync(join(dir, "klein-out", "site"), { recursive: true });
+    writeFileSync(join(dir, "klein-out", "site", "index.html"), "<!doctype html>");
+    const r = await scoreRun(dir);
+    expect(r.criteria.filter((c) => c.pass !== true)).toEqual([]);
+    expect(r.pass).toBe(true);
+  });
+  it("fails without the SVG, the JSX or an HTML export", async () => {
+    const r = await scoreRun(run(7, uses(false).slice(3), ["site.klein", site]));
+    expect(crit(r, "the SVG logo")).toMatchObject({ pass: false, detail: "0 SVG imports, 0 markup svg ops" });
+    expect(crit(r, "the hero from JSX")?.pass).toBe(false);
+    expect(crit(r, "an HTML export")).toMatchObject({ pass: false, detail: "no html export" });
   });
 });
 

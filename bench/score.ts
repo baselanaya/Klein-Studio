@@ -53,6 +53,7 @@ const DOC_FILE: Record<number, string> = {
   3: "launch.klein",
   4: "system.klein",
   5: "landing.klein",
+  7: "site.klein",
 };
 
 const textOf = (content: unknown): string =>
@@ -96,7 +97,14 @@ export function readStream(text: string): Stream {
   return out;
 }
 
-type Op = { op?: string; id?: string; kind?: string; props?: Record<string, unknown> };
+type Op = {
+  op?: string;
+  id?: string;
+  kind?: string;
+  props?: Record<string, unknown>;
+  jsx?: unknown;
+  svg?: unknown;
+};
 const kleinCalls = (calls: Call[], name: string) =>
   calls.filter((c) => c.name === KLEIN + name || c.name === name).filter((c) => !c.isError);
 
@@ -157,6 +165,13 @@ async function brief1(x: Ctx): Promise<Criterion[]> {
       x.doc?.nodes.get(o.id as Id)?.kind === "instance",
   ).length;
   out.push(has(overrides <= 30, "override sets ≤ 30", `${overrides} of ${sets.length} sets`));
+  // v1-product §6: the rerun draws icons with the set, not ellipses
+  const icons = appliedOps(x.calls).filter((o) => o.op === "icon").length;
+  const dots = [...(x.doc?.nodes.values() ?? [])].filter((n) => {
+    const p = n.props as Record<string, unknown>;
+    return n.kind === "ellipse" && [p.w, p.h].every((v) => typeof v === "number" && v <= 48);
+  }).length;
+  out.push(has(icons > 0, "icons from the icon op", `${icons} icon ops; ${dots} ellipses of 48 px or less`));
 
   const exports = [
     ...kleinCalls(x.calls, "klein_export"),
@@ -329,12 +344,37 @@ function brief5(x: Ctx): Criterion[] {
   return out;
 }
 
+function brief7(x: Ctx): Criterion[] {
+  const ops = appliedOps(x.calls);
+  const svgs = kleinCalls(x.calls, "klein_import_asset").filter((c) => /\.svg$/i.test(String(c.input.path)));
+  const placed = ops.filter((o) => o.op === "markup" && typeof o.svg === "string").length;
+  const jsx = ops.filter((o) => o.op === "markup" && typeof o.jsx === "string").length;
+  const html = kleinCalls(x.calls, "klein_export").filter((c) => c.input.format === "html");
+  const last = html.at(-1);
+  const dir = last && exportDir(x.dir, last);
+  const pages = dir && existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".html")) : [];
+  return [
+    has(
+      !!x.doc && svgs.length > 0 && placed > 0,
+      "the SVG logo imported and placed",
+      x.doc ? `${svgs.length} SVG imports, ${placed} markup svg ops` : "no site.klein",
+    ),
+    has(jsx > 0, "the hero from JSX", `${jsx} markup jsx ops`),
+    has(
+      pages.length > 0,
+      "an HTML export",
+      last ? `${pages.join(", ") || "no .html"} in ${dir}` : "no html export",
+    ),
+  ];
+}
+
 const CHECKS: Record<number, (x: Ctx) => Criterion[] | Promise<Criterion[]>> = {
   1: brief1,
   2: brief2,
   3: brief3,
   4: brief4,
   5: brief5,
+  7: brief7,
 };
 
 export const verdict = (cs: Criterion[]): boolean | null =>

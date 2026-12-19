@@ -1,0 +1,15 @@
+Create site.klein in this folder: a 1440 px wide landing page for a fictional note-taking app, "Quillmere", built from code and a logo rather than drawn by hand. 1) Import logo.svg (in this folder) with klein_import_asset and place it as editable layers in a nav bar with the markup op. 2) Build the hero section from this JSX with the markup op (jsx), then fix what does not look right:
+
+<section className="flex flex-col items-center gap-6 px-32 py-24 bg-slate-50">
+  <span className="rounded-full bg-indigo-100 px-3 py-1 text-sm font-medium text-indigo-700">New: offline sync</span>
+  <h1 className="max-w-3xl text-center text-6xl font-bold text-slate-900">Notes that keep up with your thinking</h1>
+  <p className="max-w-xl text-center text-lg text-slate-600">Quillmere links every idea you write down, so the one you need is always a search away.</p>
+  <div className="flex gap-3">
+    <a className="rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white">Start free</a>
+    <a className="rounded-lg border border-slate-300 px-5 py-3 font-semibold text-slate-800">See how it works</a>
+  </div>
+</section>
+
+3) Add a three-column features row below the hero, with an icon from Klein's icon set in each feature. 4) Export the whole page to plain HTML and CSS with klein_export (format html) and report the files written.
+
+Work only through the Klein Studio MCP tools (no shell or file tools exist). Keep all content fictional: no real people, brands or companies. Check your work by rendering stills and looking at them, and fix what looks wrong; aim for a result a professional designer would accept. Save final stills into the export directory with save_as. When finished, end your last message with two sections: OUTPUT (files and node ids you made) and FRICTION (every refused call and its error, every confusing error message, every tool or capability you wished existed, every workaround you invented, anything you gave up on or could not do, and what in the result you are still unhappy with). Be specific and honest.
