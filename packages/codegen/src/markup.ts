@@ -13,6 +13,8 @@ import { classCss, type Decl, parseColor, parseLength, parseShadows, parseStyle,
 
 /** At most this many bytes of markup, elements, nesting levels and attributes per element. */
 export const MARKUP_LIMITS = { bytes: 262_144, elements: 5_000, depth: 48, attributes: 64 };
+/** At most this many warnings from one import. */
+const MAX_WARNINGS = 50;
 
 export type MElement = { tag: string; attrs: Map<string, string>; style: Decl[]; children: MNode[] };
 export type MNode = MElement | string;
@@ -446,7 +448,9 @@ function readTag(
         }
         value = literal(withoutComments(inner));
         if (value === undefined && !/^on[A-Z]/.test(attr))
-          warn(`${attr}={${withoutComments(inner).slice(0, 40)}} is code; it was not run and is left out`);
+          warn(
+            `${attr.slice(0, 40)}={${withoutComments(inner).slice(0, 40)}} is code; it was not run and is left out`,
+          );
       } else {
         let v = "";
         while (i < s.length && !/[\s>]/.test(s[i] as string)) v += s[i++];
@@ -455,7 +459,7 @@ function readTag(
     }
     const key = jsx ? attr : attr.toLowerCase();
     if (/^on/i.test(key) || key === "dangerouslysetinnerhtml" || key === "dangerouslySetInnerHTML") {
-      warn(`${key} is code or raw markup; it is left out`);
+      warn(`${key.slice(0, 40)} is code or raw markup; it is left out`);
       continue;
     }
     if (value === undefined) continue;
@@ -588,9 +592,16 @@ export function markupOps(
   syntax: Syntax,
   opts: MarkupOptions,
 ): { ops: CreateOp[] } | { problems: { path: string; message: string }[] } {
-  const parsed = parseMarkup(text, syntax, opts.warn);
+  // each warning once, and only so many: a page of unknown classes is one answer, not thousands
+  const said = new Set<string>();
+  const warn = (m: string) => {
+    if (said.size < MAX_WARNINGS && !said.has(m)) {
+      said.add(m);
+      opts.warn(m.slice(0, 200));
+    }
+  };
+  const parsed = parseMarkup(text, syntax, warn);
   if ("problem" in parsed) return { problems: [{ path: syntax, message: parsed.problem }] };
-  const warn = opts.warn;
   const vars = opts.vars ?? new Map<string, MarkupVar>();
   const families = opts.families?.length ? opts.families : ["Hanken Grotesk"];
   const theme = new Set([...vars.keys()].filter((k) => typeof vars.get(k)?.value === "string"));
@@ -962,7 +973,7 @@ export function markupOps(
       const [x, y] = [len("left"), len("top")];
       if (x === undefined || y === undefined)
         warn(
-          `"${nameOf(el, el.tag)}" is placed by right, bottom or a calc(); only left and top in px are read`,
+          `"${nameOf(el, el.tag).slice(0, 40)}" is placed by right, bottom or a calc(); only left and top in px are read`,
         );
       p.x = round(x ?? 0);
       p.y = round(y ?? 0);
@@ -1045,7 +1056,7 @@ export function markupOps(
                 : undefined;
         if (main) p.mainAlign = main;
         else if (j && !/^(flex-start|start|normal|left)$/.test(j))
-          warn(`justify-content: ${j} is imported as start`);
+          warn(`justify-content: ${j.slice(0, 40)} is imported as start`);
         const a = get("align-items")?.value;
         const cross =
           a === "center"

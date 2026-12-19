@@ -251,3 +251,18 @@ test("a var() with a long fallback is read in linear time", () => {
   expect(performance.now() - t).toBeLessThan(200);
   expect(r.warnings.length).toBeGreaterThan(0);
 });
+
+test("warnings are bounded in number and length", () => {
+  const long = "x".repeat(60_000);
+  const text = `<div ${long}={a} style={{${long.slice(0, 60)}: b}}>${Array.from(
+    { length: 1_000 },
+    (_, i) =>
+      `<p className="${long.slice(0, 60)}${i}" style={{ display: "flex", justifyContent: "${long.slice(0, 60)}" }}>{f(${i})}</p>`,
+  ).join("")}</div>`;
+  const t = performance.now();
+  const r = run(text);
+  expect(performance.now() - t).toBeLessThan(200);
+  expect("problems" in r).toBe(false);
+  expect(r.warnings.length).toBeLessThanOrEqual(50);
+  for (const w of r.warnings) expect(w.length).toBeLessThanOrEqual(200);
+});
