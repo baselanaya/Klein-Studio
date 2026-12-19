@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Doc, Id, Kind, Node } from "@klein/core";
@@ -122,4 +122,29 @@ describe("scenes", () => {
     await expect(strip("s1", 0)).rejects.toThrow(/at least one/);
     await expect(strip("p1", 2)).rejects.toThrow(/not a scene/);
   });
+});
+
+test("a document's font draws its text and sizes its box; without the font node the text falls back", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "klein-still-")), "doc.klein.assets");
+  const hash = assetStore(dir).add(new Uint8Array(readFileSync("fixtures/fonts/NotoSerif-Regular.woff2")));
+  const plain = docOf(["text", "t", { content: "Hamburgefonstiv", font: "Noto Serif", size: 40 }]);
+  const nodes = new Map(plain.nodes);
+  const branded: Doc = { ...plain, nodes };
+  const font = { family: "Noto Serif", weight: 400, italic: false, asset: hash, licence: "OFL-1.1" };
+  nodes.set("f" as Id, {
+    id: "f" as Id,
+    kind: "font",
+    name: "f",
+    parent: "doc" as Id,
+    order: "b",
+    props: font,
+  });
+  const draw = (doc: Doc) =>
+    renderStill(doc, "t" as Id, { assetsDir: dir, format: "png" }) as Promise<Uint8Array>;
+  // in this order: a folder's renderer keeps a font once it has drawn it
+  const fallback = await draw(plain);
+  expect((await check(plain, "t" as Id, dir)).map((i) => i.code)).toContain("missing-font");
+  const brand = await draw(branded);
+  expect(size(brand)[0]).not.toBe(size(fallback)[0]); // laid out in the font's own widths
+  expect(await check(branded, "t" as Id, dir)).toEqual([]);
 });

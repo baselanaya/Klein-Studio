@@ -28,9 +28,12 @@ const MAX_WARNINGS = 50;
 /** CanvasKit and layout per assets folder, once loaded: what a synchronous caller (the editor's tab) can use. */
 const ready = new Map<string, { ck: CanvasKit; env: Env }>();
 
-/** The `lower` for one apply on a document whose assets are in `assetsDir`, and the warnings it collects. */
-export async function lowerFor(assetsDir: string): Promise<{ lower: Lower; warnings: string[] }> {
-  const [ck, env] = await Promise.all([canvasKit(), stillEnv(assetsDir)]);
+/**
+ * The `lower` for one apply on a document whose assets are in `assetsDir`, and the warnings it collects. With
+ * `doc`, text is measured in its fonts too.
+ */
+export async function lowerFor(assetsDir: string, doc?: Doc): Promise<{ lower: Lower; warnings: string[] }> {
+  const [ck, env] = await Promise.all([canvasKit(), stillEnv(assetsDir, doc)]);
   ready.set(assetsDir, { ck, env });
   return made(assetsDir, ck, env);
 }

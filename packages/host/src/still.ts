@@ -30,18 +30,21 @@ async function load() {
   return { ck, fonts };
 }
 
-// One renderer per assets folder: it keeps that folder's decoded images, which are named by content and so
-// never go stale.
-const renderers = new Map<string, { renderer: Renderer; store: AssetStore }>();
-async function open(assetsDir: string) {
+// One renderer per assets folder: it keeps that folder's decoded images and fonts, which are named by content and
+// so never go stale.
+type Made = { renderer: Renderer; store: AssetStore; fonts: Set<string> };
+const renderers = new Map<string, Made>();
+async function open(assetsDir: string, ...docs: Doc[]) {
   let made = renderers.get(assetsDir);
   if (!made) {
     loaded ??= load();
     const { ck, fonts } = await loaded;
     const store = assetStore(assetsDir);
-    made = { store, renderer: createRenderer(ck, fonts, (hash) => store.read(hash)?.bytes ?? null) };
+    const renderer = createRenderer(ck, fonts, (hash) => store.read(hash)?.bytes ?? null);
+    made = { store, renderer, fonts: new Set() };
     renderers.set(assetsDir, made);
   }
+  for (const doc of docs) addFonts(made, doc);
   // each call looks an asset up once, however often layout and lint ask for its size
   const seen = new Map<string, ReturnType<AssetStore["read"]>>();
   const read = (hash: string) => {
@@ -50,6 +53,24 @@ async function open(assetsDir: string) {
   };
   const env: Env = { text: made.renderer.text, assets: { size: read } };
   return { renderer: made.renderer, env, read };
+}
+
+/**
+ * The document's font nodes, drawn by its folder's renderer from now on: each file under each family once, before
+ * anything is measured. shortcut: a font node deleted later still draws until the process restarts; drop it from
+ * the renderer when that matters (the folder is the document's own, so no other document sees it).
+ */
+function addFonts(made: Made, doc: Doc): void {
+  for (const n of childrenOf(doc, doc.root)) {
+    const { family, asset } = n.props as { family?: unknown; asset?: unknown };
+    if (n.kind !== "font" || typeof family !== "string" || typeof asset !== "string") continue;
+    const key = `${asset}|${family}`;
+    if (made.fonts.has(key)) continue;
+    const file = made.store.read(asset);
+    if (!file || !["ttf", "otf", "woff2"].includes(file.ext)) continue; // lint names a missing asset
+    made.fonts.add(key);
+    made.renderer.addFont(family, file.bytes.slice().buffer);
+  }
 }
 
 /** One painted image of a page or a design node: PNG bytes or SVG text. Throws an Error with a plain message. */
@@ -67,7 +88,7 @@ export async function renderStill(
   },
 ): Promise<Uint8Array | string> {
   if (!((opts.scale ?? 1) > 0)) throw new Error("scale must be more than 0");
-  const { renderer, env, read } = await open(opts.assetsDir);
+  const { renderer, env, read } = await open(opts.assetsDir, doc);
   const scene = evaluate(doc, target, opts.t ?? 0, env);
   // `maxSide` lowers the scale until the bounded edge fits
   const edge = opts.fit === "width" ? scene.size.w : Math.max(scene.size.w, scene.size.h);
@@ -100,7 +121,7 @@ export async function renderDiff(
   target: Id,
   opts: { assetsDir: string; scale?: number; maxSide?: number; t?: number },
 ): Promise<{ png: Uint8Array; width: number; height: number; boxes: Box[] }> {
-  const { renderer, env } = await open(opts.assetsDir);
+  const { renderer, env } = await open(opts.assetsDir, before, after);
   const t = opts.t ?? 0;
   let origin = [0, 0];
   let scenes: (ResolvedScene | null)[];
@@ -168,12 +189,16 @@ export const canvasKit = async () => {
   return (await loaded).ck;
 };
 
-/** What `evaluate`, `layout` and `lint` need for a document: real text measurement and the assets beside it. */
-export const stillEnv = async (assetsDir: string): Promise<Env> => (await open(assetsDir)).env;
+/**
+ * What `evaluate`, `layout` and `lint` need for a document: real text measurement, in its own fonts too, and the
+ * assets beside it.
+ */
+export const stillEnv = async (assetsDir: string, doc?: Doc): Promise<Env> =>
+  (await open(assetsDir, ...(doc ? [doc] : []))).env;
 
 /** Lint for a page or a design node, with real text measurement and the assets beside the file. */
 export async function check(doc: Doc, target: Id, assetsDir: string): Promise<readonly LintIssue[]> {
-  return lint(doc, target, (await open(assetsDir)).env);
+  return lint(doc, target, (await open(assetsDir, doc)).env);
 }
 
 /**
@@ -196,7 +221,7 @@ export async function renderFilmstrip(
   const n = opts.times.length;
   if (n < 1) throw new Error("a filmstrip needs at least one frame");
   if (n > MAX_FILMSTRIP_FRAMES) throw new Error(`a filmstrip has at most ${MAX_FILMSTRIP_FRAMES} frames`);
-  const { renderer, env } = await open(opts.assetsDir);
+  const { renderer, env } = await open(opts.assetsDir, doc);
   const frames = opts.times.map((t) => evaluate(doc, scene, t, env));
   const { w, h } = (frames[0] as (typeof frames)[number]).size;
   const cols = Math.min(Math.max(1, Math.floor(opts.columns ?? 4)), n);

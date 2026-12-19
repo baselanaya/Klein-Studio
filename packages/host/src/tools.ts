@@ -359,7 +359,7 @@ function longEdge(doc: Doc, scene: Id, o: { max_px?: number; fit?: Fit }): numbe
 const VIEWS = ["front", "hero-left", "hero-right", "top-down", "close-up"] as const;
 /** Camera poses for every view, framing the named device or, for anything else, every device on the stage. */
 async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | number) {
-  const stage = stageAt(o.session.doc, scene.id, 0, await stillEnv(o.assetsDir));
+  const stage = stageAt(o.session.doc, scene.id, 0, await stillEnv(o.assetsDir, o.session.doc));
   if (!stage) throw new Refused("bad-value", "the scene has no stage: create one with a camera and a device");
   const device = stage.devices.some((dev) => dev.addr === named.id) ? named.id : null;
   if (named.kind === "device" && !device)
@@ -468,7 +468,7 @@ async function exportCode(
       `"${node.id}" is a ${node.kind}; export a frame or an instance as ${format}`,
     );
   const warnings: string[] = [];
-  const env = await stillEnv(o.assetsDir);
+  const env = await stillEnv(o.assetsDir, d);
   const files =
     format === "html" ? generateHtml(d, node.id, env, { warnings }) : generate(d, node.id, env, { warnings });
   const dir = exportPath(o.root, save_as);
@@ -767,7 +767,7 @@ export const TOOLS: Record<string, Tool> = {
       const d = o.session.doc;
       const all = subtree(d, nodeIn(d, args.root ?? d.root, "root"), args.depth ?? 2);
       const { items, page } = paged(all, args);
-      const env = await stillEnv(o.assetsDir);
+      const env = await stillEnv(o.assetsDir, d);
       const nodes = items.map((n) => {
         const b = boxOf(d, env, n);
         const text = n.props.content;
@@ -826,7 +826,7 @@ export const TOOLS: Record<string, Tool> = {
       const o = openDoc(ctx, args.doc);
       // resolved: instances expanded (their nodes get "<instance>/<node>" ids), overrides and bindings applied
       const d = args.resolved ? resolveDoc(o.session.doc) : o.session.doc;
-      const env = await stillEnv(o.assetsDir);
+      const env = await stillEnv(o.assetsDir, d);
       const seen = new Set<Id>();
       const nodes: unknown[] = [];
       const missing: string[] = [];
@@ -1073,7 +1073,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         return { lines, digest };
       };
       // loaded before the approval below: nothing awaits between the person's answer and the apply
-      const { lower, warnings } = await lowerFor(openDoc(ctx, args.doc).assetsDir);
+      const opened = openDoc(ctx, args.doc);
+      const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
       if (!args.dry_run) {
         const first = openDoc(ctx, args.doc);
         const asked = effect(first);
@@ -1115,7 +1116,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       for (const id of per.keys())
         for (let n = after.nodes.get(id); n?.parent; n = after.nodes.get(n.parent))
           if (n.kind === "scene" || after.nodes.get(n.parent)?.kind === "page") screens.add(n.id);
-      const env = await stillEnv(o.assetsDir);
+      const env = await stillEnv(o.assetsDir, after);
       const issues: LintIssue[] = [];
       for (const id of screens)
         try {
@@ -1195,7 +1196,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
       const target = nodeIn(d, args.target, "target").id;
-      const env = await stillEnv(o.assetsDir);
+      const env = await stillEnv(o.assetsDir, d);
       try {
         const issues = issuesOut(d, lint(d, target, env, { advisory: true }));
         const layers = args.boxes_for ? evaluate(d, target, 0, env).layers : [];

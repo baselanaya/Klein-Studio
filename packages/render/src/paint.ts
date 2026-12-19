@@ -70,6 +70,11 @@ export interface Renderer {
   label(run: TextRun, hex: string): Paragraph;
   /** A text layer's words laid out at the layer's width, for an editor's caret and selection. The caller deletes it. */
   paragraph(run: TextRun, width: number): Paragraph;
+  /**
+   * Draws `family` with one more font file (a document's font: TTF, OTF or WOFF2), from now on: `text` becomes a
+   * new measurer whose families include it, and every measure taken before is dropped. False, and nothing changes, if Skia cannot read it.
+   */
+  addFont(family: string, data: ArrayBuffer): boolean;
 }
 
 /** A contact sheet's own measures, in pixels: the edge, the gutter and the band a label sits in. */
@@ -113,7 +118,7 @@ const WRAP_SLACK = 0.01;
 export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images: ImageSource): Renderer {
   const provider = ck.TypefaceFontProvider.Make();
   for (const font of fonts) provider.registerFont(font.data, font.family);
-  const families = [...new Set(fonts.map((f) => f.family))];
+  const families: string[] = [...new Set(fonts.map((f) => f.family))];
   const fallback = families[0] as string;
   const decoded = new Map<string, Image>();
   const clear = new ck.Paint();
@@ -239,8 +244,8 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
 
   /**
    * Measures already taken, newest last. Shaping is most of what evaluating a document costs, and the same runs
-   * come back on every evaluate of a big board (eval friction 3). The fonts never change after the renderer is made,
-   * so the run and the width are the whole key.
+   * come back on every evaluate of a big board (eval friction 3). The run and the width are the whole key: adding a
+   * font, the one thing that changes what a run measures, drops them all.
    */
   // two generations: a measure used again moves to the young one, and when that is full the old one is dropped.
   // Moving an entry to the back of one big Map on every hit cost about 10 µs a hit at 20,000 entries.
@@ -248,21 +253,21 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
   let young = new Map<string, Measure>();
   let old = new Map<string, Measure>();
   const MEASURED_MOST = 40_000; // both generations together, at most
-  const text: TextMeasurer = {
-    families,
-    measure(run, maxWidth) {
-      const key = `${maxWidth}|${runKey(run)}`;
-      const known = young.get(key);
-      if (known) return known;
-      const m = old.get(key) ?? shape(run, maxWidth);
-      young.set(key, m);
-      if (young.size >= MEASURED_MOST / 2) {
-        old = young;
-        young = new Map();
-      }
-      return m;
-    },
+  const measure: TextMeasurer["measure"] = (run, maxWidth) => {
+    const key = `${maxWidth}|${runKey(run)}`;
+    const known = young.get(key);
+    if (known) return known;
+    const m = old.get(key) ?? shape(run, maxWidth);
+    young.set(key, m);
+    if (young.size >= MEASURED_MOST / 2) {
+      old = young;
+      young = new Map();
+    }
+    return m;
   };
+  // a new measurer after each font added: what was laid out with the one before (evaluate keeps layouts per
+  // measurer) is not reused
+  let text: TextMeasurer = { families: [...families], measure };
   /** Shapes a run with Skia: what `measure` keeps. */
   function shape(run: TextRun, maxWidth: number | null) {
     let p = paragraph(run, maxWidth ?? 1e7);
@@ -702,8 +707,25 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return p;
   }
 
+  function addFont(family: string, data: ArrayBuffer): boolean {
+    const face = ck.Typeface.MakeTypefaceFromData(data);
+    if (!face) return false;
+    face.delete();
+    provider.registerFont(data, family);
+    if (!families.includes(family)) families.push(family);
+    text = { families: [...families], measure };
+    young = new Map();
+    old = new Map();
+    for (const p of inkedOnes.values()) p.delete();
+    inkedOnes.clear();
+    return true;
+  }
+
   return {
-    text,
+    get text() {
+      return text;
+    },
+    addFont,
     toPng,
     toFrame,
     toRgba,

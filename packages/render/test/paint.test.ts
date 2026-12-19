@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Paint, ResolvedLayer, ResolvedScene, TextRun } from "@klein/core";
 import { ck, pixel, pngSize, renderer } from "./ck.ts";
 
@@ -390,4 +391,40 @@ describe("M13 paint", () => {
     expect(pixel(corner("round"), 0, 0)[3]).toBeLessThan(255);
     expect(r.text.measure(run({ italic: true }), null).h).toBe(r.text.measure(run(), null).h);
   });
+});
+
+test("a document's font, added later, measures and draws in its own shapes, by weight and slant", () => {
+  const own = renderer();
+  const file = (path: string) => new Uint8Array(readFileSync(path)).buffer;
+  const brand = run({ font: "Noto Serif", content: "Hamburgefonstiv", size: 40 });
+  const fallback = own.text.measure(brand, null).w;
+  expect(own.text.measure({ ...brand, font: "Hanken Grotesk" }, null).w).toBe(fallback);
+  expect(own.addFont("Noto Serif", new Uint8Array([1, 2, 3]).buffer)).toBe(false);
+  expect(own.text.families).not.toContain("Noto Serif");
+
+  expect(own.addFont("Noto Serif", file("fixtures/fonts/NotoSerif-Regular.woff2"))).toBe(true);
+  expect(own.text.families).toContain("Noto Serif");
+  const upright = own.text.measure(brand, null).w;
+  expect(upright).not.toBeCloseTo(fallback, 0); // the measure taken before was dropped
+  expect(own.addFont("Noto Serif", file("fixtures/fonts/NotoSerif-Italic.ttf"))).toBe(true);
+  expect(own.text.measure({ ...brand, italic: true }, null).w).not.toBeCloseTo(upright, 0);
+  expect(own.text.measure(brand, null).w).toBe(upright);
+
+  const text = (font: string) =>
+    own.toPng(
+      scene(
+        [
+          layer({
+            kind: "text",
+            size: { w: 400, h: 60 },
+            text: { ...brand, font, lines: [] },
+            style: { fills: [red] },
+          }),
+        ],
+        400,
+        60,
+      ),
+      1,
+    );
+  expect(Buffer.from(text("Noto Serif")).equals(Buffer.from(text("Hanken Grotesk")))).toBe(false);
 });
