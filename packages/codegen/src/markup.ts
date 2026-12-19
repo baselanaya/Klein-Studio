@@ -838,13 +838,18 @@ export function markupOps(
       }
       if (!pre) {
         let out = "";
+        // the last character kept, held aside: reading it back from a string built by += copies it every time
+        let prev = content.at(-1);
         for (const ch of body) {
           // a no-break space is not collapsed
           if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f") {
-            const prev = out.length ? out.at(-1) : content.at(-1);
             if (prev === undefined || prev === " " || prev === "\n") continue;
             out += " ";
-          } else out += ch;
+            prev = " ";
+          } else {
+            out += ch;
+            prev = ch;
+          }
         }
         body = out;
       }
