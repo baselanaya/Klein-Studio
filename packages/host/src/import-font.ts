@@ -1,7 +1,7 @@
 import { brotliDecompressSync } from "node:zlib";
 import { canCopy } from "@klein/codegen";
 import { childrenOf, type Op } from "@klein/core";
-import { fontInfo } from "@klein/render";
+import { FONTS, fontInfo } from "@klein/render";
 import { assetStore } from "./assets.ts";
 import type { Ctx } from "./tools.ts";
 import type { OpenDoc } from "./workspace.ts";
@@ -25,6 +25,8 @@ export function importFont(
 } {
   // read first: what the parser refuses is never stored
   const info = fontInfo(bytes, brotliDecompressSync);
+  if (FONTS.some((f) => f.family === info.family))
+    throw new Error(`${info.family} is bundled with Klein: text can use it without importing it`);
   const hash = assetStore(o.assetsDir).add(bytes);
   const doc = o.session.doc;
   const had = childrenOf(doc, doc.root).find((n) => n.kind === "font" && n.props.asset === hash);

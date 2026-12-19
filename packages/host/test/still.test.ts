@@ -141,10 +141,22 @@ test("a document's font draws its text and sizes its box; without the font node 
   });
   const draw = (doc: Doc) =>
     renderStill(doc, "t" as Id, { assetsDir: dir, format: "png" }) as Promise<Uint8Array>;
-  // in this order: a folder's renderer keeps a font once it has drawn it
   const fallback = await draw(plain);
   expect((await check(plain, "t" as Id, dir)).map((i) => i.code)).toContain("missing-font");
   const brand = await draw(branded);
   expect(size(brand)[0]).not.toBe(size(fallback)[0]); // laid out in the font's own widths
   expect(await check(branded, "t" as Id, dir)).toEqual([]);
+  // a document without the font, drawn after one with it, is drawn as it is alone
+  expect(Buffer.from(await draw(plain)).equals(Buffer.from(fallback))).toBe(true);
+  expect((await check(plain, "t" as Id, dir)).map((i) => i.code)).toContain("missing-font");
+  // a font node cannot redraw a bundled family
+  const hijack = { ...font, family: "Hanken Grotesk" };
+  nodes.set("f" as Id, { ...(nodes.get("f" as Id) as Node), props: hijack });
+  const sans = docOf(["text", "t", { content: "Hamburgefonstiv", size: 40 }]);
+  const alone = await draw(sans);
+  expect(
+    Buffer.from(
+      await draw({ ...sans, nodes: new Map([...sans.nodes, ["f" as Id, nodes.get("f" as Id) as Node]]) }),
+    ).equals(Buffer.from(alone)),
+  ).toBe(true);
 });

@@ -4,7 +4,9 @@ import type { Renderer } from "@klein/render";
 /**
  * The document's fonts, for the renderer: each font node's file fetched from the daemon by hash
  * (`/asset/<doc key>/<hash>`) and added under its family once. `onLoad` runs after each one is added, so what uses
- * it is laid out and drawn again.
+ * it is laid out and drawn again. A tab shows one document, so no other document's fonts are ever in its renderer;
+ * a bundled family is refused by the renderer. shortcut: a font node deleted while the tab is open still draws
+ * until it reloads (the daemon's stills drop it at once); make a new renderer when that difference matters.
  */
 export function createDocFonts(key: string, renderer: Renderer, onLoad: () => void) {
   const asked = new Map<string, Promise<void>>();

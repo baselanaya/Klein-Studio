@@ -401,6 +401,7 @@ test("a document's font, added later, measures and draws in its own shapes, by w
   expect(own.text.measure({ ...brand, font: "Hanken Grotesk" }, null).w).toBe(fallback);
   expect(own.addFont("Noto Serif", new Uint8Array([1, 2, 3]).buffer)).toBe(false);
   expect(own.text.families).not.toContain("Noto Serif");
+  expect(own.addFont("Hanken Grotesk", file("fixtures/fonts/NotoSerif-Regular.ttf"))).toBe(false);
 
   expect(own.addFont("Noto Serif", file("fixtures/fonts/NotoSerif-Regular.woff2"))).toBe(true);
   expect(own.text.families).toContain("Noto Serif");

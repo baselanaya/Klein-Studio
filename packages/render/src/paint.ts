@@ -72,7 +72,8 @@ export interface Renderer {
   paragraph(run: TextRun, width: number): Paragraph;
   /**
    * Draws `family` with one more font file (a document's font: TTF, OTF or WOFF2), from now on: `text` becomes a
-   * new measurer whose families include it, and every measure taken before is dropped. False, and nothing changes, if Skia cannot read it.
+   * new measurer whose families include it, and every measure taken before is dropped. False, and nothing changes,
+   * for a bundled family or a file Skia cannot read.
    */
   addFont(family: string, data: ArrayBuffer): boolean;
 }
@@ -707,7 +708,9 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return p;
   }
 
+  const bundled = new Set(families);
   function addFont(family: string, data: ArrayBuffer): boolean {
+    if (bundled.has(family)) return false; // a document cannot change how the bundled families draw
     const face = ck.Typeface.MakeTypefaceFromData(data);
     if (!face) return false;
     face.delete();

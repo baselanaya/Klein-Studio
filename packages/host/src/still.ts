@@ -30,47 +30,50 @@ async function load() {
   return { ck, fonts };
 }
 
-// One renderer per assets folder: it keeps that folder's decoded images and fonts, which are named by content and
-// so never go stale.
-type Made = { renderer: Renderer; store: AssetStore; fonts: Set<string> };
-const renderers = new Map<string, Made>();
-async function open(assetsDir: string, ...docs: Doc[]) {
-  let made = renderers.get(assetsDir);
+/** A document's font nodes: [family, asset hash] pairs, sorted, each once. */
+function facesOf(doc: Doc | undefined): [string, string][] {
+  const faces = new Map<string, [string, string]>();
+  for (const n of doc ? childrenOf(doc, doc.root) : []) {
+    const { family, asset } = n.props as { family?: unknown; asset?: unknown };
+    if (n.kind === "font" && typeof family === "string" && typeof asset === "string")
+      faces.set(`${family}\n${asset}`, [family, asset]);
+  }
+  return [...faces.keys()].sort().map((k) => faces.get(k) as [string, string]);
+}
+
+// One renderer per assets folder and set of document fonts: it keeps that folder's decoded images, which are named
+// by content and so never go stale, and draws exactly the fonts of the document asking, so a picture never depends
+// on what was drawn before it. A font node whose family is bundled is not added (the renderer refuses it).
+// shortcut: renderers are never freed, a new one per font set a folder has seen (each import adds one); free the
+// oldest when long sessions with many font imports show up in memory.
+const renderers = new Map<string, { renderer: Renderer; store: AssetStore }>();
+async function open(assetsDir: string, doc?: Doc) {
+  const faces = facesOf(doc);
+  const key = JSON.stringify([assetsDir, faces]);
+  let made = renderers.get(key);
   if (!made) {
     loaded ??= load();
     const { ck, fonts } = await loaded;
     const store = assetStore(assetsDir);
     const renderer = createRenderer(ck, fonts, (hash) => store.read(hash)?.bytes ?? null);
-    made = { store, renderer, fonts: new Set() };
-    renderers.set(assetsDir, made);
+    for (const [family, asset] of faces) {
+      const file = store.read(asset);
+      // a missing file: the text falls back; lint names the asset
+      if (file && ["ttf", "otf", "woff2"].includes(file.ext))
+        renderer.addFont(family, file.bytes.slice().buffer);
+    }
+    made = { store, renderer };
+    renderers.set(key, made);
   }
-  for (const doc of docs) addFonts(made, doc);
+  const { store, renderer } = made;
   // each call looks an asset up once, however often layout and lint ask for its size
   const seen = new Map<string, ReturnType<AssetStore["read"]>>();
   const read = (hash: string) => {
-    if (!seen.has(hash)) seen.set(hash, made.store.read(hash));
+    if (!seen.has(hash)) seen.set(hash, store.read(hash));
     return seen.get(hash) ?? null;
   };
-  const env: Env = { text: made.renderer.text, assets: { size: read } };
-  return { renderer: made.renderer, env, read };
-}
-
-/**
- * The document's font nodes, drawn by its folder's renderer from now on: each file under each family once, before
- * anything is measured. shortcut: a font node deleted later still draws until the process restarts; drop it from
- * the renderer when that matters (the folder is the document's own, so no other document sees it).
- */
-function addFonts(made: Made, doc: Doc): void {
-  for (const n of childrenOf(doc, doc.root)) {
-    const { family, asset } = n.props as { family?: unknown; asset?: unknown };
-    if (n.kind !== "font" || typeof family !== "string" || typeof asset !== "string") continue;
-    const key = `${asset}|${family}`;
-    if (made.fonts.has(key)) continue;
-    const file = made.store.read(asset);
-    if (!file || !["ttf", "otf", "woff2"].includes(file.ext)) continue; // lint names a missing asset
-    made.fonts.add(key);
-    made.renderer.addFont(family, file.bytes.slice().buffer);
-  }
+  const env: Env = { text: renderer.text, assets: { size: read } };
+  return { renderer, env, read };
 }
 
 /** One painted image of a page or a design node: PNG bytes or SVG text. Throws an Error with a plain message. */
@@ -121,7 +124,7 @@ export async function renderDiff(
   target: Id,
   opts: { assetsDir: string; scale?: number; maxSide?: number; t?: number },
 ): Promise<{ png: Uint8Array; width: number; height: number; boxes: Box[] }> {
-  const { renderer, env } = await open(opts.assetsDir, before, after);
+  const { renderer, env } = await open(opts.assetsDir, after); // shortcut: both sides in after's fonts
   const t = opts.t ?? 0;
   let origin = [0, 0];
   let scenes: (ResolvedScene | null)[];
@@ -194,7 +197,7 @@ export const canvasKit = async () => {
  * assets beside it.
  */
 export const stillEnv = async (assetsDir: string, doc?: Doc): Promise<Env> =>
-  (await open(assetsDir, ...(doc ? [doc] : []))).env;
+  (await open(assetsDir, doc)).env;
 
 /** Lint for a page or a design node, with real text measurement and the assets beside the file. */
 export async function check(doc: Doc, target: Id, assetsDir: string): Promise<readonly LintIssue[]> {

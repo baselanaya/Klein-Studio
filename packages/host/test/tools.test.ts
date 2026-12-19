@@ -648,6 +648,8 @@ describe("fonts", () => {
       Buffer.concat([Buffer.from([0, 1, 0, 0, 0, 40]), Buffer.alloc(200, 7)]),
     );
     expect(await codes("klein_import_asset", { doc, path: "junk.ttf" })).toEqual(["bad-asset"]);
+    cpSync("packages/render/fonts/HankenGrotesk.ttf", join(root, "hanken.ttf"));
+    expect(await codes("klein_import_asset", { doc, path: "hanken.ttf" })).toEqual(["bad-asset"]);
     expect(readdirSync(join(root, "hello.klein.assets"))).toEqual([`${r.hash}.ttf`]);
   });
 });
