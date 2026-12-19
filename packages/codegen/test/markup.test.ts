@@ -230,3 +230,17 @@ test("JSX string literals keep their escapes, as codegen writes them", () => {
   const r = parseMarkup(`<p>{"a \\"b\\"\\n\\u00e9"}</p>`, "jsx", () => {});
   expect(r).toEqual({ roots: [{ tag: "p", attrs: new Map(), style: [], children: ['a "b"\né'] }] });
 });
+
+test("long runs of digits in a number, a length or a line height are read in linear time", () => {
+  const digits = "1".repeat(200_000);
+  for (const text of [
+    `<div tabIndex={${digits}x} />`,
+    `<div style="width:${digits}x" />`,
+    `<p style="line-height:${digits}x">a</p>`,
+  ]) {
+    const t = performance.now();
+    const r = run(text, text.includes("{") ? "jsx" : "html");
+    expect(performance.now() - t, text.slice(0, 30)).toBeLessThan(200);
+    expect(r.warnings.length + ("problems" in r ? 1 : 0)).toBeGreaterThan(0);
+  }
+});

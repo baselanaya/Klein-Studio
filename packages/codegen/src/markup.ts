@@ -168,7 +168,7 @@ const withoutComments = (s: string) => {
 /** What a JSX expression is as data: a string, a number as text, or undefined if it is code. */
 function literal(expr: string): string | undefined {
   const e = expr.trim();
-  if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(e)) return e;
+  if (/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(e)) return e;
   if (e === "true" || e === "false") return e;
   return jsString(e);
 }
@@ -747,10 +747,12 @@ export function markupOps(
   const lineHeightOf = (t: TextStyle): number => {
     const v = t.lineHeight;
     if (v === "normal") return 1.2;
-    if (/^\d*\.?\d+$/.test(v)) return Number(v);
+    if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(v)) return Number(v);
     if (v.endsWith("%")) return Number.parseFloat(v) / 100 || 1.3;
     const px = parseLength(v, t.size);
-    return px !== undefined && px > 0 ? Math.round((px / t.size) * 10_000) / 10_000 : 1.3;
+    if (px !== undefined && px > 0) return Math.round((px / t.size) * 10_000) / 10_000;
+    warn(`line-height: ${v.slice(0, 40)} is not read`);
+    return 1.3;
   };
 
   const isBoxy = (style: Map<string, string>) => {

@@ -674,7 +674,7 @@ export function parseColor(v: string): string | undefined {
 
 /** A CSS length in px: px, rem, em (of `em`), unitless 0; undefined for %, auto and what it cannot know. */
 export function parseLength(v: string, em = 16): number | undefined {
-  const m = /^(-?(?:\d+\.?\d*|\.\d+))(px|rem|em)?$/.exec(v.trim());
+  const m = /^(-?(?:\d+(?:\.\d*)?|\.\d+))(px|rem|em)?$/.exec(v.trim());
   if (!m) return;
   const n = Number(m[1]);
   if (!Number.isFinite(n)) return;
