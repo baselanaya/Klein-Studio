@@ -31,6 +31,7 @@ export type ActionContext = {
   onError(message: string): void;
 };
 
+const SHAPES: ReadonlySet<string> = new Set(["rect", "ellipse", "line", "path"]);
 const TOOLS: readonly (readonly [Tool, string, string])[] = [
   ["move", "Move", "V"],
   ["frame", "Frame", "F"],
@@ -141,6 +142,8 @@ export function actions(ctx: ActionContext): Action[] {
   /** A frame on a page, alone in the selection: what "Show on a phone" puts on a phone's screen. */
   const only = chosen.length === 1 && doc ? doc.nodes.get(chosen[0] as Id) : undefined;
   const pushed = doc && only?.kind === "instance" ? pushOps(doc, only) : [];
+  /** The selected rects, ellipses, lines and paths: what booleans, outline and flatten take. */
+  const shapes = chosen.filter((id) => SHAPES.has(doc?.nodes.get(id)?.kind ?? "page"));
   const shownOnPhone =
     only?.kind === "frame" && doc?.nodes.get(only.parent as Id)?.kind === "page" ? only : null;
   /** What "Stagger in" would bring in: a text's lines, one layer's children, or the selected layers. */
@@ -463,6 +466,54 @@ export function actions(ctx: ActionContext): Action[] {
         );
         run(ctx, `Reset ${only.name}`, [{ op: "set", id: only.id, props }]);
       },
+    },
+    ...(["union", "subtract", "intersect", "exclude"] as const).map(
+      (operation): Action => ({
+        id: `boolean-${operation}`,
+        title: operation[0]?.toUpperCase() + operation.slice(1),
+        group: "Arrange",
+        enabled: live && shapes.length > 1 && shapes.length === chosen.length && siblings,
+        run: () =>
+          run(
+            ctx,
+            `${operation[0]?.toUpperCase()}${operation.slice(1)} shapes`,
+            // the daemon lowers it (host/lower-path.ts); this tab's own session does not know the op
+            [{ op: "boolean", ids: chosen, operation, ref: "$new" } as unknown as Op],
+            ["$new"],
+          ),
+      }),
+    ),
+    {
+      id: "outline-stroke",
+      title: "Outline stroke",
+      group: "Arrange",
+      enabled: live && shapes.length === 1 && chosen.length === 1,
+      run: () =>
+        only &&
+        run(
+          ctx,
+          `Outline ${only.name}`,
+          [{ op: "outline", id: only.id, ref: "$new" } as unknown as Op],
+          ["$new"],
+        ),
+    },
+    {
+      id: "flatten",
+      title: "Flatten",
+      group: "Arrange",
+      enabled:
+        live &&
+        chosen.length === 1 &&
+        (shapes.length === 1 ||
+          (only?.kind === "group" && !!doc && childrenOf(doc, only.id).every((c) => SHAPES.has(c.kind)))),
+      run: () =>
+        only &&
+        run(
+          ctx,
+          `Flatten ${only.name}`,
+          [{ op: "flatten", id: only.id, ref: "$new" } as unknown as Op],
+          ["$new"],
+        ),
     },
     {
       id: "push-overrides",

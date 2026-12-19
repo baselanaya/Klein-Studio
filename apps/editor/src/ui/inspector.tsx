@@ -30,6 +30,10 @@ import {
   Plus,
   Scan,
   SquareDashed,
+  SquaresExclude,
+  SquaresIntersect,
+  SquaresSubtract,
+  SquaresUnite,
 } from "lucide-react";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type ActionContext, actions as actionsOf } from "../actions.ts";
@@ -80,6 +84,13 @@ const ARRANGE: readonly (readonly [string, LucideIcon])[] = [
   ["align-bottom", AlignEndHorizontal],
   ["distribute-x", AlignHorizontalSpaceAround],
   ["distribute-y", AlignVerticalSpaceAround],
+];
+/** The boolean buttons: shapes into one path, through Skia's PathOps in the daemon. */
+const BOOLEANS: readonly (readonly [string, LucideIcon])[] = [
+  ["boolean-union", SquaresUnite],
+  ["boolean-subtract", SquaresSubtract],
+  ["boolean-intersect", SquaresIntersect],
+  ["boolean-exclude", SquaresExclude],
 ];
 const NEW_PAINT: Paint = { kind: "solid", color: "#D9D9D9" };
 const NEW_SHADOW: Shadow = { x: 0, y: 4, blur: 12, color: "#00000040" };
@@ -945,6 +956,53 @@ export function Inspector({
               );
             })}
           </div>
+          {actions.some(
+            (a) =>
+              a.enabled && (a.id.startsWith("boolean-") || a.id === "outline-stroke" || a.id === "flatten"),
+          ) && (
+            <div
+              className="k-arrange"
+              role="toolbar"
+              aria-label="Boolean"
+              style={{ justifyContent: "flex-start", gap: 4 }}
+            >
+              {BOOLEANS.map(([id, Icon]) => {
+                const action = actions.find((a) => a.id === id);
+                return (
+                  action && (
+                    <Fragment key={id}>
+                      <button
+                        type="button"
+                        className="k-iconbtn k-iconbtn--sm"
+                        aria-label={action.title}
+                        {...tip(`tip-${id}`)}
+                        disabled={!action.enabled}
+                        onClick={action.run}
+                      >
+                        <Icon className="i" aria-hidden="true" />
+                      </button>
+                      <Tip id={`tip-${id}`}>{action.title}</Tip>
+                    </Fragment>
+                  )
+                );
+              })}
+              {["outline-stroke", "flatten"].map((id) => {
+                const action = actions.find((a) => a.id === id);
+                return (
+                  action?.enabled && (
+                    <button
+                      key={id}
+                      type="button"
+                      className="k-btn k-btn--sm k-btn--secondary"
+                      onClick={action.run}
+                    >
+                      {action.title}
+                    </button>
+                  )
+                );
+              })}
+            </div>
+          )}
           <div className="k-row">
             {number("X", "x", "X")}
             {number("Y", "y", "Y")}
