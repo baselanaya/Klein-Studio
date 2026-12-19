@@ -314,7 +314,7 @@ describe("one work budget for the whole import", () => {
     );
     expect(r.ms).toBeLessThan(200);
     expect(r.warnings).toContain("gradients keep their first 64 stops");
-    expect((r.kids[0]?.props.fills as { stops: unknown[] }[])[0]?.stops).toHaveLength(64);
+    expect((r.kids[0]!.props.fills as { stops: unknown[] }[])[0]!.stops).toHaveLength(64);
     expect(r.spent.stops).toBeLessThanOrEqual(SVG_BUDGET.stops + 64);
     expect(r.warnings.some((w) => w.includes("(stops); the rest is dropped"))).toBe(true);
   });
