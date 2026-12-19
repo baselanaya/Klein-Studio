@@ -7,6 +7,7 @@ export { type Check, type DoctorProbes, doctor, report, systemProbes } from "./d
 export type { Approval, EditorServer, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
 export { PERSON, startEditorServer } from "./editor.ts";
 export { findChrome, type Headless, headlessChrome } from "./headless.ts";
+export { searchIcons } from "./icons.ts";
 export { createJobs, type Job, type JobState, type Jobs } from "./jobs.ts";
 export type { Conn, Handler } from "./rpc.ts";
 export { checkRoot, exportPath, Refused, resolveInside } from "./sandbox.ts";

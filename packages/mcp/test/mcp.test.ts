@@ -203,7 +203,7 @@ test.each([
   const { resources } = await client.listResources();
   const uris = resources.map((r) => r.uri);
   expect(uris).toEqual([
-    ...["ops", "motion", "components", "variables", "layout", "export", "camera", "devices"].map(
+    ...["ops", "motion", "components", "variables", "layout", "export", "camera", "devices", "icons"].map(
       (t) => `klein://docs/${t}`,
     ),
     "klein://schema/document.json",
@@ -248,7 +248,14 @@ test.each([
   expect(resourceTemplates.map((t) => t.uriTemplate)).toEqual([
     "skill://{+path}",
     "klein://doc/{path}/outline",
+    "klein://icons{?q}",
   ]);
+  const icons = await client.readResource({ uri: "klein://icons?q=Magnifier" });
+  expect(JSON.parse((icons.contents[0] as { text: string }).text).icons).toContainEqual(
+    expect.objectContaining({ name: "search" }),
+  );
+  const huge = await client.readResource({ uri: `klein://icons?q=${"a%20".repeat(100_000)}` });
+  expect(JSON.parse((huge.contents[0] as { text: string }).text).q).toHaveLength(64);
   const outline = await client.readResource({ uri: "klein://doc/hello.klein/outline" });
   expect(JSON.parse((outline.contents[0] as { text: string }).text).nodes.length).toBeGreaterThan(1);
   await expect(client.readResource({ uri: "klein://doc/nope.klein/outline" })).rejects.toThrow();

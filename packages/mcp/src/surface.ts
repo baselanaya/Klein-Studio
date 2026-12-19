@@ -1,7 +1,7 @@
 // Resources and prompts: what a client can read or offer the person without a tool call. The reference texts and
 // schemas are served here, in the front end; only a document's outline goes to the daemon.
 import { PROPS } from "@klein/core";
-import { schemaOf, TOPICS, type ToolProblem, type ToolResult } from "@klein/host";
+import { schemaOf, searchIcons, TOPICS, type ToolProblem, type ToolResult } from "@klein/host";
 import { type McpServer, ResourceTemplate, type ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -51,6 +51,17 @@ export function registerSurface(
         | { problems: ToolProblem[] };
       if ("problems" in r) throw new Error(r.problems.map((p) => p.message).join("; "));
       return json(uri.href, r.structured);
+    },
+  );
+
+  // not listed: it is a search; the icons topic says how to use it
+  server.registerResource(
+    "icons",
+    new ResourceTemplate("klein://icons{?q}", { list: undefined }),
+    { title: "Lucide icons whose name or tags match q, best first", mimeType: "application/json" },
+    (uri) => {
+      const q = uri.searchParams.get("q") ?? "";
+      return json(uri.href, { q: q.slice(0, 64), icons: searchIcons(q, 30) });
     },
   );
 

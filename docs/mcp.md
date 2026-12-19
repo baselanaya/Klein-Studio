@@ -362,10 +362,11 @@ Built in M11 (§18). Every fact is also reachable through a tool, for clients th
 
 | URI | Content |
 |---|---|
-| `klein://docs/{ops,motion,components,variables,export,camera,devices}` | a short guide (markdown); the same text is `klein_get_schema { topic }` |
+| `klein://docs/{ops,motion,components,variables,layout,export,camera,devices,icons}` | a short guide (markdown); the same text is `klein_get_schema { topic }` |
 | `klein://schema/document.json` | every node kind: properties (JSON Schema), defaults, allowed children |
 | `klein://schema/tools.json` | every tool of the session's mode with its input and output schema, published or not |
 | `klein://doc/{path}/outline` | `klein_get_outline` of the document (`path` URL-encoded); a template, not listed |
+| `klein://icons{?q}` | Lucide icons whose name or tags match `q` (cut to 64 characters), best first; a template, not listed. The `icons` topic gives the op and common names, and an unknown icon name's problem lists close ones |
 | `skill://{klein-design,klein-motion,klein-review}/SKILL.md` | the Klein skills (§18), also through the Skills extension |
 
 Subscriptions: `klein://doc/{path}/outline` is updated when this session's `klein_apply` or `klein_revert` changes the
