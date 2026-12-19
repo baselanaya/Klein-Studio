@@ -105,6 +105,26 @@ const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]*$/;
 /** Mode names, axis values and property names as the schema allows them; anything else is dropped. */
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/;
 const LINK = /^(https?:|mailto:)[^\s"<>`\\]*$/;
+const BLEND = /^[a-z]+(?:-[a-z]+)?$/;
+
+/** Path data with every absolute point moved by dx, dy; relative commands move with their start. */
+export function moved(d: string, dx: number, dy: number): string {
+  if (!dx && !dy) return d;
+  const out: string[] = [];
+  // the commands and their numbers; PATH_DATA has been checked, so nothing else is in d
+  for (const [, cmd = "", args = ""] of d.matchAll(/([MmLlHhVvCcSsQqTtAaZz])([^MmLlHhVvCcSsQqTtAaZz]*)/g)) {
+    const v = (args.match(/-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? []).map(Number);
+    const shift = (i: number) => {
+      if (cmd === "H") return dx;
+      if (cmd === "V") return dy;
+      if (cmd === "A") return i % 7 === 5 ? dx : i % 7 === 6 ? dy : 0;
+      return i % 2 ? dy : dx;
+    };
+    const abs = cmd === cmd.toUpperCase() && cmd !== "Z";
+    out.push(`${cmd}${v.map((x, i) => num(abs ? x + shift(i) : x)).join(" ")}`);
+  }
+  return out.join(" ");
+}
 
 /** A JSX attribute: plain quotes when nothing in it means anything to JSX, else a JSON string expression. */
 const attr = (name: string, value: string) =>
@@ -661,6 +681,10 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     if (p.blur) add("blur", `blur-[${px((p.blur as number) / 2)}]`);
     if (p.opacity !== 1 || variable(n, "opacity", "number")) add("opacity", `opacity-[${num(p.opacity)}]`);
     if (p.rotation) add("rotation", `rotate-[${num(p.rotation)}deg]`);
+    if (typeof p.blend === "string" && p.blend !== "normal" && BLEND.test(p.blend))
+      add("blend", `mix-blend-${p.blend}`);
+    const cut = maskOn(n);
+    if (cut) add("mask", cut);
     if (!p.visible) add("visible", "hidden");
     if (n.kind === "image")
       add(
@@ -678,10 +702,41 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       add("weight", `font-[${num(p.weight as number)}]`);
       add("lineHeight", `leading-[${leading(n, p)}]`);
       if (p.letterSpacing) add("letterSpacing", `tracking-[${px(p.letterSpacing as number)}]`);
+      if (p.italic === true) add("italic", "italic");
       if (p.align !== "left") add("align", `text-${p.align === "center" ? "center" : "right"}`);
       if (p.w !== "hug" && SPACED.test(String(p.content))) add("content", "whitespace-pre-wrap");
     }
     return out;
+  }
+  /**
+   * The clip-path a mask sibling before `n` puts on it, in `n`'s own box: CSS cuts an element, not the siblings
+   * after a shape, so each one carries the mask's outline moved by the difference of the two boxes.
+   */
+  function maskOn(n: Node): string | undefined {
+    const parent = parentOf(n);
+    if (!parent || n.props.mask === true) return;
+    const before = childrenOf(doc, parent.id).filter(
+      (c) => c.order < n.order && c.props.mask === true && c.props.visible !== false,
+    );
+    const m = before.at(-1);
+    const [mb, nb] = [m && boxOf(m.id), boxOf(n.id)];
+    if (!m || !mb || !nb) return;
+    if (before.length > 1)
+      warn(`"${n.name}" is under ${before.length} masks; code cuts it by the last one only`);
+    if (m.props.rotation || n.props.rotation)
+      warn(`"${m.name}" is a turned mask: code cuts with it unturned`);
+    const [dx, dy] = [mb.x - nb.x, mb.y - nb.y];
+    const sp = (...v: string[]) => v.join("_");
+    if (m.kind === "ellipse")
+      return `[clip-path:ellipse(${sp(px(mb.w / 2), px(mb.h / 2), "at", px(dx + mb.w / 2), px(dy + mb.h / 2))})]`;
+    if (m.kind === "path") {
+      const d = String(m.props.d ?? "");
+      if (!PATH_DATA.test(d)) return;
+      const rule = m.props.fillRule === "evenodd" ? "evenodd,_" : "";
+      return `[clip-path:path(${rule}'${moved(d, dx, dy).trim().replace(/\s+/g, "_")}')]`;
+    }
+    const r = typeof m.props.radius === "number" && m.props.radius ? sp("", "round", px(m.props.radius)) : "";
+    return `[clip-path:xywh(${sp(px(dx), px(dy), px(mb.w), px(mb.h))}${r})]`;
   }
   const shadowColour = (n: Node, i: number, c: string) => {
     const v = variable(n, `shadows[${i}].color`, "color");
@@ -820,6 +875,8 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
           const f = fontClass(r.font);
           if (f) cls.push(f);
         }
+        if (r.italic === true) cls.push("italic");
+        if (r.italic === false) cls.push("not-italic");
         if (r.underline === true) cls.push("underline");
         if (typeof r.link === "string" && LINK.test(r.link)) link = r.link;
       }
@@ -863,6 +920,7 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       return [`${pad}{${(inner[0] as string).trimStart()}`, ...inner.slice(1, -1), `${inner.at(-1)}}`];
     }
     if (comp && raw) return call(n, raw, comp, scope, depth, place);
+    if (n.props.mask === true && n.kind !== "frame") return []; // a mask is drawn as its siblings' clip-path
     const variants = scope.comp?.combos ?? [];
     const shownSomewhere =
       p.visible ||
@@ -985,7 +1043,10 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       const h = typeof p.h === "number" ? p.h : (boxOf(n.id)?.h ?? 0);
       const slot = slots.find((s) => s.kind === "d");
       const d = slot ? `d={${slot.prop}}` : attr("d", PATH_DATA.test(String(p.d)) ? String(p.d) : "");
-      const cap = ["round", "square"].includes(String(p.strokeCap)) ? ` strokeLinecap="${p.strokeCap}"` : "";
+      const cap =
+        (["round", "square"].includes(String(p.strokeCap)) ? ` strokeLinecap="${p.strokeCap}"` : "") +
+        (["round", "bevel"].includes(String(p.strokeJoin)) ? ` strokeLinejoin="${p.strokeJoin}"` : "") +
+        (p.fillRule === "evenodd" ? ` fillRule="evenodd"` : "");
       const dash =
         Array.isArray(p.strokeDash) && p.strokeDash.length
           ? ` strokeDasharray="${(p.strokeDash as number[]).map(num).join(" ")}"`
