@@ -554,7 +554,7 @@ const HTML_ONLY: Record<string, Decl[]> = {
 };
 /** Properties read as layout or looks; the rest are reported once each. */
 const QUIET = new Set(
-  "cursor transition transition-property transition-duration transition-timing-function user-select pointer-events box-sizing outline-offset text-overflow list-style list-style-type z-index -webkit-font-smoothing -moz-osx-font-smoothing border-style border-top-style border-right-style border-bottom-style border-left-style outline-style flex-shrink flex-basis margin margin-top margin-right margin-bottom margin-left translate content".split(
+  "cursor transition transition-property transition-duration transition-timing-function user-select pointer-events box-sizing outline-offset text-overflow list-style list-style-type z-index -webkit-font-smoothing -moz-osx-font-smoothing border-style border-top-style border-right-style border-bottom-style border-left-style outline-style flex-shrink flex-basis fill stroke stroke-width margin margin-top margin-right margin-bottom margin-left translate content".split(
     " ",
   ),
 );

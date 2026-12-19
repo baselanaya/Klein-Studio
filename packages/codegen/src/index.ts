@@ -39,6 +39,11 @@ export interface Options {
   warnings?: string[];
   /** What kind of font file a document font's asset is; without it, document fonts are named but not copied. */
   fontExt?: (asset: string) => FontExt | undefined;
+  /**
+   * Instances drawn as their layers and component frames as plain frames: one screen file, no components (HTML
+   * export, and markup import's round trip). An instance with a state axis keeps its hover, pressed and focus looks.
+   */
+  expand?: boolean;
 }
 const MAX_WARNINGS = 50;
 /** At most this many variant combinations of one component are written as class tables; past it, the base only. */
@@ -174,6 +179,7 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   if (!topSource || !["frame", "instance"].includes(topSource.kind))
     throw new Error(`"${target}" is not a frame or an instance`);
   const trace = opts.trace === true;
+  const expand = opts.expand === true;
   const warn = (message: string) => {
     const list = opts.warnings;
     if (list && list.length < MAX_WARNINGS && !list.includes(message)) list.push(message);
@@ -258,7 +264,7 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     return c?.kind === "frame" && c.props.component === true;
   };
   /** An instance is a call of its component when the component is still there. */
-  const callable = (raw: Node) => isComponent(raw.props.component);
+  const callable = (raw: Node) => !expand && isComponent(raw.props.component);
   /** The overrides of one instance by the node path they change: the component root for the instance's own look. */
   const NOT_LOOKS = new Set(["swapTo", "variant", "properties", "inSlot", "mode"]);
   const overridesOf = (raw: Node, comp: Id) => {
@@ -459,7 +465,9 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       } else if (child.kind !== "instance") survey(child.id);
     }
   };
-  if (topSource.kind === "instance" && callable(topSource)) {
+  if (expand) {
+    // nothing is a component call
+  } else if (topSource.kind === "instance" && callable(topSource)) {
     need(
       componentOf(topSource.props.component as Id),
       overridesOf(topSource, topSource.props.component as Id),
@@ -534,6 +542,48 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       wider = w;
     }
   }
+  /**
+   * Expanded: each instance whose component has a state axis, drawn again in each other state, so its looks there
+   * become `hover:` (and `group-hover:` inside it) classes.
+   */
+  const stateCopies = new Map<Id, [string, Id][]>();
+  if (expand) {
+    const seen = new Set<Id>();
+    const walk = (id: Id) => {
+      for (const c of childrenOf(source, id)) {
+        const comp = c.kind === "instance" ? source.nodes.get(c.props.component as Id) : undefined;
+        if (comp?.kind === "frame" && comp.props.component === true) {
+          const states = axesOf(comp).find(([a]) => a === "state")?.[1] ?? [];
+          if (states.length > 1)
+            stateCopies.set(
+              c.id,
+              states.slice(1).map((s) => {
+                const copy = fresh();
+                const props = { ...c.props, variant: { ...record(c.props.variant), state: s } };
+                // shortcut: a copy has no slot content, and a nested instance's copy misses its outer instance's overrides
+                extra.set(copy, { ...c, id: copy, parent: shelf, order: `b${serial}`, props });
+                return [s, copy] as [string, Id];
+              }),
+            );
+          if (!seen.has(comp.id)) {
+            seen.add(comp.id);
+            walk(comp.id);
+          }
+        }
+        walk(c.id);
+      }
+    };
+    walk(target);
+  }
+  /** The innermost instance with states an address is in, and that instance's address. */
+  const stateRoot = (addr: string): { at: string; copies: [string, Id][] } | undefined => {
+    const segs = addr.split("/");
+    for (let k = segs.length; k > 0; k--) {
+      const copies = stateCopies.get(segs[k - 1] as Id);
+      if (copies) return { at: segs.slice(0, k).join("/"), copies };
+    }
+    return;
+  };
   const doc = resolveDoc({ ...source, nodes: extra });
   const top = doc.nodes.get(target) as Node;
 
@@ -939,7 +989,7 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     const comp =
       raw?.kind === "instance" && callable(raw)
         ? (raw.props.component as Id)
-        : raw?.kind === "frame" && raw.props.component === true && n.id !== scope.root
+        : !expand && raw?.kind === "frame" && raw.props.component === true && n.id !== scope.root
           ? raw.id
           : undefined;
     if (place === "none" && p.visible && n.parent !== null) {
@@ -1053,6 +1103,19 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         warn(`"${n.name}" says something else at ${l.width} px; code keeps the widest breakpoint's text`);
       previous = mine;
     }
+    const states = expand ? stateRoot(n.id) : undefined;
+    if (states) {
+      const own = states.at === n.id;
+      const outer = (c: Classes) => new Map([...c].filter(([g]) => !OUTER.has(g)));
+      for (const [s, copy] of states.copies) {
+        const how = STATES[s];
+        const m = doc.nodes.get((own ? copy : `${copy}/${n.id.slice(states.at.length + 1)}`) as Id);
+        if (!how || s === "disabled" || !m) continue;
+        const d = diff(outer(all), outer(classes(m, placeOf(m, copy))), display(n));
+        if (d) extra.push(prefixed(own ? how.self : how.group, d));
+      }
+      if (own) extra.unshift("group");
+    }
     const base = joinClasses(constant, slotted);
     const extras = [
       ...(isRoot && scope.comp?.states.length ? ["group"] : []),
@@ -1070,6 +1133,13 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     if (typeof n.props.mode === "string" && LABEL.test(n.props.mode))
       attrs.push(attr("data-mode", n.props.mode));
     if (tag === "button") attrs.unshift('type="button"');
+    if (
+      expand &&
+      tag === "button" &&
+      raw?.kind === "instance" &&
+      record(raw.props.variant).state === "disabled"
+    )
+      attrs.push("disabled");
     if (isRoot && scope.comp?.states.includes("disabled"))
       attrs.push(tag === "button" ? "disabled={disabled}" : 'data-disabled={disabled ? "" : undefined}');
 
