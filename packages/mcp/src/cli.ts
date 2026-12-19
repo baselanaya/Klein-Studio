@@ -28,6 +28,7 @@ import {
 } from "@klein/core";
 import {
   type Approval,
+  assetStore,
   callTool,
   check,
   checkRoot,
@@ -441,13 +442,21 @@ async function exportCode(file: string, id: string, format: "react" | "html", ou
   if (existsSync(dir) && readdirSync(dir).length)
     throw new Failure(1, `${out}: exists and is not empty; name a new or an empty folder`);
   const warnings: string[] = [];
-  const env = await stillEnv(`${file}.assets`);
-  const files = (format === "html" ? generateHtml : generate)(doc, node.id, env, { warnings });
+  const env = await stillEnv(`${file}.assets`, doc);
+  const store = assetStore(`${file}.assets`);
+  // a font file is copied by its bytes as the store reads them, as klein_export copies it
+  const fontExt = (hash: string) => {
+    const ext = store.read(hash)?.ext;
+    return ext === "ttf" || ext === "otf" || ext === "woff2" ? ext : undefined;
+  };
+  const files = (format === "html" ? generateHtml : generate)(doc, node.id, env, { warnings, fontExt });
   const part = join(dirname(dir), `.${basename(dir)}.${process.pid}.part`);
   try {
     for (const f of files) {
       mkdirSync(dirname(join(part, f.path)), { recursive: true });
-      writeFileSync(join(part, f.path), f.text, { flag: "wx" });
+      const bytes = f.asset === undefined ? f.text : store.read(f.asset)?.bytes;
+      if (bytes === undefined) throw new Failure(1, `the font file ${f.asset} is not beside the document`);
+      writeFileSync(join(part, f.path), bytes, { flag: "wx" });
     }
     if (existsSync(dir)) rmSync(dir, { recursive: true }); // empty, checked above
     renameSync(part, dir);

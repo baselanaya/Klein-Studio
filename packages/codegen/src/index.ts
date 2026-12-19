@@ -1576,7 +1576,7 @@ export function tokens(doc: Doc): Record<string, unknown> {
   }
   return out;
 }
-export { canCopy, type FontExt } from "./fonts.ts";
 export { classCss, cssRules } from "./css.ts";
+export { canCopy, type FontExt } from "./fonts.ts";
 export { generateHtml } from "./html.ts";
 export { MARKUP_LIMITS, type MarkupVar, markupOps } from "./markup.ts";

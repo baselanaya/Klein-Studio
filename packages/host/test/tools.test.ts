@@ -663,6 +663,25 @@ describe("fonts", () => {
     expect(again.warnings).toContainEqual(expect.stringContaining("does not allow copying"));
   });
 
+  test("export html: a free font is copied beside styles.css, which names it", async () => {
+    cpSync("fixtures/fonts", join(root, "fonts"), { recursive: true });
+    const font = await ok("klein_import_asset", { doc, path: "fonts/NotoSerif-Regular.woff2" });
+    await ok("klein_apply", {
+      doc,
+      label: "Serif",
+      ops: [{ op: "set", id: "n_title", props: { font: "Noto Serif" } }],
+    });
+    const r = await ok("klein_export", { doc, target: "n_home", format: "html", save_as: "page" });
+    const file = `fonts/${font.hash}.woff2`;
+    expect(r.files).toEqual(["index.html", "styles.css", file]);
+    expect(readFileSync(join(root, "klein-out/page", file))).toEqual(
+      readFileSync(join(root, "fonts/NotoSerif-Regular.woff2")),
+    );
+    const css = readFileSync(join(root, "klein-out/page/styles.css"), "utf8");
+    expect(css).toContain(`url("./${file}") format("woff2")`);
+    expect(css).toContain('--font-noto-serif: "Noto Serif", sans-serif;');
+  });
+
   test("import_asset: a font that forbids passing it on says so; a broken one is refused and not kept", async () => {
     const b = new Uint8Array(readFileSync("fixtures/fonts/NotoSerif-Regular.ttf"));
     const view = new DataView(b.buffer);

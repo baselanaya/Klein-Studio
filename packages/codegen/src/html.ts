@@ -32,7 +32,8 @@ const escapeAttr = (s: string) => escapeText(s).replace(/"/g, "&quot;");
  * A frame as plain HTML and CSS, no build step: index.html and styles.css. Codegen writes the frame with its
  * instances drawn as their layers (HTML has no components); the classes it writes become real CSS rules from the
  * class table, with the theme's variables on :root and one block per mode, breakpoints as media queries and
- * states as :hover, :active and :focus-visible. Every document string is escaped.
+ * states as :hover, :active and :focus-visible. A document font whose licence allows it is copied beside the CSS, as
+ * React export copies it. Every document string is escaped.
  */
 export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {}): CodeFile[] {
   const files = generate(doc, target, env, { ...opts, expand: true });
@@ -101,6 +102,8 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
 `,
     },
     { path: "styles.css", text: `${RESET}\n\n${variables}\n\n${css}\n` },
+    // the document's font files codegen may copy, named by the @font-face rules in styles.css
+    ...files.filter((f) => f.asset !== undefined),
   ];
 }
 
