@@ -571,6 +571,7 @@ const MAX_PAINT = 200;
 const MAX_CLIP_CHILDREN = 256;
 /** A <use> inside what another <use> draws, this many deep at most: the stack stays shallow. */
 const MAX_USE_DEPTH = 16;
+const MAX_TEXT = 10_000;
 
 const INHERITED = [
   "fill",
@@ -1092,7 +1093,9 @@ export function importSvg(
     // a run of text in one style at one place: text and the tspans in it that do not move it
     const emit = (content: string, style: Style, own: Map<string, string>) => {
       if (!content.trim() || style.visibility === "hidden" || !afford("chars", content.length)) return;
-      const text = content.replace(/\s+/g, " ");
+      if (content.length > MAX_TEXT) warn(`text longer than ${MAX_TEXT} characters is cut there`);
+      // shaped once to place it: a bounded run, however long the file's
+      const text = content.slice(0, MAX_TEXT).replace(/\s+/g, " ");
       const families = (style["font-family"] ?? "")
         .slice(0, 256)
         .split(",")

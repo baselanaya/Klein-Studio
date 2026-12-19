@@ -292,6 +292,13 @@ describe("one work budget for the whole import", () => {
     expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 2);
   });
 
+  test("a long text is cut before it is shaped", () => {
+    const r = read(`<svg width="10" height="10"><text>${"word ".repeat(200_000)}</text></svg>`);
+    expect(r.ms).toBeLessThan(200);
+    expect(r.warnings).toContain("text longer than 10000 characters is cut there");
+    expect(String(r.kids[0]?.props.content).length).toBeLessThanOrEqual(10_000);
+  });
+
   test("a chain of url() fallbacks is not followed", () => {
     const chain = Array.from({ length: 20_000 }, (_, i) => `url(#g${i})`).join(" ");
     const r = read(
