@@ -201,6 +201,7 @@ function Instance(props: { node: Node; doc: Doc; put: Put; button: (id: string) 
       <div className="k-actions">
         {props.button("go-to-component") as never}
         {props.button("reset-overrides") as never}
+        {props.button("push-overrides") as never}
         {props.button("detach-instance") as never}
       </div>
     </div>

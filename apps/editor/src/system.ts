@@ -70,3 +70,42 @@ export function propertyName(layer: string, taken: readonly string[] = []): stri
   while (taken.includes(out)) out = `${name}${++n}`;
   return out;
 }
+
+/** An instance's props that say where and what it is, not how it looks: they stay when its overrides are pushed. */
+const OWN = new Set([
+  ...["x", "y", "rotation", "visible", "absolute", "constraints", "inSlot", "mode"],
+  ...["w", "h", "minW", "maxW", "minH", "maxH", "component", "variant", "properties"],
+]);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * "Push overrides": what an instance changes (its `o:<path>:<prop>` overrides, and the look it sets on itself)
+ * goes into the variant it shows, or into the component and its layers when it shows the base, and comes off
+ * the instance. Its place, size and picked variant stay its own. One transaction; no ops when there is nothing.
+ */
+export function pushOps(doc: Doc, instance: Node): Op[] {
+  const component = doc.nodes.get(instance.props.component as Id);
+  if (!component) return [];
+  const axes = (component.props.axes ?? {}) as Record<string, string[]>;
+  const key = variantKey(axes, (instance.props.variant ?? {}) as Props);
+  const looks = { ...component.props, ...variantProps(component, key, component.id) };
+  const mine = Object.entries(instance.props).filter(([k]) => k.startsWith("o:") || !OWN.has(k));
+  // a look the component already has is only taken off
+  const moved = mine.filter(([k, v]) => k.startsWith("o:") || !same(v, looks[k]));
+  if (!mine.length) return [];
+  const clear: Op = { op: "set", id: instance.id, props: Object.fromEntries(mine.map(([k]) => [k, null])) };
+  const own = Object.fromEntries(moved.filter(([k]) => !k.startsWith("o:")));
+  if (key)
+    return [{ op: "set", id: `${component.id}@${key}` as Id, props: Object.fromEntries(moved) }, clear];
+  // the base: each override is set on the layer it names; through a nested instance that is an override on it
+  const byPath = new Map<string, Props>();
+  for (const [k, v] of moved) {
+    const m = /^o:(.+):([^:]+)$/.exec(k);
+    if (m) byPath.set(m[1] as string, { ...byPath.get(m[1] as string), [m[2] as string]: v });
+  }
+  return [
+    ...(Object.keys(own).length ? [{ op: "set" as const, id: component.id, props: own }] : []),
+    ...[...byPath].map(([path, props]): Op => ({ op: "set", id: path as Id, props })),
+    clear,
+  ];
+}

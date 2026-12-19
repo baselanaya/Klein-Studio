@@ -266,3 +266,19 @@ test("Ctrl+I while typing makes an italic run; the inspector colours the selecte
   await until(() => (node("n_title").props.runs as { color?: string }[])?.[0]?.color === "#FF0000");
   expect(node("n_title").props.runs).toEqual([{ start: 2, end: 5, italic: true, color: "#FF0000" }]);
 });
+
+test("an instance's overrides are pushed into the variant it shows, and come off the instance", async () => {
+  await variantsAndProperty();
+  await agent.apply(doc, "Overrides", [
+    { op: "set", id: ids.inst, props: { variant: { size: "sm" }, [`o:${ids.label}:size`]: 12, radius: 8 } },
+  ]);
+  await open();
+  await page.getByRole("treeitem", { name: /^Buy button/ }).click();
+  await props().getByRole("button", { name: "Push overrides to variant" }).click();
+  const layer = () => (node(ids.btn).props.variants as Record<string, Record<string, unknown>>)?.["size=sm"];
+  await until(() => layer()?.radius === 8);
+  expect(layer()).toEqual({ radius: 8, [`o:${ids.label}:size`]: 12 });
+  expect(node(ids.inst).props).not.toHaveProperty("radius");
+  expect(node(ids.inst).props).not.toHaveProperty(`o:${ids.label}:size`);
+  expect(node(ids.inst).props.variant).toEqual({ size: "sm" });
+});

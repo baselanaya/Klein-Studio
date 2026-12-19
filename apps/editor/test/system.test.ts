@@ -1,6 +1,6 @@
-import { type Doc, type Id, type Node, parse } from "@klein/core";
+import { type Doc, type Id, type Node, openSession, parse } from "@klein/core";
 import { expect, test } from "vitest";
-import { componentOf, propertyName, variantAddr, variantKey, variantProps } from "../src/system.ts";
+import { componentOf, propertyName, pushOps, variantAddr, variantKey, variantProps } from "../src/system.ts";
 
 const n = (id: string, parent: string | null, kind: string, props: Record<string, unknown> = {}) => ({
   id,
@@ -63,4 +63,54 @@ test("a property name from a layer name", () => {
   expect(propertyName("Main label")).toBe("mainLabel");
   expect(propertyName("2 icons")).toBe("p2Icons");
   expect(propertyName("Label", ["label"])).toBe("label2");
+});
+
+const me = { kind: "user" as const, id: "editor", name: "You" };
+/** The Button, with an instance showing size=sm that changes its label's size and its own radius, and sits at 40, 40. */
+const pushed = (variant: Record<string, string> | undefined) => {
+  const session = openSession(doc);
+  const r = session.apply({
+    actor: me,
+    label: "Overrides",
+    ops: [
+      {
+        op: "set",
+        id: "inst" as Id,
+        props: { ...(variant ? { variant } : {}), x: 40, y: 40, radius: 6, "o:label:size": 18 },
+      },
+    ],
+  });
+  expect(r.ok).toBe(true);
+  const ops = pushOps(session.doc, session.doc.nodes.get("inst" as Id) as Node);
+  const done = session.apply({ actor: me, label: "Push", ops });
+  expect(done.ok).toBe(true);
+  return { ops, after: session.doc };
+};
+
+test("pushing an instance's overrides moves them into the variant it shows, in one set there and one here", () => {
+  const { ops, after } = pushed({ size: "sm" });
+  expect(ops).toEqual([
+    { op: "set", id: "btn@size=sm", props: { radius: 6, "o:label:size": 18 } },
+    { op: "set", id: "inst", props: { radius: null, "o:label:size": null } },
+  ]);
+  const button = after.nodes.get("btn" as Id) as Node;
+  expect(button.props.variants).toEqual({ "size=sm": { h: 32, "o:label:size": 18, radius: 6 } });
+  // where it stands stays the instance's own
+  expect(after.nodes.get("inst" as Id)?.props).toMatchObject({ x: 40, y: 40, variant: { size: "sm" } });
+  expect(after.nodes.get("inst" as Id)?.props).not.toHaveProperty("radius");
+});
+
+test("an instance that shows the base pushes into the component and the layers in it", () => {
+  const { ops, after } = pushed(undefined);
+  expect(ops).toEqual([
+    { op: "set", id: "btn", props: { radius: 6 } },
+    { op: "set", id: "label", props: { size: 18 } },
+    { op: "set", id: "inst", props: { radius: null, "o:label:size": null } },
+  ]);
+  expect(after.nodes.get("btn" as Id)?.props.radius).toBe(6);
+  expect(after.nodes.get("label" as Id)?.props.size).toBe(18);
+});
+
+test("nothing to push: no ops", () => {
+  expect(pushOps(doc, doc.nodes.get("inst" as Id) as Node)).toEqual([]);
 });

@@ -6,6 +6,7 @@ import { type Align, alignOps, distributeOps, duplicateOps, outermost, wrapOps }
 import { chips } from "./model.ts";
 import { splitLinesOps, staggerOps } from "./motion.ts";
 import type { Store, Tool } from "./store.ts";
+import { pushOps } from "./system.ts";
 
 /**
  * Everything the person can ask for by name: the command palette lists these, the canvas runs them from their
@@ -139,6 +140,7 @@ export function actions(ctx: ActionContext): Action[] {
   const chosen = doc ? outermost(doc, state.selection) : [];
   /** A frame on a page, alone in the selection: what "Show on a phone" puts on a phone's screen. */
   const only = chosen.length === 1 && doc ? doc.nodes.get(chosen[0] as Id) : undefined;
+  const pushed = doc && only?.kind === "instance" ? pushOps(doc, only) : [];
   const shownOnPhone =
     only?.kind === "frame" && doc?.nodes.get(only.parent as Id)?.kind === "page" ? only : null;
   /** What "Stagger in" would bring in: a text's lines, one layer's children, or the selected layers. */
@@ -461,6 +463,16 @@ export function actions(ctx: ActionContext): Action[] {
         );
         run(ctx, `Reset ${only.name}`, [{ op: "set", id: only.id, props }]);
       },
+    },
+    {
+      id: "push-overrides",
+      title:
+        pushed[0]?.op === "set" && pushed[0].id.includes("@")
+          ? "Push overrides to variant"
+          : "Push overrides to component",
+      group: "Edit",
+      enabled: live && pushed.length > 0,
+      run: () => only && run(ctx, `Push ${only.name}'s overrides`, pushed),
     },
     {
       id: "detach-instance",
