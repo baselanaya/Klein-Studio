@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { TOOLS, TOPICS } from "@klein/host";
+import { PROPS } from "@klein/core";
+import { LOWERINGS, TOOLS, TOPICS } from "@klein/host";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { installSkills, SKILLS, SKILLS_DIR } from "../src/skills.ts";
 
@@ -23,7 +24,7 @@ function keysAt(text: string, at: number): string[] {
     } else if (c === "," && depth === 1) expectKey = true;
     else if (c === '"' && !expectKey) i = text.indexOf('"', i + 1);
     else if (expectKey && /[A-Za-z_"]/.test(c)) {
-      const key = /^"?([A-Za-z_]+)/.exec(text.slice(i))?.[1] as string;
+      const key = /^"?([A-Za-z_][A-Za-z0-9_]*)/.exec(text.slice(i))?.[1] as string;
       keys.push(key);
       i += key.length - 1 + (c === '"' ? 2 : 0); // past a quoted key's closing quote
       expectKey = false;
@@ -60,6 +61,14 @@ test.each(SKILLS)("%s: frontmatter, length, and every tool, argument and guide i
   // guides
   for (const [, topic] of text.matchAll(/klein:\/\/docs\/([a-z]+)/g))
     expect(Object.keys(TOPICS)).toContain(topic);
+  for (const [, topic] of text.matchAll(/topic: "([a-z]+)"/g)) expect(Object.keys(TOPICS)).toContain(topic);
+  // ops, and the top-level keys of every props object: each is a property of some kind
+  const ops = ["create", "set", "copy", "move", "delete", ...Object.keys(LOWERINGS)];
+  for (const [, op] of text.matchAll(/"op": ?"([a-z]+)"/g)) expect(ops, `${name}: op ${op}`).toContain(op);
+  const props = new Set(Object.values(PROPS).flatMap((p) => Object.keys(p.shape)));
+  for (const m of text.matchAll(/"?props"?: \{/g))
+    for (const key of keysAt(text, (m.index as number) + m[0].length - 1))
+      expect(props.has(key), `${name}: prop ${key}`).toBe(true);
 });
 
 test("the argument check catches a wrong argument", () => {

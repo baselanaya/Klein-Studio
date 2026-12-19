@@ -15,7 +15,8 @@ reads, `klein_render_image`, `klein_get_history` and `klein_revert`. Read `klein
    answers with `cursor`.
 2. `klein_check { doc, target: "<page id>" }` for each page: lint without pixels. Codes: `overflow`,
    `clipped-text`, `overlap`, `missing-font`, `missing-asset`, `orphan` (a binding to a variable that is
-   gone), `export-limit` (a scene over 120 s), and accessibility: `contrast` (measured on the colours under
+   gone), `export-limit` (a scene over 120 s), `spacer` (an empty frame used for space: the parent's gap or
+   padding should do it), and accessibility: `contrast` (measured on the colours under
    the text), `target-size`, `small-text`, `flashing`, `reduced-motion`; those with `advisory: true` are worth
    a look, not failures. `boxes_for: ["<id>"]` adds laid-out boxes to measure.
 3. Look at every screen: `klein_render_image { doc, target: "<screen id>", max_px: 1600, fit: "width" }`
@@ -29,7 +30,8 @@ reads, `klein_render_image`, `klein_get_history` and `klein_revert`. Read `klein
 5. Find what to compare: `klein_find_nodes { doc, where: { kind: "variable" } }` for the tokens,
    `klein_find_nodes { doc, where: { kind: "text", within: "<screen id>" } }` for type,
    `klein_find_nodes { doc, where: { prop: { name: "component", equals: true } } }` for components.
-   A hard-coded colour beside a bound one is a finding.
+   A hard-coded colour beside a bound one is a finding; so is an icon drawn from shapes (the `icon` op exists),
+   and a dark version restyled layer by layer instead of a `mode` on its top frame.
 6. Motion: `klein_render_image { doc, target: "<scene id>", frames: 8 }` and single moments with `t`.
 
 ## Findings

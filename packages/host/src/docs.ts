@@ -3,7 +3,7 @@
 
 export const NOTES = [
   'Sizes: w and h are a number, "hug" (fit the content) or "fill" (take the space the parent has).',
-  'Auto-layout: a frame with layout "row" or "column" arranges its children using gap, padding [top, right, bottom, left], mainAlign and crossAlign; x and y of its children are ignored. To stretch a child across, give it "fill" on that axis.',
+  'Auto-layout: a frame with layout "row" or "column" arranges its children using gap, padding [top, right, bottom, left], mainAlign and crossAlign; x and y of its children are ignored. To stretch a child across, give it "fill" on that axis. Space with gap and padding, never with empty spacer frames.',
   'In a frame with layout "none", children sit at their x, y.',
   'Text is "hug" by default and then stays on one line. To wrap it, set w to a number or "fill" and keep h "hug".',
   "Colours are #RRGGBB or #RRGGBBAA. fills and strokes are lists of paints; the whole list is one value.",
@@ -74,6 +74,7 @@ export const TOPICS = {
     "# Variables, modes and styles",
     `- ${SYSTEM_NOTES[2]}`,
     "- Theme a document by changing variable values: every bound node follows. klein_get_nodes resolved: true reads the values as drawn.",
+    '- A dark version of a bound page in N + 2 ops (N colour variables): a set of values: { dark: "#..." } on each colour variable (in a collection or not), a copy of the page frame, and one set of mode: "dark" on the copy. Never restyle its layers one by one.',
     ...MODES.map((n) => `- ${n}`),
   ),
   layout: lines("# Layout, strokes, text runs and accessibility", ...LAYOUT.map((n) => `- ${n}`)),

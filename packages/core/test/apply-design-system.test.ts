@@ -373,3 +373,31 @@ test("null on an instance's override key takes the override away (the editor's R
   const reset = apply([{ op: "set", id: i, props: { [`o:${t}:content`]: null } }], over.doc);
   expect(reset.doc.nodes.get(i as Id)?.props).not.toHaveProperty(`o:${t}:content`);
 });
+
+test("brief 5's dark theme in 15 ops: a dark value on each colour variable, a copy of the page, one set mode", () => {
+  const read = parse(JSON.parse(readFileSync("docs/evaluation/samples/run1-landing.klein", "utf8")));
+  if (!read.ok) throw new Error("sample does not parse");
+  const colours = [...read.doc.nodes.values()].filter(
+    (n) => n.kind === "variable" && typeof n.props.value === "string",
+  );
+  // the sample's variables are in no collection: a variable outside one takes values per mode as well
+  const ops = [
+    ...colours.map((v) => ({ op: "set", id: v.id, props: { values: { dark: "#101418" } } })),
+    { op: "copy", id: "n_kafkhj", ref: "$dark", at: { parent: "p1" } },
+    { op: "set", id: "$dark", props: { mode: "dark", x: 1600 } },
+  ];
+  expect(ops.length).toBeLessThanOrEqual(20);
+  const r = apply(ops, read.doc);
+  const resolved = resolveDoc(r.doc);
+  const under = (top: string) =>
+    [...resolved.nodes.values()].filter((n) => {
+      for (let p: Id | null = n.parent; p; p = resolved.nodes.get(p)?.parent ?? null)
+        if (p === top) return true;
+      return false;
+    });
+  const dark = (top: string) => under(top).filter((n) => fillOf(r.doc, n.id) === "#101418");
+  expect(dark(r.refs.$dark as string).length).toBeGreaterThan(20);
+  // instances of the shared components follow the mode too
+  expect(dark(r.refs.$dark as string).some((n) => n.id.includes("/"))).toBe(true);
+  expect(dark("n_kafkhj")).toEqual([]);
+});
