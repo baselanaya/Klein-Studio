@@ -9,6 +9,7 @@ import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
 import { createAssets } from "./assets.ts";
 import { type FramesHook, type RenderHook, recording, remoteDoc } from "./doc-client.ts";
+import { createDocFonts } from "./fonts.ts";
 import { framePixels, stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
 import { App, Stopped } from "./ui/app.tsx";
@@ -31,11 +32,20 @@ async function start(doc: string) {
   const fonts = data.map((d, i) => ({ family: families[i] as string, data: d }));
   const assets = createAssets(ck, doc);
   const renderer = createRenderer(ck, fonts, assets.bytes);
-  const env = { text: renderer.text, assets };
+  // the renderer's measurer changes when a document font arrives; whoever holds env reads the current one
+  const env = {
+    get text() {
+      return renderer.text;
+    },
+    assets,
+  };
+  const docFonts = createDocFonts(doc, renderer, () => assets.onLoad());
   const store = createStore();
   // a still the daemon asks for: painted here, posted back by its one-time id
   const onRender: RenderHook = (ask, d, fail) =>
-    stillPng({ renderer, env }, d, ask.target as Id, ask.t, ask.maxSide)
+    docFonts
+      .load(d)
+      .then(() => stillPng({ renderer, env }, d, ask.target as Id, ask.t, ask.maxSide))
       .then((png) =>
         fetch(`/rendered/${ask.id}`, {
           method: "POST",
@@ -52,6 +62,7 @@ async function start(doc: string) {
     const paint = (i: number) =>
       framePixels({ renderer, env }, d, ask.target as Id, i / ask.fps, ask.w, ask.h);
     try {
+      await docFonts.load(d); // every frame in the document's own fonts, the first one too
       let next = paint(0);
       for (let i = 0; i < ask.frames; i++) {
         const sent = fetch(`/frames/${ask.id}/${i}`, {
@@ -72,6 +83,9 @@ async function start(doc: string) {
     onRender,
     onFrames,
   );
+  remote.subscribe(() => {
+    if (remote.doc) void docFonts.load(remote.doc);
+  });
   if (renderMode) {
     root.render(<Stopped title="Klein render" body="This tab paints stills for the Klein daemon." />);
     return;
