@@ -9,7 +9,8 @@ import { build, preview } from "vite";
 
 /** Builds the files and serves them; `main` is the body of main.tsx after its imports. Close it when done. */
 export async function serveApp(
-  files: readonly CodeFile[],
+  // a font file the export copied comes as its bytes
+  files: readonly (CodeFile | { path: string; text: Uint8Array })[],
   main = "<Settings />",
   extra: Record<string, Uint8Array> = {},
 ) {
