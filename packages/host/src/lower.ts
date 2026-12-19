@@ -25,9 +25,22 @@ export const LOWERINGS: Record<string, Lowering> = {};
 /** At most this many warnings come back from one apply. */
 const MAX_WARNINGS = 50;
 
+/** CanvasKit and layout per assets folder, once loaded: what a synchronous caller (the editor's tab) can use. */
+const ready = new Map<string, { ck: CanvasKit; env: Env }>();
+
 /** The `lower` for one apply on a document whose assets are in `assetsDir`, and the warnings it collects. */
 export async function lowerFor(assetsDir: string): Promise<{ lower: Lower; warnings: string[] }> {
   const [ck, env] = await Promise.all([canvasKit(), stillEnv(assetsDir)]);
+  ready.set(assetsDir, { ck, env });
+  return made(assetsDir, ck, env);
+}
+/** As lowerFor, if it has run for this folder before; else undefined (call lowerFor to warm it). */
+export function lowerNow(assetsDir: string): { lower: Lower; warnings: string[] } | undefined {
+  const r = ready.get(assetsDir);
+  return r && made(assetsDir, r.ck, r.env);
+}
+
+function made(assetsDir: string, ck: CanvasKit, env: Env): { lower: Lower; warnings: string[] } {
   const store = assetStore(assetsDir);
   const warnings: string[] = [];
   const warn = (m: string) => {

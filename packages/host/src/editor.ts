@@ -6,6 +6,8 @@ import type { Duplex } from "node:stream";
 import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
 import { type WebSocket, WebSocketServer } from "ws";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
+import { lowerFor, lowerNow } from "./lower.ts";
+import "./lower-path.ts";
 import type { Workspace } from "./workspace.ts";
 
 /**
@@ -483,7 +485,9 @@ export async function startEditorServer(opts: {
     if (m.type === "redo") return brief(session.redo(PERSON));
     if (!Array.isArray(m.ops)) return problem("ops must be a list");
     const label = typeof m.label === "string" && m.label ? m.label.slice(0, 200) : "Edit";
-    return brief(session.apply({ actor: PERSON, label, ops: m.ops as Op[] }));
+    // booleans and the other lowered ops, once the tab's attach has loaded what they need
+    const lower = lowerNow(`${docs.get(key)}.assets`)?.lower;
+    return brief(session.apply({ actor: PERSON, label, ops: m.ops as Op[] }, lower ? { lower } : {}));
   };
   /** The answer without what the tab already has: the changes reach it as the transaction itself. */
   const brief = <T extends TxResult>(r: T | null) => {
@@ -567,6 +571,8 @@ export async function startEditorServer(opts: {
     const render = sessionOf(req)?.render === true;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tab: Tab = { ws, render };
+      // what booleans from the editor need, loaded while the person looks: write() is synchronous
+      if (!render) lowerFor(`${docs.get(key)}.assets`).catch(() => {});
       snapshot(key, ws);
       send(ws, { type: "settings", approvals });
       for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
