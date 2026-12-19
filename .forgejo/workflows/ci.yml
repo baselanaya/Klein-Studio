@@ -14,7 +14,16 @@ jobs:
       # the machine is also in use: wait while another program runs, so no run contends with it
       - name: Wait for an idle machine
         run: while pgrep -f "$KLEIN_CI_WAIT_FOR" >/dev/null; do echo "busy, waiting"; sleep 60; done
-      - uses: https://data.forgejo.org/actions/checkout@v4
+      # actions/checkout creates a SHA-1 repository and cannot fetch this SHA-256 one, so fetch by hand
+      - name: Checkout
+        env:
+          TOK: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git -c credential.helper='!f(){ echo username=runner; echo "password=$TOK"; }; f' \
+            fetch -q --depth=1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.ref }}"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
       - run: npm ci
       - run: npm run check
       - run: npm run build
