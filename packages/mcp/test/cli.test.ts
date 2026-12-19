@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { callTool, openWorkspace } from "@klein/host";
 
 const cliPath = resolve("packages/mcp/src/cli.ts");
 let dir: string;
@@ -87,6 +88,9 @@ test("usage errors exit 2", () => {
     ["export", "video", "hello.klein", "-o", "a.mp4"],
     ["export", "audio", "hello.klein", "--scene", "s", "-o", "a.mp4"],
     ["export", "video", "--scene", "s", "-o", "a.mp4"],
+    ["export", "code", "hello.klein", "--node", "n_home", "-o", "out"],
+    ["export", "code", "hello.klein", "--node", "n_home", "--format", "vue", "-o", "out"],
+    ["export", "code", "hello.klein", "--format", "html", "-o", "out"],
   ]) {
     const r = run(args);
     expect(r.status).toBe(2);
@@ -344,4 +348,56 @@ test("check reports a text node that overflows its parent", () => {
   const unknown = run(["check", "hello.klein", "--node", "nope"]);
   expect(unknown.status).toBe(1);
   expect(unknown.stderr).toMatch(/^--node: unknown-node: /);
+});
+
+test("export code writes the same files as klein_export, into a new folder only", async () => {
+  const workspace = openWorkspace({ journalDir: join(runtime, "journal") });
+  mkdirSync(join(dir, ".git"));
+  for (const format of ["react", "html"]) {
+    const r = run([
+      "export",
+      "code",
+      "settings-system.klein",
+      "--node",
+      "n_6lxnp4",
+      "--format",
+      format,
+      "-o",
+      format,
+    ]);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    const tool = await callTool(
+      { actor: { kind: "user", id: "t" }, roots: [dir], workspace },
+      "klein_export",
+      { doc: "settings-system.klein", target: "n_6lxnp4", format, save_as: `tool-${format}` },
+    );
+    if ("problems" in tool) throw new Error(JSON.stringify(tool.problems));
+    const files = tool.structured.files as string[];
+    expect(
+      readdirSync(join(dir, format), { recursive: true }).filter((f) => String(f).includes(".")),
+    ).toEqual(expect.arrayContaining(files));
+    for (const f of files)
+      expect(read(join(format, f)), f).toBe(read(join("klein-out", `tool-${format}`, f)));
+  }
+  // never into a folder that holds something, nor anything but a frame
+  const again = run([
+    "export",
+    "code",
+    "settings-system.klein",
+    "--node",
+    "n_6lxnp4",
+    "--format",
+    "html",
+    "-o",
+    "html",
+  ]);
+  expect([again.status, again.stderr]).toEqual([
+    1,
+    "html: exists and is not empty; name a new or an empty folder\n",
+  ]);
+  const page = run(["export", "code", "hello.klein", "--node", "p1", "--format", "html", "-o", "x"]);
+  expect(page.status).toBe(1);
+  expect(page.stderr).toMatch(/^--node: bad-value: /);
+  expect(exists("x")).toBe(false);
+  expect(readdirSync(dir).filter((f) => f.endsWith(".part"))).toEqual([]);
 });

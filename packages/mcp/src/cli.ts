@@ -1,10 +1,21 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { generate, generateHtml } from "@klein/codegen";
 import {
   type Doc,
   emptyDoc,
@@ -40,6 +51,7 @@ import {
   saveFile,
   startDaemon,
   startEditorServer,
+  stillEnv,
   stopEncoders,
   systemProbes,
   type ToolProblem,
@@ -63,6 +75,8 @@ const USAGE = `usage:
   klein open <file>                        show the document in the browser, live
   klein export video <file> --scene <id> -o <name.mp4> [--scale <n>] [--codec h264|hevc|av1]
                                            an MP4 in klein-out/ beside the file
+  klein export code <file> --node <id> --format react|html -o <dir>
+                                           a frame as React + Tailwind or HTML + CSS files in a new folder
   klein mcp [--root <dir>] [--tools all|design|motion|review]
                                            the MCP server for agents, on stdio; the workspace is --root or the
                                            folder it runs in; --tools offers a subset (review: read, look, undo)
@@ -415,6 +429,36 @@ async function exportVideo(
 }
 
 /**
+ * `klein export code`: a frame as React or HTML files, the same as klein_export writes, into a folder the person
+ * names. It must not exist or be empty; the files are written beside it first and put in its place whole.
+ */
+async function exportCode(file: string, id: string, format: "react" | "html", out: string): Promise<void> {
+  const doc = load(file);
+  const node = doc.nodes.get(nodeIn(doc, id));
+  if (node?.kind !== "frame" && node?.kind !== "instance")
+    throw new Failure(1, `--node: bad-value: "${id}" is a ${node?.kind}; export a frame or an instance`);
+  const dir = resolve(out);
+  if (existsSync(dir) && readdirSync(dir).length)
+    throw new Failure(1, `${out}: exists and is not empty; name a new or an empty folder`);
+  const warnings: string[] = [];
+  const env = await stillEnv(`${file}.assets`);
+  const files = (format === "html" ? generateHtml : generate)(doc, node.id, env, { warnings });
+  const part = join(dirname(dir), `.${basename(dir)}.${process.pid}.part`);
+  try {
+    for (const f of files) {
+      mkdirSync(dirname(join(part, f.path)), { recursive: true });
+      writeFileSync(join(part, f.path), f.text, { flag: "wx" });
+    }
+    if (existsSync(dir)) rmSync(dir, { recursive: true }); // empty, checked above
+    renameSync(part, dir);
+  } finally {
+    rmSync(part, { recursive: true, force: true });
+  }
+  for (const w of warnings) console.error(`warning: ${w}`);
+  console.log(`${out}: ${files.map((f) => f.path).join(", ")}`);
+}
+
+/**
  * The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. The
  * workspace root is `--root`, else the folder it was started in; MCP roots are not used (deprecated in 2026-07-28).
  */
@@ -487,6 +531,7 @@ async function main(argv: string[]): Promise<void> {
       scale: { type: "string" },
       scene: { type: "string" },
       codec: { type: "string" },
+      format: { type: "string" },
       root: { type: "string" },
       tools: { type: "string" },
       dir: { type: "string" },
@@ -535,6 +580,11 @@ async function main(argv: string[]): Promise<void> {
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);
   if (command === "diff") return diff(file, txFile as string, values.node, values.out);
+  if (command === "export" && file === "code") {
+    if (!txFile || !values.node || !values.out || (values.format !== "react" && values.format !== "html"))
+      throw new Failure(2, USAGE);
+    return exportCode(txFile, values.node, values.format, values.out);
+  }
   if (command === "export") {
     if (file !== "video" || !txFile || !values.scene || !values.out) throw new Failure(2, USAGE);
     return exportVideo(txFile, {
