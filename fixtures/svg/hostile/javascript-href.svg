@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="40">
+  <a href="javascript:alert('a')"><rect width="20" height="20" fill="#A0A"/></a>
+  <a xlink:href="javascript:alert('xlink')"><circle cx="30" cy="30" r="8"/></a>
+  <use href="javascript:alert('use')"/>
+</svg>

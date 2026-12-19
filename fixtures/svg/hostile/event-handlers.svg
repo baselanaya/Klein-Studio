@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" onload="alert('svg')">
+  <rect width="40" height="40" fill="#00A" onclick="alert('rect')" onmouseover="alert('hover')"/>
+  <set attributeName="onmouseover" to="alert('set')"/>
+  <animate attributeName="href" values="javascript:alert('animate')"/>
+</svg>

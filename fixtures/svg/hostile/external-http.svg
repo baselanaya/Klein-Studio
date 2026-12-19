@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="40">
+  <defs>
+    <linearGradient id="g" href="https://collector.invalid/gradients.svg#remote"/>
+  </defs>
+  <use href="https://collector.invalid/sprite.svg#icon"/>
+  <use xlink:href="http://collector.invalid/sprite.svg#icon"/>
+  <image href="https://collector.invalid/pixel.png" width="10" height="10"/>
+  <rect width="40" height="40" fill="url(https://collector.invalid/p.svg#x) #A00"/>
+  <foreignObject width="40" height="40"><iframe xmlns="http://www.w3.org/1999/xhtml" src="https://collector.invalid/"/></foreignObject>
+  <style>@import url("https://collector.invalid/x.css"); rect { fill: url(https://collector.invalid/y.svg#z) }</style>
+</svg>
