@@ -560,7 +560,7 @@ export type TextMeasure = (t: {
  * layers made, characters of path data and text turned into layers, gradient stops written. Past any of them the
  * rest of the file is dropped with a warning. A <use> spends again each time it is drawn.
  */
-export const SVG_BUDGET = { visits: 20_000, layers: 10_000, chars: 2 * 2 ** 20, stops: 20_000 } as const;
+export const SVG_BUDGET = { visits: 20_000, layers: 10_000, chars: 2 ** 20, stops: 20_000 } as const;
 export type SvgSpent = { -readonly [K in keyof typeof SVG_BUDGET]: number };
 export const MAX_SVG_LAYERS = SVG_BUDGET.layers;
 /** The longest path data Klein keeps on one path, read or written; a clip's outlines together count as one. */
@@ -1237,8 +1237,8 @@ export function importSvg(
         warn(`a clipPath with more than ${MAX_D} characters of outline keeps the shapes before it`);
         break;
       }
-      // a clip shape costs two visits: it is outlined, transformed and joined to the rest
-      if (!afford("visits", 2) || !afford("chars", charsOf(el))) return null;
+      // a clip shape costs four visits: it is outlined, transformed and joined to the rest
+      if (!afford("visits", 4) || !afford("chars", charsOf(el))) return null;
       const got = outline(el);
       if (!got) continue;
       if ((ownOf(el).get("clip-rule") ?? ownOf(clip).get("clip-rule")) === "evenodd") evenOdd = true;

@@ -289,7 +289,7 @@ describe("one work budget for the whole import", () => {
     expect(r.ms).toBeLessThan(200);
     expect(r.warnings).toContain("a clipPath keeps its first 256 shapes");
     expect(r.warnings.some((w) => w.includes("the rest is dropped"))).toBe(true);
-    expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 2);
+    expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 4);
   });
 
   test("a long text is cut before it is shaped", () => {
@@ -349,7 +349,7 @@ describe("one work budget for the whole import", () => {
     fc.assert(
       fc.property(doc, (svg) => {
         const r = read(svg);
-        expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 2);
+        expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 4);
         expect(r.spent.layers).toBeLessThanOrEqual(SVG_BUDGET.layers + 1);
         expect(r.spent.chars).toBeLessThanOrEqual(SVG_BUDGET.chars + 100);
         expect(r.ms).toBeLessThan(2_000);
