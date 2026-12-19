@@ -250,3 +250,31 @@ describe("scenes", () => {
     expect(() => evaluate(title, "b1" as Id, 0, fakeEnv)).toThrow(/cannot evaluate/);
   });
 });
+
+test("a mask is not drawn and cuts the siblings after it, not before; blend and joins reach the layer (M13)", () => {
+  const tree: T[] = [
+    [
+      "frame",
+      "f",
+      { w: 100, h: 100 },
+      [
+        ["rect", "under", { w: 100, h: 100 }],
+        ["ellipse", "m", { x: 10, y: 10, w: 50, h: 40, mask: true }],
+        ["rect", "a", { w: 100, h: 100, blend: "multiply" }],
+        ["path", "b", { d: "M0 0 L9 9", strokeJoin: "round", fillRule: "evenodd" }],
+      ],
+    ],
+  ];
+  const s = scene(tree, "f");
+  expect(s.layers.map((l) => l.source)).toEqual(["f", "under", "a", "b"]);
+  expect(layer(tree, "f", "under").clips).toEqual([]);
+  const a = layer(tree, "f", "a");
+  expect(a.clips).toEqual([
+    { transform: [1, 0, 0, 1, 10, 10], w: 50, h: 40, radius: 0, shape: { kind: "ellipse" } },
+  ]);
+  expect(a.style.blend).toBe("multiply");
+  const b = layer(tree, "f", "b");
+  expect(b.style).toMatchObject({ strokeJoin: "round", evenOdd: true });
+  expect(b.clips).toHaveLength(1);
+  expect(layer(tree, "f", "under").style.blend).toBeUndefined();
+});

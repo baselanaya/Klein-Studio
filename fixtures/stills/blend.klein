@@ -1,0 +1,13 @@
+{"format":"klein","version":3,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Blend and masks","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Stills","parent":"doc","order":"a0","props":{}}
+,{"id":"main","kind":"frame","name":"Blend and masks","parent":"p1","order":"a0","props":{"clip":true,"fills":[{"color":"#14161A","kind":"solid"}],"h":240,"w":400}}
+,{"id":"warm","kind":"rect","name":"Warm","parent":"main","order":"a0","props":{"fills":[{"kind":"linear","from":[0,0],"to":[1,0],"stops":[{"at":0,"color":"#F97316"},{"at":1,"color":"#5B7CFF"}]}],"h":200,"w":170,"x":20,"y":20,"radius":12}}
+,{"id":"mul","kind":"ellipse","name":"Multiply","parent":"main","order":"a1","props":{"blend":"multiply","fills":[{"color":"#22D3EE","kind":"solid"}],"h":110,"w":110,"x":40,"y":40}}
+,{"id":"scr","kind":"ellipse","name":"Screen","parent":"main","order":"a2","props":{"blend":"screen","fills":[{"color":"#A3E635","kind":"solid"}],"h":110,"w":110,"x":80,"y":90}}
+,{"id":"group","kind":"frame","name":"Masked","parent":"main","order":"a3","props":{"h":200,"w":170,"x":210,"y":20}}
+,{"id":"star","kind":"path","name":"Mask","parent":"group","order":"a0","props":{"mask":true,"d":"M85 5 L108 70 L168 72 L120 112 L138 190 L85 145 L32 190 L50 112 L2 72 L62 70 Z","w":170,"h":200}}
+,{"id":"photo","kind":"rect","name":"Stripes","parent":"group","order":"a1","props":{"fills":[{"kind":"linear","from":[0,0],"to":[0,1],"stops":[{"at":0,"color":"#FDE047"},{"at":1,"color":"#DB2777"}]}],"h":200,"w":170}}
+,{"id":"line","kind":"path","name":"Join","parent":"group","order":"a2","props":{"d":"M20 180 L85 40 L150 180","strokeJoin":"round","strokeWidth":14,"strokes":[{"color":"#14161A","kind":"solid"}],"w":170,"h":200}}
+]}

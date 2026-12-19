@@ -1,5 +1,5 @@
 /** What `evaluate` needs from outside and what it produces. Types only. */
-import type { Paint, Shadow } from "./schema.ts";
+import type { BLENDS, Paint, Shadow } from "./schema.ts";
 import type { Id } from "./types.ts";
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -14,6 +14,7 @@ export interface TextRun {
   lineHeight: number;
   /** Pixels added after each letter. */
   letterSpacing?: number;
+  italic?: boolean;
   /** Ranges drawn with another weight, size, colour, font, underline or link; UTF-16 offsets, end excluded. */
   runs?: readonly TextSpan[];
 }
@@ -24,6 +25,7 @@ export interface TextSpan {
   size?: number | undefined;
   color?: string | undefined;
   font?: string | undefined;
+  italic?: boolean | undefined;
   underline?: boolean | undefined;
   link?: string | undefined;
 }
@@ -51,13 +53,18 @@ export interface Env {
 
 /** An affine transform [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f. */
 export type Mat2D = readonly [number, number, number, number, number, number];
-/** A rounded box that everything inside a clipping frame is cut to. */
+/**
+ * What a layer is cut to: a clipping frame's rounded box, or a mask's outline (an ellipse in the box, or path data
+ * in the mask's own coordinates).
+ */
 export interface Clip {
   transform: Mat2D;
   w: number;
   h: number;
   radius: number;
+  shape?: { kind: "ellipse" } | { kind: "path"; d: string; evenOdd?: boolean };
 }
+export type Blend = Exclude<(typeof BLENDS)[number], "normal">;
 /** Colours are #RRGGBBAA, upper case. */
 export interface ResolvedStyle {
   fills: readonly Paint[];
@@ -71,6 +78,11 @@ export interface ResolvedStyle {
   strokeCap?: "round" | "square";
   /** Dash and gap lengths, repeated. */
   strokeDash?: readonly number[];
+  strokeJoin?: "round" | "bevel";
+  /** A path's fill rule, when it is not nonzero. */
+  evenOdd?: boolean;
+  /** How the layer mixes with what is under it, when not normally. */
+  blend?: Blend;
 }
 export interface ResolvedText extends TextRun {
   lines: readonly LineBox[];

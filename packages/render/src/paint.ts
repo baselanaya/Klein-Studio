@@ -1,4 +1,5 @@
 import type {
+  Blend,
   Clip,
   Mat2D,
   Paint,
@@ -72,6 +73,25 @@ export interface Renderer {
 }
 
 /** A contact sheet's own measures, in pixels: the edge, the gutter and the band a label sits in. */
+/** Klein's (CSS's) blend mode names to CanvasKit's. */
+const BLEND_MODES = {
+  multiply: "Multiply",
+  screen: "Screen",
+  overlay: "Overlay",
+  darken: "Darken",
+  lighten: "Lighten",
+  "color-dodge": "ColorDodge",
+  "color-burn": "ColorBurn",
+  "hard-light": "HardLight",
+  "soft-light": "SoftLight",
+  difference: "Difference",
+  exclusion: "Exclusion",
+  hue: "Hue",
+  saturation: "Saturation",
+  color: "Color",
+  luminosity: "Luminosity",
+} as const satisfies Record<Blend, string>;
+
 export const SHEET = { pad: 12, gap: 12, label: 22 } as const;
 
 type Deletable = { delete(): void };
@@ -119,14 +139,17 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
   };
 
   const runKey = (run: TextRun) =>
-    `${run.size}|${run.weight}|${run.lineHeight}|${run.align}|${run.font}|${run.letterSpacing ?? 0}|${run.runs ? JSON.stringify(run.runs) : ""}|${run.content}`;
+    `${run.size}|${run.weight}|${run.italic ? "i" : ""}|${run.lineHeight}|${run.align}|${run.font}|${run.letterSpacing ?? 0}|${run.runs ? JSON.stringify(run.runs) : ""}|${run.content}`;
   /** A laid-out paragraph. The caller deletes it. */
   const paragraph = (run: TextRun, width: number, fill?: SkPaint): Paragraph => {
     const textStyle = {
       fontFamilies: [run.font, fallback],
       fontSize: run.size,
       // the weight picks among a family's files; the variation moves a variable font's axis to the exact value
-      fontStyle: { weight: ck.FontWeight[WEIGHTS[Math.round(run.weight / 100) - 1] ?? "Normal"] },
+      fontStyle: {
+        weight: ck.FontWeight[WEIGHTS[Math.round(run.weight / 100) - 1] ?? "Normal"],
+        ...(run.italic ? { slant: ck.FontSlant.Italic } : {}),
+      },
       fontVariations: [{ axis: "wght", value: run.weight }],
       heightMultiplier: run.lineHeight,
       halfLeading: true,
@@ -159,9 +182,17 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       for (const r of on) {
         if (r.size) style.fontSize = r.size;
         if (r.weight) {
-          style.fontStyle = { weight: ck.FontWeight[WEIGHTS[Math.round(r.weight / 100) - 1] ?? "Normal"] };
+          style.fontStyle = {
+            ...style.fontStyle,
+            weight: ck.FontWeight[WEIGHTS[Math.round(r.weight / 100) - 1] ?? "Normal"],
+          };
           style.fontVariations = [{ axis: "wght", value: r.weight }];
         }
+        if (r.italic !== undefined)
+          style.fontStyle = {
+            ...style.fontStyle,
+            slant: r.italic ? ck.FontSlant.Italic : ck.FontSlant.Upright,
+          };
         if (r.font) style.fontFamilies = [r.font, fallback];
         if (r.underline) style.decoration = ck.UnderlineDecoration;
         if (r.color) ink = r.color;
@@ -308,6 +339,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       const { w, h } = l.size;
       if (l.kind === "path") {
         const path = ck.Path.MakeFromSVGString(l.path ?? "");
+        if (path && l.style.evenOdd) path.setFillType(ck.FillType.EvenOdd);
         return path && keep(path);
       }
       return pathOf((b) =>
@@ -319,12 +351,26 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       );
     };
 
-    const clipTo = (canvas: Canvas, clip: Clip) =>
-      canvas.clipPath(
-        pathOf((b) => b.addRRect(box(clip.w, clip.h, clip.radius)).transform(m3(clip.transform))),
-        ck.ClipOp.Intersect,
-        true,
-      );
+    const clipTo = (canvas: Canvas, clip: Clip) => {
+      const shape = clip.shape;
+      let path: Path | null;
+      if (shape?.kind === "path") {
+        // a mask with no outline Skia can read cuts everything away, as an empty shape does
+        const read = ck.Path.MakeFromSVGString(shape.d);
+        path = pathOf((b) => {
+          if (read) b.addPath(keep(read));
+          if (shape.evenOdd) b.setFillType(ck.FillType.EvenOdd);
+          b.transform(m3(clip.transform));
+        });
+      } else
+        path = pathOf((b) =>
+          (shape?.kind === "ellipse"
+            ? b.addOval(ck.XYWHRect(0, 0, clip.w, clip.h))
+            : b.addRRect(box(clip.w, clip.h, clip.radius))
+          ).transform(m3(clip.transform)),
+        );
+      canvas.clipPath(path, ck.ClipOp.Intersect, true);
+    };
 
     function drawLayer(canvas: Canvas, l: ResolvedLayer) {
       const { w, h } = l.size;
@@ -332,9 +378,10 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       const saved = canvas.save();
       for (const clip of l.clips) clipTo(canvas, clip);
       canvas.concat(m3(l.transform));
-      if (l.opacity < 1 || blur > 0) {
+      if (l.opacity < 1 || blur > 0 || l.style.blend) {
         const whole = keep(new ck.Paint());
         whole.setAlphaf(l.opacity);
+        if (l.style.blend) whole.setBlendMode(ck.BlendMode[BLEND_MODES[l.style.blend]]);
         if (blur > 0)
           whole.setImageFilter(keep(ck.ImageFilter.MakeBlur(blur / 2, blur / 2, ck.TileMode.Decal, null)));
         // bounded: an unbounded layer is a whole-frame offscreen, 16x the cost of the paint at 1080p.
@@ -396,6 +443,8 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
               sk.setStrokeWidth(strokeWidth);
               if (l.style.strokeCap)
                 sk.setStrokeCap(l.style.strokeCap === "round" ? ck.StrokeCap.Round : ck.StrokeCap.Square);
+              if (l.style.strokeJoin)
+                sk.setStrokeJoin(l.style.strokeJoin === "round" ? ck.StrokeJoin.Round : ck.StrokeJoin.Bevel);
               const dash = l.style.strokeDash;
               if (dash)
                 sk.setPathEffect(

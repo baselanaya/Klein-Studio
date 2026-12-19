@@ -35,6 +35,7 @@ export const textRun = (p: AnyProps): TextRun => ({
   align: p.align,
   lineHeight: p.lineHeight,
   ...(p.letterSpacing ? { letterSpacing: p.letterSpacing } : {}),
+  ...(p.italic ? { italic: true } : {}),
   ...(p.runs?.length ? { runs: p.runs } : {}),
 });
 const clamp = (v: number, min: unknown, max: unknown) =>

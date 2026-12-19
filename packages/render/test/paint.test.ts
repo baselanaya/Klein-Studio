@@ -337,3 +337,57 @@ describe("M12 paint", () => {
     expect(row.filter((a) => a === 0).length).toBeGreaterThan(4);
   });
 });
+
+describe("M13 paint", () => {
+  const I = [1, 0, 0, 1, 0, 0] as const;
+  const clip = (shape: NonNullable<ResolvedLayer["clips"][number]["shape"]>) => [
+    { transform: I, w: 10, h: 10, radius: 0, shape },
+  ];
+  test("a mask clip cuts to an ellipse or to path data, with its fill rule", () => {
+    const oval = r.toPng(scene([layer({ clips: clip({ kind: "ellipse" }) })]), 1);
+    expect([pixel(oval, 0, 0)[3], pixel(oval, 5, 5)[3]]).toEqual([0, 255]);
+    const cut = r.toPng(scene([layer({ clips: clip({ kind: "path", d: "M0 0 L10 0 L0 10 Z" }) })]), 1);
+    expect([pixel(cut, 2, 2)[3], pixel(cut, 8, 8)[3]]).toEqual([255, 0]);
+    const ring = "M0 0 H10 V10 H0 Z M3 3 H7 V7 H3 Z";
+    const holed = r.toPng(scene([layer({ clips: clip({ kind: "path", d: ring, evenOdd: true }) })]), 1);
+    expect([pixel(holed, 1, 1)[3], pixel(holed, 5, 5)[3]]).toEqual([255, 0]);
+    const unread = r.toPng(scene([layer({ clips: clip({ kind: "path", d: "Z9" }) })]), 1);
+    expect(pixel(unread, 5, 5)[3]).toBe(0);
+  });
+
+  test("a blend mode mixes with what is under it", () => {
+    const grey: Paint = { kind: "solid", color: "#808080FF" };
+    const under = layer({ style: { fills: [red] } });
+    const normal = r.toPng(scene([under, layer({ style: { fills: [grey] } })]), 1);
+    const multiply = r.toPng(scene([under, layer({ style: { fills: [grey], blend: "multiply" } })]), 1);
+    expect(pixel(normal, 5, 5)).toEqual([128, 128, 128, 255]);
+    expect(pixel(multiply, 5, 5)).toEqual([128, 0, 0, 255]);
+    const screen = r.toPng(scene([under, layer({ style: { fills: [grey], blend: "screen" } })]), 1);
+    expect([pixel(screen, 5, 5)[0], pixel(screen, 5, 5)[1]]).toEqual([255, 128]);
+  });
+
+  test("an evenodd path has holes; a round join rounds the corner; italic measures", () => {
+    const ring = "M0 0 H10 V10 H0 Z M3 3 H7 V7 H3 Z";
+    const odd = r.toPng(scene([layer({ kind: "path", path: ring, style: { evenOdd: true } })]), 1);
+    const nonzero = r.toPng(scene([layer({ kind: "path", path: ring })]), 1);
+    expect([pixel(odd, 5, 5)[3], pixel(nonzero, 5, 5)[3]]).toEqual([0, 255]);
+    const corner = (join?: "round") =>
+      r.toPng(
+        scene(
+          [
+            layer({
+              kind: "path",
+              path: "M2 18 L2 2 L18 2",
+              style: { fills: [], strokes: [red], strokeWidth: 4, ...(join ? { strokeJoin: join } : {}) },
+            }),
+          ],
+          20,
+          20,
+        ),
+        1,
+      );
+    expect(pixel(corner(), 0, 0)[3]).toBe(255);
+    expect(pixel(corner("round"), 0, 0)[3]).toBeLessThan(255);
+    expect(r.text.measure(run({ italic: true }), null).h).toBe(r.text.measure(run(), null).h);
+  });
+});

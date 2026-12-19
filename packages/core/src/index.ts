@@ -24,6 +24,7 @@ export {
 } from "./resolve.ts";
 export type {
   AssetInfo,
+  Blend,
   Clip,
   DeviceModel,
   Env,
@@ -44,6 +45,7 @@ export type {
 export type { Paint, Shadow } from "./schema.ts";
 export {
   BIND_PATH,
+  BLENDS,
   CHILD_KINDS,
   DEFAULTS,
   isId,

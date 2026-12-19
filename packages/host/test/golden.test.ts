@@ -16,7 +16,7 @@ const still = async (name: string) => {
   })) as Uint8Array;
 };
 
-test.each(["card", "shapes", "gradients", "photo", "type"])(
+test.each(["card", "shapes", "gradients", "photo", "type", "blend"])(
   "%s.klein matches its golden still",
   async (name) => {
     const golden = `${dir}/${name}.png`;

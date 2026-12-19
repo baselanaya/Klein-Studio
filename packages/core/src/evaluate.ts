@@ -54,6 +54,22 @@ const resolved = (paints: readonly Paint[] = []): Paint[] =>
         : { ...p, stops: p.stops.map((s) => ({ ...s, color: rgba(s.color) })) },
   );
 
+/** The clip a mask child makes, in the parent's space; undefined if the child is not a visible mask. */
+function maskOf(n: Node, box: Rect | undefined, parent: Mat2D): Clip | undefined {
+  const p = propsOf(n);
+  if (!p.mask || !box || p.visible === false) return;
+  if (n.kind !== "rect" && n.kind !== "ellipse" && n.kind !== "path") return;
+  const transform = mul(parent, place(box, p.rotation));
+  const base = { transform, w: box.w, h: box.h, radius: n.kind === "rect" ? (p.radius ?? 0) : 0 };
+  if (n.kind === "ellipse") return { ...base, shape: { kind: "ellipse" } };
+  if (n.kind === "path")
+    return {
+      ...base,
+      shape: { kind: "path", d: p.d ?? "", ...(p.fillRule === "evenodd" ? { evenOdd: true } : {}) },
+    };
+  return base;
+}
+
 const PAINT_KIND = { frame: "rect", rect: "rect", image: "rect", ellipse: "ellipse", line: "line" } as const;
 
 /** The layers a node and everything inside it gave, and what they were drawn from besides the subtree itself. */
@@ -114,7 +130,13 @@ const sameClips = (a: readonly Clip[], b: readonly Clip[]) =>
   (a.length === b.length &&
     a.every((c, i) => {
       const d = b[i] as Clip;
-      return c.w === d.w && c.h === d.h && c.radius === d.radius && sameM(c.transform, d.transform);
+      return (
+        c.w === d.w &&
+        c.h === d.h &&
+        c.radius === d.radius &&
+        sameM(c.transform, d.transform) &&
+        deepEqual(c.shape, d.shape)
+      );
     }));
 
 /**
@@ -202,7 +224,7 @@ export function evaluate(
       const transform = n === root && !opts.inPlace ? parent : mul(parent, place(box, p.rotation));
       const opacity = fade * (p.opacity ?? 1);
       const { w, h } = box;
-      if (n.kind !== "group" && n.kind !== "page" && n.kind !== "scene") {
+      if (n.kind !== "group" && n.kind !== "page" && n.kind !== "scene" && !p.mask) {
         const image: Paint[] =
           n.kind === "image" && p.asset ? [{ kind: "image", asset: p.asset, fit: p.fit }] : [];
         layers.push({
@@ -225,6 +247,9 @@ export function evaluate(
             ...(p.strokeWidths ? { strokeWidths: p.strokeWidths } : {}),
             ...(p.strokeCap === "round" || p.strokeCap === "square" ? { strokeCap: p.strokeCap } : {}),
             ...(p.strokeDash?.some((d: number) => d > 0) ? { strokeDash: p.strokeDash } : {}),
+            ...(p.strokeJoin === "round" || p.strokeJoin === "bevel" ? { strokeJoin: p.strokeJoin } : {}),
+            ...(n.kind === "path" && p.fillRule === "evenodd" ? { evenOdd: true } : {}),
+            ...(p.blend && p.blend !== "normal" ? { blend: p.blend } : {}),
           },
           ...(n.kind === "text"
             ? { text: { ...textRun(p), lines: env.text.measure(textRun(p), w).lines } }
@@ -233,7 +258,13 @@ export function evaluate(
         });
       }
       const inside = n.kind === "frame" && p.clip ? [...clips, { transform, w, h, radius: p.radius }] : clips;
-      for (const child of childrenOf(doc, n.id)) walk(child, transform, inside, opacity);
+      // a mask is not drawn: its outline cuts every sibling after it (Figma's and Sketch's rule)
+      let under = inside;
+      for (const child of childrenOf(doc, n.id)) {
+        walk(child, transform, under, opacity);
+        const cut = maskOf(child, layout.box(child.id), transform);
+        if (cut) under = [...under, cut];
+      }
       spans.set(n.id, { layers: layers.slice(from), box: laid, parent, clips, fade });
     };
     walk(root, origin, [], 1);
