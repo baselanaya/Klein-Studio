@@ -1,3 +1,6 @@
+import type { Op, TempRef } from "@klein/core";
+import { importSvg, parseXml, type SvgLayer, SvgRefused } from "@klein/render";
+import { layoutHints, svgText } from "./import-svg.ts";
 import { LOWERINGS, type LowerCtx, type LowerResult } from "./lower.ts";
 
 /** `{op:"markup", ref?, at, jsx | html | svg}`: exactly one source, translated to frames, shapes and text. */
@@ -16,9 +19,53 @@ LOWERINGS.markup = (op, ctx) => {
 };
 
 /** An SVG (its text, or the hash of an imported .svg) as layers. */
-function lowerSvg(_op: Record<string, unknown>, _svg: string, _ctx: LowerCtx): LowerResult {
-  return { problems: [{ path: "svg", message: "SVG import is not built yet" }] };
+function lowerSvg(op: Record<string, unknown>, svg: string, ctx: LowerCtx): LowerResult {
+  let frame: SvgLayer;
+  try {
+    let text = svg;
+    if (/^[0-9a-f]{64}$/.test(svg)) {
+      const bytes = ctx.asset(svg);
+      if (!bytes)
+        return { problems: [{ path: "svg", message: `there is no asset ${svg} beside the document` }] };
+      text = svgText(bytes);
+    }
+    const root = parseXml(text);
+    frame = importSvg(ctx.ck, root, {
+      hints: layoutHints(root, ctx.warn),
+      warn: ctx.warn,
+      measure: (t) => {
+        const m = ctx.env.text.measure(
+          {
+            content: t.content,
+            font: t.font,
+            size: t.size,
+            weight: t.weight,
+            align: "left",
+            lineHeight: 1.3,
+            ...(t.letterSpacing ? { letterSpacing: t.letterSpacing } : {}),
+            ...(t.italic ? { italic: true } : {}),
+          },
+          null,
+        );
+        return { w: m.w, baseline: m.lines[0]?.baseline ?? t.size * 0.8 };
+      },
+    });
+  } catch (e) {
+    if (e instanceof SvgRefused) return { problems: [{ path: "svg", message: e.message }] };
+    throw e;
+  }
+  const prefix = `$_svg${++imports}`;
+  let made = 0;
+  const ops: Op[] = [];
+  const add = (l: SvgLayer, at: Record<string, unknown>, ref: string) => {
+    ops.push({ op: "create", ref: ref as TempRef, kind: l.kind, name: l.name, at, props: l.props } as Op);
+    for (const c of l.children ?? []) add(c, { parent: ref }, `${prefix}_${++made}`);
+  };
+  add(frame, op.at as Record<string, unknown>, typeof op.ref === "string" ? op.ref : prefix);
+  return { ops };
 }
+/** Lowered refs must differ between the imports of one batch. */
+let imports = 0;
 
 /** Restricted JSX + Tailwind or HTML + inline CSS as auto-layout frames. */
 function lowerMarkup(

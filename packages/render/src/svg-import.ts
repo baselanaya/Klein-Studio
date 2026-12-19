@@ -1182,7 +1182,11 @@ export function importSvg(
     const clip = clipId === undefined ? undefined : ids.get(clipId);
     if (clipId !== undefined && clip?.name !== "clipPath")
       warn("a clip-path that names nothing in the file is dropped");
-    const mask = clip?.name === "clipPath" ? clipLayer(clip, { ...ctx, m: parent.m }) : undefined;
+    // a hinted frame clips to its own box instead
+    const mask =
+      clip?.name === "clipPath" && made[0]?.kind !== "frame"
+        ? clipLayer(clip, { ...ctx, m: parent.m })
+        : undefined;
     if (mask || (opacity < 1 && made.length > 1)) {
       made = [
         {
