@@ -73,3 +73,21 @@ test("a markup op that cannot be read applies nothing and its problem has its op
   ]);
   expect([...saved().nodes.values()].some((n) => n.name === "before")).toBe(false);
 });
+
+test("two markup ops in one call make layers of their own", async () => {
+  const r = await apply([
+    { op: "markup", ref: "$a", at: { parent: "n_home" }, jsx: '<div className="flex"><span>a</span></div>' },
+    {
+      op: "markup",
+      ref: "$b",
+      at: { parent: "n_home" },
+      html: '<div style="display:flex"><span>b</span></div>',
+    },
+  ]);
+  expect(r.problems).toBeUndefined();
+  const doc = saved();
+  const texts = (id: string) =>
+    [...doc.nodes.values()].filter((n) => n.parent === id).map((n) => n.props.content);
+  expect(texts(r.refs.$a)).toEqual(["a"]);
+  expect(texts(r.refs.$b)).toEqual(["b"]);
+});
