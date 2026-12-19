@@ -15,6 +15,7 @@ export type LintCode =
   | "missing-asset"
   | "orphan"
   | "export-limit"
+  | "spacer"
   | A11yCode;
 /** `advisory`: worth a look, not a failure (a 44 px target, text under 12 px, no reduced-motion scene). */
 export type LintIssue = { code: LintCode; id: Id; message: string; rect: Rect; advisory?: true };
@@ -182,6 +183,23 @@ export function lint(
           "missing-font",
           `font "${l.text.font}" is not bundled; ${env.text.families[0]} is drawn instead`,
         );
+    }
+    if (l.kind === "rect" && !l.style.fills.length && !l.style.strokes.length && !l.style.shadows.length) {
+      const n = doc.nodes.get(l.addr as Id);
+      const parent = n?.parent ? doc.nodes.get(n.parent) : undefined;
+      const flow = parent?.kind === "frame" && ["row", "column"].includes(String(parent.props.layout));
+      // advisory, yet reported on apply too: the agent that adds a spacer is the one to hear of it (M12 brief 2)
+      if (n?.kind === "frame" && flow && !n.props.absolute && !childrenOf(doc, n.id).length)
+        if (!seen.has(`${l.addr} spacer`)) {
+          seen.add(`${l.addr} spacer`);
+          issues.push({
+            code: "spacer",
+            id: l.addr as Id,
+            message: `an empty frame in the auto layout of ${name(parent.id)} only takes space`,
+            rect: l.rect,
+            advisory: true,
+          });
+        }
     }
     for (const paint of [...l.style.fills, ...l.style.strokes])
       if (paint.kind === "image" && !env.assets.size(paint.asset)) {

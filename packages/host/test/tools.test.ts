@@ -341,6 +341,16 @@ describe("write tools", () => {
     expect((await ok("klein_apply", { doc, label: "s", ops: [create("x")], base_rev: 1 })).rev).toBe(2);
   });
 
+  test("apply: a spacer frame in an auto layout is an advisory issue with a hint to use gap or padding", async () => {
+    const spacer = [
+      { op: "create", kind: "frame", name: "Gap", at: { parent: "n_home" }, props: { w: 1, h: 8 } },
+    ];
+    const r = await ok("klein_apply", { doc, label: "s", ops: spacer, dry_run: true });
+    expect(r.issues).toMatchObject([
+      { code: "spacer", name: "Gap", advisory: true, hint: expect.stringMatching(/gap or padding/) },
+    ]);
+  });
+
   test("apply with render returns a still; a bad render target does not undo the edit", async () => {
     const r = await ok("klein_apply", {
       doc,

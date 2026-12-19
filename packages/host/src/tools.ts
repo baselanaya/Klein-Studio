@@ -166,6 +166,7 @@ const LINT_HINTS: Record<string, string> = {
   "missing-asset": "Import the image with klein_import_asset and use the hash it returns.",
   orphan: "Set the override, binding or component to null, or point it at something that exists.",
   "export-limit": "Shorten the scene (duration), or split it into scenes and join the videos.",
+  spacer: "Use the parent's gap or padding instead, and delete the empty frame.",
   contrast:
     "Darken the text or lighten what is under it (or the other way): 4.5:1, or 3:1 from 24px (18.66px bold).",
   "target-size": "Make the target at least 24×24px (w/h, or padding); 44×44px is easier to tap.",

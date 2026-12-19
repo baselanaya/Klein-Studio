@@ -149,3 +149,22 @@ describe("scenes: time-aware, and the export limit", () => {
     expect(sceneIssues(long(MAX_EXPORT_SECONDS))).toEqual([]);
   });
 });
+
+test("spacer: an empty, unpainted frame in an auto layout is advisory, shown without asking", () => {
+  const solid = [{ kind: "solid", color: "#000000" }];
+  const top = frame({ layout: "column" }, [
+    ["frame", "gap1", { w: 1, h: 8 }],
+    ["text", "t", { content: "Hi" }],
+    ["frame", "line", { w: 100, h: 1, fills: solid }], // a divider is painted
+    ["frame", "free", { w: 8, h: 8, absolute: true }],
+    ["frame", "row", { layout: "row" }, [["frame", "push", { w: "fill", h: 1 }]]],
+    ["rect", "r", { w: 10, h: 10 }],
+  ]);
+  const found = lint(docOf(top), "f" as Id, fakeEnv).filter((i) => i.code === "spacer");
+  expect(found.map((i) => [i.id, i.advisory])).toEqual([
+    ["gap1", true],
+    ["push", true],
+  ]);
+  // not in a frame without auto layout
+  expect(issues([frame({}, [["frame", "e", { w: 1, h: 8 }]])])).toEqual([]);
+});
