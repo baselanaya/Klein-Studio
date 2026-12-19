@@ -175,6 +175,7 @@ test("crafted repeats finish in well under 50 ms each", () => {
   ];
   for (const c of cases)
     for (const syntax of ["jsx", "html"] as const) {
+      run(c, syntax); // warmed up: the bound is on the work, not on compiling the scanner
       const t = performance.now();
       run(c, syntax);
       expect(performance.now() - t, `${syntax} ${c.slice(0, 20)}`).toBeLessThan(50);
