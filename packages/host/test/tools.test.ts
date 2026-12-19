@@ -632,6 +632,37 @@ describe("fonts", () => {
     expect(disk().match(/"kind":"font"/g)).toHaveLength(3);
   });
 
+  test("export react: a free font is copied beside the CSS; a restricted one is only named", async () => {
+    cpSync("fixtures/fonts", join(root, "fonts"), { recursive: true });
+    const font = await ok("klein_import_asset", { doc, path: "fonts/NotoSerif-Regular.woff2" });
+    await ok("klein_apply", {
+      doc,
+      label: "Serif title",
+      ops: [{ op: "set", id: "n_title", props: { font: "Noto Serif" } }],
+    });
+    const r = await ok("klein_export", { doc, target: "n_home", format: "react", save_as: "app" });
+    const file = `fonts/${font.hash}.woff2`;
+    expect(r.files).toContain(file);
+    expect(r.warnings ?? []).not.toContainEqual(expect.stringContaining("font"));
+    expect(readFileSync(join(root, "klein-out/app", file))).toEqual(
+      readFileSync(join(root, "fonts/NotoSerif-Regular.woff2")),
+    );
+    expect(readFileSync(join(root, "klein-out/app/theme.css"), "utf8")).toContain(
+      `url("./${file}") format("woff2")`,
+    );
+
+    const b = new Uint8Array(readFileSync("fixtures/fonts/NotoSerif-Italic.ttf"));
+    const view = new DataView(b.buffer);
+    for (let i = 0; i < view.getUint16(4); i++)
+      if (String.fromCharCode(...b.subarray(12 + 16 * i, 16 + 16 * i)) === "OS/2")
+        view.setUint16(view.getUint32(12 + 16 * i + 8) + 8, 2);
+    writeFileSync(join(root, "locked.ttf"), b);
+    const locked = await ok("klein_import_asset", { doc, path: "locked.ttf" });
+    const again = await ok("klein_export", { doc, target: "n_home", format: "react", save_as: "app" });
+    expect(again.files).not.toContain(`fonts/${locked.hash}.ttf`);
+    expect(again.warnings).toContainEqual(expect.stringContaining("does not allow copying"));
+  });
+
   test("import_asset: a font that forbids passing it on says so; a broken one is refused and not kept", async () => {
     const b = new Uint8Array(readFileSync("fixtures/fonts/NotoSerif-Regular.ttf"));
     const view = new DataView(b.buffer);

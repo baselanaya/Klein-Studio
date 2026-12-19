@@ -58,3 +58,66 @@ test("moving path data shifts absolute points only", () => {
   expect(moved("M1 2 L3 4 h5 V6 A1 1 0 0 1 7 8 z", 10, 20)).toBe("M11 22 L13 24 h5 V26 A1 1 0 0 1 17 28 z");
   expect(moved("M1,2C3,4,5,6,7,8", 1, 1)).toBe("M2 3 C4 5 6 7 8 9");
 });
+
+describe("document fonts", () => {
+  const hash = (c: string) => c.repeat(64);
+  /** A frame with a text in `family`, and the document's font nodes beside the page. */
+  const withFonts = (family: string, fonts: Record<string, unknown>[]) => {
+    const doc = docOf([
+      "frame",
+      "f",
+      { w: 100, h: 40, layout: "column" },
+      [["text", "t", { content: "Hi", font: family }]],
+    ]);
+    const nodes = new Map(doc.nodes);
+    fonts.forEach((props, i) => {
+      nodes.set(`font${i}` as Id, {
+        id: `font${i}` as Id,
+        kind: "font",
+        name: "f",
+        parent: doc.root,
+        order: `z${i}`,
+        props,
+      });
+    });
+    return { ...doc, nodes };
+  };
+  const run = (doc: ReturnType<typeof withFonts>, ext = () => "woff2" as const) => {
+    const warnings: string[] = [];
+    const files = generate(doc, "f" as Id, fakeEnv, { warnings, fontExt: ext });
+    return { files, theme: byPath(files)["theme.css"] as string, warnings };
+  };
+
+  test("a font whose licence allows it is copied beside the CSS and declared with @font-face", () => {
+    const font = { family: "Brand Serif", weight: 400, italic: false, asset: hash("a"), licence: "OFL-1.1" };
+    const italic = { ...font, italic: true, asset: hash("b") };
+    const unused = { ...font, family: "Other", asset: hash("c") };
+    const { files, theme, warnings } = run(withFonts("Brand Serif", [font, italic, unused]));
+    expect(files.filter((f) => f.asset).map((f) => [f.path, f.asset])).toEqual([
+      [`fonts/${hash("a")}.woff2`, hash("a")],
+      [`fonts/${hash("b")}.woff2`, hash("b")],
+    ]);
+    expect(theme).toContain(`src: url("./fonts/${hash("a")}.woff2") format("woff2");`);
+    expect(theme).toContain("font-style: italic;");
+    expect(theme).toContain('--font-brand-serif: "Brand Serif", sans-serif;');
+    expect(theme.indexOf("@font-face")).toBeGreaterThan(theme.indexOf('@import "tailwindcss";'));
+    expect(theme).not.toContain("Other");
+    expect(warnings).toEqual([]);
+    compile(files.filter((f) => !f.asset));
+  });
+
+  test("a font whose licence does not allow it, or whose file is missing, is only named, with a warning", () => {
+    for (const licence of ["unknown", "OFL-1.1 (restricted embedding)", "Proprietary"]) {
+      const font = { family: "Brand Serif", asset: hash("a"), licence };
+      const { files, theme, warnings } = run(withFonts("Brand Serif", [font]));
+      expect(files.some((f) => f.asset)).toBe(false);
+      expect(theme).not.toContain("@font-face");
+      expect(theme).toContain('"Brand Serif"');
+      expect(warnings).toEqual([expect.stringContaining("does not allow copying")]);
+    }
+    const free = { family: "Brand Serif", asset: hash("a"), licence: "OFL-1.1" };
+    const { files, warnings } = run(withFonts("Brand Serif", [free]), () => undefined as never);
+    expect(files.some((f) => f.asset)).toBe(false);
+    expect(warnings).toEqual([expect.stringContaining("not beside the document")]);
+  });
+});

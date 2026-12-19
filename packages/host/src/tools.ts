@@ -469,13 +469,22 @@ async function exportCode(
     );
   const warnings: string[] = [];
   const env = await stillEnv(o.assetsDir, d);
-  const files =
-    format === "html" ? generateHtml(d, node.id, env, { warnings }) : generate(d, node.id, env, { warnings });
+  const store = assetStore(o.assetsDir);
+  // a font file is copied by its bytes as the store reads them: checked, and named by their own hash
+  const fontExt = (hash: string) => {
+    const ext = store.read(hash)?.ext;
+    return ext === "ttf" || ext === "otf" || ext === "woff2" ? ext : undefined;
+  };
+  const opts = { warnings, fontExt };
+  const files = format === "html" ? generateHtml(d, node.id, env, opts) : generate(d, node.id, env, opts);
   const dir = exportPath(o.root, save_as);
   await intoPlace(dir, (part) => {
     for (const f of files) {
+      const bytes = f.asset === undefined ? f.text : store.read(f.asset)?.bytes;
+      if (bytes === undefined)
+        throw new Refused("bad-asset", `the font file ${f.asset} went missing during the export`);
       mkdirSync(dirname(join(part, f.path)), { recursive: true });
-      writeFileSync(join(part, f.path), f.text, { flag: "wx" });
+      writeFileSync(join(part, f.path), bytes, { flag: "wx" });
     }
   });
   return {

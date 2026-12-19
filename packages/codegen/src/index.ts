@@ -24,16 +24,21 @@ import {
   type Shadow,
   slotsOf,
 } from "@klein/core";
+import { type FontExt, fontFaces } from "./fonts.ts";
 
 export interface CodeFile {
   path: string;
   text: string;
+  /** A file that is an asset's bytes (a font), by hash: the writer copies them in place of `text`. */
+  asset?: string;
 }
 export interface Options {
   /** Puts `data-klein="<NodeAddr>"` on every element, so a test can match each one to its layer. */
   trace?: boolean;
   /** Receives what the code does not carry over as designed (absolute layout, dashes, text that changes by width). */
   warnings?: string[];
+  /** What kind of font file a document font's asset is; without it, document fonts are named but not copied. */
+  fontExt?: (asset: string) => FontExt | undefined;
 }
 const MAX_WARNINGS = 50;
 /** At most this many variant combinations of one component are written as class tables; past it, the base only. */
@@ -1362,11 +1367,14 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     const css = cssValue(v, value);
     return css ? [`  --${v.type === "color" ? "color-" : ""}${v.css}: ${css};`] : [];
   };
+  const faces = fontFaces(source, new Set(fonts.keys()), opts.fontExt, warn);
+  files.push(...faces.files);
   files.push({
     path: "theme.css",
     text: [
       '@import "tailwindcss";',
       "",
+      ...(faces.css.length ? [...faces.css, ""] : []),
       "@theme {",
       ...[...fonts].map(([family, name]) => `  --font-${name}: "${family}", sans-serif;`),
       ...used.filter((v) => v.type === "color").flatMap((v) => line(v, v.node.props.value)),
@@ -1437,5 +1445,5 @@ export function tokens(doc: Doc): Record<string, unknown> {
   }
   return out;
 }
-export { canCopy } from "./fonts.ts";
+export { canCopy, type FontExt } from "./fonts.ts";
 export { generateHtml } from "./html.ts";
