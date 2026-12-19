@@ -500,6 +500,40 @@ describe("write tools", () => {
     expect(existsSync(join(root, "klein-out"))).toBe(false);
   });
 
+  test("export sets: several targets and scales in one call, a folder of named files (M13)", async () => {
+    const set = await ok("klein_export", {
+      doc,
+      target: ["n_home", "n_card"],
+      format: "png",
+      save_as: "icons",
+      scale: [1, 2, 3],
+    });
+    expect(set.path).toBe("klein-out/icons");
+    expect(set.files).toHaveLength(6);
+    const files = readdirSync(join(root, "klein-out/icons")).sort();
+    expect(files).toEqual([...(set.files as string[])].sort());
+    const one = files.find((f) => !f.includes("@")) as string;
+    const three = files.find((f) => f === one.replace(".png", "@3x.png")) as string;
+    const [w1, w3] = [one, three].map(
+      (f) => sniff(new Uint8Array(readFileSync(join(root, "klein-out/icons", f))))?.w ?? 0,
+    );
+    expect(w3).toBe((w1 as number) * 3);
+    const svgs = await ok("klein_export", {
+      doc,
+      target: "n_card",
+      format: "svg",
+      save_as: "svg",
+      scale: [1, 2],
+    });
+    const [a, b] = (svgs.files as string[]).map((f) => readFileSync(join(root, "klein-out/svg", f), "utf8"));
+    const width = (t: string) => Number(/^<svg[^>]*? width="([\d.]+)"/.exec(t as string)?.[1]);
+    expect(width(b as string)).toBe(2 * width(a as string));
+    expect(
+      await codes("klein_export", { doc, target: ["n_home", "n_card"], format: "react", save_as: "x" }),
+    ).toEqual(["bad-value"]);
+    rmSync(join(root, "klein-out"), { recursive: true });
+  });
+
   test("export png and svg: a still, written inside klein-out only", async () => {
     const saved = await ok("klein_export", { doc, target: "n_home", format: "png", save_as: "a.png" });
     expect(saved).toMatchObject({ path: "klein-out/a.png", width: 390, height: 844, rev: 0 });

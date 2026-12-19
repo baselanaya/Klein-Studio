@@ -1437,3 +1437,4 @@ export function tokens(doc: Doc): Record<string, unknown> {
   }
   return out;
 }
+export { generateHtml } from "./html.ts";

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { generate } from "@klein/codegen";
+import { generate, generateHtml } from "@klein/codegen";
 import {
   type Actor,
   CHILD_KINDS,
@@ -38,9 +38,11 @@ import {
 } from "@klein/core";
 import { FONTS } from "@klein/render";
 import { z } from "zod";
-import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
+import { assetStore, MAX_IMAGE_BYTES, sniff, sniffFile } from "./assets.ts";
 import { MOTION_NOTES, NOTES, SYSTEM_NOTES, TOPICS, type Topic } from "./docs.ts";
 import type { Approval, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
+import { importFont } from "./import-font.ts";
+import { checkSvg } from "./import-svg.ts";
 import type { Job, Jobs } from "./jobs.ts";
 import { lowerFor } from "./lower.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
@@ -449,12 +451,22 @@ async function intoPlace(dir: string, fill: (part: string) => void | Promise<voi
 }
 
 /** `klein_export` to react: a frame or an instance as React + Tailwind files. */
-async function exportCode(o: OpenDoc & { root: string }, node: Node, save_as: string): Promise<ToolResult> {
+async function exportCode(
+  o: OpenDoc & { root: string },
+  node: Node,
+  save_as: string,
+  format: "react" | "html" = "react",
+): Promise<ToolResult> {
   const d = o.session.doc;
   if (node.kind !== "frame" && node.kind !== "instance")
-    throw new Refused("bad-value", `"${node.id}" is a ${node.kind}; export a frame or an instance as react`);
+    throw new Refused(
+      "bad-value",
+      `"${node.id}" is a ${node.kind}; export a frame or an instance as ${format}`,
+    );
   const warnings: string[] = [];
-  const files = generate(d, node.id, await stillEnv(o.assetsDir), { warnings });
+  const env = await stillEnv(o.assetsDir);
+  const files =
+    format === "html" ? generateHtml(d, node.id, env, { warnings }) : generate(d, node.id, env, { warnings });
   const dir = exportPath(o.root, save_as);
   await intoPlace(dir, (part) => {
     for (const f of files) {
@@ -602,6 +614,49 @@ export function schemaOf(kindNames: readonly string[], o: { fonts?: boolean; top
     ...(o.fonts ? { fonts: FONTS } : {}),
     ...(o.topic ? { text: TOPICS[o.topic] } : {}),
   };
+}
+
+/** One still of a node for klein_export: PNG bytes, or SVG text whose size is the scale's. */
+async function stillFile(
+  ctx: Ctx,
+  o: OpenDoc & { root: string },
+  id: Id,
+  format: "png" | "svg",
+  scale: number,
+  t: number | undefined,
+): Promise<{ data: Uint8Array | string; width: number; height: number }> {
+  const d = o.session.doc;
+  const target = drawnAs(d, id);
+  if (format === "svg") {
+    if (hasStage(d, target)) throw new Refused("bad-value", "a stage is 3D: export it as png");
+    let svg: string;
+    try {
+      svg = (await renderStill(d, target, {
+        assetsDir: o.assetsDir,
+        format: "svg",
+        ...(t === undefined ? {} : { t }),
+      })) as string;
+    } catch (e) {
+      throw new Refused("bad-value", (e as Error).message);
+    }
+    const size = svg.match(/^<svg[^>]*? width="([\d.]+)" height="([\d.]+)"/);
+    const [w, h] = [Number(size?.[1] ?? 0) * scale, Number(size?.[2] ?? 0) * scale];
+    // the drawing keeps its viewBox; a scale only makes the picture bigger
+    if (size && scale !== 1)
+      svg = svg.replace(
+        size[0],
+        size[0].replace(/ width="[\d.]+" height="[\d.]+"$/, ` width="${round(w)}" height="${round(h)}"`),
+      );
+    return { data: svg, width: round(w), height: round(h) };
+  }
+  const picture = hasStage(d, target)
+    ? await stagePicture(ctx, o, {
+        target,
+        t: t ?? 0,
+        maxSide: Math.round(Math.max(sceneSize(d, target).w, sceneSize(d, target).h) * scale),
+      })
+    : await still(d, target, o, { scale, max_px: MAX_STILL_SIDE, ...(t === undefined ? {} : { t }) });
+  return { data: picture.bytes, width: picture.width, height: picture.height };
 }
 
 export const TOOLS: Record<string, Tool> = {
@@ -887,13 +942,7 @@ export const TOOLS: Record<string, Tool> = {
     description:
       "Reference for node kinds: properties (JSON Schema), defaults, allowed children, layout rules, and the bundled fonts. Read it before the first klein_apply. topic: a guide as text (also resource klein://docs/<topic>).",
     input: {
-      kinds: z
-        .array(z.string())
-        .max(12)
-        .optional()
-        .describe(
-          'e.g. ["frame", "text"]; kinds: document, page, frame, rect, ellipse, line, path, image, text, group, instance, variable, scene, block',
-        ),
+      kinds: z.array(z.string()).max(12).optional().describe('e.g. ["frame", "text"]'),
       fonts: z.boolean().optional(),
       topic: z.enum(Object.keys(TOPICS) as [Topic, ...Topic[]]).optional(),
     },
@@ -921,15 +970,18 @@ export const TOOLS: Record<string, Tool> = {
 
   klein_apply: {
     title: "Apply ops",
-    description: `The only way to change a document: one atomic, undoable transaction. If any op fails, nothing is applied and every problem comes back with its op_index and a hint.
+    description: `The only way to change a document: one atomic, undoable transaction. If any op fails, nothing is applied; each problem has its op_index and a hint.
 Ops:
 {"op":"create","ref":"$card","kind":"frame","name":"Card","at":{"parent":"<id or $ref>"},"props":{...}}
-{"op":"set","id":"<id or $ref>","name":"New name","props":{"gap":12,"x":null}} (null resets; name renames)
+{"op":"set","id":"<id or $ref>","name":"New","props":{"gap":12,"x":null}} (null resets)
 {"op":"move","id":"<id>","at":{"parent":"<id>","after":"<sibling id>"}}
-{"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}} (duplicates the subtree)
+{"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}}
 {"op":"delete","id":"<id>"}
-"at" places a node last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node created earlier in the same call. Property names and values are in klein_get_schema.
-The result lists lint issues in what was touched: fix them. Deletes apply at once and klein_revert undoes them, except deleting a page or a scene: with the document open in the editor the person is asked first, and the call fails with approval-denied or approval-pending (nothing applied) unless they allow it. ${DATA}`,
+{"op":"icon","name":"search","at":{...},"props":{...}} (Lucide; names: klein://icons?q=)
+{"op":"markup","ref":"$hero","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
+{"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
+"at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
+The result lists lint issues in what was touched: fix them. klein_revert undoes deletes; deleting a page or scene with the editor open asks the person first (else approval-denied or approval-pending). ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -965,6 +1017,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
         .describe("First 50"),
       changes_truncated: z.boolean(),
       issues: z.array(issue).describe("Lint of what was touched, at most 20"),
+      warnings: z.array(z.string()).optional(),
       conflict: z
         .string()
         .optional()
@@ -1016,7 +1069,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
         return { lines, digest };
       };
       // loaded before the approval below: nothing awaits between the person's answer and the apply
-      const lower = await lowerFor(openDoc(ctx, args.doc).assetsDir);
+      const { lower, warnings } = await lowerFor(openDoc(ctx, args.doc).assetsDir);
       if (!args.dry_run) {
         const first = openDoc(ctx, args.doc);
         const asked = effect(first);
@@ -1099,6 +1152,7 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
           changes,
           changes_truncated: per.size > 50,
           issues: issuesOut(after, issues.slice(0, 20)),
+          ...(warnings.length ? { warnings } : {}),
           ...(conflict ? { conflict: posix(relative(o.root, conflict)) } : {}),
           ...(render_error ? { render_error } : {}),
         },
@@ -1323,14 +1377,18 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
   klein_export: {
     title: "Export",
     description:
-      "Write a file to klein-out/: png or svg, a still of a node; react, a frame as React + Tailwind files in the folder save_as, replacing it; mp4 or png-seq (a folder of frames), a scene, as a job to follow with klein_job.",
+      "Write to klein-out/: png, svg: a still of a node (several targets or scales: a set in folder save_as); react, html: a frame as React + Tailwind or HTML + CSS in folder save_as, replacing it; mp4, png-seq (a folder of frames): a scene, as a job for klein_job.",
     input: {
       doc,
-      target: z.string().describe("Node id; a scene for mp4, png-seq; a frame for react"),
-      format: z.enum(["png", "svg", "react", "mp4", "png-seq"]),
+      target: z
+        .union([z.string(), z.array(z.string()).min(1).max(50)])
+        .describe("Node id; a scene for mp4, png-seq"),
+      format: z.enum(["png", "svg", "react", "html", "mp4", "png-seq"]),
       save_as: z.string().describe("e.g. home.png, launch.mp4, app (a folder)"),
       t: z.number().min(0).optional().describe("png, svg: seconds in a scene"),
-      scale: z.number().min(0.1).max(4).optional().describe("Default 1"),
+      scale: z
+        .union([z.number().min(0.1).max(4), z.array(z.number().min(0.1).max(4)).min(1).max(4)])
+        .optional(),
       codec: z.enum(["h264", "hevc", "av1"]).optional().describe("mp4; default h264"),
     },
     output: {
@@ -1349,62 +1407,79 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
       ctx,
       args: {
         doc: string;
-        target: string;
-        format: "png" | "svg" | "react" | "mp4" | "png-seq";
+        target: string | string[];
+        format: "png" | "svg" | "react" | "html" | "mp4" | "png-seq";
         save_as: string;
         t?: number;
-        scale?: number;
+        scale?: number | number[];
         codec?: VideoCodec;
       },
     ) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
-      const node = nodeIn(d, args.target, "target");
+      const targets = typeof args.target === "string" ? [args.target] : args.target;
+      const scales =
+        args.scale === undefined ? [1] : typeof args.scale === "number" ? [args.scale] : args.scale;
+      const nodes = targets.map((t, i) =>
+        nodeIn(d, t, typeof args.target === "string" ? "target" : `target.${i}`),
+      );
+      const node = nodes[0] as Node;
+      const set = nodes.length > 1 || scales.length > 1;
+      if (set && args.format !== "png" && args.format !== "svg")
+        throw new Refused("bad-value", "several targets or scales are for png and svg; give one target");
+      const scale = scales[0] as number;
       if (args.format === "mp4" || args.format === "png-seq")
-        return exportScene(ctx, o, node, { ...args, format: args.format });
-      if (args.format === "react") return exportCode(o, node, args.save_as);
-      const target = drawnAs(d, node.id);
-      if (args.t !== undefined && !sceneAround(d, target))
-        throw new Refused("bad-value", "t is for a scene or a node inside one; a page has no time");
+        return exportScene(ctx, o, node, {
+          save_as: args.save_as,
+          scale,
+          format: args.format,
+          ...(args.codec ? { codec: args.codec } : {}),
+        });
+      if (args.format === "react" || args.format === "html")
+        return exportCode(o, node, args.save_as, args.format);
+      for (const n of nodes)
+        if (args.t !== undefined && !sceneAround(d, drawnAs(d, n.id)))
+          throw new Refused("bad-value", "t is for a scene or a node inside one; a page has no time");
+      if (set) {
+        // one file per target and scale, named after the layer: logo.png, logo@2x.png
+        const dir = exportPath(o.root, args.save_as);
+        const files: string[] = [];
+        const taken = new Set<string>();
+        const made: { name: string; data: Uint8Array | string }[] = [];
+        for (const n of nodes) {
+          let stem =
+            n.name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-+|-+$/g, "")
+              .slice(0, 60) || n.id;
+          if (taken.has(stem)) stem = `${stem}-${n.id}`;
+          taken.add(stem);
+          for (const k of scales) {
+            const name = `${stem}${k === 1 ? "" : `@${k}x`}.${args.format}`;
+            made.push({ name, data: (await stillFile(ctx, o, n.id, args.format, k, args.t)).data });
+            files.push(name);
+          }
+        }
+        await intoPlace(dir, (part) => {
+          for (const f of made) writeFileSync(join(part, f.name), f.data, { flag: "wx" });
+        });
+        return { structured: { path: posix(relative(o.root, dir)), rev: o.session.rev, files } };
+      }
       if (!args.save_as.endsWith(`.${args.format}`))
         throw new Refused("bad-path", `save_as must end in .${args.format}`);
       const file = exportPath(o.root, args.save_as);
-      const out = {
-        path: posix(relative(o.root, file)),
-        rev: o.session.rev,
-        ...(args.t === undefined ? {} : { t: args.t }),
+      const picture = await stillFile(ctx, o, node.id, args.format, scale, args.t);
+      writeFileSync(file, picture.data);
+      return {
+        structured: {
+          path: posix(relative(o.root, file)),
+          rev: o.session.rev,
+          ...(args.t === undefined ? {} : { t: args.t }),
+          width: picture.width,
+          height: picture.height,
+        },
       };
-      if (args.format === "svg") {
-        if (hasStage(d, target)) throw new Refused("bad-value", "a stage is 3D: export it as png");
-        let svg: string;
-        try {
-          svg = (await renderStill(d, target, {
-            assetsDir: o.assetsDir,
-            format: "svg",
-            ...(args.scale === undefined ? {} : { scale: args.scale }),
-            ...(args.t === undefined ? {} : { t: args.t }),
-          })) as string;
-        } catch (e) {
-          throw new Refused("bad-value", (e as Error).message);
-        }
-        writeFileSync(file, svg);
-        const size = svg.match(/<svg[^>]*\swidth="([\d.]+)"[^>]*\sheight="([\d.]+)"/);
-        return { structured: { ...out, width: Number(size?.[1] ?? 0), height: Number(size?.[2] ?? 0) } };
-      }
-      const scale = args.scale ?? 1;
-      const picture = hasStage(d, target)
-        ? await stagePicture(ctx, o, {
-            target,
-            t: args.t ?? 0,
-            maxSide: Math.round(Math.max(sceneSize(d, target).w, sceneSize(d, target).h) * scale),
-          })
-        : await still(d, target, o, {
-            scale,
-            max_px: MAX_STILL_SIDE,
-            ...(args.t === undefined ? {} : { t: args.t }),
-          });
-      writeFileSync(file, picture.bytes);
-      return { structured: { ...out, width: picture.width, height: picture.height } };
     },
   },
 
@@ -1579,9 +1654,17 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
   klein_import_asset: {
     title: "Import asset",
     description:
-      'Register a PNG, JPEG or WebP image from the workspace with a document. Use the returned hash as an image node\'s "asset" or in an image paint. Other file types are refused.',
-    input: { doc, path: z.string().describe("Image file in the workspace") },
-    output: { hash: z.string(), kind: z.literal("image"), width: z.number(), height: z.number() },
+      'Add a workspace file to a document. PNG, JPEG, WebP: the hash is an image\'s "asset". SVG: place it with the markup op. TTF, OTF, WOFF2: a font, with its licence; text uses its family.',
+    input: { doc, path: z.string().describe("A file in the workspace") },
+    output: {
+      hash: z.string(),
+      kind: z.enum(["image", "svg", "font"]),
+      width: z.number(),
+      height: z.number(),
+      family: z.string().optional(),
+      licence: z.string().optional(),
+      warnings: z.array(z.string()).optional(),
+    },
     annotations: ADD,
     async run(ctx, args: { doc: string; path: string }) {
       const o = openDoc(ctx, args.doc);
@@ -1600,10 +1683,27 @@ The result lists lint issues in what was touched: fix them. Deletes apply at onc
         );
       const bytes = new Uint8Array(readFileSync(real));
       try {
+        const file = sniff(bytes) ? null : sniffFile(bytes);
+        // an SVG or a font is read by its own parser before it is kept: what it refuses is never stored
+        if (file?.ext === "svg") {
+          const svg = checkSvg(bytes);
+          const hash = assetStore(o.assetsDir).add(bytes);
+          return {
+            structured: {
+              hash,
+              kind: "svg",
+              width: svg.width,
+              height: svg.height,
+              ...(svg.warnings.length ? { warnings: svg.warnings } : {}),
+            },
+          };
+        }
+        if (file) return { structured: importFont(ctx, o, bytes) };
         const hash = assetStore(o.assetsDir).add(bytes);
         const info = sniff(bytes);
         return { structured: { hash, kind: "image", width: info?.w ?? 0, height: info?.h ?? 0 } };
       } catch (e) {
+        if (e instanceof Refused) throw e;
         throw new Refused("bad-asset", (e as Error).message);
       }
     },

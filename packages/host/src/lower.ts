@@ -11,6 +11,8 @@ export type LowerCtx = {
   env: Env;
   /** The bytes of an asset beside the document, by hash; null if there is none. */
   asset: (hash: string) => Uint8Array | null;
+  /** What a translation left out or changed (an unknown class, a filter): returned to the caller as warnings. */
+  warn: (message: string) => void;
 };
 type Problem = { code?: ProblemCode; path: string; message: string };
 export type LowerResult = { ops: Op[] } | { problems: Problem[] };
@@ -20,11 +22,18 @@ export type Lowering = (op: Record<string, unknown>, ctx: LowerCtx) => LowerResu
 /** The ops the host lowers, by name. Each lives in its own module and registers here. */
 export const LOWERINGS: Record<string, Lowering> = {};
 
-/** The `lower` for one apply on a document whose assets are in `assetsDir`. */
-export async function lowerFor(assetsDir: string): Promise<Lower> {
+/** At most this many warnings come back from one apply. */
+const MAX_WARNINGS = 50;
+
+/** The `lower` for one apply on a document whose assets are in `assetsDir`, and the warnings it collects. */
+export async function lowerFor(assetsDir: string): Promise<{ lower: Lower; warnings: string[] }> {
   const [ck, env] = await Promise.all([canvasKit(), stillEnv(assetsDir)]);
   const store = assetStore(assetsDir);
-  return (op, at) => {
+  const warnings: string[] = [];
+  const warn = (m: string) => {
+    if (warnings.length < MAX_WARNINGS && !warnings.includes(m)) warnings.push(m);
+  };
+  const lower: Lower = (op, at) => {
     const name = typeof op.op === "string" ? op.op : "";
     const lowering = Object.hasOwn(LOWERINGS, name) ? LOWERINGS[name] : undefined;
     if (!lowering) {
@@ -32,10 +41,11 @@ export async function lowerFor(assetsDir: string): Promise<Lower> {
       return { problems: [{ path: "op", message: `there is no op "${name}" (ops: ${known})` }] };
     }
     try {
-      return lowering(op, { ...at, ck, env, asset: (hash) => store.read(hash)?.bytes ?? null });
+      return lowering(op, { ...at, ck, env, warn, asset: (hash) => store.read(hash)?.bytes ?? null });
     } catch (e) {
       // a translation that throws is a problem with this op, never a crash of the call
       return { problems: [{ path: "op", message: (e as Error).message }] };
     }
   };
+  return { lower, warnings };
 }
