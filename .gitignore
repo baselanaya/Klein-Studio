@@ -14,3 +14,4 @@ playwright-report/
 # bought device models: never committed (docs/devices.md)
 assets/devices/
 target/
+plugins/figma/dist/

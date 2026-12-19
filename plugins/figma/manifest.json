@@ -1,0 +1,10 @@
+{
+  "name": "Klein export",
+  "id": "klein-export-local",
+  "api": "1.0.0",
+  "main": "dist/code.iife.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}

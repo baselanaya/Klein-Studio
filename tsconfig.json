@@ -3,6 +3,7 @@
   "include": [
     "packages/*/src",
     "packages/*/test",
+    "plugins/*",
     "scripts",
     "bench",
     "e2e",

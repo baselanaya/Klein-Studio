@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body { font: 12px/1.4 system-ui, sans-serif; margin: 12px; color: #1f2937; }
+  ul { list-style: none; padding: 0; margin: 8px 0; }
+  li { margin: 6px 0; }
+  a { color: #4338ca; }
+  button { margin-top: 4px; }
+</style>
+<p>Save each file, then import it in Klein: <code>klein_import_asset</code> and the <code>markup</code> op.</p>
+<ul id="files"></ul>
+<button id="close" type="button">Close</button>
+<script>
+  // Downloads are made here from Blobs: nothing leaves the machine.
+  window.addEventListener("message", (event) => {
+    const list = document.getElementById("files");
+    for (const file of event.data.pluginMessage.files) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([file.text], { type: "image/svg+xml" }));
+      a.download = file.name;
+      a.textContent = file.name;
+      const li = document.createElement("li");
+      li.append(a);
+      list.append(li);
+    }
+  });
+  document.getElementById("close").onclick = () => parent.postMessage({ pluginMessage: "close" }, "*");
+</script>
