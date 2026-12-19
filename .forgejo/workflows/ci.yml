@@ -1,0 +1,35 @@
+# Runs on the owner's own machine through a Forgejo runner (label klein-local, host mode), never on
+# Codeberg's shared runners: their fair-use rules exclude LLM-driven projects. One run per finished
+# milestone: push a tag milestone-<name>, or start it by hand. Linux only (no other machine).
+name: CI
+on:
+  workflow_dispatch:
+  push:
+    tags: ["milestone-*"]
+jobs:
+  check:
+    runs-on: klein-local
+    timeout-minutes: 90
+    steps:
+      # the machine is also in use: wait while another program runs, so no run contends with it
+      - name: Wait for an idle machine
+        run: while pgrep -f "$KLEIN_CI_WAIT_FOR" >/dev/null; do echo "busy, waiting"; sleep 60; done
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - name: The published bundle draws the same pixels as the sources
+        run: |
+          node packages/mcp/dist/cli.mjs render fixtures/stills/card.klein --node main -o card.png
+          cmp card.png fixtures/stills/card.png
+      - name: klein-encode
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+          cargo build --release
+      - name: klein doctor
+        run: node packages/mcp/dist/cli.mjs doctor
+      - name: The editor in Chrome, driven by a scripted agent
+        run: npx playwright test --workers=2
+      - name: The package installs as a user would get it
+        run: npm pack --workspace packages/mcp --pack-destination "$RUNNER_TEMP"
