@@ -11,6 +11,7 @@ import {
   Image,
   type LucideIcon,
   Minus,
+  Scissors,
   Smartphone,
   Spline,
   Square,
@@ -306,7 +307,9 @@ export function Layers(props: {
                 ? Diamond
                 : r.kind === "frame" && doc?.nodes.get(r.id as Id)?.props.component === true
                   ? Component
-                  : (ICONS[r.kind] ?? Square);
+                  : doc?.nodes.get(r.id as Id)?.props.mask === true
+                    ? Scissors // a mask clips what comes after it
+                    : (ICONS[r.kind] ?? Square);
             const agent = r.agent === undefined ? undefined : props.agents.find((a) => a.index === r.agent);
             return (
               // biome-ignore lint/a11y/useKeyWithClickEvents: the keys are handled once, on the tree

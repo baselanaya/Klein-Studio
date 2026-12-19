@@ -1,4 +1,5 @@
 import {
+  BLENDS,
   blockName,
   DEFAULTS,
   type Id,
@@ -969,6 +970,49 @@ export function Inspector({
             <span className="c-2">Opacity</span>
             {number("Opacity", "opacity", undefined, { unit: "%", min: 0, max: 100, scale: 100 })}
           </div>
+          {has("blend") && (
+            <div className="k-row k-row--label">
+              <span className="c-2">Blend</span>
+              <label className="k-field k-select">
+                <select
+                  aria-label="Blend mode"
+                  value={prop<string>("blend") ?? ""}
+                  onChange={(e) =>
+                    client
+                      // normal is the default: written as nothing
+                      .apply(
+                        "Set blend mode",
+                        set("blend", e.target.value === "normal" ? null : e.target.value),
+                      )
+                      .then(told)
+                  }
+                >
+                  {prop<string>("blend") === null && <option value="">Mixed</option>}
+                  {BLENDS.map((b) => (
+                    <option key={b} value={b}>
+                      {b[0]?.toUpperCase() + b.slice(1).replace("-", " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+          {has("mask") && (
+            <div className="k-row k-row--label">
+              <span className="c-2">Mask</span>
+              <Seg
+                label="Use as mask"
+                options={[
+                  ["off", "Off"],
+                  ["on", "Use as mask"],
+                ]}
+                value={prop<boolean>("mask") ? "on" : "off"}
+                onChange={(v) =>
+                  edit("Set mask", () => set("mask", v === "on" ? true : null)).onCommit(undefined)
+                }
+              />
+            </div>
+          )}
         </div>
       )}
       {has("layout") && (
