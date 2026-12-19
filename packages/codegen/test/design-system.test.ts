@@ -357,3 +357,52 @@ test("a variant picked for a nested instance is not a class override: the nested
   expect(text["F.tsx"]).not.toMatch(/Class=""/);
   expect(compile(files)).toBe("");
 }, 60_000);
+
+test("a variant picked for a nested instance reaches its call (the Starter plan's secondary button)", async () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "column" },
+      [
+        [
+          "frame",
+          "button",
+          {
+            component: true,
+            layout: "row",
+            padding: [14, 24, 14, 24],
+            fills: [{ kind: "solid", color: "#3358F0" }],
+            axes: { style: ["primary", "secondary"] },
+            variants: { "style=secondary": { fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+          },
+          [["text", "label", { content: "Go" }]],
+        ],
+        [
+          "frame",
+          "card",
+          { component: true, layout: "column" },
+          [["instance", "inner", { component: "button" }]],
+        ],
+        [
+          "frame",
+          "plan",
+          { component: true, layout: "column" },
+          [["instance", "box", { component: "card" }]],
+        ],
+        ["instance", "c1", { component: "card", "o:inner:variant": { style: "secondary" } }],
+        ["instance", "c2", { component: "card" }],
+        ["instance", "s1", { component: "plan", "o:box/inner:variant": { style: "secondary" } }],
+      ],
+    ],
+  ]);
+  const { files, text } = gen(doc);
+  expect(text["F.tsx"]).toMatch(/<Card [^>]*innerStyle="secondary"/);
+  expect(text["F.tsx"]).toMatch(/<Plan [^>]*boxInnerStyle="secondary"/);
+  expect(text["components/Card.tsx"]).toMatch(/<Button [^>]*style=\{innerStyle\}/);
+  expect(compile(files)).toBe("");
+  const html = await render(files, "F");
+  // c1 and s1 draw the secondary button; c2 and the three components as drawn, the primary one
+  expect(html.match(/#FFFFFF/g)).toHaveLength(2);
+  expect(html.match(/#3358F0/g)).toHaveLength(4);
+}, 60_000);

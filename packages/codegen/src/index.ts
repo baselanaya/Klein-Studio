@@ -227,7 +227,15 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   };
 
   // --- components, found before anything is resolved, so their variants can be drawn too -------------------
-  type Slot = { kind: "class" | "content" | "d"; prop: string; groups: Set<string>; via?: string };
+  /** A prop an override makes; `variant`: an axis of a nested instance, passed to its call as that axis's prop. */
+  type Slot = {
+    kind: "class" | "content" | "d" | "variant";
+    prop: string;
+    groups: Set<string>;
+    via?: string;
+    axis?: string;
+    values?: string[];
+  };
   type Hole = { slot: Id; prop: string };
   type Property = { name: string; prop: string; type: "text" | "boolean" | "swap"; node: string };
   type Axis = { axis: string; prop: string; values: string[] };
@@ -253,7 +261,6 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   const callable = (raw: Node) => isComponent(raw.props.component);
   /** The overrides of one instance by the node path they change: the component root for the instance's own look. */
   const NOT_LOOKS = new Set(["swapTo", "variant", "properties", "inSlot", "mode"]);
-  // shortcut: a nested instance's variant set by an override is not passed on (the call keeps the base), until a variant slot exists
   const overridesOf = (raw: Node, comp: Id) => {
     const out = new Map<string, Set<string>>();
     // what properties set is passed as those properties
@@ -266,8 +273,12 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
             )
           ? [undefined, ""]
           : [comp as string, key];
-      // a nested instance's variant, properties or slot are not classes: as a class slot they passed "" and wiped its look
-      if (node && !NOT_LOOKS.has(prop)) out.set(node, new Set([...(out.get(node) ?? []), prop]));
+      // a nested instance's variant is one prop per axis it picks; its properties or slot are not classes: as a
+      // class slot they passed "" and wiped its look
+      const picks =
+        m && prop === "variant" ? Object.keys(record(raw.props[key])).map((a) => `variant.${a}`) : [prop];
+      if (node && (!NOT_LOOKS.has(prop) || prop === "variant"))
+        out.set(node, new Set([...(out.get(node) ?? []), ...picks]));
     }
     return out;
   };
@@ -358,30 +369,54 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       const slots = c.slots.get(path) ?? [];
       c.slots.set(path, slots);
       for (const prop of props) {
+        const axis = prop.startsWith("variant.") ? prop.slice(8) : undefined;
+        const values =
+          axis === undefined || leaf.kind !== "instance"
+            ? undefined
+            : axesOf(source.nodes.get(leaf.props.component as Id)).find(([a]) => a === axis)?.[1];
+        if (axis !== undefined && !values) continue; // an axis the nested component does not have
         const kind =
           prop === "content" && leaf.kind === "text"
             ? "content"
             : prop === "d" && leaf.kind === "path"
               ? "d"
-              : "class";
-        let slot = slots.find((s) => s.kind === kind);
+              : values
+                ? "variant"
+                : "class";
+        let slot = slots.find((s) => s.kind === kind && s.axis === axis);
         if (!slot) {
           const via = through(path) ? path : undefined;
           const base =
             camel(rest.length ? `${source.nodes.get(head as Id)?.name ?? ""} ${leaf.name}` : leaf.name) ||
             "part";
-          const name = uniqueProp(c, kind === "class" ? `${base}Class` : kind === "d" ? `${base}Path` : base);
-          slot = { kind, prop: name, groups: new Set(), ...(via ? { via } : {}) };
+          const name = uniqueProp(
+            c,
+            kind === "class"
+              ? `${base}Class`
+              : kind === "d"
+                ? `${base}Path`
+                : kind === "variant"
+                  ? `${base}${cap(axis as string)}`
+                  : base,
+          );
+          slot = {
+            kind,
+            prop: name,
+            groups: new Set(),
+            ...(via ? { via } : {}),
+            ...(values && axis !== undefined ? { axis, values } : {}),
+          };
           slots.push(slot);
           c.props.set(name, slot);
         }
         if (kind === "class") for (const g of groupsOf(prop)) slot.groups.add(g);
       }
-      // the nested instance passes it on to its own component
+      // the nested instance passes it on to its own component; its own variant is a prop that component has
       const via = through(path);
-      if (via) {
+      const on = rest.length ? props : new Set([...props].filter((x) => !x.startsWith("variant.")));
+      if (via && on.size) {
         const inner = source.nodes.get(via[0]) as Node;
-        need(componentOf(inner.props.component as Id), new Map([[via[1], props]]));
+        need(componentOf(inner.props.component as Id), new Map([[via[1], on]]));
       }
     }
   };
@@ -1149,7 +1184,11 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
           args.push(attr(slot.prop, String(propsOf(target).content)));
         else if (slot.kind === "d" && props.has("d") && PATH_DATA.test(String(propsOf(target).d)))
           args.push(attr(slot.prop, String(propsOf(target).d)));
-        else if (slot.kind === "class" && [...props].some((x) => x !== "content" && x !== "d")) {
+        else if (slot.kind === "variant" && props.has(`variant.${slot.axis}`)) {
+          const v = record(raw.props[`o:${path}:variant`])[slot.axis as string];
+          if (typeof v !== "string" || !slot.values?.includes(v)) continue;
+          args.push(attr(slot.prop, v));
+        } else if (slot.kind === "class" && [...props].some((x) => x !== "content" && x !== "d")) {
           // the whole slot, not only what this instance overrides: the slot replaces every group in it
           const where = placeOf(target, path === comp ? n.id : "");
           args.push(attr(slot.prop, pick(classes(target, where), slot.groups)));
@@ -1162,7 +1201,11 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         for (const s of list) {
           const via = s.via ? through(s.via) : undefined;
           if (!via || via[0] !== n.id) continue;
-          const inner = c.slots.get(via[1])?.find((x) => x.kind === s.kind);
+          // a variant for this very instance is its component's axis prop
+          const inner =
+            s.kind === "variant" && s.via === n.id
+              ? c.axes.find((a) => a.axis === s.axis)
+              : c.slots.get(via[1])?.find((x) => x.kind === s.kind && x.axis === s.axis);
           if (!inner) continue;
           const i = args.findIndex((x) => x.startsWith(`${inner.prop}=`));
           if (i >= 0) args.splice(i, 1);
@@ -1247,6 +1290,12 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
   }
   for (const c of components.values())
     files.push({ path: `components/${c.name}.tsx`, text: written.get(c.id) as string });
+  /** What a nested instance picks on an axis where no override picks for it: its own pick, else the base. */
+  function variantDefault(path: string, s: Slot): string {
+    const leaf = source.nodes.get(path.split("/").at(-1) as Id);
+    const v = record(leaf?.props.variant)[s.axis as string];
+    return typeof v === "string" && s.values?.includes(v) ? v : (s.values?.[0] ?? "");
+  }
   function componentFile(c: Component, body: string[], tables: string[]): string {
     const props = [...c.props.values()];
     const defaults = props.map((s) => {
@@ -1254,11 +1303,13 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       const target = doc.nodes.get(path as Id) as Node | undefined;
       const value = !target
         ? ""
-        : s.kind === "content"
-          ? String(propsOf(target).content)
-          : s.kind === "d"
-            ? String(propsOf(target).d)
-            : pick(classes(target, placeOf(target, c.id)), s.groups);
+        : s.kind === "variant"
+          ? variantDefault(path as string, s)
+          : s.kind === "content"
+            ? String(propsOf(target).content)
+            : s.kind === "d"
+              ? String(propsOf(target).d)
+              : pick(classes(target, placeOf(target, c.id)), s.groups);
       return `${s.prop} = ${JSON.stringify(value)}`;
     });
     const typeName = `${c.name}Props`;
@@ -1280,7 +1331,10 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       ...c.properties.filter((q) => q.type === "boolean").map((q) => `  ${q.prop}?: boolean;`),
       ...c.properties.filter((q) => q.type === "swap").map((q) => `  ${q.prop}?: ReactNode;`),
       ...c.holes.map((h) => `  ${h.prop}?: ReactNode;`),
-      ...props.map((s) => `  ${s.prop}?: string;`),
+      ...props.map(
+        (s) =>
+          `  ${s.prop}?: ${s.kind === "variant" ? (s.values ?? []).map((v) => JSON.stringify(v)).join(" | ") : "string"};`,
+      ),
       "};",
       "",
       `export function ${c.name}({ ${[
