@@ -151,3 +151,47 @@ test("per-side strokes are bands inside the box; caps and dashes are stroke attr
   ]);
   expect(dashed).toContain('stroke-linecap="round" stroke-dasharray="4 2"');
 });
+
+test("runs split a line into styled tspans; masks, blend modes, joins and fill rules come through (M13)", () => {
+  const text = {
+    content: "Buy now today",
+    font: "Hanken Grotesk",
+    size: 16,
+    weight: 400,
+    align: "left" as const,
+    lineHeight: 1.3,
+    runs: [
+      { start: 4, end: 7, weight: 700, italic: true },
+      { start: 8, end: 13, color: "#00FF00FF", underline: true },
+    ],
+  };
+  const lines = [
+    { text: "Buy now", x: 0, baseline: 16, w: 60 },
+    { text: "today", x: 0, baseline: 37, w: 40 },
+  ];
+  const out = svg([layer({ kind: "text", text: { ...text, lines } })]);
+  expect(out).toContain(
+    '<tspan x="0" y="16">Buy <tspan font-weight="700" font-style="italic">now</tspan></tspan>' +
+      '<tspan x="0" y="37"><tspan text-decoration="underline" fill="#00FF00">today</tspan></tspan>',
+  );
+  const I = [1, 0, 0, 1, 0, 0] as const;
+  const masked = svg([
+    layer({
+      kind: "path",
+      path: "M0 0 H9 V9 Z",
+      clips: [
+        { transform: I, w: 10, h: 10, radius: 0, shape: { kind: "path", d: "M0 0 H5 V5 Z", evenOdd: true } },
+      ],
+      style: {
+        blend: "multiply",
+        evenOdd: true,
+        strokeJoin: "round",
+        strokes: [{ kind: "solid", color: "#000000FF" }],
+      },
+    }),
+  ]);
+  expect(masked).toContain('<path d="M0 0 H5 V5 Z" clip-rule="evenodd" transform="matrix(1 0 0 1 0 0)"/>');
+  expect(masked).toContain('style="mix-blend-mode:multiply"');
+  expect(masked).toContain('fill-rule="evenodd"');
+  expect(masked).toContain('stroke-linejoin="round"');
+});

@@ -1,4 +1,4 @@
-import type { Clip, Mat2D, Paint, ResolvedLayer, ResolvedScene } from "@klein/core";
+import type { Clip, Mat2D, Paint, ResolvedLayer, ResolvedScene, ResolvedText } from "@klein/core";
 
 const n = (v: number) => String(Math.round(v * 1000) / 1000 + 0);
 const esc = (s: string) =>
@@ -17,6 +17,43 @@ const base64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 const FIT = { cover: "xMidYMid slice", contain: "xMidYMid meet", stretch: "none" };
+
+/** Each line as a tspan at its place; a line that crosses run edges splits into one tspan per style. */
+function textSpans(t: ResolvedText): string {
+  let cursor = 0;
+  return t.lines
+    .map((line) => {
+      // where the line sits in the content: lines keep every character but the breaks between them
+      const at = `<tspan x="${n(line.x)}" y="${n(line.baseline)}">`;
+      const start = t.content.indexOf(line.text, cursor);
+      const runs = t.runs ?? [];
+      if (start < 0 || !runs.length) return `${at}${esc(line.text)}</tspan>`;
+      cursor = start + line.text.length;
+      const cuts = [
+        ...new Set([
+          start,
+          cursor,
+          ...runs.flatMap((r) => [r.start, r.end]).filter((c) => c > start && c < cursor),
+        ]),
+      ].sort((a, b) => a - b);
+      const parts = cuts.slice(0, -1).map((a, i) => {
+        const b = cuts[i + 1] as number;
+        let attrs = "";
+        for (const r of runs.filter((r) => r.start <= a && r.end >= b)) {
+          if (r.weight) attrs += ` font-weight="${n(r.weight)}"`;
+          if (r.size) attrs += ` font-size="${n(r.size)}"`;
+          if (r.font) attrs += ` font-family="'${esc(r.font)}'"`;
+          if (r.italic !== undefined) attrs += ` font-style="${r.italic ? "italic" : "normal"}"`;
+          if (r.underline) attrs += ` text-decoration="underline"`;
+          if (r.color) attrs += colour("fill", r.color);
+        }
+        const text = esc(t.content.slice(a, b));
+        return attrs ? `<tspan${attrs}>${text}</tspan>` : text;
+      });
+      return `${at}${parts.join("")}</tspan>`;
+    })
+    .join("");
+}
 
 /**
  * A resolved scene as a standalone SVG document.
@@ -42,10 +79,15 @@ export function toSvg(
     const outer = clipOf(clips.slice(0, -1));
     const made = id("c");
     const rx = last.radius ? ` rx="${n(last.radius)}"` : "";
-    defs.push(
-      `<clipPath id="${made}"${outer ? ` clip-path="url(#${outer})"` : ""}>` +
-        `<rect width="${n(last.w)}" height="${n(last.h)}"${rx} transform="${matrix(last.transform)}"/></clipPath>`,
-    );
+    const at = ` transform="${matrix(last.transform)}"`;
+    const cut = last.shape;
+    const outline =
+      cut?.kind === "ellipse"
+        ? `<ellipse cx="${n(last.w / 2)}" cy="${n(last.h / 2)}" rx="${n(last.w / 2)}" ry="${n(last.h / 2)}"${at}/>`
+        : cut?.kind === "path"
+          ? `<path d="${esc(cut.d)}"${cut.evenOdd ? ` clip-rule="evenodd"` : ""}${at}/>`
+          : `<rect width="${n(last.w)}" height="${n(last.h)}"${rx}${at}/>`;
+    defs.push(`<clipPath id="${made}"${outer ? ` clip-path="url(#${outer})"` : ""}>${outline}</clipPath>`);
     clipIds.set(key, made);
     return made;
   };
@@ -55,7 +97,8 @@ export function toSvg(
     if (l.kind === "ellipse")
       return `<ellipse cx="${n(w / 2)}" cy="${n(h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}"${attrs}/>`;
     if (l.kind === "line") return `<line x2="${n(w)}"${attrs}/>`;
-    if (l.kind === "path") return `<path d="${esc(l.path ?? "")}"${attrs}/>`;
+    if (l.kind === "path")
+      return `<path d="${esc(l.path ?? "")}"${l.style.evenOdd ? ` fill-rule="evenodd"` : ""}${attrs}/>`;
     const rx = l.style.radius ? ` rx="${n(l.style.radius)}"` : "";
     return `<rect width="${n(w)}" height="${n(h)}"${rx}${attrs}/>`;
   };
@@ -123,13 +166,8 @@ export function toSvg(
           `<image href="data:${image.mime};base64,${base64(image.bytes)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="${FIT[fill.fit]}" clip-path="url(#${cut})"/>`,
         );
       } else if (l.text) {
-        const spans = l.text.lines
-          .map((line) => `<tspan x="${n(line.x)}" y="${n(line.baseline)}">${esc(line.text)}</tspan>`)
-          .join("");
         inner.push(
-          // shortcut: runs (another weight, size or colour for a range) are drawn in the text's own style here;
-          // split each line's tspan at the run edges when SVG export needs them.
-          `<text font-family="'${esc(l.text.font)}'" font-size="${n(l.text.size)}" font-weight="${n(l.text.weight)}"${l.text.letterSpacing ? ` letter-spacing="${n(l.text.letterSpacing)}"` : ""} xml:space="preserve"${paintAttrs("fill", fill, l)}>${spans}</text>`,
+          `<text font-family="'${esc(l.text.font)}'" font-size="${n(l.text.size)}" font-weight="${n(l.text.weight)}"${l.text.italic ? ` font-style="italic"` : ""}${l.text.letterSpacing ? ` letter-spacing="${n(l.text.letterSpacing)}"` : ""} xml:space="preserve"${paintAttrs("fill", fill, l)}>${textSpans(l.text)}</text>`,
         );
       } else inner.push(shape(l, paintAttrs("fill", fill, l)));
     }
@@ -150,7 +188,9 @@ export function toSvg(
               `<rect x="${n(x as number)}" y="${n(y as number)}" width="${n(bw as number)}" height="${n(bh as number)}"${paintAttrs("fill", stroke, l)}/>`,
             );
     } else if (!l.text && l.style.strokeWidth > 0) {
-      const cap = l.style.strokeCap ? ` stroke-linecap="${l.style.strokeCap}"` : "";
+      const cap =
+        (l.style.strokeCap ? ` stroke-linecap="${l.style.strokeCap}"` : "") +
+        (l.style.strokeJoin ? ` stroke-linejoin="${l.style.strokeJoin}"` : "");
       const dash = l.style.strokeDash ? ` stroke-dasharray="${l.style.strokeDash.map(n).join(" ")}"` : "";
       for (const stroke of l.style.strokes)
         if (stroke.kind !== "image")
@@ -164,7 +204,7 @@ export function toSvg(
     if (!inner.length) return ""; // nothing to paint with
     const filter = filterOf(l);
     const drawn =
-      `<g transform="${matrix(l.transform)}"${l.opacity < 1 ? ` opacity="${n(l.opacity)}"` : ""}${filter ? ` filter="url(#${filter})"` : ""}>` +
+      `<g transform="${matrix(l.transform)}"${l.opacity < 1 ? ` opacity="${n(l.opacity)}"` : ""}${filter ? ` filter="url(#${filter})"` : ""}${l.style.blend ? ` style="mix-blend-mode:${l.style.blend}"` : ""}>` +
       `${inner.join("")}</g>`;
     // the clip is in scene space, so it goes on a group outside the layer's own transform
     const clip = clipOf(l.clips);
