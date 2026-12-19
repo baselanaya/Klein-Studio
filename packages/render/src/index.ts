@@ -3,4 +3,5 @@ export type { FontData } from "./fonts.ts";
 export { FONT_FILES, FONTS, fontUrl } from "./fonts.ts";
 export type { ImageSource, Renderer } from "./paint.ts";
 export { createRenderer, SHEET } from "./paint.ts";
+export { type BooleanOp, type Outline, type Placed, pathOps, type Stroke } from "./pathops.ts";
 export { toSvg } from "./svg.ts";
