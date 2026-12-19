@@ -37,6 +37,7 @@ import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
 import { blockOf, sceneOf, snapTime, trackLabel } from "../motion.ts";
 import { axisOf, withAxis } from "../padding.ts";
+import { type Run, setRun } from "../runs.ts";
 import { type Store, useUi } from "../store.ts";
 import { retargeted, variantAddr, variantKey, variantProps } from "../system.ts";
 import { Hex, Swatch } from "./picker.tsx";
@@ -153,6 +154,7 @@ export function Inspector({
   actions: ActionContext;
 }) {
   const selection = useUi(store, (s) => s.selection);
+  const textRange = useUi(store, (s) => s.textRange);
   const doc = source.doc;
   // a variant picked in the component section: edits on the component and the layers in it go to that variant
   const editing = useUi(store, (s) => s.variant);
@@ -841,6 +843,40 @@ export function Inspector({
     ),
   ];
   const text = edit("Edit text", (content: string) => set("content", content));
+  /** The characters last selected while typing in the one selected text, if they are still there. */
+  const chars =
+    only?.kind === "text" &&
+    textRange?.id === only.id &&
+    textRange.end <= String(read(only).content ?? "").length
+      ? textRange
+      : null;
+  const runsOf = (node: Node) => (read(node).runs ?? []) as Run[];
+  const charsColour = edit("Set text colour", (hex: string): Op[] =>
+    only && chars
+      ? [
+          {
+            op: "set",
+            id: only.id,
+            props: {
+              runs: setRun(
+                runsOf(only),
+                String(read(only).content).length,
+                chars.start,
+                chars.end,
+                "color",
+                hex,
+              ),
+            },
+          },
+        ]
+      : [],
+  );
+  const shownColour = (() => {
+    if (!only || !chars) return "#000000";
+    const run = runsOf(only).findLast((r) => r.start <= chars.start && r.end > chars.start && r.color);
+    const fill = (read(only).fills as Paint[] | undefined)?.find((p) => p.kind === "solid");
+    return run?.color ?? (fill?.kind === "solid" ? fill.color : "#000000");
+  })();
 
   return (
     <aside className="k-panel ed-right" aria-label="Properties">
@@ -1151,6 +1187,15 @@ export function Inspector({
           <div className="k-row k-row--one">
             <Content key={key} value={prop<string>("content")} {...text} />
           </div>
+          {chars && (
+            <div className="k-row k-row--label">
+              <span className="c-2 trunc">Selected</span>
+              <div className="k-field">
+                <Swatch color={shownColour} label="Selected text colour" {...charsColour} />
+                <Hex label="Selected text hex" color={shownColour} onCommit={charsColour.onCommit} />
+              </div>
+            </div>
+          )}
           {doc && has("textStyle") && (
             <StylePick
               kind="text"

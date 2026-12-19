@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { diffText, shiftRuns, toggleRun } from "../src/runs.ts";
+import { diffText, setRun, shiftRuns, toggleRun } from "../src/runs.ts";
 
 test("bold on a range adds a run; again on the same range takes it off", () => {
   const on = toggleRun([], 10, 2, 5, "weight", 700);
@@ -49,4 +49,25 @@ test("the difference between two texts", () => {
   expect(diffText("Hello", "Hello, world")).toEqual({ at: 5, removed: 0, inserted: 7 });
   expect(diffText("Hello", "Help")).toEqual({ at: 3, removed: 2, inserted: 1 });
   expect(diffText("aaa", "aa")).toEqual({ at: 2, removed: 1, inserted: 0 });
+});
+
+test("italic toggles like bold, beside it", () => {
+  const bold = [{ start: 0, end: 4, weight: 700 }];
+  const on = toggleRun(bold, 6, 2, 6, "italic", true);
+  expect(on).toEqual([
+    { start: 0, end: 2, weight: 700 },
+    { start: 2, end: 4, weight: 700, italic: true },
+    { start: 4, end: 6, italic: true },
+  ]);
+  expect(toggleRun(on, 6, 2, 6, "italic", true)).toEqual(bold);
+});
+
+test("a colour is set over a range, never toggled off, and replaces the colour that was there", () => {
+  const red = setRun([], 8, 2, 5, "color", "#FF0000");
+  expect(red).toEqual([{ start: 2, end: 5, color: "#FF0000" }]);
+  expect(setRun(red, 8, 2, 5, "color", "#FF0000")).toEqual(red);
+  expect(setRun(red, 8, 4, 8, "color", "#00FF00")).toEqual([
+    { start: 2, end: 4, color: "#FF0000" },
+    { start: 4, end: 8, color: "#00FF00" },
+  ]);
 });

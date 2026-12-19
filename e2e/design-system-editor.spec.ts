@@ -248,3 +248,21 @@ test("Ctrl+B and Ctrl+U while typing write runs over the selected characters, an
   await until(() => node("n_title").props.content === "Hello!");
   expect(node("n_title").props.runs).toEqual([{ start: 2, end: 6, weight: 700, underline: true }]);
 });
+
+test("Ctrl+I while typing makes an italic run; the inspector colours the selected characters", async () => {
+  await open();
+  const at = await middle("n_title");
+  await page.mouse.dblclick(at.x, at.y);
+  await expect(page.getByRole("textbox", { name: "Text of Title" })).toBeFocused();
+  await page.keyboard.press("End");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ControlOrMeta+i");
+  await page.keyboard.press("Escape");
+  await until(() => node("n_title").props.runs !== undefined);
+  expect(node("n_title").props.runs).toEqual([{ start: 2, end: 5, italic: true }]);
+
+  // the characters stay chosen after the typing: a colour goes on them alone
+  await field("Selected text hex", "FF0000");
+  await until(() => (node("n_title").props.runs as { color?: string }[])?.[0]?.color === "#FF0000");
+  expect(node("n_title").props.runs).toEqual([{ start: 2, end: 5, italic: true, color: "#FF0000" }]);
+});

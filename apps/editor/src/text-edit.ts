@@ -93,8 +93,8 @@ export function createTextEdit(
     e.gesture.preview(ops(e));
     deps.changed();
   };
-  /** Ctrl+B and Ctrl+U: bold (weight 700) or underline on the selected characters, or off them. */
-  const style = (key: "weight" | "underline") => {
+  /** Ctrl+B, Ctrl+I and Ctrl+U: bold (weight 700), italic or underline on the selected characters, or off them. */
+  const style = (key: "weight" | "italic" | "underline") => {
     const e = editing;
     if (!e || el.selectionStart === el.selectionEnd) return;
     e.runs = toggleRun(
@@ -114,10 +114,11 @@ export function createTextEdit(
     // the browsers that end the composition before they deliver the key
     if (e.isComposing || e.keyCode === 229) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.altKey && (e.code === "KeyB" || e.code === "KeyU")) {
+    const keys = { KeyB: "weight", KeyI: "italic", KeyU: "underline" } as const;
+    if (mod && !e.altKey && e.code in keys) {
       e.preventDefault();
       e.stopPropagation(); // not the canvas's keys
-      style(e.code === "KeyB" ? "weight" : "underline");
+      style(keys[e.code as keyof typeof keys]);
       return;
     }
     if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {

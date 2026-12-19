@@ -1,4 +1,4 @@
-/** A text's runs (ranges drawn differently, UTF-16 offsets, end excluded) as typing and Ctrl+B change them. Pure. */
+/** A text's runs (ranges drawn differently, UTF-16 offsets, end excluded) as typing, Ctrl+B and colours change them. Pure. */
 export type Run = {
   start: number;
   end: number;
@@ -6,6 +6,7 @@ export type Run = {
   size?: number;
   color?: string;
   font?: string;
+  italic?: boolean;
   underline?: boolean;
   link?: string;
 };
@@ -45,7 +46,7 @@ function pack(list: readonly { start: number; end: number; style: Style }[]): Ru
 }
 
 /**
- * Ctrl+B and Ctrl+U: `key` set to `value` over [start, end), or taken off it when every character there has it
+ * Ctrl+B, Ctrl+I and Ctrl+U: `key` set to `value` over [start, end), or taken off it when every character there has it
  * already. The runs come back split where needed and merged where they meet.
  */
 export function toggleRun<K extends Key>(
@@ -63,6 +64,21 @@ export function toggleRun<K extends Key>(
   for (const p of inside)
     if (on) p.style[key] = value;
     else delete p.style[key];
+  return pack(list);
+}
+
+/** `key` set to `value` over [start, end), whatever was there: a colour picked for the selected characters. */
+export function setRun<K extends Key>(
+  runs: readonly Run[],
+  length: number,
+  start: number,
+  end: number,
+  key: K,
+  value: NonNullable<Style[K]>,
+): Run[] {
+  if (end <= start) return [...runs];
+  const list = pieces(runs, length, [start, end]);
+  for (const p of list) if (p.start >= start && p.end <= end) p.style[key] = value;
   return pack(list);
 }
 

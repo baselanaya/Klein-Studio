@@ -1704,7 +1704,17 @@ export function createCanvas(
   // --- typing ---------------------------------------------------------------------------------------
   const textEdit = createTextEdit(el.parentElement as HTMLElement, {
     client,
-    changed: () => invalidate(),
+    changed: () => {
+      const id = textEdit.id;
+      if (id) {
+        const [start, end] = textEdit.range();
+        const was = store.get().textRange;
+        const next = end > start ? { id, start, end } : null;
+        if (next?.start !== was?.start || next?.end !== was?.end || next?.id !== was?.id)
+          store.set({ textRange: next });
+      }
+      invalidate();
+    },
     said: (r) => said(r),
     ended: () => el.focus({ preventScroll: true }),
   });
