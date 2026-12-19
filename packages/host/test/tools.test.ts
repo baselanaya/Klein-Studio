@@ -1526,6 +1526,19 @@ describe("klein_export react", () => {
     expect(r.files).toContain("components/PricingCard.tsx");
     expect(r.warnings ?? []).toEqual([]);
   });
+  test("html: index.html and styles.css, the instances drawn as their layers", async () => {
+    const r = await ok("klein_export", {
+      doc: "settings.klein",
+      target: "n_6lxnp4",
+      format: "html",
+      save_as: "page",
+    });
+    expect(r).toMatchObject({ path: "klein-out/page", files: ["index.html", "styles.css"] });
+    expect(r.warnings ?? []).toEqual([]);
+    const html = readFileSync(join(root, "klein-out/page/index.html"), "utf8");
+    expect(html).toContain("Language");
+    expect(html).not.toContain("SettingRow");
+  });
   test("refuses a path, a dot name, a link, and what is not a frame", async () => {
     const args = { doc: "settings.klein", target: "n_6lxnp4", format: "react" };
     for (const save_as of ["../x", "a/../b", ".git", ""])

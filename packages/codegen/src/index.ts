@@ -554,7 +554,8 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
         const comp = c.kind === "instance" ? source.nodes.get(c.props.component as Id) : undefined;
         if (comp?.kind === "frame" && comp.props.component === true) {
           const states = axesOf(comp).find(([a]) => a === "state")?.[1] ?? [];
-          if (states.length > 1)
+          // a disabled one does not react
+          if (states.length > 1 && record(c.props.variant).state !== "disabled")
             stateCopies.set(
               c.id,
               states.slice(1).map((s) => {
@@ -886,7 +887,13 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     }
     if (n.kind === "image") return "img";
     if (n.kind === "path") return "svg";
-    for (const [re, tag] of ELEMENTS) if (re.test(n.name) && !(tag === "button" && scope.button)) return tag;
+    // expanded, an instance is named for what it is by its component too
+    const from = expand ? source.nodes.get(n.id.split("/").at(-1) as Id) : undefined;
+    const name =
+      from?.kind === "instance"
+        ? `${n.name} ${source.nodes.get(from.props.component as Id)?.name ?? ""}`
+        : n.name;
+    for (const [re, tag] of ELEMENTS) if (re.test(name) && !(tag === "button" && scope.button)) return tag;
     return "div";
   };
   const traceAttr = (addr: string, scope: Scope) =>
