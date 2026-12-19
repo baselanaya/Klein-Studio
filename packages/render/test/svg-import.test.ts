@@ -1,15 +1,31 @@
+import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { importSvg, type LayoutHint, parseXml, type SvgLayer, svgSize } from "../src/svg-import.ts";
+import {
+  importSvg,
+  type LayoutHint,
+  parseXml,
+  SVG_BUDGET,
+  type SvgLayer,
+  type SvgSpent,
+  svgSize,
+} from "../src/svg-import.ts";
 import { ck } from "./ck.ts";
 
 const read = (svg: string, hints?: Map<string, LayoutHint>) => {
   const warnings: string[] = [];
+  const spent = {} as SvgSpent;
+  const t = performance.now();
   const frame = importSvg(ck, parseXml(svg), {
     warn: (m) => warnings.includes(m) || warnings.push(m),
+    spent,
     ...(hints ? { hints } : {}),
   });
-  return { frame, warnings, kids: frame.children as SvgLayer[] };
+  const ms = performance.now() - t;
+  if (process.env.SVG_MS) console.log(`import ${ms.toFixed(1)} ms`, spent);
+  return { frame, warnings, spent, ms, kids: frame.children as SvgLayer[] };
 };
+const uses = (n: number, href: string, extra = (_i: number) => "") =>
+  Array.from({ length: n }, (_, i) => `<use href="#${href}" ${extra(i)}/>`).join("");
 
 describe("importSvg", () => {
   test("size from width, height and viewBox", () => {
@@ -240,5 +256,98 @@ describe("importSvg", () => {
       },
     });
     expect(kids[0]?.children?.map((c) => c.props.w)).toEqual([40, "fill"]);
+  });
+});
+
+describe("one work budget for the whole import", () => {
+  const longPath = `M0 0${" L1 1 L2 0".repeat(9_000)}`; // just under the longest path Klein keeps
+
+  test("a long path drawn by many <use>s is read once and stops at the character budget", () => {
+    const r = read(
+      `<svg width="10" height="10"><defs><path id="p" d="${longPath}"/></defs>${uses(2_000, "p")}</svg>`,
+    );
+    expect(r.ms).toBeLessThan(200);
+    expect(r.spent.chars).toBeLessThanOrEqual(SVG_BUDGET.chars + longPath.length + 16);
+    expect(r.warnings.some((w) => w.includes("(chars); the rest is dropped"))).toBe(true);
+    // a path past the longest Klein keeps is never parsed
+    const long = read(`<svg width="10" height="10"><path d="M0 0${" L1 1".repeat(30_000)}"/></svg>`);
+    expect(long.kids).toEqual([]);
+    expect(long.ms).toBeLessThan(200);
+    expect(long.warnings).toContain("a path longer than 100000 characters is dropped");
+  });
+
+  test("clip work counts: a big clipPath under many transforms", () => {
+    const shapes = Array.from({ length: 300 }, (_, i) => `<rect x="${i}" width="1" height="1"/>`).join("");
+    const r = read(
+      `<svg width="10" height="10"><defs><clipPath id="c">${shapes}</clipPath></defs>` +
+        Array.from(
+          { length: 3_000 },
+          (_, i) => `<rect width="1" height="1" clip-path="url(#c)" transform="translate(${i} 0)"/>`,
+        ).join("") +
+        `</svg>`,
+    );
+    expect(r.ms).toBeLessThan(200);
+    expect(r.warnings).toContain("a clipPath keeps its first 256 shapes");
+    expect(r.warnings.some((w) => w.includes("the rest is dropped"))).toBe(true);
+    expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 2);
+  });
+
+  test("a chain of url() fallbacks is not followed", () => {
+    const chain = Array.from({ length: 20_000 }, (_, i) => `url(#g${i})`).join(" ");
+    const r = read(
+      `<svg width="10" height="10"><rect width="5" height="5" fill="${chain}"/><rect width="5" height="5" fill="url(#none) url(#x) red"/></svg>`,
+    );
+    expect(r.ms).toBeLessThan(200);
+    expect(r.warnings).toContain("a fill or stroke longer than 200 characters is dropped");
+    expect(r.kids[1]?.props.fills).toEqual([]);
+  });
+
+  test("gradient stops are capped per gradient and counted in all", () => {
+    const stops = Array.from(
+      { length: 5_000 },
+      (_, i) => `<stop offset="${i / 5_000}" stop-color="#${(i % 4096).toString(16).padStart(3, "0")}"/>`,
+    ).join("");
+    const r = read(
+      `<svg width="10" height="10"><defs><linearGradient id="g">${stops}</linearGradient></defs>` +
+        Array.from({ length: 2_000 }, () => `<rect width="5" height="5" fill="url(#g)"/>`).join("") +
+        `</svg>`,
+    );
+    expect(r.ms).toBeLessThan(200);
+    expect(r.warnings).toContain("gradients keep their first 64 stops");
+    expect((r.kids[0]?.props.fills as { stops: unknown[] }[])[0]?.stops).toHaveLength(64);
+    expect(r.spent.stops).toBeLessThanOrEqual(SVG_BUDGET.stops + 64);
+    expect(r.warnings.some((w) => w.includes("(stops); the rest is dropped"))).toBe(true);
+  });
+
+  test("random nests of g, use and clipPath never spend past the budgets", () => {
+    const doc = fc
+      .array(
+        fc.oneof(
+          fc.constant(`<rect width="2" height="2"/>`),
+          fc.constant(`<path d="M0 0h3v3z"/>`),
+          fc.integer({ min: 0, max: 5 }).map((i) => `<use href="#e${i}"/>`),
+          fc.integer({ min: 0, max: 5 }).map((i) => `<g id="e${i}">`),
+          fc
+            .integer({ min: 0, max: 5 })
+            .map((i) => `<clipPath id="c${i}"><use href="#e${i}"/><rect width="1" height="1"/></clipPath>`),
+          fc.integer({ min: 0, max: 5 }).map((i) => `<g clip-path="url(#c${i})" id="e${i}">`),
+        ),
+        { maxLength: 40 },
+      )
+      .map((parts) => {
+        // close every <g> that was opened
+        const open = parts.filter((p) => p.startsWith("<g")).length;
+        return `<svg width="20" height="20">${parts.join("")}${"</g>".repeat(open)}</svg>`;
+      });
+    fc.assert(
+      fc.property(doc, (svg) => {
+        const r = read(svg);
+        expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 2);
+        expect(r.spent.layers).toBeLessThanOrEqual(SVG_BUDGET.layers + 1);
+        expect(r.spent.chars).toBeLessThanOrEqual(SVG_BUDGET.chars + 100);
+        expect(r.ms).toBeLessThan(2_000);
+      }),
+      { numRuns: 150 },
+    );
   });
 });

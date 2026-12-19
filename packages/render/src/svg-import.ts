@@ -261,12 +261,12 @@ export function auditSvg(root: XmlEl): string[] {
 
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
 
-/** The numbers in a list such as "1, 2 -3.5e2", up to the first thing that is not one. */
-export function numbers(s: string): number[] {
+/** The numbers in a list such as "1, 2 -3.5e2", up to the first thing that is not one, and at most `max`. */
+export function numbers(s: string, max = Number.POSITIVE_INFINITY): number[] {
   const out: number[] = [];
   const n = s.length;
   let i = 0;
-  while (i < n) {
+  while (i < n && out.length < max) {
     const c = s[i];
     if (c === " " || c === "," || c === "\t" || c === "\n" || c === "\r") {
       i++;
@@ -314,8 +314,9 @@ const UNITS: Record<string, number> = {
 /** A length in pixels; a percentage is of `ref`. */
 function length(v: string | undefined, ref: number, fallback: number): number {
   if (v === undefined) return fallback;
-  const t = v.trim();
-  const [n] = numbers(t);
+  // a length is a number and a unit: anything longer is not one, and is not read past its start
+  const t = v.slice(0, 64).trim();
+  const [n] = numbers(t, 1);
   if (n === undefined) return fallback;
   if (t.endsWith("%")) return (n / 100) * ref;
   const unit = t.slice(-2);
@@ -423,6 +424,7 @@ const NAMED: Record<string, string> = {
 
 /** [r, g, b, a] (0..255, a 0..1), null for none, undefined for what is not a colour this reads. */
 function parseColor(v: string, current: string): [number, number, number, number] | null | undefined {
+  if (v.length > MAX_PAINT) return;
   const t = v.trim().toLowerCase();
   if (t === "none" || t === "transparent") return null;
   if (t === "currentcolor")
@@ -495,7 +497,7 @@ function viewBox(el: XmlEl): Box | undefined {
 function viewportMatrix(el: XmlEl, w: number, h: number): Mat {
   const vb = viewBox(el);
   if (!vb) return IDENTITY;
-  const par = (el.attrs.get("preserveAspectRatio") ?? "xMidYMid meet").trim().split(/\s+/);
+  const par = (el.attrs.get("preserveAspectRatio") ?? "xMidYMid meet").slice(0, 64).trim().split(/\s+/);
   const align = par[0] ?? "xMidYMid";
   let sx = w / vb.w;
   let sy = h / vb.h;
@@ -553,11 +555,22 @@ export type TextMeasure = (t: {
   baseline: number;
 };
 
-/** At most this many layers come from one SVG, and this many elements are visited (uses included). */
-export const MAX_SVG_LAYERS = 10_000;
-const MAX_VISITS = 50_000;
-/** The longest path data Klein keeps on one path. */
+/**
+ * What one import may spend in all, across every element, <use> expansion, clip and gradient: elements visited,
+ * layers made, characters of path data and text turned into layers, gradient stops written. Past any of them the
+ * rest of the file is dropped with a warning. A <use> spends again each time it is drawn.
+ */
+export const SVG_BUDGET = { visits: 20_000, layers: 10_000, chars: 2 * 2 ** 20, stops: 20_000 } as const;
+export type SvgSpent = { -readonly [K in keyof typeof SVG_BUDGET]: number };
+export const MAX_SVG_LAYERS = SVG_BUDGET.layers;
+/** The longest path data Klein keeps on one path, read or written; a clip's outlines together count as one. */
 const MAX_D = 100_000;
+const MAX_STOPS = 64;
+/** A fill, stroke or colour value: url(#id) and a fallback colour fit in far less. */
+const MAX_PAINT = 200;
+const MAX_CLIP_CHILDREN = 256;
+/** A <use> inside what another <use> draws, this many deep at most: the stack stays shallow. */
+const MAX_USE_DEPTH = 16;
 
 const INHERITED = [
   "fill",
@@ -624,6 +637,8 @@ export function importSvg(
     hints?: ReadonlyMap<string, LayoutHint>;
     measure?: TextMeasure;
     warn: (m: string) => void;
+    /** Filled with what the import spent of SVG_BUDGET. */
+    spent?: SvgSpent;
   },
 ): SvgLayer {
   const { warn } = opts;
@@ -637,24 +652,57 @@ export function importSvg(
   };
   index(root);
   const size = svgSize(root);
-  let layers = 0;
-  let visits = 0;
+  const spent = Object.assign(opts.spent ?? ({} as SvgSpent), { visits: 0, layers: 0, chars: 0, stops: 0 });
   let full = false;
-  const trash: { delete(): void }[] = [];
+  /** Spends `n` of one budget; false, once and for the rest of the import, when that is past the budget. */
+  const afford = (k: keyof SvgSpent, n: number) => {
+    if (full) return false;
+    spent[k] += n;
+    if (spent[k] <= SVG_BUDGET[k]) return true;
+    full = true;
+    warn(`this SVG is more than one import may do (${k}); the rest is dropped`);
+    return false;
+  };
+  // per element, read once however often a <use> draws it; freed when the import ends
+  const cached: { delete(): void }[] = [];
+  const styles = new Map<XmlEl, Map<string, string>>();
+  const ownOf = (el: XmlEl) => {
+    let own = styles.get(el);
+    if (!own) {
+      own = ownStyle(el);
+      styles.set(el, own);
+    }
+    return own;
+  };
+  const transforms = new Map<XmlEl, Mat>();
+  const transformOf = (el: XmlEl) => {
+    let m = transforms.get(el);
+    if (!m) {
+      m = parseTransform(el.attrs.get("transform"));
+      transforms.set(el, m);
+    }
+    return m;
+  };
+  /** CanvasKit objects made for one shape, freed when it is done. */
+  let scratch: { delete(): void }[] = [];
   const keep = <T extends { delete(): void }>(o: T): T => {
-    trash.push(o);
+    scratch.push(o);
     return o;
+  };
+  const freeScratch = () => {
+    for (const o of scratch.reverse()) o.delete();
+    scratch = [];
   };
 
   const styleOf = (el: XmlEl, parent: Style): { style: Style; own: Map<string, string> } => {
-    const own = ownStyle(el);
+    const own = ownOf(el);
     const style: Style = { ...parent };
     for (const k of INHERITED) {
       const v = own.get(k);
       if (v !== undefined && v !== "inherit") style[k] = v;
     }
     // em and % font sizes are of the parent's
-    const fs = own.get("font-size");
+    const fs = own.get("font-size")?.slice(0, 64);
     if (fs) {
       const parentSize = length(parent["font-size"], 16, 16);
       style["font-size"] = String(
@@ -664,13 +712,13 @@ export function importSvg(
     return { style, own };
   };
   const opacityOf = (v: string | undefined) => {
-    const [n] = numbers(v ?? "");
+    const [n] = numbers(v?.slice(0, 64) ?? "", 1);
     if (n === undefined) return 1;
     return Math.max(0, Math.min(1, v?.trim().endsWith("%") ? n / 100 : n));
   };
   const refOf = (v: string | undefined): string | undefined => {
     if (!v) return;
-    const t = v.trim();
+    const t = v.slice(0, MAX_PAINT).trim();
     if (!t.startsWith("url(")) return;
     const close = t.indexOf(")");
     const inner = t
@@ -680,7 +728,7 @@ export function importSvg(
     return inner.startsWith("#") ? inner.slice(1) : undefined;
   };
   const hrefOf = (el: XmlEl) => {
-    const h = (el.attrs.get("href") ?? el.attrs.get("xlink:href"))?.trim();
+    const h = (el.attrs.get("href") ?? el.attrs.get("xlink:href"))?.slice(0, 256).trim();
     return h?.startsWith("#") ? h.slice(1) : undefined;
   };
 
@@ -707,22 +755,71 @@ export function importSvg(
     box: Box,
   ): Paint | null | undefined => {
     if (value === undefined) return;
-    const id = refOf(value);
-    if (id !== undefined) {
-      const el = ids.get(id);
+    if (value.length > MAX_PAINT) {
+      warn(`a fill or stroke longer than ${MAX_PAINT} characters is dropped`);
+      return;
+    }
+    // SVG's grammar: one url(#id), then at most one fallback colour
+    let colour = value.trim();
+    if (colour.startsWith("url(")) {
+      const el = ids.get(refOf(colour) ?? "");
       if (el && (el.name === "linearGradient" || el.name === "radialGradient"))
         return gradientOf(el, alpha, style, user, m, box);
       if (el?.name !== "pattern") warn("a fill or stroke that names nothing in the file is dropped");
-      // url(#x) fallback
-      const rest = value.slice(value.indexOf(")") + 1).trim();
-      return rest ? paintOf(rest, alpha, style, user, m, box) : undefined;
+      colour = colour.slice(colour.indexOf(")") + 1).trim();
+      if (!colour || colour.startsWith("url(")) return;
     }
-    const c = parseColor(value, style.color ?? "black");
+    const c = parseColor(colour, style.color ?? "black");
     if (c === undefined) {
-      warn(`colours other than #hex, rgb() and common names are drawn black (${value.slice(0, 30)})`);
+      warn(`colours other than #hex, rgb() and common names are drawn black (${colour.slice(0, 30)})`);
       return { kind: "solid", color: colorHex([0, 0, 0, 1], alpha) };
     }
     return c && { kind: "solid", color: colorHex(c, alpha) };
+  };
+
+  /** What a gradient element says, through its href chain: read once per element. */
+  const gradients = new Map<
+    XmlEl,
+    {
+      attr: (k: string) => string | undefined;
+      bbox: boolean;
+      gt: Mat;
+      stops: { at: number; color: string; opacity: number }[];
+    }
+  >();
+  const gradientSpec = (el: XmlEl) => {
+    const known = gradients.get(el);
+    if (known) return known;
+    const chain = gradientChain(el);
+    const attr = (k: string) => chain.find((g) => g.attrs.has(k))?.attrs.get(k);
+    const withStops = chain.find((g) => g.children.some((c) => typeof c !== "string" && c.name === "stop"));
+    const stops: { at: number; color: string; opacity: number }[] = [];
+    let last = 0;
+    for (const s of withStops?.children ?? []) {
+      if (typeof s === "string" || s.name !== "stop") continue;
+      if (stops.length === MAX_STOPS) {
+        warn(`gradients keep their first ${MAX_STOPS} stops`);
+        break;
+      }
+      const own = ownOf(s);
+      const off = (own.get("offset") ?? "0").slice(0, 64);
+      const [n = 0] = numbers(off, 1);
+      const at = Math.max(last, Math.min(1, Math.max(0, off.trim().endsWith("%") ? n / 100 : n)));
+      last = at;
+      stops.push({
+        at: round(at),
+        color: own.get("stop-color") ?? "black",
+        opacity: opacityOf(own.get("stop-opacity")),
+      });
+    }
+    const spec = {
+      attr,
+      bbox: attr("gradientUnits") !== "userSpaceOnUse",
+      gt: parseTransform(attr("gradientTransform")),
+      stops,
+    };
+    gradients.set(el, spec);
+    return spec;
   };
 
   const gradientOf = (
@@ -733,30 +830,15 @@ export function importSvg(
     m: Mat,
     box: Box,
   ): Paint | undefined => {
-    const chain = gradientChain(el);
-    const attr = (k: string) => chain.find((g) => g.attrs.has(k))?.attrs.get(k);
-    const withStops = chain.find((g) => g.children.some((c) => typeof c !== "string" && c.name === "stop"));
-    const stops: { at: number; color: string }[] = [];
-    let last = 0;
-    for (const s of withStops?.children ?? []) {
-      if (typeof s === "string" || s.name !== "stop") continue;
-      const own = ownStyle(s);
-      const off = own.get("offset") ?? "0";
-      const at = Math.max(
-        last,
-        Math.min(
-          1,
-          Math.max(0, off.trim().endsWith("%") ? (numbers(off)[0] ?? 0) / 100 : (numbers(off)[0] ?? 0)),
-        ),
-      );
-      last = at;
-      const c = parseColor(own.get("stop-color") ?? "black", style.color ?? "black") ?? [0, 0, 0, 0];
-      stops.push({ at: round(at), color: colorHex(c, alpha * opacityOf(own.get("stop-opacity"))) });
-    }
+    const spec = gradientSpec(el);
+    if (!afford("stops", spec.stops.length)) return;
+    const { attr, bbox, gt } = spec;
+    const stops = spec.stops.map((s) => {
+      const c = parseColor(s.color, style.color ?? "black") ?? [0, 0, 0, 0];
+      return { at: s.at, color: colorHex(c, alpha * s.opacity) };
+    });
     if (!stops.length) return;
     if (stops.length === 1) return { kind: "solid", color: (stops[0] as { color: string }).color };
-    const bbox = attr("gradientUnits") !== "userSpaceOnUse";
-    const gt = parseTransform(attr("gradientTransform"));
     // gradient space, through the gradient's transform, the shape's bounds (for objectBoundingBox) and the shape's
     // transform, to the unit box of the layer
     const toUser: Mat = bbox ? mul([user.w, 0, 0, user.h, user.x, user.y], gt) : gt;
@@ -766,11 +848,11 @@ export function importSvg(
       return [round((ax - box.x) / (box.w || 1)), round((ay - box.y) / (box.h || 1))];
     };
     const len = (k: string, fallback: string, ref: number) => {
-      const v = attr(k) ?? fallback;
+      const v = (attr(k) ?? fallback).slice(0, 64);
       return bbox
         ? v.trim().endsWith("%")
-          ? (numbers(v)[0] ?? 0) / 100
-          : (numbers(v)[0] ?? 0)
+          ? (numbers(v, 1)[0] ?? 0) / 100
+          : (numbers(v, 1)[0] ?? 0)
         : length(v, ref, 0);
     };
     if (el.name === "linearGradient") {
@@ -838,11 +920,29 @@ export function importSvg(
     return out;
   };
 
-  /** A shape element's outline in its own user space, or null if it draws nothing. */
-  const outline = (
-    el: XmlEl,
-  ): { path: Path; rect?: { x: number; y: number; w: number; h: number; r: number }; oval?: Box } | null => {
+  type Outline = { path: Path; rect?: { x: number; y: number; w: number; h: number; r: number }; oval?: Box };
+  const outlines = new Map<XmlEl, Outline | null>();
+  /** How much reading a shape costs: its path data or points, or a little for the others. */
+  const charsOf = (el: XmlEl) => (el.attrs.get("d") ?? el.attrs.get("points") ?? "").length + 16;
+  /** A shape element's outline in its own user space, or null if it draws nothing. Read once per element. */
+  const outline = (el: XmlEl): Outline | null => {
+    if (outlines.has(el)) return outlines.get(el) as Outline | null;
+    const outer = scratch;
+    scratch = cached;
+    try {
+      const got = readOutline(el);
+      outlines.set(el, got);
+      return got;
+    } finally {
+      scratch = outer;
+    }
+  };
+  const readOutline = (el: XmlEl): Outline | null => {
     const a = el.attrs;
+    if (charsOf(el) > MAX_D) {
+      warn(`a path longer than ${MAX_D} characters is dropped`);
+      return null;
+    }
     const n = (k: string, ref: number) => length(a.get(k), ref, 0);
     const { width: vw, height: vh } = size;
     const builder = keep(new ck.PathBuilder());
@@ -932,6 +1032,14 @@ export function importSvg(
   const nameOf = (el: XmlEl, fallback: string) => (el.attrs.get("id") ?? fallback).slice(0, 200);
 
   const shape = (el: XmlEl, ctx: Ctx): SvgLayer | undefined => {
+    if (!afford("chars", charsOf(el))) return;
+    try {
+      return shapeOf(el, ctx);
+    } finally {
+      freeScratch();
+    }
+  };
+  const shapeOf = (el: XmlEl, ctx: Ctx): SvgLayer | undefined => {
     const got = outline(el);
     if (!got) return;
     const user = boundsOf(got.path);
@@ -979,12 +1087,14 @@ export function importSvg(
     const out: SvgLayer[] = [];
     const s = scaleOf(ctx.m);
     if (!plain(ctx.m)) warn("turned or skewed text is placed without its turn");
-    let [cx, cy] = [numbers(el.attrs.get("x") ?? "")[0] ?? 0, numbers(el.attrs.get("y") ?? "")[0] ?? 0];
+    const first = (k: string, node: XmlEl) => numbers(node.attrs.get(k)?.slice(0, 64) ?? "", 1)[0];
+    let [cx, cy] = [first("x", el) ?? 0, first("y", el) ?? 0];
     // a run of text in one style at one place: text and the tspans in it that do not move it
     const emit = (content: string, style: Style, own: Map<string, string>) => {
+      if (!content.trim() || style.visibility === "hidden" || !afford("chars", content.length)) return;
       const text = content.replace(/\s+/g, " ");
-      if (!text.trim() || style.visibility === "hidden") return;
       const families = (style["font-family"] ?? "")
+        .slice(0, 256)
         .split(",")
         .map((f) => f.trim().replace(/^['"]|['"]$/g, ""));
       const first = families[0] ?? "";
@@ -993,7 +1103,7 @@ export function importSvg(
         : !first || /^(?:sans-serif|serif|system-ui|ui-sans-serif|cursive|fantasy)$/i.test(first)
           ? "Hanken Grotesk"
           : first.slice(0, 64);
-      const fw = style["font-weight"] ?? "400";
+      const fw = (style["font-weight"] ?? "400").slice(0, 16);
       const weight =
         fw === "bold" || fw === "bolder"
           ? 700
@@ -1048,6 +1158,7 @@ export function importSvg(
           pending += c;
           continue;
         }
+        if (!afford("visits", 1)) return;
         if (c.name !== "tspan" || depth > 8) {
           audit(c, warn);
           continue;
@@ -1061,12 +1172,11 @@ export function importSvg(
         }
         emit(pending, style, own);
         pending = "";
-        const [x] = numbers(c.attrs.get("x") ?? "");
-        const [y] = numbers(c.attrs.get("y") ?? "");
+        const [x, y] = [first("x", c), first("y", c)];
         if (x !== undefined) cx = x;
         if (y !== undefined) cy = y;
-        cx += numbers(c.attrs.get("dx") ?? "")[0] ?? 0;
-        cy += numbers(c.attrs.get("dy") ?? "")[0] ?? 0;
+        cx += first("dx", c) ?? 0;
+        cy += first("dy", c) ?? 0;
         walk(c, style, depth + 1);
       }
       emit(pending, style, own);
@@ -1075,26 +1185,65 @@ export function importSvg(
     return out;
   };
 
+  /** Clip outlines already made, by clipPath and the matrix they were made under. */
+  const clips = new Map<XmlEl, Map<string, { box: Box; d: string; evenOdd: boolean } | null>>();
   /** One outline of everything in a clipPath, in the user space of the element it clips. */
   const clipLayer = (clip: XmlEl, ctx: Ctx): SvgLayer | undefined => {
+    let byMatrix = clips.get(clip);
+    if (!byMatrix) {
+      byMatrix = new Map();
+      clips.set(clip, byMatrix);
+    }
+    const key = ctx.m.join(",");
+    let made = byMatrix.get(key);
+    if (made === undefined) {
+      try {
+        made = clipOutline(clip, ctx);
+      } finally {
+        freeScratch();
+      }
+      byMatrix.set(key, made);
+    }
+    // a fresh layer each time: settle() moves what it is given
+    return made
+      ? {
+          kind: "path",
+          name: nameOf(clip, "Clip"),
+          props: { ...made.box, d: made.d, mask: true, ...(made.evenOdd ? { fillRule: "evenodd" } : {}) },
+        }
+      : undefined;
+  };
+  const clipOutline = (clip: XmlEl, ctx: Ctx) => {
     if (clip.attrs.get("clipPathUnits") === "objectBoundingBox")
       warn("clipPathUnits objectBoundingBox is read as userSpaceOnUse");
     const builder = keep(new ck.PathBuilder());
     let evenOdd = false;
-    const m = mul(ctx.m, parseTransform(clip.attrs.get("transform")));
+    let chars = 0;
+    let count = 0;
+    const m = mul(ctx.m, transformOf(clip));
     for (const c of clip.children) {
       if (typeof c === "string") continue;
+      if (++count > MAX_CLIP_CHILDREN) {
+        warn(`a clipPath keeps its first ${MAX_CLIP_CHILDREN} shapes`);
+        break;
+      }
       const el = c.name === "use" ? ids.get(hrefOf(c) ?? "") : c;
       if (!el || !SHAPES.has(el.name)) continue;
+      chars += charsOf(el);
+      if (chars > MAX_D) {
+        warn(`a clipPath with more than ${MAX_D} characters of outline keeps the shapes before it`);
+        break;
+      }
+      // a clip shape costs two visits: it is outlined, transformed and joined to the rest
+      if (!afford("visits", 2) || !afford("chars", charsOf(el))) return null;
       const got = outline(el);
       if (!got) continue;
-      const own = ownStyle(el);
-      if ((own.get("clip-rule") ?? ownStyle(clip).get("clip-rule")) === "evenodd") evenOdd = true;
+      if ((ownOf(el).get("clip-rule") ?? ownOf(clip).get("clip-rule")) === "evenodd") evenOdd = true;
       const at =
         c === el
           ? IDENTITY
           : translate(length(c.attrs.get("x"), size.width, 0), length(c.attrs.get("y"), size.height, 0));
-      const t = mul(mul(m, at), parseTransform(el.attrs.get("transform")));
+      const t = mul(mul(m, at), transformOf(el));
       const one = keep(new ck.PathBuilder(got.path));
       one.transform([t[0], t[2], t[4], t[1], t[3], t[5], 0, 0, 1]);
       builder.addPath(keep(one.snapshot()));
@@ -1104,28 +1253,18 @@ export function importSvg(
     const moved = keep(new ck.PathBuilder(path));
     moved.offset(-box.x, -box.y);
     const d = dOf(keep(moved.snapshot()));
-    if (d.length > MAX_D) return;
-    return {
-      kind: "path",
-      name: nameOf(clip, "Clip"),
-      props: { ...box, d, mask: true, ...(evenOdd ? { fillRule: "evenodd" } : {}) },
-    };
+    return d.length > MAX_D ? null : { box, d, evenOdd };
   };
 
   /** The layers of one element (none, one, or several for text), in absolute coordinates. */
   const visit = (el: XmlEl, parent: Ctx): SvgLayer[] => {
-    if (full) return [];
-    if (++visits > MAX_VISITS || layers >= MAX_SVG_LAYERS) {
-      full = true;
-      warn(`at most ${MAX_SVG_LAYERS} layers come from one SVG; the rest is dropped`);
-      return [];
-    }
+    if (!afford("visits", 1)) return [];
     const { name } = el;
     if (DEFINITIONS.has(name) || Object.hasOwn(DROPPED, name) || ANIMATION.has(name)) return [];
     if (!SHAPES.has(name) && !CONTAINERS.has(name) && name !== "text" && name !== "use") return [];
     const { style, own } = styleOf(el, parent.style);
     if (own.get("display") === "none" || (style.visibility === "hidden" && name !== "g")) return [];
-    let m = mul(parent.m, parseTransform(el.attrs.get("transform")));
+    let m = mul(parent.m, transformOf(el));
     const ctx: Ctx = { ...parent, m, style, flex: false };
     let made: SvgLayer[] = [];
     if (SHAPES.has(name)) {
@@ -1142,6 +1281,10 @@ export function importSvg(
       }
       if (parent.uses.includes(id)) {
         warn("a <use> that holds itself is dropped");
+        return [];
+      }
+      if (parent.uses.length >= MAX_USE_DEPTH) {
+        warn(`a <use> inside more than ${MAX_USE_DEPTH} others is dropped`);
         return [];
       }
       m = mul(
@@ -1175,18 +1318,14 @@ export function importSvg(
         if (kids.length) made = [{ kind: "group", name: nameOf(el, "Group"), props: {}, children: kids }];
       }
     }
-    if (!made.length) return [];
-    layers += made.length;
+    if (!made.length || !afford("layers", made.length)) return [];
     const opacity = opacityOf(own.get("opacity"));
     const clipId = refOf(own.get("clip-path"));
     const clip = clipId === undefined ? undefined : ids.get(clipId);
     if (clipId !== undefined && clip?.name !== "clipPath")
       warn("a clip-path that names nothing in the file is dropped");
-    // a hinted frame clips to its own box instead
-    const mask =
-      clip?.name === "clipPath" && made[0]?.kind !== "frame"
-        ? clipLayer(clip, { ...ctx, m: parent.m })
-        : undefined;
+    // the clip is in the user space of the element, its transform included. A hinted frame clips to its own box
+    const mask = clip?.name === "clipPath" && made[0]?.kind !== "frame" ? clipLayer(clip, ctx) : undefined;
     if (mask || (opacity < 1 && made.length > 1)) {
       made = [
         {
@@ -1196,7 +1335,7 @@ export function importSvg(
           children: mask ? [mask, ...made] : made,
         },
       ];
-      layers++;
+      if (!afford("layers", 1)) return [];
     }
     const top = made[0] as SvgLayer;
     if (opacity < 1) top.props.opacity = round(opacity * ((top.props.opacity as number | undefined) ?? 1));
@@ -1244,7 +1383,7 @@ export function importSvg(
       kids = kids.slice(1);
     }
     // a clip to the frame's own box is the frame's clip
-    const clipId = refOf(ownStyle(el).get("clip-path"));
+    const clipId = refOf(ownOf(el).get("clip-path"));
     if (hint.clip || clipId !== undefined) props.clip = true;
     return { kind: "frame", name: nameOf(el, "Frame"), props, children: kids };
   };
@@ -1255,7 +1394,8 @@ export function importSvg(
   try {
     kids = children(root, { m: rootM, style: rootStyle, uses: [], flex: false });
   } finally {
-    for (const o of trash.reverse()) o.delete();
+    freeScratch();
+    for (const o of cached.reverse()) o.delete();
   }
   const title = root.children.find((c): c is XmlEl => typeof c !== "string" && c.name === "title");
   const titleText = title?.children
