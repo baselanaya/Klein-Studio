@@ -65,3 +65,7 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Approval** | A person's yes or no to a destructive transaction before it is applied. | Accept (after the fact) |
 | **Write stamp** | Who last wrote a cell and in which transaction. Undo and revert restore a cell only if its stamp is still theirs. | |
 | **Guide** | A line the canvas draws while a drag is snapped to another layer's edge or centre. | |
+| **Lowered op** | An op the daemon turns into core ops before applying (`icon`, `markup`, `boolean`, `outline`, `flatten`). The file never holds it. | |
+| **Mask** | A rect, ellipse or path with `mask: true`. It clips the siblings after it and is not drawn. | Clip (a frame's own bounds) |
+| **Export set** | One `klein_export` of several targets or scales into one folder (`logo.png`, `logo@2x.png`). | |
+| **Markup import** | Building layers from restricted JSX + Tailwind or HTML + inline CSS. The code is read, never run. | |

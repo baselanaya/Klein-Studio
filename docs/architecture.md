@@ -577,6 +577,20 @@ for frame in 0..N:  scene = evaluate(doc, sceneId, frame / fps, env)
   Mediabunny (first of AVC, AV1, VP9 that `canEncodeVideo` accepts) into an in-memory MP4 that is downloaded.
   The dialog (timeline, Export) offers both; a tab with no daemon gets only the second.
 
+  As built (M13), for vectors and code. `klein_export` takes lists of `target` and `scale` (an export set,
+  `<name>[@Nx].<ext>` in one folder, renamed into place). The SVG writer styles each text run as a `tspan` and
+  writes clip shapes, `fill-rule`, `stroke-linejoin` and `mix-blend-mode`. Codegen has one class table
+  (`packages/codegen/src/css.ts`) used both ways: React export writes it, markup import reads it. Its `expand`
+  option draws instances as their layers, for the HTML export (`index.html` + `styles.css`, no build step) and
+  the round-trip test. Fonts in the document are written as `@font-face` and copied only when their recorded
+  licence allows. `klein export code` on the command line writes the same files as the tool.
+
+  **Lowered ops** (`packages/host/src/lower*.ts`). `icon`, `markup`, `boolean`, `outline` and `flatten` are not
+  core ops: core's `applyBatch` takes a `lower` hook that turns an unknown op into core ops in place, under the
+  same `op_index`, so the transaction stays atomic and undoable and the file format gains no op. Lowered refs are
+  `$_…` and are not returned. Booleans, outline and flatten run Skia PathOps (CanvasKit) in the daemon and leave
+  a plain `path`: there are no live booleans.
+
 ## 10. Extension surface and security
 
 ### Extension surface
@@ -593,9 +607,10 @@ for frame in 0..N:  scene = evaluate(doc, sceneId, frame / fps, env)
 |---|---|
 | Another local web page or process drives the daemon | Binds `127.0.0.1` only, random port; a 256-bit secret in a `0600` file, proved by mutual HMAC and never transmitted; the browser gets a session cookie by exchanging a one-time code that the daemon passes when it opens the browser, so no secret appears in a tool result or transcript; `Origin` and `Host` are checked against an allowlist (DNS-rebinding protection) |
 | Agent reads or writes outside the project | Every path is resolved with `realpath` and must sit inside a workspace root of that connection. There is no override: no flag, approval or tool writes outside a root. A root that is the home directory or `/` is refused at start-up |
-| Agent plants an executable or config file inside the project | Tools write only three things: `.klein` documents, their `.assets` folders, and files under one export directory (default `klein-out/` in the root). Paths with a dot-directory component (`.git`, `.claude`, `.vscode`, ...) are refused. Asset import accepts only images and fonts, checked by file signature |
+| Agent plants an executable or config file inside the project | Tools write only three things: `.klein` documents, their `.assets` folders, and files under one export directory (default `klein-out/` in the root). Paths with a dot-directory component (`.git`, `.claude`, `.vscode`, ...) are refused. Asset import accepts only images, SVG and fonts, checked by file signature |
 | Agent destroys work | Atomic transactions, compare-and-restore undo, restore to any of the last 500 revisions, dry-run, git; a person attached can require approval for destructive transactions (mcp.md §6). No safety check depends on a field the agent sets |
 | Prompt injection through document content | Node names, text content and anything visible in a still are document data. Tool descriptions say so, tools never act on such text, and no tool fetches a URL |
+| Hostile SVG, markup or font (M13) | Read by Klein's own parsers, never by a browser or the OS: no fetch, no script, no `<use>` outside the file, no external `href`, no entity expansion. Every parser caps its input before work (SVG 4 MiB, markup 256 kB, fonts 16 MiB and 32 MiB decompressed), counts work against a budget, walks with explicit stacks or a depth cap, and keeps no state between documents; regexes have no overlapping quantifiers, with timing tests. Fuzz and property tests per parser |
 | Malicious `.klein` file | Parsed and validated against the schema before use; size and depth limits; SVG path data is parsed, not executed; images are decoded by the browser or Skia only |
 | Supply chain | Lockfile, `npm audit` and licence check in CI; few runtime dependencies |
 | Hosted demo | Static site, strict Content-Security-Policy, no backend, no accounts, no telemetry by default |

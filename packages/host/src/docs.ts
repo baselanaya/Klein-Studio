@@ -46,6 +46,7 @@ const LAYOUT = [
   'In an auto-layout frame, absolute: true takes a child out of the flow and places it at its x, y. wrap: true wraps a row. minW, maxW, minH, maxH bound a size. gap may be negative (items overlap). crossAlign "baseline" lines up the first text baselines of a row.',
   'In a frame without auto layout, constraints: { h: "left" | "right" | "center" | "stretch" | "scale", v: "top" | "bottom" | "center" | "stretch" | "scale" } keep a child against its edges when the frame resizes.',
   "Strokes: strokeWidths [top, right, bottom, left] draws per side, inside; strokeCap round or square; strokeDash [dash, gap, ...]. Text: letterSpacing in px; runs [{ start, end, weight?, size?, color?, font?, underline?, link? }] style ranges of content (UTF-16 offsets). A page may have a background.",
+  'Vector: mask: true on a rect, ellipse or path clips the siblings after it (the mask itself is not drawn). blend: "multiply", "screen", "overlay" ... on any layer. strokeJoin miter, round or bevel; a path has fillRule nonzero or evenodd. Runs and text take italic: true.',
   "klein_check also reports accessibility: contrast below WCAG AA on the colours actually under a text, targets under 24 px; advisory (marked): targets under 44 px, text under 12 px, a moving scene without reducedMotion. More than 3 flashes a second fails.",
 ];
 
@@ -60,6 +61,9 @@ export const TOPICS = {
     '- move: {"op":"move","id":"<id>","at":{"parent":"<id>","after":"<sibling id>"}}',
     '- copy: {"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}} duplicates the subtree',
     '- delete: {"op":"delete","id":"<id>"}',
+    '- icon: {"op":"icon","ref":"$i","name":"search","at":{...}} inserts a Lucide icon (klein://docs/icons).',
+    '- markup: {"op":"markup","at":{...},"jsx":"<div className=\\"flex gap-4\\">...</div>"} (or "html" with inline CSS) builds auto-layout frames and texts; code is never run, and unknown classes come back in warnings. "svg": "<hash>" (from klein_import_asset) imports an SVG as paths.',
+    '- boolean: {"op":"boolean","ids":["<a>","<b>"],"operation":"union" | "subtract" | "intersect" | "exclude"} joins shapes of one parent into one path named after the first. outline: {"op":"outline","id":"<id>"} turns a stroke into a filled path. flatten: {"op":"flatten","id":"<shape or group>"} makes one path. The result is a plain path, not a live boolean.',
     '"at" places a node last by default; "after": null is first; "before" or "after" names a sibling. A $ref names a node created earlier in the same call, and refs maps each to its id in the answer.',
     "Build a screen in one call or a few: a frame on a page, nested auto-layout frames inside. render: true returns a picture of what changed. Read the issues each apply returns and fix them.",
     "",
@@ -81,7 +85,9 @@ export const TOPICS = {
   export: lines(
     "# Export (klein_export)",
     "Files go to klein-out/ in the workspace; save_as names the file or folder there.",
-    "- png, svg: a still of a node, frame or page (svg: 2D only). scale multiplies the size.",
+    "- png, svg: a still of a node, frame or page (svg: 2D only). scale multiplies the size. An export set: target and scale may be lists ([1, 2, 3]); the files go into the folder save_as as <name>.png, <name>@2x.png ...",
+    "- html: a frame as index.html and styles.css, no build step: variables as CSS variables with a [data-mode] block per mode, states as :hover/:active/:focus-visible, breakpoints as media queries. On the command line: klein export code <file> --node <id> --format react|html -o <dir>.",
+    "- klein_import_asset takes images, .svg (checked, never fetched: use it with the markup op) and fonts (.ttf, .otf, .woff2; the licence is recorded, and exports copy the file only where it allows).",
     "- react: a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components. The folder save_as is replaced whole.",
     "- mp4: a scene as H.264 (codec: hevc or av1 where the encoder has them), as a job. png-seq: a folder of frame-00000.png ..., as a job, needs no encoder.",
     "- A job: klein_job { id, wait_seconds: 25 } answers when it ends; cancel: true stops it and leaves no file. Clients with MCP Tasks get the export as a task.",
