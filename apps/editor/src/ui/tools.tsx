@@ -6,6 +6,7 @@ import {
   type LucideIcon,
   Minus,
   MousePointer2,
+  PenTool,
   Square,
   Type,
 } from "lucide-react";
@@ -23,6 +24,7 @@ const TOOLS: { id: Tool; label: string; key: string; Icon: LucideIcon; group: nu
   { id: "rect", label: "Rectangle", key: "R", Icon: Square, group: 1 },
   { id: "ellipse", label: "Ellipse", key: "O", Icon: Circle, group: 1 },
   { id: "line", label: "Line", key: "L", Icon: Minus, group: 1 },
+  { id: "pen", label: "Pen", key: "P", Icon: PenTool, group: 1 },
   { id: "text", label: "Text", key: "T", Icon: Type, group: 1 },
   { id: "image", label: "Image", key: "I", Icon: Image, group: 1 },
   { id: "hand", label: "Hand", key: "H", Icon: Hand, group: 2 },

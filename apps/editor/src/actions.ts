@@ -36,6 +36,7 @@ const TOOLS: readonly (readonly [Tool, string, string])[] = [
   ["rect", "Rectangle", "R"],
   ["ellipse", "Ellipse", "O"],
   ["line", "Line", "L"],
+  ["pen", "Pen", "P"],
   ["text", "Text", "T"],
   ["image", "Image", "I"],
   ["hand", "Hand", "H"],

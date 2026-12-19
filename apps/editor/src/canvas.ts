@@ -50,6 +50,16 @@ import {
   snapAngle,
   textFill,
 } from "./manip.ts";
+import {
+  type Anchor,
+  type Contour,
+  drag as dragPoint,
+  fromCmds,
+  type PointRef,
+  placed,
+  smooth,
+  toD,
+} from "./pen.ts";
 import type { Run } from "./runs.ts";
 import { type Distance, distances, type Guide, snapMove, snapPoint } from "./snap.ts";
 import { stagePainter } from "./stage.ts";
@@ -104,8 +114,10 @@ export type Probe = {
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   /** The selection's handles as drawn in the last frame, in CSS pixels from the canvas's top left. */
   handles: { handle: string; x: number; y: number }[];
-  /** The drag in progress: "move", "resize", "rotate", "draw", "marquee", "pan", "text"; or null. */
+  /** The drag in progress: "move", "resize", "rotate", "draw", "marquee", "pan", "text", "pen", "point"; or null. */
   drag: string | null;
+  /** The path points drawn in the last frame (the pen's, or a path's in point editing), in CSS pixels. */
+  points: { part: "anchor" | "in" | "out"; c: number; i: number; x: number; y: number }[];
   /** Milliseconds each preview of a drag took: the dry run, the evaluate and the recording. */
   previews: number[];
   /** False from when the view moves until it has stood still long enough for its pixels to be kept. */
@@ -209,6 +221,7 @@ export function createCanvas(
     highlighted: [],
     labels: [],
     handles: [],
+    points: [],
     get drag() {
       return drag?.mode ?? null;
     },
@@ -799,7 +812,7 @@ export function createCanvas(
       trace(quadOf(it), c.selectionStroke, picked.length === 1 ? M.selectionStrokeWidth : 1);
     }
     probe.handles = [];
-    if (box && state.tool === "move") {
+    if (box && state.tool === "move" && !editing) {
       if (picked.length > 1) {
         trace(box, c.selectionHalo, M.selectionHaloWidth, 1.8);
         trace(box, c.selectionStroke, M.selectionStrokeWidth);
@@ -890,6 +903,24 @@ export function createCanvas(
           stroke,
         );
     }
+    // the pen's anchors and the handles of the last one; or the points of the path being edited
+    const points = pointsShown();
+    probe.points = points.map((q) => ({ ...q.ref, x: q.at.x, y: q.at.y }));
+    if (stroke)
+      for (const q of points) {
+        stroke.setColor(color(c.selectionStroke));
+        stroke.setStrokeWidth(1);
+        const anchor = q.ref.part === "anchor";
+        if (!anchor) canvas.drawLine(q.anchor.x, q.anchor.y, q.at.x, q.at.y, stroke);
+        const half = anchor ? M.handleSize / 2 : M.handleSize / 2 - 1;
+        const r = ck.XYWHRect(q.at.x - half, q.at.y - half, half * 2, half * 2);
+        fill.setColor(color(anchor ? c.handleFill : c.selectionStroke));
+        if (anchor) canvas.drawRect(r, fill);
+        else canvas.drawOval(r, fill);
+        stroke.setColor(color(c.handleStroke));
+        stroke.setStrokeWidth(M.handleStrokeWidth);
+        if (anchor) canvas.drawRect(r, stroke);
+      }
     // the text being typed: its selection and its caret, drawn here because the textarea that holds them is invisible
     probe.caret = null;
     const typing = typed();
@@ -1099,7 +1130,7 @@ export function createCanvas(
   };
   /** A pointer that is down. Screen points are CSS pixels from the canvas's corner; page points are the document's. */
   let drag: {
-    mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw" | "text" | "camera";
+    mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw" | "text" | "camera" | "pen" | "point";
     /** Moving the stage's camera: which one, how, and where it was when the drag began. */
     camera?: { id: Id; how: "orbit" | "pan" | "dolly"; from: Pose };
     /** Where the pointer went down on screen (for a pan: where it last was). */
@@ -1129,6 +1160,18 @@ export function createCanvas(
     free: boolean;
     /** What this drag may snap to, found when it first moves. */
     targets: Rect[] | null;
+    /** Alt is held: a handle leaves its twin where it is. */
+    alt: boolean;
+    /** A path point being dragged, and the path as it was when the drag began. */
+    point?: {
+      id: Id;
+      ref: PointRef;
+      contours: Contour[];
+      transform: Mat2D;
+      x: number;
+      y: number;
+      turned: boolean;
+    };
   } | null = null;
   /** The snap lines of the drag as it stands. */
   let guides: Guide[] = [];
@@ -1137,7 +1180,8 @@ export function createCanvas(
   let space = false;
   let spaceUsed = false; // a drag happened while Space was down: it was a pan, not a tap
 
-  const KIND_NAMES: Record<CreateKind, string> = {
+  const KIND_NAMES: Record<CreateKind | "path", string> = {
+    path: "Path",
     frame: "Frame",
     rect: "Rectangle",
     ellipse: "Ellipse",
@@ -1146,7 +1190,7 @@ export function createCanvas(
     image: "Image",
   };
   /** "Rectangle 3": the kind and one more than the highest number a layer of that name already has. */
-  const newName = (kind: CreateKind) => {
+  const newName = (kind: CreateKind | "path") => {
     let most = 0;
     for (const node of doc?.nodes.values() ?? []) {
       const m = node.id.startsWith("draft")
@@ -1259,6 +1303,7 @@ export function createCanvas(
       anchor: 0,
       free: e.ctrlKey || e.metaKey,
       targets: null,
+      alt: e.altKey,
     };
     // looking back at an earlier revision: the view moves, the document does not
     if (e.button === 1 || space || state.tool === "hand" || state.peek) {
@@ -1297,6 +1342,19 @@ export function createCanvas(
       };
       return;
     }
+    if (state.tool === "pen") {
+      // on the first anchor of a path of two or more: closed, and done
+      const first = pointAt(s);
+      if (pen && pen.points.length > 1 && first?.ref.part === "anchor" && first.ref.i === 0)
+        return finishPen(true);
+      pen ??= { parent: frameAt(p) ?? { id: page }, points: [], gesture: client.gesture("Draw path") };
+      const q = applyM(invertM(pen.parent.transform ?? IDENTITY), p);
+      pen.points.push({ x: q.x, y: q.y });
+      pen.gesture.preview(penOps(pen, false));
+      // dragging from here pulls out the new anchor's handles
+      drag = { ...base, mode: "pen", gesture: pen.gesture };
+      return invalidate();
+    }
     if (state.tool !== "move") {
       if (state.tool !== "image")
         drag = {
@@ -1307,6 +1365,29 @@ export function createCanvas(
           parent: frameAt(p) ?? { id: page },
         };
       return;
+    }
+    const path = editedPath();
+    const point = path && pointAt(s);
+    if (path && point) {
+      const { x = 0, y = 0, rotation = 0 } = path.node.props as { x?: number; y?: number; rotation?: number };
+      drag = {
+        ...base,
+        mode: "point",
+        point: {
+          id: path.node.id,
+          ref: point.ref,
+          contours: path.contours,
+          transform: path.layer.transform,
+          x,
+          y,
+          turned: rotation !== 0,
+        },
+      };
+      return invalidate();
+    }
+    if (editing) {
+      editing = null; // a press anywhere but on a point leaves point editing
+      invalidate();
     }
     const chosen = itemsOf(state.selection, true);
     const quad = selectionQuad(chosen);
@@ -1400,6 +1481,7 @@ export function createCanvas(
     }
     drag.shift = e.shiftKey;
     drag.free = e.ctrlKey || e.metaKey;
+    drag.alt = e.altKey;
     if (drag.mode === "marquee") {
       marquee = { x0: drag.x, y0: drag.y, x1: s.x, y1: s.y };
       const found = inMarquee();
@@ -1485,6 +1567,29 @@ export function createCanvas(
       }
       ops = [createOp(d.kind, d.parent, d.start, to, newName(d.kind), inkFor(d.kind, d.parent.id))];
       label = `Draw ${KIND_NAMES[d.kind].toLowerCase()}`;
+    } else if (d.mode === "pen" && pen) {
+      const last = pen.points.length - 1;
+      const a = pen.points[last] as Anchor;
+      pen.points[last] = smooth(a, applyM(invertM(pen.parent.transform ?? IDENTITY), d.now));
+      ops = penOps(pen, false);
+      label = "Draw path";
+    } else if (d.mode === "point" && d.point) {
+      const pt = d.point;
+      const next = dragPoint(pt.contours, pt.ref, applyM(invertM(pt.transform), d.now), d.alt);
+      const box = placed(next);
+      // shortcut: a turned path keeps its box while its points move, as its turn is about the box's centre;
+      // move the box with the turn undone when turned paths are edited often
+      const props = pt.turned
+        ? { d: toD(next) }
+        : {
+            d: box.d,
+            x: Math.round((pt.x + box.x) * 100) / 100,
+            y: Math.round((pt.y + box.y) * 100) / 100,
+            w: box.w,
+            h: box.h,
+          };
+      ops = [{ op: "set", id: pt.id, props }];
+      label = "Edit path";
     } else if (d.mode === "camera" && d.camera) {
       const { id, how, from } = d.camera;
       const pose = orbit(from, how, (d.now.x - d.start.x) * view.zoom, (d.now.y - d.start.y) * view.zoom);
@@ -1512,6 +1617,89 @@ export function createCanvas(
     if (r.ok && id) api.editText(id, { all: true, fresh: true });
   };
   const after = (kind: CreateKind) => (kind === "text" ? drawnText : drawn);
+
+  // --- the pen, and editing a path's points ----------------------------------------------------------
+  const IDENTITY: Mat2D = [1, 0, 0, 1, 0, 0];
+  /**
+   * The path the pen is drawing: its anchors in its parent's own space, previewed through one gesture until
+   * Enter, Escape or a click on its first anchor makes it one transaction.
+   */
+  let pen: { parent: { id: Id; transform?: Mat2D }; points: Anchor[]; gesture: ClientGesture } | null = null;
+  /** The path whose anchors and handles are shown to be dragged (double-click or Enter on a path). */
+  let editing: Id | null = null;
+  const penOps = (p: NonNullable<typeof pen>, closed: boolean): Op[] => {
+    const { d, ...box } = placed([{ points: p.points, closed }]);
+    return [
+      {
+        op: "create",
+        ref: "$new",
+        kind: "path",
+        name: newName("path"),
+        at: { parent: p.parent.id },
+        props: { ...box, d, strokes: [{ kind: "solid", color: "#D9D9D9" }], strokeWidth: 2 },
+      },
+    ];
+  };
+  const finishPen = (closed = false) => {
+    const p = pen;
+    if (!p) return;
+    pen = null;
+    if (p.points.length < 2) p.gesture.cancel();
+    else {
+      p.gesture.preview(penOps(p, closed));
+      p.gesture.commit().then(drawn);
+    }
+    invalidate();
+  };
+  /** A path's contours from its d, read by Skia as the renderer reads it; the last one is kept. */
+  let parsed: { d: string; contours: Contour[] } | null = null;
+  const contoursOf = (d: string): Contour[] => {
+    if (parsed?.d !== d) {
+      const path = ck.Path.MakeFromSVGString(d);
+      parsed = { d, contours: fromCmds(path?.toCmds() ?? []) };
+      path?.delete();
+    }
+    return parsed.contours;
+  };
+  /** The path being point-edited, as it is drawn now. */
+  const editedPath = () => {
+    const node = editing ? doc?.nodes.get(editing) : undefined;
+    const layer = editing ? layerById.get(editing) : undefined;
+    if (node?.kind !== "path" || !layer) return null;
+    return { node, layer, contours: contoursOf(String(node.props.d ?? "")) };
+  };
+  /** The points to show and grab, on screen: every anchor, and the handles `shown` says. Handles first, so they win. */
+  const screenPoints = (contours: readonly Contour[], m: Mat2D, shown: (c: number, i: number) => boolean) => {
+    const out: { ref: PointRef; at: Point; anchor: Point }[] = [];
+    for (const [ci, c] of contours.entries())
+      for (const [i, a] of c.points.entries()) {
+        const anchor = toScreen(applyM(m, a));
+        if (shown(ci, i))
+          for (const part of ["in", "out"] as const) {
+            const h = a[part];
+            if (h) out.push({ ref: { c: ci, i, part }, at: toScreen(applyM(m, h)), anchor });
+          }
+        out.push({ ref: { c: ci, i, part: "anchor" }, at: anchor, anchor });
+      }
+    return out;
+  };
+  const toScreen = (p: Point): Point => ({ x: (p.x - view.x) * view.zoom, y: (p.y - view.y) * view.zoom });
+  const pointsShown = () => {
+    if (pen) {
+      const last = pen.points.length - 1;
+      return screenPoints(
+        [{ points: pen.points, closed: false }],
+        pen.parent.transform ?? IDENTITY,
+        (_, i) => i === last,
+      );
+    }
+    const e = editedPath();
+    return e ? screenPoints(e.contours, e.layer.transform, () => true) : [];
+  };
+  /** How near, in screen pixels, a press must be to a point to take it. */
+  const POINT_REACH = 8;
+  const pointAt = (s: Point) =>
+    pointsShown().find((q) => Math.hypot(q.at.x - s.x, q.at.y - s.y) <= POINT_REACH);
 
   // --- typing ---------------------------------------------------------------------------------------
   const textEdit = createTextEdit(el.parentElement as HTMLElement, {
@@ -1595,6 +1783,11 @@ export function createCanvas(
   const onDouble = (e: MouseEvent) => {
     const s = local(e);
     const id = store.get().tool === "move" ? hitAt(s)?.id : undefined;
+    if (id && doc?.nodes.get(id)?.kind === "path") {
+      editing = id; // its points, to drag
+      select([id]);
+      return invalidate();
+    }
     // into an instance: the layer under the pointer, whose changes are overrides on this instance only
     const p = toPage(view, s.x, s.y);
     const deep = id && doc?.nodes.get(id)?.kind === "instance" ? hit(layersInView(), p.x, p.y, 0, true) : id;
@@ -1658,7 +1851,8 @@ export function createCanvas(
   };
 
   const cancelDrag = () => {
-    drag?.gesture?.cancel();
+    if (drag?.mode !== "pen") drag?.gesture?.cancel(); // the pen's gesture is the whole path's
+
     guides = [];
     drag = null;
     marquee = null;
@@ -1717,6 +1911,15 @@ export function createCanvas(
     }
     invalidate();
     if (d.mode === "text") return;
+    if (d.mode === "pen") {
+      // the anchor is placed; the path stays open for the next one
+      if (d.moved) {
+        d.now = toPage(view, local(e).x, local(e).y);
+        d.dirty = true;
+        applyDrag(d);
+      }
+      return;
+    }
     if (d.mode === "marquee") {
       marquee = null;
       return;
@@ -1801,6 +2004,11 @@ export function createCanvas(
     if (state.peek && !(arrow && !state.selection.length)) {
       if (e.key !== "Escape" && e.key.toLowerCase() !== "b") return;
       store.set({ peek: null });
+    } else if (pen && !drag && (e.key === "Escape" || e.key === "Enter")) {
+      finishPen(); // an open path, as it stands
+    } else if (editing && e.key === "Escape") {
+      editing = null;
+      invalidate();
     } else if (e.key === "Escape") {
       if (drag) cancelDrag();
       else if (state.tool !== "move") store.set({ tool: "move" });
@@ -1843,7 +2051,11 @@ export function createCanvas(
       if (next) select([next.id]);
     } else if (e.key === "Enter" && d && page && !mod) {
       const tool = state.tool;
-      if (tool !== "move" && tool !== "hand" && tool !== "image") {
+      const only = state.selection.length === 1 ? d.nodes.get(state.selection[0] as Id) : undefined;
+      if (tool === "move" && only?.kind === "path") {
+        editing = only.id; // Enter on a path: its points
+        invalidate();
+      } else if (tool !== "move" && tool !== "hand" && tool !== "image" && tool !== "pen") {
         // the drawing tool's layer, at the usual size, in the middle of what is on screen
         const middle = toPage(view, size.w / 2, size.h / 2);
         const at = whole({ x: middle.x - 50, y: middle.y - 50 });
@@ -1882,7 +2094,12 @@ export function createCanvas(
   const observer = new ResizeObserver(resize);
   observer.observe(el);
   const offStore = store.subscribe(invalidate);
-  const offClock = store.subscribe(() => syncClock());
+  const offClock = store.subscribe(() => {
+    syncClock();
+    const { tool, selection } = store.get();
+    if (pen && tool !== "pen") finishPen(); // another tool: the path is done
+    if (editing && (tool !== "move" || selection.length !== 1 || selection[0] !== editing)) editing = null;
+  });
   const unsubscribe = () => {
     offStore();
     offClock();

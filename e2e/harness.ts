@@ -117,6 +117,7 @@ export type Probe = {
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   handles: { handle: string; x: number; y: number }[];
   drag: string | null;
+  points: { part: "anchor" | "in" | "out"; c: number; i: number; x: number; y: number }[];
   previews: number[];
   settled: boolean;
   caret: { x: number; y: number; h: number } | null;

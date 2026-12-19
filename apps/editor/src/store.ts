@@ -1,7 +1,7 @@
 import type { Doc, Id } from "@klein/core";
 import { useSyncExternalStore } from "react";
 
-export type Tool = "move" | "frame" | "rect" | "ellipse" | "line" | "text" | "image" | "hand";
+export type Tool = "move" | "frame" | "rect" | "ellipse" | "line" | "pen" | "text" | "image" | "hand";
 /** What the person is looking at and pointing at. The document is not here: it comes from the DocClient. */
 export type UiState = {
   page: Id | null;
