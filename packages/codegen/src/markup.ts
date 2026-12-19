@@ -473,6 +473,8 @@ export type MarkupOptions = {
   /** Where the root goes, and its ref. */
   at: unknown;
   ref?: string;
+  /** The start of the refs of the layers made (`$_m`): each import of one batch needs its own. */
+  prefix?: string;
   /** The parent's layout: a root that is a block fills an auto-layout parent. */
   parentLayout?: "row" | "column" | "none";
   /** The document's variables by their CSS name: `sea` (a colour, from --color-sea) or `space-md`. */
@@ -804,7 +806,7 @@ export function markupOps(
       .slice(0, 200) || fallback;
 
   const emit = (kind: string, name: string, at: unknown, props: Record<string, unknown>, ref?: string) => {
-    const r = ref ?? `$_m${serial++}`;
+    const r = ref ?? `${opts.prefix ?? "$_m"}${serial++}`;
     ops.push({ op: "create", ref: r, kind, name, at, props });
     return r;
   };

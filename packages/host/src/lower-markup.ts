@@ -1,4 +1,5 @@
-import type { Op, TempRef } from "@klein/core";
+import { type MarkupVar, markupOps } from "@klein/codegen";
+import type { Doc, Id, Node, Op, TempRef } from "@klein/core";
 import { importSvg, parseXml, type SvgLayer, SvgRefused } from "@klein/render";
 import { layoutHints, svgText } from "./import-svg.ts";
 import { LOWERINGS, type LowerCtx, type LowerResult } from "./lower.ts";
@@ -69,10 +70,55 @@ let imports = 0;
 
 /** Restricted JSX + Tailwind or HTML + inline CSS as auto-layout frames. */
 function lowerMarkup(
-  _op: Record<string, unknown>,
+  op: Record<string, unknown>,
   source: "jsx" | "html",
-  _text: string,
-  _ctx: LowerCtx,
+  text: string,
+  ctx: LowerCtx,
 ): LowerResult {
-  return { problems: [{ path: source, message: `${source} import is not built yet` }] };
+  const at = op.at as { parent?: unknown } | undefined;
+  const parentId = typeof at?.parent === "string" ? (ctx.ref(at.parent) ?? at.parent) : undefined;
+  const parent = parentId === undefined ? undefined : ctx.doc.nodes.get(parentId as Id);
+  const layout = parent?.kind === "frame" || parent?.kind === "instance" ? parent.props.layout : undefined;
+  const r = markupOps(text, source, {
+    at: op.at,
+    ...(typeof op.ref === "string" ? { ref: op.ref } : {}),
+    prefix: `$_m${++imports}_`,
+    parentLayout: layout === "row" || layout === "column" ? layout : "none",
+    vars: cssVariables(ctx.doc),
+    families: ctx.env.text.families,
+    warn: ctx.warn,
+  });
+  return "problems" in r ? r : { ops: r.ops as Op[] };
+}
+
+/** The document's colour and number variables by the CSS names codegen gives them (`bg-sea`, `--space-md`). */
+function cssVariables(doc: Doc): Map<string, MarkupVar> {
+  const out = new Map<string, MarkupVar>();
+  const resolved = (v: Node): unknown => {
+    let value = v.props.value;
+    for (let i = 0; i < 16; i++) {
+      const alias = (value as { alias?: unknown } | null)?.alias;
+      const to = typeof alias === "string" ? doc.nodes.get(alias as Id) : undefined;
+      if (to?.kind !== "variable") break;
+      value = to.props.value;
+    }
+    return value;
+  };
+  const name = (s: string) =>
+    s
+      .normalize("NFKD")
+      .replace(/[^A-Za-z0-9]+/g, " ")
+      .trim()
+      .toLowerCase()
+      .split(" ")
+      .filter(Boolean)
+      .join("-");
+  for (const v of doc.nodes.values()) {
+    if (v.kind !== "variable") continue;
+    const value = resolved(v);
+    if (typeof value === "number") out.set(name(v.name), { id: v.id, value });
+    else if (typeof value === "string" && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value))
+      out.set(name(v.name.replace(/^colou?rs+/i, "")), { id: v.id, value });
+  }
+  return out;
 }
