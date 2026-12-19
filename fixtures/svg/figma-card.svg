@@ -1,0 +1,26 @@
+<svg width="320" height="200" viewBox="0 0 320 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Plan card" clip-path="url(#clip0_12_40)">
+<rect width="320" height="200" rx="16" fill="url(#paint0_linear_12_40)"/>
+<g id="Header">
+<rect id="Badge" x="24" y="24" width="72" height="24" rx="12" fill="white" fill-opacity="0.2"/>
+<path id="Star" fill-rule="evenodd" clip-rule="evenodd" d="M38 30L39.76 33.57L43.71 34.15L40.85 36.93L41.53 40.85L38 39L34.47 40.85L35.15 36.93L32.29 34.15L36.24 33.57L38 30Z" fill="white"/>
+<rect id="Badge text" x="48" y="33" width="38" height="6" rx="3" fill="white"/>
+</g>
+<g id="Price">
+<rect id="Amount" x="24" y="72" width="132" height="36" rx="6" fill="white"/>
+<rect id="Period" x="164" y="90" width="48" height="12" rx="6" fill="white" fill-opacity="0.6"/>
+</g>
+<path id="Ring" fill-rule="evenodd" clip-rule="evenodd" d="M270 140C292.091 140 310 157.909 310 180C310 202.091 292.091 220 270 220C247.909 220 230 202.091 230 180C230 157.909 247.909 140 270 140ZM270 160C258.954 160 250 168.954 250 180C250 191.046 258.954 200 270 200C281.046 200 290 191.046 290 180C290 168.954 281.046 160 270 160Z" fill="white" fill-opacity="0.25"/>
+<rect id="Button" x="24" y="140" width="120" height="36" rx="10" fill="#111827"/>
+<rect id="Button label" x="48" y="155" width="72" height="6" rx="3" fill="white"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_12_40" x1="0" y1="0" x2="320" y2="200" gradientUnits="userSpaceOnUse">
+<stop stop-color="#7C3AED"/>
+<stop offset="1" stop-color="#DB2777"/>
+</linearGradient>
+<clipPath id="clip0_12_40">
+<rect width="320" height="200" rx="16" fill="white"/>
+</clipPath>
+</defs>
+</svg>

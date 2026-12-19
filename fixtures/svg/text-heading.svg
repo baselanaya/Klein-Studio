@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120">
+  <rect width="320" height="120" fill="#0F172A"/>
+  <text x="20" y="48" font-family="Hanken Grotesk" font-size="32" font-weight="700" fill="#F8FAFC">Ferry times</text>
+  <text x="20" y="80" font-family="Hanken Grotesk" font-size="16" fill="#94A3B8">North pier, weekdays</text>
+  <text x="20" y="104" font-family="Hanken Grotesk" font-size="12" font-weight="600" fill="#38BDF8" letter-spacing="1">NEXT 08:40</text>
+</svg>

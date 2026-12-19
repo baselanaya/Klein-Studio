@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="140" viewBox="0 0 200 140" fill="none" stroke="#0F172A" stroke-width="8">
+  <line x1="20" y1="20" x2="180" y2="20" stroke-linecap="butt"/>
+  <line x1="20" y1="44" x2="180" y2="44" stroke-linecap="round"/>
+  <line x1="20" y1="68" x2="180" y2="68" stroke-linecap="square" stroke-dasharray="12 10"/>
+  <polyline points="20,130 50,90 80,130" stroke-linejoin="miter"/>
+  <polyline points="90,130 120,90 150,130" stroke-linejoin="round" stroke="#2563EB"/>
+  <polyline points="160,130 175,100 190,130" stroke-linejoin="bevel" stroke="#DB2777" stroke-width="6"/>
+</svg>

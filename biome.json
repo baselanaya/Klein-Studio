@@ -10,7 +10,7 @@
     "lineWidth": 110
   },
   "files": {
-    "includes": ["**", "!**/*.md", "!**/dist", "!docs/design-system/preview.html", "!docs/demo/m9-export"]
+    "includes": ["**", "!**/*.md", "!**/dist", "!docs/design-system/preview.html", "!docs/demo/m9-export", "!fixtures/svg"]
   },
   "linter": {
     "rules": {
