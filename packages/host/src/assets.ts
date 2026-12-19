@@ -71,11 +71,32 @@ export function sniffFile(b: Uint8Array): FileInfo | null {
     return file("ttf", "font/ttf");
   if (ascii(b, 0, "OTTO")) return file("otf", "font/otf");
   if (ascii(b, 0, "wOF2")) return file("woff2", "font/woff2");
-  // text: an optional BOM, an optional XML declaration and comments, then <svg
-  const head = new TextDecoder().decode(b.subarray(0, 4096)).replace(/^\uFEFF/, "");
-  if (/^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(head))
-    return file("svg", "image/svg+xml");
-  return null;
+  return isSvgHead(new TextDecoder().decode(b.subarray(0, 4096))) ? file("svg", "image/svg+xml") : null;
+}
+
+/**
+ * An optional BOM, XML declaration and comments, then `<svg`. Scanned by hand, each character looked at once: a
+ * pattern with nested repeats over these bytes backtracks without end on crafted comment openings.
+ */
+function isSvgHead(head: string): boolean {
+  let i = head.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const space = () => {
+    while (i < head.length && " \t\r\n".includes(head[i] as string)) i++;
+  };
+  space();
+  if (head.startsWith("<?xml", i)) {
+    const end = head.indexOf("?>", i);
+    if (end < 0) return false;
+    i = end + 2;
+  }
+  for (let comments = 0; ; comments++) {
+    space();
+    if (!head.startsWith("<!--", i)) break;
+    const end = head.indexOf("-->", i + 4);
+    if (end < 0 || comments > 64) return false;
+    i = end + 3;
+  }
+  return head.startsWith("<svg", i) && " \t\r\n>/".includes(head[i + 4] ?? "x");
 }
 
 /** The asset's info, or why it is not acceptable. */

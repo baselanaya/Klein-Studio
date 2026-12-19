@@ -124,3 +124,14 @@ test("an image that claims a huge size is refused before anything decodes it", (
   expect(() => store.add(png(MAX_IMAGE_SIDE + 1, 1))).toThrow(/8192/);
   expect(() => store.add(png(0, 10))).toThrow();
 });
+
+test("sniffing an SVG takes linear time on crafted comment openings (no ReDoS)", () => {
+  for (const unit of ["<!--", "<!-- -->", "<!-- --", "<?xml <!--"]) {
+    const bytes = new TextEncoder().encode(unit.repeat(50_000));
+    const t0 = performance.now();
+    expect(sniffFile(bytes)).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(50);
+  }
+  const ok = new TextEncoder().encode(`<!-- a -->${"<!-- b -->".repeat(10)}<svg>`);
+  expect(sniffFile(ok)?.ext).toBe("svg");
+});
