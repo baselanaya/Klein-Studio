@@ -1,0 +1,9 @@
+Test fonts: a "brand font" with a family of its own. Under the SIL Open Font License 1.1 (NotoSerif-OFL.txt);
+not covered by the repository's MIT licence. Noto's licence reserves no font name.
+
+NotoSerif-Regular.ttf     Noto Serif Regular, subset to printable ASCII (U+0020-007E), hinting dropped,
+NotoSerif-Italic.ttf      Noto Serif Italic, the same subset; name tables kept whole:
+                          pyftsubset <font> --unicodes=U+0020-007E --name-IDs='*' --no-hinting --layout-features='kern,liga'
+                          from the Arch Linux noto-fonts package (/usr/share/fonts/noto), 2026-12-19
+                          Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+NotoSerif-Regular.woff2   NotoSerif-Regular.ttf through woff2_compress
