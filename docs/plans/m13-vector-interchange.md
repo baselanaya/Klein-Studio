@@ -153,9 +153,8 @@ e2e/                                   svg import vs Chrome, html export boxes, 
 Recorded 2026-12-21, on the reference machine. The task checkboxes above were not kept up during the phase; the
 commits from `39f8439` to `040cd6b` are the record.
 
-- **Not tagged yet:** the benchmark ran on 2026-12-21 (table below). Briefs 3 and 4 did worse than in M12, and the
-  fix for brief 3's lookups has not been measured with an agent. The Figma plugin is unit-tested and has not been
-  run inside Figma.
+- **Tagged with a known miss:** brief 4 (0 of 3; M12 2 of 3) fails only on `resolved` reads. The Figma plugin is
+  unit-tested and has not been run inside Figma.
 - **Performance:** closing the phase found a one-`set` apply 16 ms (19 %) slower than M12 at 49,898 nodes, from two
   causes. (1) `lowerFor` opened the document once more per `klein_apply`, and each open reads and compares the
   whole file (8 MB here): about 10 ms, found by timing M13's commits (`29dcb50`). The open that serves only the
@@ -201,7 +200,8 @@ At `ee0bc42` (which holds M14's `stagger` op too), Opus 5.5, sealed as in M12, `
 - **Brief 3:** every run took 10 or 11 `klein_get_schema` calls: one topic a call, `fonts` alone refused, and one wrong
   kind refusing the rest (M13 had cut the kinds from the tool's description). One call now takes a list of topics,
   answers `fonts` alone, and gives the known kinds with a note on the unknown ones. The runs also took 13 to 17
-  renders and 7 exports each, so this alone need not bring them under 40.
+  renders and 7 exports each. Run again at `b5b9e37`, three runs, $4.86: 36, 33 and 40 calls, 2 or 3 of them lookups,
+  and 2 of 3 pass. Run 2 fails on a fourth `klein_job` call: its 1080p60 export took over 75 s (M14 Task 2).
 - **Brief 4:** the agents checked with stills and by reading bindings. The tool's text on `resolved` did not change.
 - **For M14, from all three runs of brief 3:** lint compares layers that are never on screen together; a stage draws
   behind every 2D layer and nothing says so; blocks cannot reach a device's page (Task 3); `suggest_camera` only
