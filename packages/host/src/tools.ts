@@ -1047,15 +1047,17 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         ops: args.ops as Op[],
         ...(args.base_rev === undefined ? {} : { baseRev: args.base_rev }),
       };
+      // loaded before the approval below: nothing awaits between the person's answer and the apply
+      const opened = openDoc(ctx, args.doc);
+      const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
       /**
        * The destructive part of this transaction on the document as it is now: a line per page it deletes,
        * and a digest of everything it deletes, as it stands. Read from a dry run, so no way of writing the
        * ops hides a page. Null: nothing to ask about.
        */
       const effect = (o: OpenDoc) => {
-        if (!tx.ops.some((op) => op?.op === "delete")) return null; // only a delete removes anything
         const now = o.session.doc;
-        const dry = o.session.apply(tx, { dryRun: true });
+        const dry = o.session.apply(tx, { dryRun: true, lower });
         const gone = dry.ok ? dry.changes.filter((c) => c.change === "deleted") : [];
         const inside = (page: Id) =>
           gone.filter((c) => {
@@ -1081,10 +1083,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           .digest("hex");
         return { lines, digest };
       };
-      // loaded before the approval below: nothing awaits between the person's answer and the apply
-      const opened = openDoc(ctx, args.doc);
-      const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
-      if (!args.dry_run) {
+      // only a delete removes anything; each openDoc reads the whole file, so other edits skip this one
+      if (!args.dry_run && tx.ops.some((op) => op?.op === "delete")) {
         const first = openDoc(ctx, args.doc);
         const asked = effect(first);
         const verdict = asked

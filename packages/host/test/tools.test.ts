@@ -778,6 +778,18 @@ describe("destructive transactions wait for the person", () => {
     expect(asked[0]?.actor).toEqual(ctx.actor);
   });
 
+  test("a batch with an op the host lowers asks too: an icon beside the delete does not hide the page", async () => {
+    const page = (await addPage()).refs.$p;
+    const { as, asked } = withPerson("denied");
+    const ops = [
+      { op: "icon", name: "search", at: { parent: page } },
+      { op: "delete", id: page },
+    ];
+    expect(await codes("klein_apply", { doc, label: "Tidy up", ops }, as)).toEqual(["approval-denied"]);
+    expect(asked).toMatchObject([{ lines: ["Delete page Archive (empty)"] }]);
+    expect(pages()).toBe(2);
+  });
+
   test("it is applied when the person allows it, and is pending when they have not answered", async () => {
     const page = (await addPage()).refs.$p;
     const ops = [{ op: "delete", id: page }];
