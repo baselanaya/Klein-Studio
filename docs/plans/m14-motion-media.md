@@ -1,0 +1,95 @@
+# M14 Motion, Media and Render Speed Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** a launch video with real product UI, sound and footage, rendered fast enough to iterate, and motion that
+leaves Klein as video, Lottie and code ([v1-product.md](v1-product.md) §7, §13.2, §13.3; acceptance is there and is
+not repeated here).
+
+**Order.** Split as §7 allows. **M14a** makes films better and faster (Tasks 1 to 7); **M14b** takes motion out
+(Tasks 8 to 11). Render speed comes before audio and clips, because both are checked by exporting. Video clips are
+the first emergency cut (§12.7).
+
+**Architecture:**
+
+- **Stagger** is a lowered op: it writes ordinary blocks (and, for a text, ordinary one-line or one-letter texts),
+  so the timeline, sampler and exports learn nothing new. The editor's command and the op share one function in core.
+- **Blocks on NodeAddrs and device pages:** a block's `target` may be `instance/…/node`, or a node on the page a
+  device of its scene shows. The sampler writes the value as an override, or into the sampled copy of the page.
+- **Camera paths** are data on the block (`through`, `orbit`), sampled in core like any value; no new kind.
+- **Media** are kinds (`audio`, `video`) with an asset and times. Core carries no codecs: the sidecar mixes sound,
+  Chrome decodes clips.
+- **Exports** share the frame stepper; replay, GIF, WebM and Lottie are other sinks or other sources of frames.
+
+## Global Constraints
+
+- Everything in the M0 to M13 plans' Global Constraints still holds.
+- `tools/list` stays under 5,000 tokens in every mode (4,971 in `all` at the start); no new tool.
+- Preview equals export: whatever samples a value in the editor samples it in the export.
+- A one-`set` apply at 49,898 nodes stays within M13's 92 / 121 ms, compared with the previous commit on the same
+  day (M13 lost 16 ms unnoticed because only the end was measured).
+- Audio and video files are untrusted: size, duration and stream caps, and no file or URL named inside is opened.
+
+## M14a
+
+### Task 1: The stagger op
+
+- [x] `{op:"stagger", targets | children_of, by?, prop?, from?, to?, start?, step?, length?, ease?}`; core's
+  `staggerOps` and `splitTextOps` shared with the editor; per laid-out line and per character.
+
+### Task 2: Render speed
+
+- [ ] Profile a 1080p60 and a 4K60 export; then the cheapest of: pipelined readback, batched frames, cached device
+  screens, several pages on stride. Golden frames unchanged. Now: 15.2 s and 49.8 s for 600 frames (40 and 12 fps).
+
+### Task 3: Animate inside instances and device pages
+
+- [ ] NodeAddr and page targets; `scroll` on a device; deletes and copies keep blocks right; golden frame.
+
+### Task 4: Camera paths and presets
+
+- [ ] Through-points, orbit, look-at, roll; the 60-sample framing test; DoF and bloom presets in the motion skill.
+
+### Task 5: Audio
+
+- [ ] The kind, import with caps, the mix in `klein-encode`, the waveform; the 2.000 s click test.
+
+### Task 6: Video clips
+
+- [ ] The kind, preview, frame-exact export; the 40 dB test.
+
+### Task 7: Formats and glTF devices
+
+- [ ] `gif`, `webm` with alpha; glTF devices with a named screen mesh.
+
+## M14b
+
+### Task 8: Prototypes
+
+- [ ] `link` with a transition, in Present and in the HTML export.
+
+### Task 9: Motion to code
+
+- [ ] `motion: css | waapi | framer-motion`; the 30-sample check in Chrome.
+
+### Task 10: Lottie
+
+- [ ] The documented subset; every dropped feature in `warnings`; 35 dB against `lottie-web`.
+
+### Task 11: Session replay film
+
+- [ ] `format: replay` with WebVTT; determinism and duration tests.
+
+### Task 12: Phase acceptance
+
+- [ ] `npm run check`, the full e2e, `scripts/bench-m10.ts`; brief 6 written; the benchmark once, with the owner's go.
+
+## Deviations
+
+- **Task 1:** `stagger` with no `prop` writes the editor's entrance (fade in and rise, two blocks a layer); with
+  `prop` it writes one. A text is split into its laid-out lines (the editor's command still splits only at typed line
+  breaks) or into letters placed where they were, kerning included. Pictures before and after the split match but
+  for the edge of a letter that rounds to the next sub-pixel. The split now keeps alignment, styled runs and what
+  belongs to the whole text (opacity, rotation), which the editor's command lost. At most 200 parts.
+- **Found by Task 1's picture test:** a run's colour written `#RRGGBB` was drawn fully transparent, in stills, the
+  editor and video, since M12; only `#RRGGBBAA` showed. `textRun` now fills in the alpha, as every paint has.
