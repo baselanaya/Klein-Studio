@@ -1,10 +1,10 @@
-import { blockName, type Env, type Id, type Node } from "@klein/core";
+import { blockName, type Env, type Id, type Node, snapTime } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import { Circle, Clapperboard, Film, Pause, Play, Repeat, SkipBack } from "lucide-react";
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient } from "../doc-client.ts";
-import { blockOf, minorTicks, retime, sceneOf, snapTime, timelineGroups, timelineRows } from "../motion.ts";
+import { blockOf, minorTicks, retime, sceneOf, timelineGroups, timelineRows } from "../motion.ts";
 import { type Store, useUi } from "../store.ts";
 import { ExportDialog } from "./export-dialog.tsx";
 import { Tip, tip } from "./tip.tsx";

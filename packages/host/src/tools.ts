@@ -48,6 +48,7 @@ import { lowerFor } from "./lower.ts";
 import "./icons.ts";
 import "./lower-markup.ts";
 import "./lower-path.ts";
+import "./lower-stagger.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import {
   MAX_FILMSTRIP_FRAMES,
@@ -993,6 +994,7 @@ Ops:
 {"op":"icon","name":"search","at":{...},"props":{...}} (Lucide; names: klein://icons?q=)
 {"op":"markup","ref":"$hero","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
+{"op":"stagger","children_of":"<id>"} (topic motion)
 "at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
 The result lists lint issues in what was touched: fix them. klein_revert undoes deletes; deleting a page or scene with the editor open asks the person first (else approval-denied or approval-pending). ${DATA}`,
     input: {

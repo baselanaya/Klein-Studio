@@ -11,6 +11,7 @@ import {
   resolveDoc,
   type Shadow,
   sampleScene,
+  snapTime,
 } from "@klein/core";
 import { FONTS } from "@klein/render";
 import {
@@ -39,7 +40,7 @@ import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useSta
 import { type ActionContext, actions as actionsOf } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
-import { blockOf, sceneOf, snapTime, trackLabel } from "../motion.ts";
+import { blockOf, sceneOf, trackLabel } from "../motion.ts";
 import { axisOf, withAxis } from "../padding.ts";
 import { type Run, setRun } from "../runs.ts";
 import { type Store, useUi } from "../store.ts";

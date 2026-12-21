@@ -17,7 +17,7 @@ export const MOTION_NOTES = [
   'ease is "linear", { cubic: [x1, y1, x2, y2] } or { spring: { bounce } } with bounce 0 (no overshoot) to 0.8.',
   "Numbers, colours and paint lists of the same shape are interpolated; anything else switches at t0.",
   "In an auto-layout frame a child's x and y are ignored at rest, and a block on them moves the child by its value minus the rest value: from 24 to 0 on y slides it up into place.",
-  "An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger: the same for each item, each starting 0.06 s after the one before, all in one klein_apply.",
+  'An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger does the same for each item, 0.06 s apart: {"op":"stagger","children_of":"<frame>"} or "targets":[ids]; optional start, step, length, ease, and prop with from and to for another property (without to, each ends at its own value). children_of a text splits it into its lines, or its letters with by: "character".',
   "Look at motion with klein_render_image frames (a filmstrip) or t.",
 ];
 

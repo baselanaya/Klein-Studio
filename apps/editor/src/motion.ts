@@ -1,5 +1,16 @@
 /** The timeline's arithmetic: rows, the frame grid, moving and trimming a block. Pure; no DOM. */
-import { childrenOf, DEFAULTS, type Doc, type Id, type Node, type Op, tracksOf } from "@klein/core";
+import {
+  childrenOf,
+  DEFAULTS,
+  type Doc,
+  type Id,
+  type Node,
+  type Op,
+  POSE_EASE,
+  snapTime,
+  splitTextOps,
+  tracksOf,
+} from "@klein/core";
 import { propLabel } from "./labels.ts";
 
 /** A block's own values over the defaults. */
@@ -69,9 +80,6 @@ export const minorTicks = (step: number) => {
   return lead === 3 ? 3 : lead === 2 || lead === 6 ? 4 : 5;
 };
 
-/** The nearest instant a frame is drawn at: frame / fps exactly, as the canvas and an export count it. */
-export const snapTime = (t: number, fps: number) => Math.round(t * fps) / fps;
-
 /**
  * Moves a block by `dt` seconds, or one of its ends: on the frame grid, inside the scene, and never shorter
  * than a frame. No op when that changes nothing.
@@ -110,8 +118,6 @@ const posable = (prop: string, value: unknown) =>
   typeof value === "number" ||
   ((prop === "fills" || prop === "strokes") && Array.isArray(value)) ||
   (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "number")); // a camera's position
-/** How a new pose is arrived at: settling, without a bounce. */
-const POSE_EASE = { spring: { bounce: 0 } };
 
 /**
  * Pose to pose: rewrites a change made at time `t` so that the layer has the new value *then*, and keeps the
@@ -179,75 +185,20 @@ export function recordOps(doc: Doc, scene: Id, t: number, ops: readonly Op[]): O
 
 // --- presets --------------------------------------------------------------------------------------------
 
-export const STAGGER = { gap: 0.06, length: 0.5, rise: 24 };
 /**
- * A staggered entrance: each layer fades in and rises to its place, each a little after the one before.
- * A `$ref` is a layer made earlier in the same batch; it rests at y 0.
- */
-export function staggerOps(doc: Doc, scene: Id, targets: readonly (Id | `$${string}`)[], t0: number): Op[] {
-  const { fps } = sceneOf(doc.nodes.get(scene) as Node);
-  return targets.flatMap((target, i) => {
-    const node = doc.nodes.get(target as Id);
-    const y = node ? (({ ...DEFAULTS[node.kind], ...node.props } as { y?: number }).y ?? 0) : 0;
-    const start = snapTime(t0 + i * STAGGER.gap, fps);
-    const block = (name: string, prop: string, from: number, to: number): Op => ({
-      op: "create",
-      kind: "block",
-      name,
-      at: { parent: scene },
-      props: {
-        target,
-        prop,
-        from,
-        to,
-        t0: start,
-        t1: snapTime(start + STAGGER.length, fps),
-        ease: POSE_EASE,
-      },
-    });
-    // in an auto layout the layout decides y and the block is how far from there, which comes to the same
-    return [block("Fade in", "opacity", 0, 1), block("Rise", "y", y + STAGGER.rise, y)];
-  });
-}
-
-/**
- * A text of several lines as a column of one-line texts, so each line can move by itself.
- * shortcut: only the line breaks that were typed; a line the box wraps stays one layer. Split at the laid-out
- * lines when people stagger paragraphs.
+ * A text of several typed lines as a column of one-line texts, so each line can move by itself.
+ * shortcut: a line the box wraps stays one layer here; an agent's stagger op splits at the laid-out lines.
  */
 export function splitLinesOps(doc: Doc, id: Id): { ops: Op[]; lines: `$${string}`[] } | null {
   const node = doc.nodes.get(id);
-  const {
-    content = "",
-    x,
-    y,
-    ...look
-  } = (node?.props ?? {}) as Record<string, unknown> & { content?: string };
-  const parts = content.split("\n");
-  if (node?.kind !== "text" || !node.parent || parts.length < 2) return null;
-  const lines = parts.map((_, i) => `$line${i}` as const);
-  return {
-    lines,
-    ops: [
-      {
-        op: "create",
-        ref: "$lines",
-        kind: "frame",
-        name: node.name,
-        at: { parent: node.parent, before: id },
-        props: { x, y, layout: "column", fills: [], w: "hug", h: "hug" },
-      },
-      ...parts.map(
-        (line, i): Op => ({
-          op: "create",
-          ref: lines[i] as `$${string}`,
-          kind: "text",
-          name: line.slice(0, 40) || node.name,
-          at: { parent: "$lines" },
-          props: { ...look, content: line },
-        }),
-      ),
-      { op: "delete", id },
-    ],
-  };
+  const content = (node?.props as { content?: string } | undefined)?.content ?? "";
+  if (node?.kind !== "text" || !node.parent || !content.includes("\n")) return null;
+  let start = 0;
+  const parts = content.split("\n").map((text) => {
+    const part = { text, start };
+    start += text.length + 1;
+    return part;
+  });
+  const split = splitTextOps(node, parts, (i) => (i === "" ? "$lines" : `$line${i}`));
+  return { ops: split.ops, lines: split.parts };
 }

@@ -1,10 +1,10 @@
-import { childrenOf, detachOps, type Id, type Op, type Place } from "@klein/core";
+import { childrenOf, detachOps, type Id, type Op, type Place, staggerOps } from "@klein/core";
 import type { CanvasView } from "./canvas.ts";
 import { copyData, pasteOps } from "./clipboard.ts";
 import type { DocClient, Edit } from "./doc-client.ts";
 import { type Align, alignOps, distributeOps, duplicateOps, outermost, wrapOps } from "./manip.ts";
 import { chips } from "./model.ts";
-import { splitLinesOps, staggerOps } from "./motion.ts";
+import { splitLinesOps } from "./motion.ts";
 import type { Store, Tool } from "./store.ts";
 import { pushOps } from "./system.ts";
 

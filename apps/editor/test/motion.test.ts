@@ -7,18 +7,11 @@ import {
   openSession,
   parse,
   sampleScene,
+  snapTime,
+  staggerOps,
   tracksOf,
 } from "@klein/core";
-import {
-  minorTicks,
-  recordOps,
-  retime,
-  snapTime,
-  splitLinesOps,
-  staggerOps,
-  timelineGroups,
-  timelineRows,
-} from "../src/motion.ts";
+import { minorTicks, recordOps, retime, splitLinesOps, timelineGroups, timelineRows } from "../src/motion.ts";
 
 const base = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));

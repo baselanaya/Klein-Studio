@@ -24,8 +24,15 @@ Build the whole skeleton (scene, stage, camera, device, title layers, blocks) in
 
 ## Recipes
 
-**Entrance and stagger.** Opacity 0 → 1 and y 24 → 0 over 0.5 s with `{ "spring": { "bounce": 0 } }`; for a
-list, the same pair per item, each starting 0.06 s after the one before, all in one apply:
+**Entrance and stagger.** Opacity 0 → 1 and y 24 → 0 over 0.5 s with `{ "spring": { "bounce": 0 } }`. For a list,
+one op writes the pair for each item, 0.06 s apart:
+
+```json
+{ "op": "stagger", "children_of": "$list", "start": 0.4 }
+```
+
+`targets: [ids]` names the layers instead. `children_of` a text splits it into its lines, or its letters with
+`"by": "character"`. `prop`, `from`, `to`, `step`, `length` and `ease` change what moves and how. One layer alone:
 
 ```json
 { "op": "create", "kind": "block", "at": { "parent": "$scene" },

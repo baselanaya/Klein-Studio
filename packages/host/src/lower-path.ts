@@ -19,10 +19,10 @@ const LOOK = [
   "visible",
   "effectStyle",
 ];
-const problem = (path: string, message: string): LowerResult => ({ problems: [{ path, message }] });
+export const problem = (path: string, message: string): LowerResult => ({ problems: [{ path, message }] });
 
 /** The node an id or $ref names, or why there is none that may be used. */
-function nodeOf(name: unknown, path: string, ctx: LowerCtx): Node | string {
+export function nodeOf(name: unknown, path: string, ctx: LowerCtx): Node | string {
   if (typeof name !== "string") return `${path} must be a node id`;
   const id = name.startsWith("$") ? ctx.ref(name) : (name as Id);
   const node = id && ctx.doc.nodes.get(id);
@@ -71,7 +71,7 @@ function pathCreate(
   };
 }
 const lookOf = (n: Node) => Object.fromEntries(Object.entries(n.props).filter(([k]) => LOOK.includes(k)));
-const extra = (op: Record<string, unknown>, allowed: string[]) =>
+export const extra = (op: Record<string, unknown>, allowed: string[]) =>
   Object.keys(op).find((k) => !["op", "ref", "name", ...allowed].includes(k));
 
 /** `{op:"boolean", ids, operation}`: the shapes, in order, as one path in place of the first; they are deleted. */
