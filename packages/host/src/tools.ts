@@ -592,7 +592,10 @@ function exportScene(
  * The reference for some node kinds, one JSON Schema for all of them so what they share (paints, sizes) is written
  * once; with a topic, that guide's text too. All the kinds: the document's schema (klein://schema/document.json).
  */
-export function schemaOf(kindNames: readonly string[], o: { fonts?: boolean; topic?: Topic } = {}) {
+export function schemaOf(
+  kindNames: readonly string[],
+  o: { fonts?: boolean; topics?: readonly Topic[] } = {},
+) {
   const unknown = kindNames.filter((k) => !Object.hasOwn(PROPS, k));
   if (unknown.length)
     throw new Problems([
@@ -626,7 +629,7 @@ export function schemaOf(kindNames: readonly string[], o: { fonts?: boolean; top
         ]
       : [],
     ...(o.fonts ? { fonts: FONTS } : {}),
-    ...(o.topic ? { text: TOPICS[o.topic] } : {}),
+    ...(o.topics?.length ? { text: o.topics.map((t) => TOPICS[t]).join("\n\n") } : {}),
   };
 }
 
@@ -954,11 +957,14 @@ export const TOOLS: Record<string, Tool> = {
   klein_get_schema: {
     title: "Get schema",
     description:
-      "Reference for node kinds: properties (JSON Schema), defaults, allowed children, layout rules, and the bundled fonts. Read it before the first klein_apply. topic: a guide as text (also resource klein://docs/<topic>).",
+      "Node kinds: properties, defaults, allowed children, layout rules; fonts; topic: guides (also klein://docs/<topic>). Read it before the first klein_apply, all in one call.",
     input: {
       kinds: z.array(z.string()).max(12).optional().describe('e.g. ["frame", "text"]'),
       fonts: z.boolean().optional(),
-      topic: z.enum(Object.keys(TOPICS) as [Topic, ...Topic[]]).optional(),
+      topic: z
+        .union([z.string(), z.array(z.string())])
+        .optional()
+        .describe(`any of ${Object.keys(TOPICS).join(", ")}`),
     },
     output: {
       kinds: z.array(
@@ -975,10 +981,27 @@ export const TOOLS: Record<string, Tool> = {
       text: z.string().optional(),
     },
     annotations: READ,
-    async run(_ctx, args: { kinds?: string[]; fonts?: boolean; topic?: Topic }) {
-      if (!args.kinds && !args.topic)
-        throw new Problems([problem("bad-value", "give kinds, a topic or both", "kinds")]);
-      return { structured: schemaOf(args.kinds ?? [], args) };
+    async run(_ctx, args: { kinds?: string[]; fonts?: boolean; topic?: string | string[] }) {
+      if (!args.kinds && !args.topic && !args.fonts)
+        throw new Problems([problem("bad-value", "give kinds, a topic or fonts", "kinds")]);
+      const topics = [...new Set([args.topic ?? []].flat())];
+      const wrong = topics.filter((t) => !Object.hasOwn(TOPICS, t));
+      if (wrong.length)
+        throw new Problems([
+          problem(
+            "bad-value",
+            `no such topic: ${wrong.join(", ")} (topics: ${Object.keys(TOPICS).join(", ")})`,
+            "topic",
+          ),
+        ]);
+      // one wrong guess beside real kinds does not cost the whole answer
+      const kinds = args.kinds ?? [];
+      const known = kinds.filter((k) => Object.hasOwn(PROPS, k));
+      const r = schemaOf(known.length ? known : kinds, { ...args, topics: topics as Topic[] });
+      const unknown = kinds.filter((k) => !known.includes(k));
+      if (known.length && unknown.length)
+        r.notes.unshift(`No such kind: ${unknown.join(", ")}. Kinds: ${Object.keys(PROPS).join(", ")}.`);
+      return { structured: r };
     },
   },
 

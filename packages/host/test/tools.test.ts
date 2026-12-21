@@ -199,6 +199,18 @@ describe("read tools", () => {
       /suggest_camera/,
     );
     expect(await codes("klein_get_schema", {})).toEqual(["bad-value"]);
+    // everything a video needs in one call, a wrong guess among the kinds included (brief 3 took 10 or 11 calls)
+    const all = await ok("klein_get_schema", {
+      kinds: ["scene", "light"],
+      topic: ["motion", "camera"],
+      fonts: true,
+    });
+    expect(all.kinds.map((k: { kind: string }) => k.kind)).toEqual(["scene"]);
+    expect(all.notes[0]).toMatch(/^No such kind: light\. Kinds: .*stage/);
+    expect(all.text).toContain((await ok("klein_get_schema", { topic: "motion" })).text);
+    expect(all.text).toContain((await ok("klein_get_schema", { topic: "camera" })).text);
+    expect((await ok("klein_get_schema", { fonts: true })).fonts).toEqual(all.fonts);
+    expect(await codes("klein_get_schema", { topic: ["motion", "nope"] })).toEqual(["bad-value"]);
     expect(await codes("klein_get_schema", { topic: "nope" })).toEqual(["bad-value"]);
   });
 

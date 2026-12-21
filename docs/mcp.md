@@ -144,9 +144,10 @@ out: { attached: boolean; visible?: boolean; page?: Id; selection?: { id; name; 
        scene?: Id; playhead?: number; agent_permission?: "auto" | "ask" }
 ```
 
-**`klein_get_schema`**: reference for one or more kinds, generated from the core table, plus available fonts.
+**`klein_get_schema`**: reference for one or more kinds, generated from the core table, plus available fonts. One call takes kinds,
+a list of topics and `fonts`; unknown kinds beside known ones are named in `notes`.
 ```ts
-in:  { kinds: Kind[]; fonts?: boolean }
+in:  { kinds?: Kind[]; fonts?: boolean; topic?: Topic | Topic[] }   // at least one
 out: { kinds: { kind; props: { name; type: string; default: unknown; animatable: boolean; doc: string }[];
                 allowed_children: Kind[] }[];
        fonts?: { family: string; weights: number[] }[] }
