@@ -41,6 +41,8 @@ the first emergency cut (§12.7).
 
 - [ ] Profile a 1080p60 and a 4K60 export; then the cheapest of: pipelined readback, batched frames, cached device
   screens, several pages on stride. Golden frames unchanged. Now: 15.2 s and 49.8 s for 600 frames (40 and 12 fps).
+  Next: only the 3D picture on the tab's main thread; the 2D layers and the upload in workers, which hold no GL
+  context; then the readback through a pixel buffer. Repeat the odd-frame check below on whatever is built.
 
 ### Task 3: Animate inside instances and device pages
 
@@ -93,3 +95,14 @@ the first emergency cut (§12.7).
   belongs to the whole text (opacity, rotation), which the editor's command lost. At most 200 parts.
 - **Found by Task 1's picture test:** a run's colour written `#RRGGBB` was drawn fully transparent, in stills, the
   editor and video, since M12; only `#RRGGBBAA` showed. `textRun` now fills in the alpha, as every paint has.
+- **Task 2, profile of `export.spec`'s scene, ms a frame (1080p / 4K):** 26.4 / 79.7 in all. Evaluating and drawing in
+  3D: 0.7 / 0.7. `gl.readPixels` 9.0 / 25.9, turning its rows 2.6 / 6.4, the 2D layers over it with their readback
+  4.9 / 19.2, the daemon receiving 4.0 / 16.7 and writing to the encoder 2.4 / 8.7. `klein-encode` alone takes 7.0 /
+  24.1, so 600 frames cannot go under about 4 s and 15 s without making it faster too.
+- **Task 2, several painters: built, measured, rejected.** With other headless Chromes painting some of the frames,
+  600 frames at 1080p took 9.4 s instead of 16.3, and 300 at 4K 17.0 instead of 24.1; more than one or two helpers
+  gave nothing. But 4 of 18 such 1080p videos differed from the one-tab video; in the two looked at, a phone's button or its whole screen
+  was wrong for a frame. Painting the first 12 frames of each tab three times put 3 of 864 pictures wrong, all in the first
+  tab while the others started; with no helper, 0 of 72. Tabs in one Chrome were worse: wrong pictures in all 24
+  runs, and slower. So one GL context at a time (NVIDIA RTX 4070, ANGLE on desktop GL; the cause below that is not
+  known). It follows, untested, that another GPU program starting during an export may do the same today.
