@@ -27,6 +27,9 @@ const ALIGN = { start: Align.FlexStart, center: Align.Center, end: Align.FlexEnd
 const CONFIG = Yoga.Config.create();
 CONFIG.setPointScaleFactor(0);
 
+/** The renderers read colours as #RRGGBBAA; a document may leave the alpha out. */
+export const rgba = (color: string) => (color.length === 7 ? `${color}FF` : color).toUpperCase();
+
 export const textRun = (p: AnyProps): TextRun => ({
   content: p.content,
   font: p.font,
@@ -36,7 +39,7 @@ export const textRun = (p: AnyProps): TextRun => ({
   lineHeight: p.lineHeight,
   ...(p.letterSpacing ? { letterSpacing: p.letterSpacing } : {}),
   ...(p.italic ? { italic: true } : {}),
-  ...(p.runs?.length ? { runs: p.runs } : {}),
+  ...(p.runs?.length ? { runs: p.runs.map((r) => (r.color ? { ...r, color: rgba(r.color) } : r)) } : {}),
 });
 const clamp = (v: number, min: unknown, max: unknown) =>
   Math.max(typeof min === "number" ? min : 0, Math.min(typeof max === "number" ? max : Infinity, v));

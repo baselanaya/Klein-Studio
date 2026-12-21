@@ -278,3 +278,14 @@ test("a mask is not drawn and cuts the siblings after it, not before; blend and 
   expect(b.clips).toHaveLength(1);
   expect(layer(tree, "f", "under").style.blend).toBeUndefined();
 });
+
+test("a run's colour without alpha is resolved as opaque, as a fill's is", () => {
+  const runs = [
+    { start: 0, end: 2, color: "#0000ff" },
+    { start: 2, end: 3, weight: 700 },
+  ];
+  expect(layer([["text", "t", { content: "Hello", runs }]], "t", "t").text?.runs).toEqual([
+    { start: 0, end: 2, color: "#0000FFFF" },
+    { start: 2, end: 3, weight: 700 },
+  ]);
+});

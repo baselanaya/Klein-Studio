@@ -1,6 +1,6 @@
 import { deepEqual } from "./apply.ts";
 import { childrenOf } from "./index-derived.ts";
-import { laidOut, type Rec, textRun } from "./layout.ts";
+import { laidOut, type Rec, rgba, textRun } from "./layout.ts";
 import { sampleScene } from "./motion.ts";
 import { resolveDoc, sourceOf } from "./resolve.ts";
 import type {
@@ -44,7 +44,6 @@ const bounds = (m: Mat2D, w: number, h: number): Rect => {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 };
 
-const rgba = (color: string) => (color.length === 7 ? `${color}FF` : color).toUpperCase();
 const resolved = (paints: readonly Paint[] = []): Paint[] =>
   paints.map((p) =>
     p.kind === "solid"
