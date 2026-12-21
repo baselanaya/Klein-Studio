@@ -153,9 +153,9 @@ e2e/                                   svg import vs Chrome, html export boxes, 
 Recorded 2026-12-21, on the reference machine. The task checkboxes above were not kept up during the phase; the
 commits from `39f8439` to `040cd6b` are the record.
 
-- **Not done yet:** the end-of-phase benchmark (it costs money and waits for the owner), so the phase is not
-  tagged. `npm run bench` runs briefs 1 to 5 by default: M13's brief needs `BRIEFS="1 2 3 4 5 7"`. The Figma plugin
-  is unit-tested and has not been run inside Figma.
+- **Not tagged yet:** the benchmark ran on 2026-12-21 (table below). Briefs 3 and 4 did worse than in M12, and the
+  fix for brief 3's lookups has not been measured with an agent. The Figma plugin is unit-tested and has not been
+  run inside Figma.
 - **Performance:** closing the phase found a one-`set` apply 16 ms (19 %) slower than M12 at 49,898 nodes, from two
   causes. (1) `lowerFor` opened the document once more per `klein_apply`, and each open reads and compares the
   whole file (8 MB here): about 10 ms, found by timing M13's commits (`29dcb50`). The open that serves only the
@@ -178,3 +178,31 @@ commits from `39f8439` to `040cd6b` are the record.
   counted every Klein browser on the machine and failed beside other tests; it now counts its own.
 - **Checks:** `npm run check` (857 tests) and the full e2e (121 tests; those with a speed budget run alone, the
   other 115 with `--workers=3`) pass. Windows and macOS were not run.
+
+### The benchmark, once, at the end of M13
+
+At `ee0bc42` (which holds M14's `stagger` op too), Opus 5.5, sealed as in M12, `--boxes`. 18 runs, $35.18. Briefs 1,
+2, 4 and 7 ran up to three at a time, briefs 3 and 5 alone.
+
+| Brief | Runs passed | Cost per run | Calls per run | What failed | M12 |
+|---|---|---|---|---|---|
+| 1 Landing + export | 0 / 3 (3 / 3 after the fixes) | $2.21, $2.86, $2.11 | 33, 49, 36 | boxes 81.0, 69.0, 74.3 % | 2 / 3 |
+| 2 Five-screen flow | 2 / 3 | $2.59, $2.58, $2.00 | 34, 46, 30 | run 1: hand-built cards | 1 / 3 |
+| 3 18 s launch video | 0 / 3 | $2.28, $1.94, $2.06 | 57, 53, 55 | calls (≤ 40); run 3: 4 `klein_job` calls | 3 / 3 |
+| 4 Design-system sheet | 0 / 3 | $2.48, $2.29, $2.47 | 31, 34, 34 | no `resolved` reads | 2 / 3 |
+| 5 Edit someone's file | 0 / 3 | $1.77, $1.87, $1.86 | 53, 57, 53 | dark theme in 53 to 60 ops (≤ 20); the device shows a copy (M14) | 0 / 3 |
+| 7 Import and HTML | 3 / 3 | $0.64, $0.56, $0.61 | 23, 25, 28 | | new |
+
+- **Brief 1, two exporter bugs, both older than M13, fixed test first.** (1) Fill siblings with different padding came
+  out unequal in Chrome: CSS starts an item at its own padding, Klein at nothing. They now all start from the largest
+  padding among them. (2) A text property set on an instance inside another component was dropped, so the exported
+  code said the component's own words. It is now passed down as a prop; a boolean or swap property set there still is
+  not, and warns. The same three files, exported again: 337 of 337, 384 of 384 and 338 of 338 boxes within 1 px.
+- **Brief 3:** every run took 10 or 11 `klein_get_schema` calls: one topic a call, `fonts` alone refused, and one wrong
+  kind refusing the rest (M13 had cut the kinds from the tool's description). One call now takes a list of topics,
+  answers `fonts` alone, and gives the known kinds with a note on the unknown ones. The runs also took 13 to 17
+  renders and 7 exports each, so this alone need not bring them under 40.
+- **Brief 4:** the agents checked with stills and by reading bindings. The tool's text on `resolved` did not change.
+- **For M14, from all three runs of brief 3:** lint compares layers that are never on screen together; a stage draws
+  behind every 2D layer and nothing says so; blocks cannot reach a device's page (Task 3); `suggest_camera` only
+  centres the device; a faint dashed line where the floor shadow ends.

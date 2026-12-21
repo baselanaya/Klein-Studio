@@ -95,7 +95,7 @@ variables ([an instance with overrides](docs/demo/m9-1-instance.png), [fields bo
 components as React components ([the example](docs/demo/m9-export/)). Built in Chrome, every element's box is
 within a pixel of Klein's (`e2e/codegen.spec.ts`).
 
-Status: milestones M0 to M12 are done and M13 is built, its agent benchmark still to run. M0 to M9 are in the
+Status: milestones M0 to M12 are done and M13 is built but not tagged: its agent benchmark did worse than M12 on two briefs. M0 to M9 are in the
 [roadmap](docs/roadmap.md), later ones in the [v1 plan](docs/plans/v1-product.md) (document core, headless rendering,
 daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion, the 3D stage, video
 export, components and code export).
