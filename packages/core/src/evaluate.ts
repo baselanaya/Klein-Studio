@@ -14,7 +14,7 @@ import type {
   ResolvedStage,
   TextMeasurer,
 } from "./scene.ts";
-import { DEFAULTS, type Paint, propsOf } from "./schema.ts";
+import { DEFAULTS, type Paint, propOf, propsOf } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 const IDENTITY: Mat2D = [1, 0, 0, 1, 0, 0];
@@ -56,9 +56,10 @@ const resolved = (paints: readonly Paint[] = []): Paint[] =>
 
 /** The clip a mask child makes, in the parent's space; undefined if the child is not a visible mask. */
 function maskOf(n: Node, box: Rect | undefined, parent: Mat2D): Clip | undefined {
-  const p = propsOf(n);
-  if (!p.mask || !box || p.visible === false) return;
+  if (!propOf(n, "mask") || !box) return;
   if (n.kind !== "rect" && n.kind !== "ellipse" && n.kind !== "path") return;
+  const p = propsOf(n);
+  if (p.visible === false) return;
   const transform = mul(parent, place(box, p.rotation));
   const base = { transform, w: box.w, h: box.h, radius: n.kind === "rect" ? (p.radius ?? 0) : 0 };
   if (n.kind === "ellipse") return { ...base, shape: { kind: "ellipse" } };
@@ -192,7 +193,7 @@ export function evaluate(
   const spansOf = mine.spans;
   const layout = laidOut(doc, target, env, recs);
   const rootBox = layout.box(target);
-  if (!rootBox || propsOf(root).visible === false)
+  if (!rootBox || propOf(root, "visible") === false)
     throw new Error(`cannot evaluate "${target}": it is hidden`);
 
   let pass = 0;

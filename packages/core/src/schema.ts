@@ -438,6 +438,9 @@ export const isTempRef = (s: string): s is TempRef => /^\$[A-Za-z][A-Za-z0-9_]*$
 
 /** The node's props over its kind's defaults. */
 export const propsOf = (node: Node): AnyProps => ({ ...DEFAULTS[node.kind], ...node.props }) as AnyProps;
+/** `propsOf(node)[key]` without building the whole object: layout reads one prop of every node on every edit. */
+export const propOf = <K extends keyof AnyProps>(node: Node, key: K): AnyProps[K] =>
+  (Object.hasOwn(node.props, key) ? node.props : DEFAULTS[node.kind])[key] as AnyProps[K];
 
 /** "fills[0].color" from ["fills", 0, "color"]. */
 export const pathOf = (parts: readonly PropertyKey[]): string =>

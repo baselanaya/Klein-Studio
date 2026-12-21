@@ -1,5 +1,15 @@
-import { CHILD_KINDS, DEFAULTS, isId, isTempRef, PROPS, validateProps } from "../src/schema.ts";
-import type { Kind } from "../src/types.ts";
+import {
+  type AnyProps,
+  CHILD_KINDS,
+  DEFAULTS,
+  isId,
+  isTempRef,
+  PROPS,
+  propOf,
+  propsOf,
+  validateProps,
+} from "../src/schema.ts";
+import type { Kind, Node } from "../src/types.ts";
 
 test("frame props validate and unknown keys are rejected", () => {
   expect(validateProps("frame", { w: 390, layout: "column", gap: 12 }).ok).toBe(true);
@@ -347,4 +357,16 @@ describe("vector and interchange (M13)", () => {
     expect(validateProps("font", { asset: "../fonts/a.ttf" }).ok).toBe(false);
     expect(validateProps("font", { licence: "x".repeat(201) }).ok).toBe(false);
   });
+});
+
+test("propOf reads what propsOf holds: the default, or the node's own value over it", () => {
+  for (const kind of Object.keys(PROPS) as Kind[]) {
+    const own = Object.fromEntries(Object.keys(PROPS[kind].shape).map((key) => [key, `own ${key}`]));
+    for (const props of [{}, own]) {
+      const node = { id: "n", kind, parent: null, order: "a0", props } as unknown as Node;
+      const all = propsOf(node);
+      for (const key of ["visible", "layout", "absolute", "mask", ...Object.keys(all)] as (keyof AnyProps)[])
+        expect(propOf(node, key), `${kind}.${key}`).toBe(all[key]);
+    }
+  }
 });

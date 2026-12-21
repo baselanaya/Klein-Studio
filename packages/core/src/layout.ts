@@ -10,7 +10,7 @@ import Yoga, {
 } from "yoga-layout";
 import { childrenOf } from "./index-derived.ts";
 import type { Env, Rect, TextRun } from "./scene.ts";
-import { type AnyProps, propsOf, type Size } from "./schema.ts";
+import { type AnyProps, propOf, propsOf, type Size } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 type Dim = number | undefined; // undefined: not decided from outside, so the content decides
@@ -80,8 +80,8 @@ export function laidOut(
     }
     return r;
   };
-  const kids = (n: Node) => childrenOf(doc, n.id).filter((c) => propsOf(c).visible);
-  const isFlex = (n: Node) => n.kind === "frame" && propsOf(n).layout !== "none";
+  const kids = (n: Node) => childrenOf(doc, n.id).filter((c) => propOf(c, "visible"));
+  const isFlex = (n: Node) => n.kind === "frame" && propOf(n, "layout") !== "none";
   // a number is itself, fill is the parent's size, hug (and a group, which has no size) is undecided
   const want = (v: Size | undefined, parent: Dim): Dim =>
     typeof v === "number" ? v : v === "fill" ? parent : undefined;
@@ -116,7 +116,7 @@ export function laidOut(
     if (n.kind === "text") return env.text.measure(textRun(propsOf(n)), w).lines[0]?.baseline ?? h;
     if (!isFlex(n)) return h;
     place(n, w, h);
-    const first = kids(n).find((c) => !propsOf(c).absolute);
+    const first = kids(n).find((c) => !propOf(c, "absolute"));
     const box = first && recs.get(first.id)?.box;
     return first && box ? box.y + baselineOf(first, box.w, box.h) : h;
   }
@@ -216,7 +216,7 @@ export function laidOut(
       // Yoga ignores a negative gap; CSS has none either: both pull every item after the first back by it
       top.setGap(Gutter.All, Math.max(0, p.gap));
       if (p.wrap) top.setFlexWrap(Wrap.Wrap);
-      const flowing = children.filter((c) => !propsOf(c).absolute);
+      const flowing = children.filter((c) => !propOf(c, "absolute"));
       [Edge.Top, Edge.Right, Edge.Bottom, Edge.Left].forEach((edge, i) => {
         top.setPadding(edge, p.padding[i]);
       });
@@ -313,7 +313,7 @@ export function laidOut(
   while (top.kind !== "page" && top.kind !== "scene") {
     const parent = doc.nodes.get(top.parent as Id);
     if (!parent || parent.kind === "page" || parent.kind === "scene") break;
-    if (!propsOf(top).visible) shown = false;
+    if (!propOf(top, "visible")) shown = false;
     top = parent;
   }
   const p = propsOf(top);
@@ -330,7 +330,7 @@ export function laidOut(
   const box = (id: Id) => {
     if (id === target && !shown) return;
     const node = doc.nodes.get(id);
-    if (id !== topId && (!node || !propsOf(node).visible)) return;
+    if (id !== topId && (!node || !propOf(node, "visible"))) return;
     return recs.get(id)?.box;
   };
   return { recs, box };
