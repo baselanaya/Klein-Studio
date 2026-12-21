@@ -406,3 +406,81 @@ test("a variant picked for a nested instance reaches its call (the Starter plan'
   expect(html.match(/#FFFFFF/g)).toHaveLength(2);
   expect(html.match(/#3358F0/g)).toHaveLength(4);
 }, 60_000);
+
+test("a text property set on a nested instance reaches its call (brief 1's rota: every shift said 8 to 4)", async () => {
+  const properties = { time: { type: "text", node: "t" } };
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "column" },
+      [
+        [
+          "frame",
+          "shift",
+          { component: true, layout: "row", properties },
+          [["text", "t", { content: "8 to 4" }]],
+        ],
+        [
+          "frame",
+          "row",
+          { component: true, layout: "row" },
+          [
+            ["instance", "mon", { component: "shift" }],
+            ["instance", "tue", { component: "shift", properties: { time: "Late" } }],
+          ],
+        ],
+        ["frame", "week", { component: true, layout: "column" }, [["instance", "r", { component: "row" }]]],
+        ["instance", "r1", { component: "row", "o:mon:properties": { time: "Off" } }],
+        ["instance", "w1", { component: "week", "o:r/tue:properties": { time: "10 to 6" } }],
+      ],
+    ],
+  ]);
+  const { files, text } = gen(doc);
+  expect(text["components/Row.tsx"]).toMatch(/<Shift [^>]*time=\{monT\}/);
+  expect(compile(files)).toBe("");
+  const html = await render(files, "F");
+  expect(html.match(/8 to 4|Late|Off|10 to 6/g)).toEqual([
+    ...["8 to 4", "8 to 4", "Late", "8 to 4", "Late"],
+    ...["Off", "Late", "8 to 4", "10 to 6"],
+  ]);
+}, 60_000);
+
+test("a boolean or swap property set on a nested instance is not lost silently", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "column" },
+      [
+        [
+          "frame",
+          "tag",
+          { component: true, layout: "row", properties: { dot: { type: "boolean", node: "d" } } },
+          [["rect", "d", { w: 8, h: 8 }]],
+        ],
+        ["frame", "row", { component: true, layout: "row" }, [["instance", "a", { component: "tag" }]]],
+        ["instance", "r1", { component: "row", "o:a:properties": { dot: false } }],
+      ],
+    ],
+  ]);
+  expect(gen(doc).warnings.filter((w) => /"dot"/.test(w))).toHaveLength(1);
+});
+
+test("fill items with different padding start from the same width, so they share a row equally as in Klein", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 300, h: 100, layout: "row" },
+      [
+        ["frame", "a", { w: "fill", h: 50, layout: "row", padding: [0, 12, 0, 18] }],
+        ["rect", "b", { w: "fill", h: 50 }],
+      ],
+    ],
+  ]);
+  expect(gen(doc).text["F.tsx"]?.match(/flex-1 basis-\S+ min-w-0/g)).toEqual([
+    "flex-1 basis-[30px] min-w-0",
+    "flex-1 basis-[30px] min-w-0",
+  ]);
+});

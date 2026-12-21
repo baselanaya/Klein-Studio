@@ -283,6 +283,20 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       // class slot they passed "" and wiped its look
       const picks =
         m && prop === "variant" ? Object.keys(record(raw.props[key])).map((a) => `variant.${a}`) : [prop];
+      // a nested instance's text property is a content override of the text it sets
+      if (m && prop === "properties") {
+        const inner = source.nodes.get(m[1]?.split("/").at(-1) as Id)?.props.component;
+        const defs = record(source.nodes.get(inner as Id)?.props.properties);
+        for (const name of Object.keys(record(raw.props[key]))) {
+          const d = record(defs[name]);
+          if (d.type === "text") {
+            const path = `${m[1]}/${d.node}`;
+            out.set(path, new Set([...(out.get(path) ?? []), "content"]));
+          } else if (d.type)
+            // shortcut: boolean and swap properties stop here, until a design needs them passed on
+            warn(`"${raw.name}" sets "${name}" on an instance inside it; code shows the component's own`);
+        }
+      }
       if (node && (!NOT_LOOKS.has(prop) || prop === "variant"))
         out.set(node, new Set([...(out.get(node) ?? []), ...picks]));
     }
@@ -665,7 +679,12 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
       const v = p[side];
       const main = (place === "row" && side === "w") || (place === "column" && side === "h");
       if ((place === "row" || place === "column") && v === "fill")
-        add(side, ...(main ? ["flex-1", "basis-0", side === "w" ? "min-w-0" : "min-h-0"] : ["self-stretch"]));
+        add(
+          side,
+          ...(main
+            ? ["flex-1", basis(parent, side), side === "w" ? "min-w-0" : "min-h-0"]
+            : ["self-stretch"]),
+        );
       else if (typeof v === "number") add(side, `${side}-${length(n, side, v)}`);
       else if (n.kind === "frame" && !flexBox && n.id !== target && !out.has(side)) {
         const box = boxOf(n.id); // a frame without auto-layout cannot hug in CSS: it gets its laid-out size
@@ -828,6 +847,20 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     }
     const r = typeof m.props.radius === "number" && m.props.radius ? sp("", "round", px(m.props.radius)) : "";
     return `[clip-path:xywh(${sp(px(dx), px(dy), px(mb.w), px(mb.h))}${r})]`;
+  }
+  /**
+   * What a parent's fill items grow from. CSS starts an item at its own padding when that is more than its basis, so
+   * items with different padding would share the room unequally: they all start from the largest one.
+   */
+  function basis(parent: Node | undefined, side: "w" | "h"): string {
+    const pads = (parent ? childrenOf(doc, parent.id) : [])
+      .map(propsOf)
+      .filter((p) => p[side] === "fill" && p.visible !== false && p.absolute !== true)
+      .map((p) => {
+        const [t, r, b, l] = (p.layout && p.layout !== "none" ? p.padding : [0, 0, 0, 0]) as number[];
+        return side === "w" ? (r as number) + (l as number) : (t as number) + (b as number);
+      });
+    return new Set(pads).size > 1 ? `basis-[${px(Math.max(...pads))}]` : "basis-0";
   }
   const shadowColour = (n: Node, i: number, c: string) => {
     const v = variable(n, `shadows[${i}].color`, "color");
