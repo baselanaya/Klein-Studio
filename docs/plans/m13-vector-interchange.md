@@ -149,3 +149,32 @@ e2e/                                   svg import vs Chrome, html export boxes, 
 - [ ] `npm run check`, full e2e, `scripts/bench-m10.ts`, the benchmark (3 × 5, Opus) once.
 
 ## Deviations
+
+Recorded 2026-12-21, on the reference machine. The task checkboxes above were not kept up during the phase; the
+commits from `39f8439` to `040cd6b` are the record.
+
+- **Not done yet:** the end-of-phase benchmark (it costs money and waits for the owner), so the phase is not
+  tagged. `npm run bench` runs briefs 1 to 5 by default: M13's brief needs `BRIEFS="1 2 3 4 5 7"`. The Figma plugin
+  is unit-tested and has not been run inside Figma.
+- **Performance:** closing the phase found a one-`set` apply 16 ms (19 %) slower than M12 at 49,898 nodes, from two
+  causes. (1) `lowerFor` opened the document once more per `klein_apply`, and each open reads and compares the
+  whole file (8 MB here): about 10 ms, found by timing M13's commits (`29dcb50`). The open that serves only the
+  approval check now happens only when the batch deletes something. (2) Layout merged a node's whole props over the
+  defaults to read one of them, and M13 made that object larger: about 6 ms. `propOf` reads one prop.
+  Five alternating runs of 60 `set`s per version on a saved board, median p50 (range): M12 81.0 ms (80.6 to 84.8),
+  M13 before 96.6 (93.9 to 97.8), after 80.8 (77.8 to 84.1). `node scripts/bench-m10.ts 10000,49900` after:
+
+  | Nodes | One `set` p50 / p95 | 500-op batch | `klein_check` | M12 as recorded (set) |
+  |---|---|---|---|---|
+  | 9,998 | 14.8 / 22.2 ms | 112 ms | 22.4 ms | 15.0 / 36.0 ms |
+  | 49,898 | 92.4 / 120.5 ms | 327 ms | 111 ms | 88.2 / 116.3 ms |
+
+  M12's code measured the same day with the same script gave 92.6 to 95.7 ms p50, so the rest is the machine's day.
+- **Approval hole, fixed test first:** the check that asks the person before a page is deleted reads a dry run, and
+  the dry run did not know M13's lowered ops. A batch with an `icon` (or any lowered op) beside the delete failed
+  the dry run, so the page went without asking. The dry run now lowers too.
+- **Tests:** `playwright.config.ts` no longer passes `--enable-features=Vulkan`: with it, 12 of 12 fresh Chromes
+  lost their first WebGL context on the reference laptop; without it 0 of 12, on the same GPU. The stage test
+  counted every Klein browser on the machine and failed beside other tests; it now counts its own.
+- **Checks:** `npm run check` (857 tests) and the full e2e (121 tests; those with a speed budget run alone, the
+  other 115 with `--workers=3`) pass. Windows and macOS were not run.
