@@ -5,7 +5,7 @@ import { defineConfig } from "@playwright/test";
 const gpu = process.env.CI
   ? // the GPU watchdog takes the context away while SwiftShader compiles three's shaders the first time
     ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-gpu-watchdog"]
-  : ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"];
+  : ["--use-angle=vulkan", "--ignore-gpu-blocklist", "--enable-gpu"];
 
 export default defineConfig({
   testDir: "e2e",

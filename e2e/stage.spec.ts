@@ -165,9 +165,9 @@ const still = async (agent: Agent, target: string, t = 0) => {
   const png = Buffer.from(r.content.find((c: { type: string }) => c.type === "image").data, "base64");
   return { png, width: r.structuredContent.width, height: r.structuredContent.height };
 };
-/** Headless browsers the daemon started: their profiles are klein-chrome-* temp folders. */
+/** Headless browsers this test's daemon started: their profiles are klein-chrome-* folders in its run folder. */
 const browsers = () =>
-  execSync("pgrep -f -- '--user-data-dir=.*klein-chrome-' || true", { encoding: "utf8" })
+  execSync(`pgrep -f -- '--user-data-dir=${klein.run}/klein-chrome-' || true`, { encoding: "utf8" })
     .trim()
     .split("\n")
     .filter(Boolean).length;

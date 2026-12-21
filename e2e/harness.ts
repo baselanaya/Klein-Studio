@@ -40,6 +40,7 @@ export async function startKlein(...fixtures: string[]) {
     KLEIN_RUNTIME_DIR: run,
     KLEIN_BROWSER: join(run, "browser.sh"),
     KLEIN_IDLE_MS: "120000",
+    TMPDIR: run, // the daemon's browser profiles go here, so a test can count its own browsers and no others
   };
   const clients: Client[] = [];
 
