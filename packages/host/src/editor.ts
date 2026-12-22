@@ -216,18 +216,17 @@ export async function startEditorServer(opts: {
     id: string;
     doc: string;
     key: string;
-    /** Who asked: a refusal or an unanswered question binds that agent on that document, whatever ops it sends next. */
-    actor: string;
     message: string;
     waiters: ((v: Verdict) => void)[];
     expiry: ReturnType<typeof setTimeout>;
   };
   const requests = new Map<string, Request>(); // on screen, not yet answered
   const answers = new Map<string, { allow: boolean; expires: number }>(); // given after the caller stopped waiting
-  // with no tab to ask, an agent the person refused, or left unanswered, is not let through by a change of ops
+  // with no tab to ask, a document where the person refused, or left a question unanswered, lets no agent through:
+  // not by a change of ops, and not by reconnecting under a new connection id
   const held = new Map<string, { verdict: "denied" | "pending"; expires: number }>();
   const hold = (r: Request, verdict: "denied" | "pending") =>
-    held.set(`${r.doc} ${r.actor}`, { verdict, expires: Date.now() + APPROVAL_KEPT_MS });
+    held.set(r.doc, { verdict, expires: Date.now() + APPROVAL_KEPT_MS });
 
   const hosts = () => [`${ADDRESS}:${port}`, `localhost:${port}`];
   /** The status to refuse a request with, or 0. Host first: nothing else is looked at for a forged one. */
@@ -554,9 +553,8 @@ export async function startEditorServer(opts: {
     let r = [...requests.values()].find((x) => x.key === ask.key && x.doc === key);
     // a question still open when its tab closed is not "nobody to ask": that would let it go ahead unanswered
     if (!(tabs.get(key) ?? []).some((t) => !t.render)) {
-      if (r || [...requests.values()].some((x) => x.doc === key && x.actor === ask.actor.id))
-        return Promise.resolve("pending");
-      const h = held.get(`${key} ${ask.actor.id}`);
+      if (r || [...requests.values()].some((x) => x.doc === key)) return Promise.resolve("pending");
+      const h = held.get(key);
       return Promise.resolve(h && h.expires > Date.now() ? h.verdict : "nobody");
     }
     if (!r) {
@@ -573,7 +571,6 @@ export async function startEditorServer(opts: {
         id,
         doc: key,
         key: ask.key,
-        actor: ask.actor.id,
         message,
         waiters: [],
         expiry: setTimeout(() => {
