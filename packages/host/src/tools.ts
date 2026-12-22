@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
-import { generate, generateHtml } from "@klein/codegen";
+import { generate, generateHtml, type MotionTarget } from "@klein/codegen";
 import {
   type Actor,
   CHILD_KINDS,
@@ -472,13 +472,18 @@ async function exportCode(
   node: Node,
   save_as: string,
   format: "react" | "html" = "react",
+  motion: "none" | MotionTarget = "none",
 ): Promise<ToolResult> {
   const d = o.session.doc;
-  if (node.kind !== "frame" && node.kind !== "instance")
+  if (node.kind !== "frame" && node.kind !== "instance" && node.kind !== "scene")
     throw new Refused(
       "bad-value",
-      `"${node.id}" is a ${node.kind}; export a frame or an instance as ${format}`,
+      `"${node.id}" is a ${node.kind}; export a frame, an instance or a scene as ${format}`,
     );
+  if (motion !== "none" && node.kind !== "scene")
+    throw new Refused("bad-value", "motion comes from a scene's blocks: give the scene as target");
+  if (motion === "framer-motion" && format === "html")
+    throw new Refused("bad-value", "framer-motion is React: use format react, or motion css or waapi");
   const warnings: string[] = [];
   const env = await stillEnv(o.assetsDir, d);
   const store = assetStore(o.assetsDir);
@@ -487,7 +492,7 @@ async function exportCode(
     const ext = store.read(hash)?.ext;
     return ext === "ttf" || ext === "otf" || ext === "woff2" ? ext : undefined;
   };
-  const opts = { warnings, fontExt };
+  const opts = { warnings, fontExt, motion };
   const files = format === "html" ? generateHtml(d, node.id, env, opts) : generate(d, node.id, env, opts);
   const dir = exportPath(o.root, save_as);
   await intoPlace(dir, (part) => {
@@ -1471,19 +1476,18 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_export: {
     title: "Export",
     description:
-      "Write to klein-out/: png, svg: a still of a node (several targets or scales: a set in folder save_as); react, html: a frame as React + Tailwind or HTML + CSS in folder save_as, replacing it; mp4, webm (alpha), gif, png-seq (a folder): a scene, as a job for klein_job.",
+      "Write to klein-out/: png, svg: a still of a node (several targets or scales: a folder); react, html: a frame, or a scene with motion, as React + Tailwind or HTML + CSS in folder save_as, replacing it; mp4, webm (alpha), gif, png-seq: a scene, as a job for klein_job.",
     input: {
       doc,
-      target: z
-        .union([z.string(), z.array(z.string()).min(1).max(50)])
-        .describe("Node id; a scene for video, png-seq"),
+      target: z.union([z.string(), z.array(z.string()).min(1).max(50)]),
       format: z.enum(["png", "svg", "react", "html", "mp4", "webm", "gif", "png-seq"]),
-      save_as: z.string().describe("e.g. home.png, launch.mp4, app (a folder)"),
+      save_as: z.string().describe("e.g. home.png, app (a folder)"),
       t: z.number().min(0).optional().describe("png, svg: seconds in a scene"),
       scale: z
         .union([z.number().min(0.1).max(4), z.array(z.number().min(0.1).max(4)).min(1).max(4)])
         .optional(),
       codec: z.enum(["h264", "hevc", "av1", "vp9"]).optional(),
+      motion: z.enum(["css", "waapi", "framer-motion"]).optional(),
     },
     output: {
       path: z.string(),
@@ -1507,6 +1511,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         t?: number;
         scale?: number | number[];
         codec?: VideoCodec;
+        motion?: "none" | MotionTarget;
       },
     ) {
       const o = openDoc(ctx, args.doc);
@@ -1535,7 +1540,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           ...(args.codec ? { codec: args.codec } : {}),
         });
       if (args.format === "react" || args.format === "html")
-        return exportCode(o, node, args.save_as, args.format);
+        return exportCode(o, node, args.save_as, args.format, args.motion);
       for (const n of nodes)
         if (args.t !== undefined && !sceneAround(d, drawnAs(d, n.id)))
           throw new Refused("bad-value", "t is for a scene or a node inside one; a page has no time");

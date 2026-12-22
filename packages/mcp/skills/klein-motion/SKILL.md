@@ -104,5 +104,9 @@ Footage: import an MP4, MOV or WebM the same way, then create a `video` in the s
 `{ asset, x: 0, y: 0, w: 1920, h: 1080, fit: "cover", start: 1, in: 4, out: 7 }` shows seconds 4 to 7 of the file
 from 1 s in the scene, frame by frame. For its sound, add an `audio` with the same `asset`, `start`, `in` and `out`.
 
+Motion as code: `klein_export { format: "react" | "html", target: "<scene id>", motion: "css" | "waapi" |
+"framer-motion" }` writes the scene as a page that plays its blocks (framer-motion is React only). What a page cannot
+play (the 3D stage, a blur) comes back in `warnings`.
+
 One export per document at a time: a second is refused as `busy`, naming the running job; wait for it.
 Clients with MCP Tasks get the export as a task instead of a job id.

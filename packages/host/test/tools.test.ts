@@ -1706,6 +1706,36 @@ describe("klein_export react", () => {
     expect(html).toContain("Language");
     expect(html).not.toContain("SettingRow");
   });
+  test("a scene with motion: its blocks as code for each target; framer-motion only as react", async () => {
+    const r = await ok("klein_apply", {
+      doc: "settings.klein",
+      label: "Scene",
+      ops: [
+        { op: "create", ref: "$s", kind: "scene", at: { parent: "doc" }, props: { w: 200, h: 100 } },
+        { op: "create", ref: "$r", kind: "rect", at: { parent: "$s" }, props: { w: 20, h: 20 } },
+        { op: "create", kind: "block", at: { parent: "$s" }, props: { target: "$r", prop: "x", to: 100 } },
+      ],
+    });
+    const scene = (r.refs as Record<string, string>).$s;
+    const args = { doc: "settings.klein", target: scene };
+    const react = await ok("klein_export", {
+      ...args,
+      format: "react",
+      save_as: "a",
+      motion: "framer-motion",
+    });
+    expect(react.files).toContain("Motion.tsx");
+    const html = await ok("klein_export", { ...args, format: "html", save_as: "b", motion: "waapi" });
+    expect(html.files).toEqual(["index.html", "styles.css", "motion.js"]);
+    expect(readFileSync(join(root, "klein-out/b/motion.js"), "utf8")).toContain('"left":"100px"');
+    const still = await ok("klein_export", { ...args, format: "html", save_as: "c" });
+    expect(still.files).toEqual(["index.html", "styles.css"]);
+    expect(
+      await codes("klein_export", { ...args, format: "html", save_as: "d", motion: "framer-motion" }),
+    ).toEqual(["bad-value"]);
+    const frame = { doc: "settings.klein", target: "n_6lxnp4", format: "react", save_as: "e", motion: "css" };
+    expect(await codes("klein_export", frame)).toEqual(["bad-value"]);
+  });
   test("refuses a path, a dot name, a link, and what is not a frame", async () => {
     const args = { doc: "settings.klein", target: "n_6lxnp4", format: "react" };
     for (const save_as of ["../x", "a/../b", ".git", ""])

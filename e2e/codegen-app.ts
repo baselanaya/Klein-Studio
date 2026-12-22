@@ -1,6 +1,6 @@
 // Exported code built the way an app builds it: Vite, React and Tailwind, with Klein's own font files. Shared by
 // the box comparison (e2e/codegen.spec.ts) and the M9 demo.
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { CodeFile } from "@klein/codegen";
 import tailwindcss from "@tailwindcss/vite";
@@ -13,10 +13,12 @@ export async function serveApp(
   files: readonly (CodeFile | { path: string; text: Uint8Array })[],
   main = "<Settings />",
   extra: Record<string, Uint8Array> = {},
+  imports = `import { Settings } from "./src";`,
 ) {
   // under node_modules, so react resolves from it and no source scanner picks it up
-  const app = resolve("node_modules/.cache/klein-codegen-app");
-  rmSync(app, { recursive: true, force: true });
+  mkdirSync(resolve("node_modules/.cache"), { recursive: true });
+  // one folder per app: spec files build side by side under several workers
+  const app = mkdtempSync(resolve("node_modules/.cache/klein-codegen-app-"));
   for (const f of files) {
     mkdirSync(join(app, "src", f.path, ".."), { recursive: true });
     writeFileSync(join(app, "src", f.path), f.text);
@@ -39,7 +41,7 @@ body { margin: 0; }
     join(app, "main.tsx"),
     `import { createRoot } from "react-dom/client";
 import "./app.css";
-import { Settings } from "./src";
+${imports}
 createRoot(document.getElementById("root")!).render(${main});
 `,
   );
@@ -52,6 +54,7 @@ createRoot(document.getElementById("root")!).render(${main});
   const server = await preview({ ...config, preview: { port: 0, host: "127.0.0.1" } });
   return {
     url: server.resolvedUrls?.local[0] as string,
+    dir: app,
     async close() {
       await server.close();
       rmSync(app, { recursive: true, force: true });

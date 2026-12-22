@@ -2,6 +2,7 @@ import { type Doc, type Env, type Id, type Link, linkedFrames, linkMotion } from
 import { cssRules } from "./css.ts";
 import { type CodeFile, generate, type Options } from "./index.ts";
 import { type MElement, type MNode, parseMarkup } from "./markup.ts";
+import { motionCss, motionScript, sceneMotion } from "./motion.ts";
 
 /** JSX attribute names that are spelt otherwise in HTML. */
 const HTML_NAMES: Record<string, string> = {
@@ -75,12 +76,17 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
   // a prototype: the frame and every frame its links reach, one screen each, stacked; the first shown
   const screens = linkedFrames(doc, target);
   const prototype = screens.length > 1;
+  const motion = opts.motion && opts.motion !== "none" ? opts.motion : undefined;
+  if (motion === "framer-motion")
+    throw new Error("framer-motion is React: export react, or html with css or waapi");
+  const scene = doc.nodes.get(target)?.kind === "scene";
+  const traced = opts.trace || (scene && !!motion); // the motion finds its layers by data-klein
   const classes: string[] = [];
   const lines: string[] = [];
   const assets = new Map<string, CodeFile>(); // the font files of every screen
   const themes = new Set<string>(); // each screen's theme holds the variables and fonts it uses
   for (const [i, frame] of screens.entries()) {
-    const files = generate(doc, frame, env, { ...opts, expand: true, trace: opts.trace || prototype });
+    const files = generate(doc, frame, env, { ...opts, expand: true, trace: traced || prototype });
     for (const f of files) if (f.asset !== undefined) assets.set(f.path, f);
     themes.add(files.find((f) => f.path === "theme.css")?.text ?? "");
     const screen = files.find((f) => f.path.endsWith(".tsx") && !f.path.includes("/")) as CodeFile;
@@ -107,7 +113,7 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
         ? [["data-link", JSON.stringify(linkMotion(linked))] as const]
         : []),
     ]
-      .filter(([k]) => /^[A-Za-z][A-Za-z0-9-]*$/.test(k) && (k !== "data-klein" || opts.trace))
+      .filter(([k]) => /^[A-Za-z][A-Za-z0-9-]*$/.test(k) && (k !== "data-klein" || traced))
       .map(([k, v]) => {
         if (k === "class") classes.push(...v.split(/\s+/).filter(Boolean));
         const name = HTML_NAMES[k] ?? k;
@@ -142,6 +148,8 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
     .replaceAll("@theme {", ":root {")
     .trim();
   const title = escapeText(doc.nodes.get(target)?.name ?? "Klein");
+  const moving =
+    scene && motion ? sceneMotion(doc, target, (w) => opts.warnings?.push(w), motion) : undefined;
   return [
     {
       path: "index.html",
@@ -153,15 +161,16 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
   <title>${title}</title>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>${prototype ? `\n<main class="klein-screens">${lines.join("")}\n</main>\n<script src="prototype.js"></script>` : lines.join("")}
+<body>${moving && motion === "waapi" ? `\n<script src="motion.js" defer></script>` : ""}${prototype ? `\n<main class="klein-screens">${lines.join("")}\n</main>\n<script src="prototype.js"></script>` : lines.join("")}
 </body>
 </html>
 `,
     },
     {
       path: "styles.css",
-      text: `${RESET}\n\n${variables}\n\n${css}\n${prototype ? `\n${SCREENS_CSS}\n` : ""}`,
+      text: `${RESET}\n\n${variables}\n\n${css}\n${prototype ? `\n${SCREENS_CSS}\n` : ""}${moving && motion === "css" ? `\n${motionCss(moving)}\n` : ""}`,
     },
+    ...(moving && motion === "waapi" ? [{ path: "motion.js", text: motionScript(moving) }] : []),
     ...(prototype ? [{ path: "prototype.js", text: PROTOTYPE_JS }] : []),
     // the document's font files codegen may copy, named by the @font-face rules in styles.css
     ...assets.values(),

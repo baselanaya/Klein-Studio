@@ -25,6 +25,7 @@ import {
   slotsOf,
 } from "@klein/core";
 import { type FontExt, fontFaces } from "./fonts.ts";
+import { type MotionTarget, motionCss, motionReact, sceneAsFrame, sceneMotion } from "./motion.ts";
 
 export interface CodeFile {
   path: string;
@@ -44,6 +45,8 @@ export interface Options {
    * export, and markup import's round trip). An instance with a state axis keeps its hover, pressed and focus looks.
    */
   expand?: boolean;
+  /** A scene's blocks as code (motion.ts): CSS keyframes, Web Animations, or Framer Motion (React only). */
+  motion?: "none" | MotionTarget;
 }
 const MAX_WARNINGS = 50;
 /** At most this many variant combinations of one component are written as class tables; past it, the base only. */
@@ -174,7 +177,32 @@ const axesOf = (n: Node | undefined): [string, string[]][] =>
       e[1].every((v) => typeof v === "string" && LABEL.test(v)),
   );
 
+/**
+ * A frame, an instance or a scene as code. A scene is written as a frame of its size and background; with
+ * `motion`, its blocks come too (in React: theme.css for css, Motion.tsx for waapi and framer-motion; HTML export
+ * writes its own).
+ */
 export function generate(source: Doc, target: Id, env: Env, opts: Options = {}): CodeFile[] {
+  const motion = opts.motion && opts.motion !== "none" ? opts.motion : undefined;
+  const warn = (message: string) => {
+    const list = opts.warnings;
+    if (list && list.length < MAX_WARNINGS && !list.includes(message)) list.push(message);
+  };
+  if (source.nodes.get(target)?.kind !== "scene") {
+    if (motion) warn("motion comes from a scene's blocks: export the scene to carry it");
+    return generateFrame(source, target, env, opts);
+  }
+  const files = generateFrame(sceneAsFrame(source, target, warn), target, env, {
+    ...opts,
+    trace: opts.trace || !!motion, // the motion finds its layers by data-klein
+  });
+  if (!motion || opts.expand) return files;
+  const m = sceneMotion(source, target, warn, motion);
+  if (motion !== "css") return [...files, { path: "Motion.tsx", text: motionReact(m, motion) }];
+  return files.map((f) => (f.path === "theme.css" ? { ...f, text: `${f.text}\n${motionCss(m)}\n` } : f));
+}
+
+function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFile[] {
   const topSource = source.nodes.get(target);
   if (!topSource || !["frame", "instance"].includes(topSource.kind))
     throw new Error(`"${target}" is not a frame or an instance`);
@@ -1613,3 +1641,4 @@ export { classCss, cssRules } from "./css.ts";
 export { canCopy, type FontExt } from "./fonts.ts";
 export { generateHtml } from "./html.ts";
 export { MARKUP_LIMITS, type MarkupVar, markupOps } from "./markup.ts";
+export type { MotionTarget } from "./motion.ts";

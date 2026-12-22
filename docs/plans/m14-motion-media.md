@@ -81,7 +81,7 @@ the first emergency cut (§12.7).
 
 ### Task 9: Motion to code
 
-- [ ] `motion: css | waapi | framer-motion`; the 30-sample check in Chrome.
+- [x] `motion: css | waapi | framer-motion`; the 30-sample check in Chrome.
 
 ### Task 10: Lottie
 
@@ -191,3 +191,22 @@ the first emergency cut (§12.7).
   a frame without links exports as before. shortcut: link boxes are unrotated, and layers inside instances carry
   no links in Present or the export. Smart animate is cut (§7). One-`set` apply at 49,898 nodes, alternating
   runs of `scripts/bench-m10.ts`: before 88.5 and 91.2 ms p50, after 84.8 and 85.7 (p95 108.8 to 134 across all).
+- **Task 9:** `klein_export { format: react | html, target: <scene>, motion: css | waapi | framer-motion }`; no
+  `motion` is none (the enum leaves `none` out, and the export text lost two repeats, to stay under the 5,000-token
+  tools/list budget). A scene is written as a frame of its size with its background, clipped. Values come from
+  core's `valueAt` at each block's ends, so a takeover, a held end and a jumping `from` play as in Klein; a whole
+  linear or cubic block keeps its curve (`cubic-bezier()`), a whole spring is one keyframe pair on Klein's own
+  curve as `linear()` (120 points), and a block cut short by the next, and every colour (Klein mixes in linear
+  light), are sampled at 60 keyframes a second. Deviation from §13.3: the framer-motion target plays Klein's spring
+  as a sampled easing function, not Framer's `spring` with stiffness and damping: Klein's spring is a bounce over a
+  fixed time, and Framer's own would not land within 1 px. Framer Motion turns with `transform`, so its rotation is
+  the angle less the layer's resting one (Tailwind's `rotate`). Animated in code: x and y (as left and top, on a
+  layer placed by them, not in auto layout or pinned to another edge), w, h, opacity, rotation, radius and a single
+  solid fill (background, or colour on text); the rest, a device's screen, the 3D stage, sound and clips are named
+  in `warnings`. Check: 5 fixtures (fade, move with a takeover and a turn, spring, stagger, colour) × html css,
+  html waapi and react framer-motion, plus react css and waapi on move, seeked to 30 times: boxes within 1 px,
+  opacity within 0.01, colour within 3 of 255. The framer-motion app builds in Vite and passes `tsc` with the
+  react-ts template's options. Mutations: cubic as linear fails fade, move and stagger; a 4-point spring fails
+  spring; no seek fails framer-motion. `serveApp` now builds each app in its own folder: spec files that built in
+  one fixed folder could clash under several workers. Apply is untouched (codegen and the tool's arguments only),
+  so the 49,898-node bench was not rerun.
