@@ -95,7 +95,7 @@ variables ([an instance with overrides](docs/demo/m9-1-instance.png), [fields bo
 components as React components ([the example](docs/demo/m9-export/)). Built in Chrome, every element's box is
 within a pixel of Klein's (`e2e/codegen.spec.ts`).
 
-Status: milestones M0 to M13 are done. M0 to M9 are in the
+Status: milestones M0 to M14 are done. M0 to M9 are in the
 [roadmap](docs/roadmap.md), later ones in the [v1 plan](docs/plans/v1-product.md) (document core, headless rendering,
 daemon and MCP server, the live viewer, direct manipulation, review and comfort, motion, the 3D stage, video
 export, components and code export).
@@ -171,9 +171,10 @@ and show me a still."*
 | `klein_check`, `klein_render_image` | measure and look |
 | `klein_get_history`, `klein_revert` | undo your own steps without touching anyone else's later work, or return to a revision |
 | `klein_import_asset` | register an image |
+| `klein_export`, `klein_job` | export a still, code, Lottie, a video or a replay to `klein-out/`; follow or cancel a long export |
 | `klein_open_in_editor`, `klein_get_editor_state` | show a document in the person's browser; ask what they have selected and where they are looking |
 
-All fourteen definitions together are under 5,000 tokens, and no answer exceeds 20,000. The design is in
+All sixteen definitions together are under 5,000 tokens, and no answer exceeds 20,000. The design is in
 [docs/mcp.md](docs/mcp.md).
 
 ## What an agent can and cannot touch
@@ -190,8 +191,9 @@ All fourteen definitions together are under 5,000 tokens, and no answer exceeds 
   the port. Every request and WebSocket upgrade must name the daemon's own host (so a DNS name that resolves to
   your machine is refused) and come from the editor's own origin (so a page on another site, or on another local
   port, cannot connect even though your browser holds the cookie). The page runs under a Content-Security-Policy
-  with no inline script, no `eval` and no other origin, and cannot be framed. A tab can only report what it shows;
-  it cannot change a document.
+  with no inline script, no `eval` and no other origin, and cannot be framed. A signed-in tab works on the one
+  document it shows, as you: it can edit, undo, redo and revert it, answer the agent's requests for approval on it,
+  and run its exports. It cannot act as an agent, call any other tool, or touch another document.
 - A file changed by something else (a `git checkout`, another editor) is never overwritten: the daemon reloads
   it, and if it had an unsaved edit it writes that beside the file as `<name>.conflict.klein`.
 
