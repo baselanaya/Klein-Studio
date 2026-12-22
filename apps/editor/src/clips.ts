@@ -40,11 +40,12 @@ export async function openClip(bytes: ArrayBuffer): Promise<Clip | null> {
     await run?.frames.return(undefined);
     // before the first frame's timestamp there is no frame on screen: the first one stands in
     const now = (await sink.getCanvas(at)) ?? (await sink.getCanvas(await track.getFirstTimestamp()));
-    if (!now) return (run = null);
+    run = null;
+    if (!now) return;
     const frames = sink.canvases(now.timestamp);
     let next = (await frames.next()).value ?? null;
     if (next && next.timestamp <= now.timestamp) next = (await frames.next()).value ?? null;
-    return (run = { frames, now, next });
+    run = { frames, now, next };
   };
   const pictureAt = async (at: number) => {
     if (!run || at < run.now.timestamp || at > run.now.timestamp + JUMP) await seek(at);
