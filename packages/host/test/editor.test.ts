@@ -319,7 +319,7 @@ describe("what a tab is sent", () => {
     expect(t.messages[1]).toMatchObject({ type: "snapshot", rev: 0 });
     expect(workspace.use(file).session.rev).toBe(0);
     const closed = new Promise((done) => t.ws.on("close", done));
-    t.ws.send("x".repeat(70_000));
+    t.ws.send("x".repeat(4 * 2 ** 20 + 1));
     await closed;
   });
 
