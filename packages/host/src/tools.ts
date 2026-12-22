@@ -1996,7 +1996,13 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           if (verdict === "allowed" && openDoc(ctx, args.doc).session.rev !== rev) throw stale();
         }
       }
-      const { session } = openDoc(ctx, args.doc);
+      const o = openDoc(ctx, args.doc);
+      const { session } = o;
+      // checked again here, with no await before the revert: a lease may have been claimed while the person was
+      // asked. shortcut: undo by steps is refused under any other lease, not only one its nodes reach; give undo a
+      // dry run in core to check only those
+      const held = [...(ctx.workspace.leases.get(o.path) ?? [])].find(([, who]) => who.id !== ctx.actor.id);
+      if (held) throw new Problems([locked(session.doc, ...held)]);
       const reverted: { rev: number; label: string }[] = [];
       const skipped: unknown[] = [];
       const done = (rev: number) =>
@@ -2007,8 +2013,6 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         if (r.applied) done(r.rev);
       } else
         for (let i = 0; i < (args.steps as number); i++) {
-          // shortcut: undoing one's own earlier work is not checked against leases, so it can reach into a frame
-          // claimed since. Give undo a dry run in core if agents are seen doing that.
           const r = session.undo(ctx.actor);
           if (!r?.ok) break; // nothing of this actor's left to undo
           done(r.rev);

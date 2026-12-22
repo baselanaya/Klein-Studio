@@ -49,3 +49,14 @@ test("a claim inside or around another connection's claim is refused; one's own 
   // releasing what nobody holds changes nothing
   expect(await apply(b, [{ op: "release", id: "n_home" }])).toMatchObject({ applied: true });
 });
+
+test("undo by steps is refused while another connection holds a lease on the document", async () => {
+  expect(await apply(b, [{ op: "set", id: "n_card", props: { x: 5 } }])).toMatchObject({ applied: true });
+  expect(await apply(a, [{ op: "claim", id: "n_home" }])).toMatchObject({ applied: true });
+  const undo = await callTool(b, "klein_revert", { doc: "hello.klein", steps: 1 });
+  expect("problems" in undo && undo.problems.map((p) => p.code)).toEqual(["locked"]);
+  expect(await apply(a, [{ op: "release", id: "n_home" }])).toMatchObject({ applied: true });
+  expect(await callTool(b, "klein_revert", { doc: "hello.klein", steps: 1 })).toMatchObject({
+    structured: { reverted: [{ label: "Undo: x" }] },
+  });
+});
