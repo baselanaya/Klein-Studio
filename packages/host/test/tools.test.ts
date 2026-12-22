@@ -557,6 +557,56 @@ describe("write tools", () => {
     rmSync(join(root, "klein-out"), { recursive: true });
   });
 
+  test("export sets: a target named twice is drawn once; layers of one name get files of their own", async () => {
+    const made = await ok("klein_apply", {
+      doc,
+      label: "twins",
+      ops: [
+        {
+          op: "create",
+          ref: "$a",
+          kind: "rect",
+          name: "Dot",
+          at: { parent: "n_home" },
+          props: { w: 4, h: 4 },
+        },
+        {
+          op: "create",
+          ref: "$b",
+          kind: "rect",
+          name: "Dot",
+          at: { parent: "n_home" },
+          props: { w: 4, h: 4 },
+        },
+      ],
+    });
+    const { $a, $b } = made.refs as Record<string, string>;
+    const set = await ok("klein_export", { doc, target: [$a, $a, $b], format: "png", save_as: "dots" });
+    expect(set.files).toEqual(["dot.png", `dot-${$b}.png`]);
+    rmSync(join(root, "klein-out"), { recursive: true });
+  });
+
+  test("a still too large for the renderer is refused before it is drawn, though each side is allowed", async () => {
+    const made = await ok("klein_apply", {
+      doc,
+      label: "big",
+      ops: [
+        { op: "create", ref: "$f", kind: "frame", at: { parent: "n_home" }, props: { w: 3000, h: 3000 } },
+      ],
+    });
+    const f = (made.refs as Record<string, string>).$f;
+    const r = await callTool(ctx, "klein_export", {
+      doc,
+      target: f,
+      format: "png",
+      save_as: "big.png",
+      scale: 4,
+    });
+    expect("problems" in r && r.problems.map((p) => p.message)).toEqual([
+      expect.stringContaining("M pixels"),
+    ]);
+  });
+
   test("export png and svg: a still, written inside klein-out only", async () => {
     const saved = await ok("klein_export", { doc, target: "n_home", format: "png", save_as: "a.png" });
     expect(saved).toMatchObject({ path: "klein-out/a.png", width: 390, height: 844, rev: 0 });
@@ -1174,6 +1224,20 @@ printf video > "$out"; echo '{"done":1}'
         at: { parent: id },
         props,
       });
+      // a sound past the encoder's ranges is refused when the export is asked for, not when its job runs
+      const late = await ok(
+        "klein_apply",
+        { doc, label: "late", ops: [{ ...audio({ asset: sound.hash, start: 900 }), ref: "$late" }] },
+        c,
+      );
+      expect(await codes("klein_export", { doc, target: id, format: "mp4", save_as: "late.mp4" }, c)).toEqual(
+        ["bad-value"],
+      );
+      await ok(
+        "klein_apply",
+        { doc, label: "drop", ops: [{ op: "delete", id: (late.refs as Record<string, string>).$late }] },
+        c,
+      );
       await ok(
         "klein_apply",
         { doc, label: "music", ops: [audio({ asset: sound.hash, start: 0.5, out: 1, gain: -6 })] },

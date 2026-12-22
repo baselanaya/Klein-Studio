@@ -18,6 +18,7 @@ import CanvasKitInit from "canvaskit-wasm";
 import { type AssetStore, assetStore } from "./assets.ts";
 
 export const MAX_STILL_SIDE = 16384;
+export const MAX_STILL_AREA = 100_000_000;
 export const MAX_FILMSTRIP_FRAMES = 24;
 
 // CanvasKit and the fonts load once per process. The package is CommonJS: its `default` is the function.
@@ -101,6 +102,11 @@ export async function renderStill(
   if (!(w > 0 && h > 0)) throw new Error(`nothing to draw: "${target}" has no area`);
   if (w > MAX_STILL_SIDE || h > MAX_STILL_SIDE)
     throw new Error(`the still would be ${w} x ${h}; the limit is ${MAX_STILL_SIDE} on a side`);
+  // CanvasKit's heap aborts on a raster near 16384 x 16384, though either side alone is allowed
+  if (opts.format !== "svg" && w * h > MAX_STILL_AREA)
+    throw new Error(
+      `the still would be ${w} x ${h}; the limit is ${MAX_STILL_AREA / 1e6} M pixels: lower scale`,
+    );
   return opts.format === "svg" ? toSvg(scene, read) : renderer.toPng(scene, scale);
 }
 

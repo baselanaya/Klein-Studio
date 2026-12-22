@@ -5,12 +5,12 @@ import { dirname } from "node:path";
  * Replaces a file so that a crash or a power cut leaves either the old text or the new, never half of one:
  * written beside it, flushed, renamed over it, and the directory flushed so the rename itself is on disk.
  */
-export function saveFile(path: string, text: string): void {
+export function saveFile(path: string, text: string | Uint8Array): void {
   const tmp = `${path}.tmp`;
   rmSync(tmp, { force: true });
   const fd = openSync(tmp, "wx"); // exclusive: never through a link left under that name
   try {
-    writeSync(fd, text);
+    writeSync(fd, typeof text === "string" ? Buffer.from(text) : text);
     fsyncSync(fd);
   } finally {
     closeSync(fd);

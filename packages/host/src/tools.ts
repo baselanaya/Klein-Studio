@@ -702,7 +702,23 @@ function exportScene(
     const file = typeof p.asset === "string" ? store.pathOf(p.asset) : null;
     if (!file)
       throw new Refused("missing-asset", `the sound "${n.name}" has no imported file: ${String(p.asset)}`);
-    audio.push([p.start, p.in, p.out ?? "-", p.gain, p.fadeIn, p.fadeOut, file].join(","));
+    // the encoder's ranges (klein-encode MAX_SECONDS, MAX_AUDIO_SECONDS), said before a job starts
+    const [start, from, out, fadeIn, fadeOut] = [p.start, p.in, p.out, p.fadeIn, p.fadeOut] as [
+      number,
+      number,
+      number | undefined,
+      number,
+      number,
+    ];
+    if (
+      !(start < 120 && from < 600 && fadeIn <= 120 && fadeOut <= 120) ||
+      (out !== undefined && !(out > from && out <= 600))
+    )
+      throw new Refused(
+        "bad-value",
+        `the sound "${n.name}": start before 120 s, in before 600 s, out after in and at most 600 s, fades at most 120 s`,
+      );
+    audio.push([start, from, out ?? "-", p.gain, fadeIn, fadeOut, file].join(","));
   }
   if (audio.length && (!video || gif))
     throw new Refused("bad-value", `${args.format} has no sound: export mp4 or webm for the scene's audio`);
@@ -1314,7 +1330,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       const after = r.preview ?? o.session.doc;
       const conflict = ctx.workspace.takeConflict(o.path);
       const unsaved = ctx.workspace.takeUnsaved(o.path);
-      if (unsaved) warnings.push(`not saved (${unsaved}): the edit stands, and the next one that saves keeps both`);
+      if (unsaved)
+        warnings.push(`not saved (${unsaved}): the edit stands, and the next one that saves keeps both`);
 
       // one line per node, in the order the nodes were first touched
       const per = new Map<Id, { change: Change["change"]; props: string[] }>();
@@ -1646,7 +1663,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
     ) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
-      const targets = typeof args.target === "string" ? [args.target] : args.target;
+      const targets = typeof args.target === "string" ? [args.target] : [...new Set(args.target)];
       const scales =
         args.scale === undefined ? [1] : typeof args.scale === "number" ? [args.scale] : args.scale;
       const nodes = targets.map((t, i) =>
@@ -1689,7 +1706,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
               .replace(/[^a-z0-9]+/g, "-")
               .replace(/^-+|-+$/g, "")
               .slice(0, 60) || n.id;
-          if (taken.has(stem)) stem = `${stem}-${n.id}`;
+          const plain = stem;
+          for (let k = 1; taken.has(stem); k++) stem = `${plain}-${n.id}${k === 1 ? "" : `-${k}`}`;
           taken.add(stem);
           for (const k of scales) {
             const name = `${stem}${k === 1 ? "" : `@${k}x`}.${args.format}`;
@@ -1706,7 +1724,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         throw new Refused("bad-path", `save_as must end in .${args.format}`);
       const file = exportPath(o.root, args.save_as);
       const picture = await stillFile(ctx, o, node.id, args.format, scale, args.t);
-      writeFileSync(file, picture.data);
+      saveFile(file, picture.data); // renamed into place: never written through a link made there during the render
       return {
         structured: {
           path: posix(relative(o.root, file)),
