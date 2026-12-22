@@ -589,7 +589,7 @@ describe("approval of a destructive transaction", () => {
   const got = (t: { notes: any[] }, type: string) => t.notes.find((m) => m.type === type);
 
   test("with no tab attached nobody is asked", async () => {
-    expect(await ask()).toBe("none");
+    expect(await ask()).toBe("nobody");
   });
 
   test("the tab is shown the request; its answer decides", async () => {

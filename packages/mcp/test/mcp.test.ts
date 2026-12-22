@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Doc, emptyDoc, type Id, type Node, parse, serialize } from "@klein/core";
 import { connectDaemon, readDiscovery, TOOLS, tokens } from "@klein/host";
-import { Client } from "@modelcontextprotocol/client";
+import { Client, type ElicitResult, withInputRequired } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
@@ -33,12 +33,30 @@ const env = () => ({
   KLEIN_BROWSER: join(run, "browser.sh"), // records the URL; never the person's real browser
   KLEIN_IDLE_MS: "60000",
 });
-/** A client of the current revision, 2026-07-28, unless `legacy` asks for the 2025-11-25 handshake. */
-async function connect(name = "test-client", legacy = false, args = ["mcp"], cwd = root): Promise<Client> {
+/** What the person at a client answers when the client puts a question to them (elicitation). */
+type Person = (message: string) => ElicitResult;
+/**
+ * A client of the current revision, 2026-07-28, unless `legacy` asks for the 2025-11-25 handshake. With a
+ * `person`, it declares elicitation and answers with them.
+ */
+async function connect(
+  name = "test-client",
+  legacy = false,
+  args = ["mcp"],
+  cwd = root,
+  person?: Person,
+): Promise<Client> {
   const client = new Client(
     { name, version: "1" },
-    legacy ? {} : { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    {
+      ...(legacy ? {} : { versionNegotiation: { mode: { pin: "2026-07-28" } } }),
+      ...(person ? { capabilities: { elicitation: {} } } : {}),
+    },
   );
+  if (person)
+    client.setRequestHandler("elicitation/create", async (r) =>
+      person("message" in r.params ? r.params.message : ""),
+    );
   await client.connect(
     new StdioClientTransport({ command: process.execPath, args: [cli, ...args], cwd, env: env() }),
   );
@@ -1007,5 +1025,124 @@ describe("personas (klein mcp --as)", () => {
     } finally {
       rmSync(shop, { recursive: true, force: true });
     }
+  });
+});
+
+describe("approval without an editor: the client asks the person (input_required)", () => {
+  let dir: string;
+  const doc = "ask.klein";
+  const disk = () => readFileSync(join(dir, doc), "utf8");
+  const addPage = async (client: Client, name: string) =>
+    (
+      await call(client, "klein_apply", {
+        doc,
+        label: "Add page",
+        ops: [{ op: "create", ref: "$p", kind: "page", name, at: { parent: "doc" } }],
+      })
+    ).refs.$p as string;
+  const remove = (client: Client, page: string) =>
+    call(client, "klein_apply", { doc, label: "Tidy up", ops: [{ op: "delete", id: page }] });
+
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "klein-ask-")));
+    cpSync("fixtures/hello.klein", join(dir, doc));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("the person answers in the client: yes applies, no refuses as the editor's no does", async () => {
+    for (const legacy of [false, true]) {
+      const asked: string[] = [];
+      let answer: ElicitResult = { action: "accept", content: { allow: true } };
+      const client = await connect(`asked-${legacy}`, legacy, ["mcp"], dir, (message) => {
+        asked.push(message);
+        return answer;
+      });
+      const page = await addPage(client, "Archive");
+      expect((await remove(client, page)).applied).toBe(true);
+      // the question is the editor dialog's: who, what they call it, and a line per thing lost
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatch(new RegExp(`Allow asked-${legacy} to make this change\\?`));
+      expect(asked[0]).toContain("“Tidy up”");
+      expect(asked[0]).toContain("Delete page Archive (empty)");
+
+      for (const no of [
+        { action: "accept", content: { allow: false } },
+        { action: "decline" },
+        { action: "cancel" },
+      ] as ElicitResult[]) {
+        answer = no;
+        const kept = await addPage(client, "Keep");
+        expect((await remove(client, kept)).codes, JSON.stringify(no)).toEqual(["approval-denied"]);
+        expect(disk()).toContain(kept);
+      }
+
+      // restoring a revision asks the same way
+      answer = { action: "accept", content: { allow: true } };
+      const r = await call(client, "klein_revert", { doc, to_rev: 0 });
+      expect(r.reverted).toHaveLength(1);
+      expect(asked.at(-1)).toMatch(/Return the whole document to revision 0/);
+    }
+  });
+
+  test("a client that cannot be asked gets today's behaviour: ask goes ahead with nobody to ask", async () => {
+    const client = await connect("not-asked", false, ["mcp"], dir);
+    const page = await addPage(client, "Old");
+    expect((await remove(client, page)).applied).toBe(true);
+    expect(disk()).not.toContain(page);
+  });
+
+  test("a yes is for the transaction it was asked about, once, and only the client can give it", async () => {
+    // manual mode: this client answers by hand, as a client could that wanted to cheat
+    const client = new Client(
+      { name: "by-hand", version: "1" },
+      {
+        capabilities: { elicitation: {} },
+        inputRequired: { autoFulfill: false },
+        versionNegotiation: { mode: { pin: "2026-07-28" } },
+      },
+    );
+    await client.connect(
+      new StdioClientTransport({ command: process.execPath, args: [cli, "mcp"], cwd: dir, env: env() }),
+    );
+    clients.push(client);
+    // biome-ignore lint/suspicious/noExplicitAny: the wire shape is read freely
+    const tools = (params: Record<string, unknown>): Promise<any> =>
+      client.request({ method: "tools/call", params }, withInputRequired(z.looseObject({})), {
+        allowInputRequired: true,
+      });
+    const del = (id: string) => ({
+      name: "klein_apply",
+      arguments: { doc, label: "Tidy up", ops: [{ op: "delete", id }] },
+    });
+    const yes = { approve: { action: "accept", content: { allow: true } } };
+    const a = await addPage(client, "Alpha");
+    const b = await addPage(client, "Beta");
+
+    const first = await tools(del(a));
+    expect(first.resultType).toBe("input_required");
+    expect(typeof first.requestState).toBe("string");
+    // the yes to deleting Alpha, sent with deleting Beta: Beta is asked about, not deleted
+    const other = await tools({ ...del(b), inputResponses: yes, requestState: first.requestState });
+    expect(other.resultType).toBe("input_required");
+    expect(other.requestState).not.toBe(first.requestState);
+    expect(disk()).toContain(b);
+    // the same yes once more, now for Alpha: it was spent, so Alpha is asked about again
+    const again = await tools({ ...del(a), inputResponses: yes, requestState: first.requestState });
+    expect(again.resultType).toBe("input_required");
+    expect(disk()).toContain(a);
+    // a state the daemon never gave, or none, is no answer
+    for (const state of [{ requestState: "f".repeat(32) }, {}])
+      expect((await tools({ ...del(a), inputResponses: yes, ...state })).resultType).toBe("input_required");
+    // a tool argument is not an answer: the input schema refuses it
+    const argued = await tools({
+      name: "klein_apply",
+      arguments: { ...del(a).arguments, requestState: again.requestState, inputResponses: yes },
+    });
+    expect(argued.isError).toBe(true);
+    expect(disk()).toContain(a);
+    // the answer to the question asked about Alpha deletes Alpha
+    const done = await tools({ ...del(a), inputResponses: yes, requestState: again.requestState });
+    expect(done.structuredContent?.applied).toBe(true);
+    expect(disk()).not.toContain(a);
   });
 });

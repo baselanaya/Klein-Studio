@@ -61,9 +61,10 @@ export interface EditorServer {
   attached(real: string): boolean;
   state(real: string): EditorState | undefined;
   /**
-   * Asks the person at the document's tabs to allow a destructive change, and waits. "none": nobody is asked
-   * (no tab shows the document, or the person's setting is `auto`). "pending": no answer in time; the request
-   * stays on screen, and an answer given later is kept for the next call with the same `key`, once.
+   * Asks the person at the document's tabs to allow a destructive change, and waits. "none": the person's
+   * setting is `auto`, so nobody is asked. "nobody": no tab shows the document to ask. "pending": no answer in
+   * time; the request stays on screen, and an answer given later is kept for the next call with the same `key`,
+   * once.
    * The answer comes only from a tab, over the WebSocket this server has checked; nothing else can give it.
    */
   approve(real: string, ask: Approval, waitMs?: number): Promise<Verdict>;
@@ -78,7 +79,7 @@ export type Approval = {
   /** The same for the same request by the same actor: a retry finds the answer given to the first. */
   key: string;
 };
-export type Verdict = "none" | "allowed" | "denied" | "pending";
+export type Verdict = "none" | "nobody" | "allowed" | "denied" | "pending";
 /** What a tab is asked to paint: a target at a time, its long edge at most `maxSide`. */
 export type RenderRequest = { target: string; t: number; maxSide: number };
 /** What a render tab is asked to paint for a video: `frames` frames of `target` at `fps`, each w × h. */
@@ -530,7 +531,8 @@ export async function startEditorServer(opts: {
   };
   const approve = (real: string, ask: Approval, waitMs = APPROVAL_WAIT_MS): Promise<Verdict> => {
     const key = keyOf(real);
-    if (!(tabs.get(key) ?? []).some((t) => !t.render) || approvals === "auto") return Promise.resolve("none");
+    if (approvals === "auto") return Promise.resolve("none");
+    if (!(tabs.get(key) ?? []).some((t) => !t.render)) return Promise.resolve("nobody");
     const late = answers.get(ask.key);
     answers.delete(ask.key);
     if (late && late.expires > Date.now()) return Promise.resolve(late.allow ? "allowed" : "denied");

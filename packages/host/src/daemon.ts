@@ -13,7 +13,7 @@ import {
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accept, type Conn, dial, type Handler, type Link, Rejected } from "./rpc.ts";
+import { type Ask, accept, type Conn, dial, type Handler, type Link, Rejected } from "./rpc.ts";
 import { openNoFollow } from "./sandbox.ts";
 
 type Discovery = { port: number; pid: number; version: string; secret: string };
@@ -184,7 +184,7 @@ function takeAway(dir: string, seen: Discovery): void {
 }
 
 export interface DaemonClient {
-  call(method: string, params: unknown): Promise<unknown>;
+  call(method: string, params: unknown, ask?: Ask): Promise<unknown>;
   /** Replaces the workspace roots of this connection. */
   setRoots(roots: readonly string[]): Promise<void>;
   close(): void;
@@ -241,9 +241,9 @@ export async function connectDaemon(opts: {
     }
   };
   let link = await find();
-  const call = async (method: string, params: unknown) => {
+  const call = async (method: string, params: unknown, ask?: Ask) => {
     if (link.closed) link = await find();
-    return link.call(method, params);
+    return link.call(method, params, ask);
   };
   return {
     call,

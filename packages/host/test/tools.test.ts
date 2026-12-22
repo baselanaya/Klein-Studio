@@ -15,6 +15,7 @@ import { join } from "node:path";
 import type { Actor } from "@klein/core";
 import { z } from "zod";
 import { sniff } from "../src/assets.ts";
+import type { Verdict } from "../src/editor.ts";
 import { createJobs } from "../src/jobs.ts";
 import { PERSONAS, type Persona } from "../src/personas.ts";
 import { type Ctx, callTool, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
@@ -813,7 +814,7 @@ describe("destructive transactions wait for the person", () => {
       ops: [{ op: "create", ref: "$p", kind: "page", name: "Archive", at: { parent: "doc" } }],
     });
   /** An editor whose person answers the same way every time, and remembers what was asked. */
-  const withPerson = (answer: "none" | "allowed" | "denied" | "pending") => {
+  const withPerson = (answer: Verdict) => {
     const asked: { real: string; label: string; lines: string[]; key: string; actor: Actor }[] = [];
     const editor: NonNullable<Ctx["editor"]> = {
       show: async () => ({ opened: false, attached: true }),
@@ -1003,6 +1004,19 @@ describe("destructive transactions wait for the person", () => {
       { doc, label: "Tidy up", ops: [{ op: "delete", id: again }] },
       withPerson("none").as,
     );
+    expect(pages()).toBe(1);
+  });
+
+  test("a client that can ask is asked only when no tab can: a tab's answer, or the person's auto, stands", async () => {
+    const page = (await addPage()).refs.$p;
+    const ops = [{ op: "delete", id: page }];
+    const asks = (answer: Verdict) => ({ ...withPerson(answer).as, client: {} });
+    const denied = await callTool(asks("denied"), "klein_apply", { doc, label: "Tidy up", ops });
+    expect(denied).toEqual({ problems: [expect.objectContaining({ code: "approval-denied" })] });
+    const r = await callTool(asks("nobody"), "klein_apply", { doc, label: "Tidy up", ops });
+    expect("problems" in r && r.ask?.message).toContain("- Delete page Archive (empty)");
+    expect(pages()).toBe(2);
+    await ok("klein_apply", { doc, label: "Tidy up", ops }, asks("none"));
     expect(pages()).toBe(1);
   });
 

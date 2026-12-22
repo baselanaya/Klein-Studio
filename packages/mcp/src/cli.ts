@@ -29,6 +29,7 @@ import {
 } from "@klein/core";
 import {
   type Approval,
+  type Ask,
   assetStore,
   type Conn,
   callTool,
@@ -302,7 +303,7 @@ async function daemon(): Promise<void> {
     },
     state: (real: string) => serving?.state(real),
     approve: async (real: string, ask: Approval): Promise<Verdict> =>
-      serving ? serving.approve(real, ask) : "none",
+      serving ? serving.approve(real, ask) : "nobody",
   };
   mkdirSync(join(dir, "calls"), { recursive: true, mode: 0o700 });
   const started = await startDaemon({
@@ -310,14 +311,22 @@ async function daemon(): Promise<void> {
     version: pkg.version,
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
     busy: () => (serving?.tabs ?? 0) > 0 || jobs.busy(),
-    async handler(conn, tool, args) {
+    async handler(conn, tool, args, ask) {
       const actor = actorOf(conn);
       const began = performance.now();
       let outcome = "threw";
       let bytes = 0;
       try {
         const result = await callTool(
-          { actor, roots: conn.roots, persona: conn.persona, workspace, editor, video },
+          {
+            actor,
+            roots: conn.roots,
+            persona: conn.persona,
+            workspace,
+            editor,
+            video,
+            ...(ask && { client: ask }),
+          },
           tool,
           args,
         );
@@ -500,7 +509,7 @@ async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<voi
   }
   let client: Promise<DaemonClient> | undefined;
   // connects on the first call, when the client has said who it is
-  const call = async (tool: string, args: unknown, name: string) => {
+  const call = async (tool: string, args: unknown, name: string, ask?: Ask) => {
     client ??= connectDaemon({
       runtimeDir: runtimeDir(),
       version: pkg.version,
@@ -512,7 +521,7 @@ async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<voi
     client.catch(() => {
       client = undefined; // try again on the next call
     });
-    return (await client).call(tool, args);
+    return (await client).call(tool, args, ask);
   };
   process.stdin.on("close", () => process.exit(0)); // the client has gone
   // one catalog for every connection; read once, at start

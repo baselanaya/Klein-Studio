@@ -50,6 +50,7 @@ import { checkSvg } from "./import-svg.ts";
 import type { Job, Jobs } from "./jobs.ts";
 import { lowerFor } from "./lower.ts";
 import type { Persona } from "./personas.ts";
+import type { Ask } from "./rpc.ts";
 import "./icons.ts";
 import "./lower-markup.ts";
 import "./lower-path.ts";
@@ -111,6 +112,8 @@ export type Ctx = {
   };
   /** Video export: the daemon's jobs and the klein-encode binary, if one was found. */
   video?: { jobs: Jobs; encoder: string | undefined };
+  /** Present when the client can ask the person (MCP `input_required`), for when no editor tab can. */
+  client?: Ask;
 };
 export type ToolResult = { structured: Record<string, unknown>; image?: { data: string; mimeType: string } };
 export type ToolProblem = { op_index: number; code: string; path: string; message: string; hint: string };
@@ -196,6 +199,14 @@ const LINT_HINTS: Record<string, string> = {
   "reduced-motion": "Make a calmer copy of the scene and set reducedMotion on this one to its id.",
 };
 
+/** The person must be asked through the client: `message` is the question, `token` names it in the answer. */
+class Asking extends Error {
+  token: string;
+  constructor(message: string, token: string) {
+    super(message);
+    this.token = token;
+  }
+}
 class Problems extends Error {
   problems: ToolProblem[];
   constructor(problems: ToolProblem[]) {
@@ -222,9 +233,15 @@ function openDoc(ctx: Ctx, doc: string): OpenDoc & { root: string } {
   if (!real.endsWith(".klein")) throw new Refused("bad-path", `${doc} is not a .klein document`);
   return { ...ctx.workspace.use(real), root };
 }
+/** Questions put to the person through a client, by token: the approval key each is about, and until when. */
+const questions = new Map<string, { key: string; until: number }>();
+const QUESTION_KEPT_MS = 5 * 60_000; // as long as the editor keeps an answer
+const refused = (where: string) =>
+  new Problems([problem("approval-denied", `the person ${where} refused this change; nothing was applied`)]);
 /**
  * A destructive change (mcp.md §6) of class `cls` goes ahead as the connection's persona says: at once
- * (`auto`), never (`deny`), or (`ask`) only if the person at the editor allows it, where there is one. Nothing
+ * (`auto`), never (`deny`), or (`ask`) only if the person allows it: in the editor where a tab shows the
+ * document, else in the client where it can ask (`input_required`). With nobody to ask it goes ahead. Nothing
  * the caller sends decides this.
  */
 async function approved(
@@ -243,16 +260,40 @@ async function approved(
         `persona ${ctx.persona?.name} may not ${cls === "delete" ? "delete a page or a scene" : "restore a revision"}; nothing was applied`,
       ),
     ]);
-  if (policy === "auto" || !ctx.editor) return "none";
+  if (policy === "auto") return "none";
   // `what` names the exact effect, so an answer is good for that effect and no other
   const key = createHash("sha256")
     .update(JSON.stringify([ctx.actor.id, real, what]))
     .digest("hex");
-  const verdict = await ctx.editor.approve(real, { actor: ctx.actor, label, lines, key });
-  if (verdict === "denied")
-    throw new Problems([
-      problem("approval-denied", "the person at the editor refused this change; nothing was applied"),
-    ]);
+  const verdict = ctx.editor
+    ? await ctx.editor.approve(real, { actor: ctx.actor, label, lines, key })
+    : "nobody";
+  if (verdict === "nobody") {
+    // nobody can be asked: `ask` goes ahead, as it did before M15 (mcp.md §6); `deny` is the policy that never does
+    if (!ctx.client) return "none";
+    const { answer } = ctx.client;
+    const asked = answer && questions.get(answer.token);
+    if (answer) questions.delete(answer.token); // an answer is spent once it is read, whatever it was for
+    if (asked && asked.key === key && asked.until > Date.now()) {
+      if (!answer.allow) throw refused("in the client");
+      return "allowed";
+    }
+    const now = Date.now();
+    for (const [token, q] of questions) if (q.until <= now) questions.delete(token);
+    const token = randomBytes(16).toString("hex");
+    questions.set(token, { key, until: now + QUESTION_KEPT_MS });
+    // the editor dialog's words (approval.tsx), so the person reads the same question wherever it is put
+    const who = (ctx.actor.name ?? ctx.actor.id).slice(0, 100);
+    throw new Asking(
+      [
+        `Allow ${who} to make this change?`,
+        `${who} asks to “${label.slice(0, 200)}”. It waits for your answer and does nothing until you give one.`,
+        ...lines.slice(0, 20).map((l) => `- ${l.slice(0, 200)}`),
+      ].join("\n"),
+      token,
+    );
+  }
+  if (verdict === "denied") throw refused("at the editor");
   if (verdict === "pending")
     throw new Problems([
       problem(
@@ -2188,12 +2229,15 @@ async function mediaInfo(encoder: string, media: "audio" | "video", bytes: Uint8
   }
 }
 
-/** Runs one tool for one connection. Arguments are checked here, whoever checked them before. */
+/**
+ * Runs one tool for one connection. Arguments are checked here, whoever checked them before. With `ask`, the
+ * person must first answer `message` in the client (`ctx.client`): call again with their answer naming `token`.
+ */
 export async function callTool(
   ctx: Ctx,
   name: string,
   args: unknown,
-): Promise<ToolResult | { problems: ToolProblem[] }> {
+): Promise<ToolResult | { problems: ToolProblem[]; ask?: { message: string; token: string } }> {
   const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined;
   if (!tool) return { problems: [problem("bad-value", `there is no tool named ${name}`)] };
   if (ctx.persona && !ctx.persona.tools.includes(name))
@@ -2207,6 +2251,13 @@ export async function callTool(
     return await tool.run(ctx, parsed.data);
   } catch (e) {
     if (e instanceof Problems) return { problems: e.problems };
+    if (e instanceof Asking)
+      return {
+        problems: [
+          problem("approval-pending", "the person is being asked in the client; nothing was applied"),
+        ],
+        ask: { message: e.message, token: e.token },
+      };
     if (e instanceof Refused) return { problems: [problem(e.code, e.message)] };
     throw e;
   }

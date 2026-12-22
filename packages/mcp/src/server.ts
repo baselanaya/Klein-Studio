@@ -1,7 +1,19 @@
-import { type Persona, TOKEN_CAP, TOOLS, type ToolProblem, type ToolResult, tokens } from "@klein/host";
+import {
+  type Ask,
+  type Persona,
+  TOKEN_CAP,
+  TOOLS,
+  type ToolProblem,
+  type ToolResult,
+  tokens,
+} from "@klein/host";
 import {
   type CallToolResult,
+  CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
+  type ClientCapabilities,
+  inputRequired,
+  inputResponse,
   McpServer,
   type ServerContext,
   type Tool,
@@ -28,7 +40,8 @@ const failure = (problems: ToolProblem[]) => ({
 const one = (code: string, message: string, hint: string) =>
   failure([{ op_index: -1, code, path: "", message, hint }]);
 
-type Answer = ToolResult | { problems: ToolProblem[] };
+/** `ask`: the person must answer `message` first (an approval with no editor tab to ask them). */
+type Answer = ToolResult | { problems: ToolProblem[]; ask?: { message: string; token: string } };
 /** A tool's answer as an MCP result: the structured part, the same as text, and the image if there is one. */
 function result(r: Answer): CallToolResult {
   if ("problems" in r) return failure(r.problems);
@@ -87,6 +100,28 @@ const clientName = (server: McpServer, ctx: ServerContext) =>
   (ctx.mcpReq.envelope as Record<string, { name?: string }> | undefined)?.[CLIENT_INFO_META_KEY]?.name ??
   server.server.getClientVersion()?.name ??
   "client";
+/**
+ * Whether the client can put a form to the person (elicitation, said as `clientName` is), and if this request is
+ * the retry that carries their answer, that answer. It is read from the protocol's own input response, which the
+ * client fills; the agent writes only the tool's arguments.
+ */
+function askOf(server: McpServer, ctx: ServerContext): Ask | undefined {
+  const e = (
+    (ctx.mcpReq.envelope as Record<string, ClientCapabilities> | undefined)?.[CLIENT_CAPABILITIES_META_KEY] ??
+    server.server.getClientCapabilities()
+  )?.elicitation;
+  // an empty elicitation capability means form (MCP spec)
+  if (!e || (e.form === undefined && e.url !== undefined)) return undefined;
+  const token = ctx.mcpReq.requestState();
+  const said = inputResponse(ctx.mcpReq.inputResponses, "approve");
+  if (typeof token !== "string" || said.kind !== "elicit") return {};
+  return { answer: { token, allow: said.action === "accept" && said.content?.allow === true } };
+}
+const YES_NO = {
+  type: "object" as const,
+  properties: { allow: { type: "boolean" as const, title: "Allow this change" } },
+  required: ["allow"],
+};
 
 /**
  * The MCP face of the tool table. `call` runs a tool where the documents live (the daemon); this side only
@@ -95,7 +130,7 @@ const clientName = (server: McpServer, ctx: ServerContext) =>
  * Klein's `problems` rather than the SDK's one line of text.
  */
 export function createServer(
-  call: (name: string, args: unknown, client: string) => Promise<unknown>,
+  call: (name: string, args: unknown, client: string, ask?: Ask) => Promise<unknown>,
   version: string,
   mode: Mode = "all",
   /** The Klein skills, served over the Skills extension (skill://<name>/SKILL.md, also in resources/list). */
@@ -234,12 +269,20 @@ export function createServer(
           : undefined;
       let r: Answer;
       try {
-        r = (await call(name, args, client)) as Answer;
+        r = (await call(name, args, client, askOf(server, ctx))) as Answer;
       } catch (e) {
         return one("internal", (e as Error).message, "Read the document again before retrying.");
       } finally {
         stop?.();
       }
+      // the SDK puts the question to the person (or, on 2025-11-25, sends it as elicitation) and calls again
+      if ("problems" in r && r.ask)
+        return inputRequired({
+          inputRequests: {
+            approve: inputRequired.elicit({ message: r.ask.message, requestedSchema: YES_NO }),
+          },
+          requestState: r.ask.token,
+        });
       if (name === "klein_export" && !("problems" in r) && r.structured.job && declaresTasksExtension(ctx)) {
         const task = await tasks.create(ctx, { context: { job: r.structured.job } });
         void follow(String(r.structured.job), store.handle(task.taskId), client);

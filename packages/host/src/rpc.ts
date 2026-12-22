@@ -10,14 +10,20 @@ import { checkRoot } from "./sandbox.ts";
  *   daemon → { v, nonce, mac }            mac = HMAC(secret, "daemon <client nonce> <daemon nonce>")
  *   client → { mac, name, roots, as? }    mac = HMAC(secret, "client <daemon nonce> <client nonce>")
  *   daemon → { ok, id } | { error }
- *   then    { id, method, params } → { id, result } | { id, error: { code, message } }
+ *   then    { id, method, params, ask? } → { id, result } | { id, error: { code, message } }
  *
  * Each side proves it knows the secret from the discovery file without sending it, and the client checks the
  * daemon first, so a stale file that points at some other program's port leaks nothing. `as` names the
  * connection's persona (`klein mcp --as`), read here from its first root and fixed for the connection's life.
  */
 export type Conn = { id: string; name: string; roots: string[]; persona: Persona };
-export type Handler = (conn: Conn, method: string, params: unknown) => Promise<unknown>;
+/**
+ * Sent with a call when the front end's client can put a question to the person itself (MCP `input_required`).
+ * `answer` is the person's reply on the retry, to the question `token` named. It travels beside the tool's
+ * arguments, never in them: the agent writes the arguments, the client writes this.
+ */
+export type Ask = { answer?: { token: string; allow: boolean } };
+export type Handler = (conn: Conn, method: string, params: unknown, ask?: Ask) => Promise<unknown>;
 
 const HANDSHAKE_MS = 5000;
 const MAX_REQUEST = 512_000; // a call is at most 256 kB (mcp.md §6); the rest is slack for JSON escaping
@@ -29,6 +35,11 @@ const mac = (secret: string, who: "daemon" | "client", first: string, second: st
 const same = (a: string, b: unknown) =>
   typeof b === "string" && /^[0-9a-f]{64}$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const isNonce = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+const askOf = (v: unknown): Ask | undefined => {
+  if (typeof v !== "object" || v === null) return;
+  const a = (v as Ask).answer;
+  return typeof a?.token === "string" ? { answer: { token: a.token, allow: a.allow === true } } : {};
+};
 
 /** Calls `onLine` with each parsed line; destroys the socket on a line that is too long or not a JSON object. */
 function lines(socket: Socket, max: number, onLine: (message: Record<string, unknown>) => void) {
@@ -118,7 +129,7 @@ export function accept(
         fail(m.id, e);
       }
     } else {
-      opts.handler(conn, String(m.method), m.params).then(
+      opts.handler(conn, String(m.method), m.params, askOf(m.ask)).then(
         (result) => send(socket, { id: m.id, result: result ?? null }),
         (e) => fail(m.id, e),
       );
@@ -130,7 +141,7 @@ export interface Link {
   /** The daemon's version. If it is not ours, only `shutdown` is answered. */
   readonly version: string;
   readonly closed: boolean;
-  call(method: string, params: unknown): Promise<unknown>;
+  call(method: string, params: unknown, ask?: Ask): Promise<unknown>;
   close(): void;
 }
 /** The daemon answered and proved itself, then turned this client down (a root it will not serve, say). */
@@ -192,11 +203,11 @@ export function dial(
           get closed() {
             return closed;
           },
-          call: (method, params) =>
+          call: (method, params, ask) =>
             new Promise((res, rej) => {
               if (closed) return rej(new Error("the Klein daemon closed the connection"));
               pending.set(++next, { resolve: res, reject: rej });
-              send(socket, { id: next, method, params });
+              send(socket, { id: next, method, params, ask });
             }),
           close: () => socket.destroy(),
         });
