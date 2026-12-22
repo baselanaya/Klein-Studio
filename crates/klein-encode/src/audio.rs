@@ -62,29 +62,33 @@ pub fn decode(path: &str, from: f64, max: f64) -> Result<[Vec<f32>; 2], String> 
     let room = |samples: usize, rate: u32| samples * (RATE as usize).div_ceil(rate.max(1) as usize) + 256;
     // a resampler for what each frame really is: a file may change its channels, format or rate part way (chained
     // Ogg, joined MP3), and a layout that claims more channels than the frame holds reads past its planes
-    let mut resampler: Option<(ff::software::resampling::Context, (format::Sample, u32, ChannelLayout))> = None;
+    let mut resampler: Option<(ff::software::resampling::Context, (format::Sample, u32, u64))> = None;
     let mut decoded = ff::frame::Audio::empty();
     let mut take = |decoder: &mut ff::decoder::Audio, out: &mut Kept| -> Result<(), ff::Error> {
         while !out.full() && decoder.receive_frame(&mut decoded).is_ok() {
-            let mut layout = decoded.channel_layout();
-            if layout.is_empty() {
-                // a file that names no layout gets the usual one for the channels the frame has
-                layout = ChannelLayout::default(decoded.channels() as i32);
-                decoded.set_channel_layout(layout);
+            // only a native-order layout is used as it is: it is a bit mask, with nothing on the heap. Any other (none
+            // named, a custom map, ambisonics) is freed and replaced by the usual one for the frame's channel count,
+            // so nothing kept past this frame points into memory the frame owns
+            let channels = decoded.channels() as i32;
+            if decoded.channel_layout().0.order != ff::ffi::AVChannelOrder::AV_CHANNEL_ORDER_NATIVE {
+                unsafe { ff::ffi::av_channel_layout_uninit(&mut (*decoded.as_mut_ptr()).ch_layout) };
+                decoded.set_channel_layout(ChannelLayout::default(channels));
             }
-            if decoded.channels() == 0
-                || layout.channels() != decoded.channels() as i32
+            let layout = decoded.channel_layout();
+            if channels <= 0
+                || layout.0.order != ff::ffi::AVChannelOrder::AV_CHANNEL_ORDER_NATIVE
+                || layout.channels() != channels
                 || !RATES.contains(&decoded.rate())
             {
                 return Err(ff::Error::InvalidData);
             }
-            let now = (decoded.format(), decoded.rate(), layout);
+            let now = (decoded.format(), decoded.rate(), layout.bits());
             if resampler.as_ref().is_none_or(|(_, was)| *was != now) {
                 if let Some((mut old, _)) = resampler.take() {
                     flush(&mut old, out)?;
                 }
                 let r =
-                    ff::software::resampling::Context::get(now.0, now.2, now.1, PLANAR, ChannelLayout::STEREO, RATE)?;
+                    ff::software::resampling::Context::get(now.0, layout, now.1, PLANAR, ChannelLayout::STEREO, RATE)?;
                 resampler = Some((r, now));
             }
             let (r, _) = resampler.as_mut().expect("made above");
