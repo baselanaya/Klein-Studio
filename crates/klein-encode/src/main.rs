@@ -189,6 +189,9 @@ fn main() -> ExitCode {
     if argv.first().map(String::as_str) == Some("--audio-info") {
         return audio_info(argv.get(1));
     }
+    if argv.first().map(String::as_str) == Some("--video-info") {
+        return video_info(argv.get(1));
+    }
     let args = match parse(&argv) {
         Ok(a) => a,
         Err(e) => {
@@ -202,6 +205,35 @@ fn main() -> ExitCode {
             let _ = std::fs::remove_file(&args.out);
             eprintln!("klein-encode: {}", e.message);
             ExitCode::from(if e.early_end { 3 } else { 4 })
+        }
+    }
+}
+
+/// A clip's size, length, frame rate and codec, as JSON, or why the daemon must not keep it.
+fn video_info(path: Option<&String>) -> ExitCode {
+    let Some(path) = path else {
+        eprintln!("klein-encode: --video-info needs a path");
+        return ExitCode::from(2);
+    };
+    let _ = ffmpeg_next::init();
+    ffmpeg_next::log::set_level(ffmpeg_next::log::Level::Quiet);
+    let refuse = |why: String| {
+        eprintln!("klein-encode: {why}");
+        ExitCode::from(4)
+    };
+    match audio::video_info(path) {
+        Err(e) => refuse(e),
+        Ok((w, h, ..)) if w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_AREA => {
+            refuse(format!("{path}: {w} x {h}; a clip is at most 3840 x 2160"))
+        }
+        Ok((.., seconds, _, _)) if seconds > MAX_AUDIO_SECONDS => {
+            refuse(format!("{path}: longer than {MAX_AUDIO_SECONDS} s"))
+        }
+        Ok((w, h, seconds, fps, codec)) => {
+            println!(
+                "{{\"width\":{w},\"height\":{h},\"seconds\":{seconds:.4},\"fps\":{fps:.3},\"codec\":\"{codec}\"}}"
+            );
+            ExitCode::SUCCESS
         }
     }
 }

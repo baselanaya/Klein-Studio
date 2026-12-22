@@ -242,6 +242,66 @@ test("sound: the timeline shows where the sound plays and its waveform, the clic
   expect(Math.max(...heights.slice(5))).toBeLessThan(0.05); // silence after it
 });
 
+test("footage: each exported frame is the clip's frame on screen then, at 40 dB or better, and a still shows it too", async () => {
+  test.setTimeout(120_000);
+  const agent = await klein.agent();
+  // footage-like: smooth colour, and a white square 9 px further on each frame, so each frame is told from the
+  // next. 30 fps, a keyframe a second, so frames are decoded from mid-group too; tagged BT.709, as cameras and
+  // editors write it, so the browser and FFmpeg read its colours the same way.
+  execFileSync("ffmpeg", [
+    ...["-v", "error", "-f", "lavfi", "-i", "gradients=s=320x180:r=30:d=4:speed=0.02"],
+    ...["-f", "lavfi", "-i", "color=white:s=24x24:r=30:d=4"],
+    ...["-filter_complex", "[0][1]overlay=x='mod(n*9,296)':y=78,scale=out_color_matrix=bt709"],
+    ...["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-pix_fmt", "yuv420p"],
+    ...["-c:v", "libx264", "-crf", "12", "-g", "30", join(klein.root, "clip.mp4")],
+  ]);
+  const clip = await agent.call("klein_import_asset", { doc, path: "clip.mp4" });
+  expect(clip).toMatchObject({ kind: "video", width: 320, height: 180, seconds: 4 });
+  const { $scene } = (
+    await agent.apply(doc, "Footage", [
+      {
+        op: "create",
+        ref: "$scene",
+        kind: "scene",
+        name: "Footage",
+        at: { parent: "doc" },
+        props: { w: 320, h: 180, duration: 1, fps: 60, background: "#000000" },
+      },
+      {
+        op: "create",
+        kind: "video",
+        at: { parent: "$scene" },
+        props: { asset: clip.hash, w: 320, h: 180, in: 0.5 },
+      },
+    ])
+  ).refs as { $scene: string };
+  const started = await agent.call("klein_export", {
+    doc,
+    target: $scene,
+    format: "mp4",
+    save_as: "footage.mp4",
+  });
+  const job = await finished(agent, started.job);
+  expect(job.state, job.error).toBe("done");
+  const out = join(klein.root, "klein-out", "footage.mp4");
+  const source = join(klein.root, "clip.mp4");
+  // at 60 fps over a 30 fps clip from 0.5 s, frame n shows the clip's frame floor((0.5 + n / 60) * 30)
+  const scores: Record<number, [number, number]> = {};
+  for (const n of [0, 1, 2, 29, 31, 59]) {
+    const at = Math.floor((0.5 + n / 60) * 30 + 1e-9);
+    const frame = videoFrame(out, n);
+    scores[n] = [psnr(frame, videoFrame(source, at)), psnr(frame, videoFrame(source, at + 1))];
+  }
+  console.log(JSON.stringify({ seconds: job.seconds, psnr: scores }));
+  for (const [n, [exact, next]] of Object.entries(scores)) {
+    expect(exact, `frame ${n}`).toBeGreaterThanOrEqual(40);
+    expect(exact - next, `frame ${n} is its own, not the next`).toBeGreaterThan(5);
+  }
+  const still = await agent.raw("klein_render_image", { doc, target: $scene, t: 0.5, max_px: 320 });
+  const png = Buffer.from(still.content.find((c: { type: string }) => c.type === "image").data, "base64");
+  expect(psnr(pngRgb(png), videoFrame(source, 30))).toBeGreaterThanOrEqual(40);
+});
+
 test("a colour variable's new value is in the exported video's frames", async () => {
   test.setTimeout(120_000);
   const agent = await klein.agent();

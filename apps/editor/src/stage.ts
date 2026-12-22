@@ -2,12 +2,33 @@
  * The 3D stage in the browser: three.js is fetched the first time a scene with a stage is shown or asked for, so
  * the 2D editor never pays for it. One painter per tab, shared by the canvas and by stills.
  */
-import { type Doc, type Env, evaluate, type Id } from "@klein/core";
+import { type Doc, type Env, evaluate, type Id, type ResolvedScene } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import type { DeviceAsset, StagePainter } from "@klein/render/stage";
 
 /** The M1 still limit (host/still.ts): no side of a still is longer. */
 const MAX_STILL_SIDE = 16384;
+
+/** What a picture can wait for: the images and clip frames it shows (the editor's assets give it). */
+type Deps = {
+  renderer: Renderer;
+  env: Env & { assets: { ready?(keys: readonly string[]): Promise<boolean> } };
+};
+
+/**
+ * The scene at `t` once every image and clip frame it shows has arrived: a picture that is kept (a still, a video
+ * frame) never has a missing image or a stand-in frame in it. A file that arrived can change a size, so the scene
+ * is evaluated again until nothing new comes; one that never comes is drawn without, as on the canvas.
+ */
+async function settled(deps: Deps, doc: Doc, target: Id, t: number): Promise<ResolvedScene> {
+  for (;;) {
+    const scene = evaluate(doc, target, t, deps.env);
+    const keys = scene.layers.flatMap((l) =>
+      l.style.fills.flatMap((f) => (f.kind === "image" ? [f.asset] : [])),
+    );
+    if (!keys.length || !(await deps.env.assets.ready?.(keys))) return scene;
+  }
+}
 
 let loading: Promise<StagePainter> | undefined;
 
@@ -52,13 +73,13 @@ export async function stagePainter(renderer: Renderer): Promise<StagePainter> {
  * the daemon would paint for a 2D target, and the only way to paint one with a stage.
  */
 export async function stillPng(
-  deps: { renderer: Renderer; env: Env },
+  deps: Deps,
   doc: Doc,
   target: Id,
   t: number,
   maxSide: number,
 ): Promise<Uint8Array> {
-  const scene = evaluate(doc, target, t, deps.env);
+  const scene = await settled(deps, doc, target, t);
   const long = Math.max(scene.size.w, scene.size.h);
   const scale = Math.min(1, Math.min(maxSide, MAX_STILL_SIDE) / long);
   const [w, h] = [Math.ceil(scene.size.w * scale), Math.ceil(scene.size.h * scale)];
@@ -73,14 +94,14 @@ export async function stillPng(
  * scale that fits. The frame stepper calls it at `t = i / fps` (architecture §9), here and in the render tab.
  */
 export async function framePixels(
-  deps: { renderer: Renderer; env: Env },
+  deps: Deps,
   doc: Doc,
   target: Id,
   t: number,
   w: number,
   h: number,
 ): Promise<Uint8Array> {
-  const scene = evaluate(doc, target, t, deps.env);
+  const scene = await settled(deps, doc, target, t);
   if (!scene.stage) return deps.renderer.toFrame(scene, w, h);
   const painter = await stagePainter(deps.renderer);
   painter.render(scene.stage, scene.background, w, h);

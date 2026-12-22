@@ -131,7 +131,7 @@ export function laidOut(
       // the width as shaped, not rounded up: a browser sizes a hugging text to the fraction of a pixel too
       return { w: w ?? m.w, h: h ?? Math.ceil(m.h) };
     }
-    if (n.kind === "image") {
+    if (n.kind === "image" || n.kind === "video") {
       const natural = (p.asset && env.assets.size(p.asset)) || { w: 0, h: 0 };
       const ratio = natural.w && natural.h ? natural.h / natural.w : 0;
       return {

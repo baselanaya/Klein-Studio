@@ -53,6 +53,17 @@ const resolved = (paints: readonly Paint[] = []): Paint[] =>
         : { ...p, stops: p.stops.map((s) => ({ ...s, color: rgba(s.color) })) },
   );
 
+/**
+ * A clip's picture at scene time t: the image `<hash>@<seconds into the file>`, which the asset source decodes to
+ * the frame shown then; nothing before its start or from its out on. Seconds are kept to the microsecond, finer
+ * than any frame, so the same t always names the same frame.
+ */
+function clipFrame(asset: string, p: ReturnType<typeof propsOf>, t: number): Paint[] {
+  const at = (p.in ?? 0) + t - (p.start ?? 0);
+  if (t < (p.start ?? 0) || (p.out !== undefined && at >= p.out)) return [];
+  return [{ kind: "image", asset: `${asset}@${Math.round(at * 1e6) / 1e6}`, fit: p.fit }];
+}
+
 /** The clip a mask child makes, in the parent's space; undefined if the child is not a visible mask. */
 function maskOf(n: Node, box: Rect | undefined, parent: Mat2D): Clip | undefined {
   if (!propOf(n, "mask") || !box) return;
@@ -70,7 +81,14 @@ function maskOf(n: Node, box: Rect | undefined, parent: Mat2D): Clip | undefined
   return base;
 }
 
-const PAINT_KIND = { frame: "rect", rect: "rect", image: "rect", ellipse: "ellipse", line: "line" } as const;
+const PAINT_KIND = {
+  frame: "rect",
+  rect: "rect",
+  image: "rect",
+  video: "rect",
+  ellipse: "ellipse",
+  line: "line",
+} as const;
 
 /** The layers a node and everything inside it gave, and what they were drawn from besides the subtree itself. */
 type Span = {
@@ -114,7 +132,7 @@ function dirtyBetween(a: Doc, b: Doc): Set<Id> {
   const inB = new Set<Id>();
   for (const [id, n] of b.nodes) {
     const was = a.nodes.get(id);
-    if (n.kind === "image" || (was !== n && !deepEqual(was, n))) {
+    if (n.kind === "image" || n.kind === "video" || (was !== n && !deepEqual(was, n))) {
       up(b, id, inB);
       if (was) up(a, id, inA);
     }
@@ -233,7 +251,11 @@ export function evaluate(
       const { w, h } = box;
       if (n.kind !== "group" && n.kind !== "page" && n.kind !== "scene" && !p.mask) {
         const image: Paint[] =
-          n.kind === "image" && p.asset ? [{ kind: "image", asset: p.asset, fit: p.fit }] : [];
+          n.kind === "image" && p.asset
+            ? [{ kind: "image", asset: p.asset, fit: p.fit }]
+            : n.kind === "video" && p.asset
+              ? clipFrame(p.asset, p, t)
+              : [];
         layers.push({
           addr: n.id,
           source: sourceOf(n.id),

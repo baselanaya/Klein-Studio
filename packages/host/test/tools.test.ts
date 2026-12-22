@@ -1110,6 +1110,10 @@ if [ "$1" = --audio-info ]; then
   grep -q good "$2" && echo '{"seconds":1.5,"peaks":[]}' && exit 0
   echo "klein-encode: $2: Invalid data found when processing input" >&2; exit 4
 fi
+if [ "$1" = --video-info ]; then
+  grep -q good "$2" && echo '{"width":640,"height":360,"seconds":3,"fps":30,"codec":"h264"}' && exit 0
+  echo "klein-encode: $2: MPEG4 video; H.264, VP8, VP9 or AV1 plays in every browser" >&2; exit 4
+fi
 echo "$@" > ${said}
 for a in "$@"; do [ "$prev" = --out ] && out=$a; prev=$a; done
 cat > /dev/null
@@ -1128,6 +1132,19 @@ printf video > "$out"; echo '{"done":1}'
       const sound = await ok("klein_import_asset", { doc, path: "good.wav" }, c);
       expect(sound).toMatchObject({ kind: "audio", seconds: 1.5 });
       expect(await codes("klein_import_asset", { doc, path: "good.wav" })).toEqual(["bad-value"]); // no encoder
+
+      const mp4 = (body: string) => Buffer.concat([Buffer.from("\0\0\0\x18ftypisom"), Buffer.from(body)]);
+      writeFileSync(join(root, "old.mp4"), mp4("mpeg4"));
+      const old = await callTool(c, "klein_import_asset", { doc, path: "old.mp4" });
+      expect("problems" in old && old.problems.map((p) => [p.code, p.message])).toEqual([
+        ["bad-asset", expect.stringContaining("H.264, VP8, VP9 or AV1")],
+      ]);
+      writeFileSync(join(root, "clip.mp4"), mp4("good"));
+      const clip = await ok("klein_import_asset", { doc, path: "clip.mp4" }, c);
+      expect(clip).toMatchObject({ kind: "video", width: 640, height: 360, seconds: 3 });
+      expect(readdirSync(join(root, "hello.klein.assets")).sort()).toEqual(
+        [`${sound.hash}.wav`, `${clip.hash}.mp4`].sort(),
+      );
 
       const audio = (props: object) => ({
         op: "create",

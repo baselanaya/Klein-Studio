@@ -21,6 +21,7 @@ export type Kind =
   | "scene"
   | "block"
   | "audio"
+  | "video"
   | "stage"
   | "camera"
   | "device";

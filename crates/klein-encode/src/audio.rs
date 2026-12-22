@@ -40,7 +40,7 @@ pub fn decode(path: &str, from: f64, max: f64) -> Result<[Vec<f32>; 2], String> 
     // names another file or a URL
     let mut only = ff::Dictionary::new();
     only.set("protocol_whitelist", "file");
-    only.set("format_whitelist", "wav,mp3,flac,ogg,mov");
+    only.set("format_whitelist", "wav,mp3,flac,ogg,mov,matroska");
     let mut input = format::input_with_dictionary(&path, only).map_err(why)?;
     let stream = input.streams().best(ff::media::Type::Audio).ok_or_else(|| format!("{path}: no sound in it"))?;
     let index = stream.index();
@@ -115,6 +115,47 @@ pub fn decode(path: &str, from: f64, max: f64) -> Result<[Vec<f32>; 2], String> 
         flush(&mut r, &mut out).map_err(why)?;
     }
     Ok(out.out)
+}
+
+/// A clip's picture size, length in seconds, frame rate and codec, once one frame of it has decoded: what the daemon
+/// checks before it keeps a video file. Only codecs a browser decodes, since the editor draws the frames.
+pub fn video_info(path: &str) -> Result<(u32, u32, f64, f64, &'static str), String> {
+    let why = |e: ff::Error| format!("{path}: {e}");
+    let mut only = ff::Dictionary::new();
+    only.set("protocol_whitelist", "file");
+    only.set("format_whitelist", "mov,matroska");
+    let mut input = format::input_with_dictionary(&path, only).map_err(why)?;
+    let stream = input.streams().best(ff::media::Type::Video).ok_or_else(|| format!("{path}: no video in it"))?;
+    let index = stream.index();
+    let codec = match stream.parameters().id() {
+        codec::Id::H264 => "h264",
+        codec::Id::VP8 => "vp8",
+        codec::Id::VP9 => "vp9",
+        codec::Id::AV1 => "av1",
+        other => return Err(format!("{path}: {other:?} video; H.264, VP8, VP9 or AV1 plays in every browser")),
+    };
+    let rate = stream.avg_frame_rate();
+    let fps = if rate.denominator() > 0 { rate.numerator() as f64 / rate.denominator() as f64 } else { 0.0 };
+    let mut seconds = input.duration() as f64 / ff::ffi::AV_TIME_BASE as f64;
+    if seconds <= 0.0 {
+        seconds = stream.duration() as f64 * f64::from(stream.time_base());
+    }
+    let mut decoder =
+        codec::context::Context::from_parameters(stream.parameters()).and_then(|c| c.decoder().video()).map_err(why)?;
+    let mut frame = ff::frame::Video::empty();
+    for (s, packet) in input.packets() {
+        if s.index() != index || decoder.send_packet(&packet).is_err() {
+            continue;
+        }
+        if decoder.receive_frame(&mut frame).is_ok() {
+            return Ok((frame.width(), frame.height(), seconds, fps, codec));
+        }
+    }
+    let _ = decoder.send_eof();
+    match decoder.receive_frame(&mut frame) {
+        Ok(()) => Ok((frame.width(), frame.height(), seconds, fps, codec)),
+        Err(_) => Err(format!("{path}: no frame of it decodes")),
+    }
 }
 
 /// The tracks laid over `seconds` of silence: each from `start`, its file from `trim_in` to `trim_out`, at its
@@ -319,6 +360,28 @@ mod tests {
             "starts at 0.5 s"
         );
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_clip_is_taken_only_in_a_codec_browsers_decode() {
+        let dir = std::env::temp_dir().join(format!("klein-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, codec: &str| {
+            std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=25:d=2", "-c:v", codec])
+                .arg(dir.join(name))
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if !(make("ok.mp4", "libx264") && make("old.mp4", "mpeg4")) {
+            eprintln!("skipped: no ffmpeg to make the files with");
+            return;
+        }
+        let (w, h, seconds, fps, codec) = video_info(dir.join("ok.mp4").to_str().unwrap()).unwrap();
+        assert_eq!((w, h, fps, codec), (64, 48, 25.0, "h264"));
+        assert!((seconds - 2.0).abs() < 0.05, "{seconds} s");
+        assert!(video_info(dir.join("old.mp4").to_str().unwrap()).unwrap_err().contains("MPEG4"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

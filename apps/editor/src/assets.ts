@@ -1,17 +1,26 @@
 import type { CanvasKit } from "canvaskit-wasm";
+import { type Clip, type Frame, openClip } from "./clips.ts";
 
 /**
  * The document's images, for the renderer: fetched by hash from the daemon the first time one is drawn, then
  * kept. The daemon serves only checked images of this document (`/asset/<doc key>/<hash>`).
  */
 export interface Assets {
-  /** The bytes if they have arrived; null while they are on their way or if there are none. */
-  bytes(hash: string): Uint8Array | null;
+  /**
+   * The bytes if they have arrived; null while they are on their way or if there are none. For a clip's frame
+   * (`<hash>@<seconds>`) the decoded frame, or while it is decoded the clip's last one, so playback never blinks.
+   */
+  bytes(hash: string): Uint8Array | Frame | null;
   size(hash: string): { w: number; h: number } | null;
   /** Stores an image file with the document. Rejects with a sentence for the person. */
   upload(file: Blob): Promise<{ hash: string; w: number; h: number }>;
   /** Called when an image that was asked for has arrived, so what uses it can be drawn again. */
   onLoad: () => void;
+  /**
+   * Fetches and decodes what these images and clip frames need, the frames exactly; resolves true if a file
+   * arrived, which can change sizes, so the scene is evaluated again before it is painted.
+   */
+  ready(keys: readonly string[]): Promise<boolean>;
   /** A sound's length and its loudest sample in each of `PEAKS` equal slices; null if it cannot be decoded. */
   sound(hash: string): Promise<Sound | null>;
 }
@@ -36,7 +45,12 @@ async function peaksOf(bytes: ArrayBuffer): Promise<Sound> {
 
 export function createAssets(ck: CanvasKit, key: string): Assets {
   const url = `/asset/${encodeURIComponent(key)}`;
-  const have = new Map<string, { bytes: Uint8Array; w: number; h: number } | null>(); // null: asked for
+  type Entry =
+    { bytes: Uint8Array; w: number; h: number; clip?: undefined } | { clip: Clip; w: number; h: number };
+  const have = new Map<string, Entry | null>(); // null: asked for, or nothing usable
+  const loading = new Map<string, Promise<void>>();
+  /** The latest frame each clip was asked for while another decoded: only that one is decoded next. */
+  const wanted = new Map<Clip, number>();
   const sounds = new Map<string, Promise<Sound | null>>();
   const keep = (hash: string, bytes: Uint8Array) => {
     const image = ck.MakeImageFromEncoded(bytes);
@@ -49,16 +63,69 @@ export function createAssets(ck: CanvasKit, key: string): Assets {
   const want = (hash: string) => {
     if (have.has(hash)) return have.get(hash) ?? null;
     have.set(hash, null);
-    fetch(`${url}/${hash}`)
+    const load = fetch(`${url}/${hash}`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
-      .then((buffer) => {
-        if (keep(hash, new Uint8Array(buffer))) assets.onLoad();
+      .then(async (buffer) => {
+        if (keep(hash, new Uint8Array(buffer))) return assets.onLoad();
+        const clip = await openClip(buffer);
+        if (clip) have.set(hash, { clip, w: clip.w, h: clip.h });
+        if (clip) assets.onLoad();
       })
-      .catch(() => {}); // not there: the layer shows its fill, and lint says the asset is missing
+      .catch(() => {}) // not there: the layer shows its fill, and lint says the asset is missing
+      .finally(() => loading.delete(hash));
+    loading.set(hash, load);
     return null;
   };
+  /** Decodes the frame at `at`, or if one is decoding, the latest asked for once it is done; draws each. */
+  const show = (clip: Clip, at: number) => {
+    const busy = wanted.has(clip);
+    wanted.set(clip, at);
+    if (busy) return;
+    const next = (): unknown => {
+      const at = wanted.get(clip) as number;
+      return clip.frame(at).then(() => {
+        assets.onLoad();
+        if (wanted.get(clip) === at) wanted.delete(clip);
+        else next();
+      });
+    };
+    next();
+  };
+  const split = (key: string): [string, number | undefined] => {
+    const at = key.indexOf("@");
+    return at < 0 ? [key, undefined] : [key.slice(0, at), Number(key.slice(at + 1))];
+  };
   const assets: Assets = {
-    bytes: (hash) => want(hash)?.bytes ?? null,
+    bytes(key) {
+      const [hash, at] = split(key);
+      const e = want(hash);
+      if (!e) return null;
+      if (!e.clip) return at === undefined ? e.bytes : null;
+      if (at === undefined) return null;
+      const frame = e.clip.decoded(at);
+      if (frame) return frame;
+      show(e.clip, at);
+      return e.clip.last;
+    },
+    async ready(keys) {
+      let arrived = false;
+      for (const key of keys) {
+        const [hash] = split(key);
+        if (!have.has(hash)) arrived = true;
+        want(hash);
+        const load = loading.get(hash);
+        if (load) {
+          arrived = true;
+          await load;
+        }
+      }
+      for (const key of keys) {
+        const [hash, at] = split(key);
+        const clip = have.get(hash)?.clip;
+        if (clip && at !== undefined) await clip.frame(at);
+      }
+      return arrived;
+    },
     size: (hash) => {
       const e = want(hash);
       return e ? { w: e.w, h: e.h } : null;

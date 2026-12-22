@@ -23,8 +23,11 @@ import type {
 import { diffPixels, type Pixels } from "./diff.ts";
 import type { FontData } from "./fonts.ts";
 
-/** The bytes of an image asset, or null. The caller has already checked that they are a safe image. */
-export type ImageSource = (hash: string) => Uint8Array | null;
+/**
+ * The bytes of an image asset, or null. The caller has already checked that they are a safe image. A clip's frame
+ * (`<hash>@<seconds>`) comes decoded: RGBA rows, top first, not premultiplied.
+ */
+export type ImageSource = (hash: string) => Uint8Array | { w: number; h: number; rgba: Uint8Array } | null;
 
 export interface Renderer {
   readonly text: TextMeasurer;
@@ -135,12 +138,39 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       ]),
     );
 
+  /**
+   * Each clip's one frame on hand, by its asset: the one drawn last, freed when the clip moves on. Kept by what the
+   * source gave, not by the key asked for: a stand-in given while the frame decodes is replaced when it arrives.
+   */
+  const frames = new Map<string, { got: object; image: Image }>();
   const imageOf = (hash: string): Image | null => {
     const known = decoded.get(hash);
     if (known) return known;
-    const bytes = images(hash);
-    const image = bytes ? ck.MakeImageFromEncoded(bytes) : null;
-    if (image) decoded.set(hash, image);
+    const at = hash.indexOf("@");
+    const clip = at < 0 ? undefined : hash.slice(0, at);
+    const got = images(hash);
+    if (clip !== undefined && got && frames.get(clip)?.got === got) return frames.get(clip)?.image ?? null;
+    if (!got) return null;
+    const image =
+      got instanceof Uint8Array
+        ? ck.MakeImageFromEncoded(got)
+        : ck.MakeImage(
+            {
+              width: got.w,
+              height: got.h,
+              colorType: ck.ColorType.RGBA_8888,
+              alphaType: ck.AlphaType.Unpremul,
+              colorSpace: ck.ColorSpace.SRGB,
+            },
+            got.rgba,
+            got.w * 4,
+          );
+    if (!image) return null;
+    if (clip === undefined) decoded.set(hash, image);
+    else {
+      frames.get(clip)?.image.delete();
+      frames.set(clip, { got, image });
+    }
     return image;
   };
 

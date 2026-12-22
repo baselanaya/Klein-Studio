@@ -20,6 +20,7 @@ export const MOTION_NOTES = [
   'An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger does the same for each item, 0.06 s apart: {"op":"stagger","children_of":"<frame>"} or "targets":[ids]; optional start, step, length, ease, and prop with from and to for another property (without to, each ends at its own value). children_of a text splits it into its lines, or its letters with by: "character".',
   "Look at motion with klein_render_image frames (a filmstrip) or t.",
   "Sound: klein_import_asset a WAV, MP3, FLAC, OGG or M4A (10 minutes at most), then an audio child of the scene: { asset, start, in?, out?, gain?, fadeIn?, fadeOut? }, seconds and dB (-60 to 12). It plays from start, the file from in to out. Up to 16 are mixed into an mp4 export; png-seq has no sound.",
+  "Footage: klein_import_asset an MP4, MOV or WebM (H.264, VP8, VP9 or AV1; 3840 x 2160 and 10 minutes at most), then a video child of the scene: { asset, x, y, w, h, fit, start, in?, out? }. From start it shows the file from in, frame by frame, until out; past the file's end it holds the last frame. Its sound plays when an audio of the scene has the same asset (with the same start, in and out to stay in sync).",
 ];
 
 export const SYSTEM_NOTES = [

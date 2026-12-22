@@ -260,6 +260,19 @@ const table = {
     })
     .partial(),
   image: z.strictObject({ ...box, ...look, radius: gap, asset, fit }).partial(),
+  // a clip in a scene: from start (scene seconds) it shows its file from in, until out or the file's end
+  video: z
+    .strictObject({
+      ...box,
+      ...look,
+      radius: gap,
+      asset,
+      fit,
+      start: gap,
+      in: gap,
+      out: z.number().positive(),
+    })
+    .partial(),
   text: z
     .strictObject({
       ...box,
@@ -388,6 +401,7 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
   line: { ...shapeDefaults, h: 0, strokes: black },
   path: { ...shapeDefaults, d: "", fillRule: "nonzero", mask: false },
   image: { ...shapeDefaults, radius: 0, fit: "cover" }, // no asset until one is set
+  video: { ...shapeDefaults, radius: 0, fit: "cover", start: 0, in: 0 },
   text: {
     ...placeDefaults,
     w: "hug",
@@ -444,8 +458,9 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   line: [],
   path: [],
   image: [],
+  video: [],
   text: [],
-  scene: [...DESIGN, "block", "audio", "stage"],
+  scene: [...DESIGN, "block", "audio", "video", "stage"],
   block: [],
   audio: [],
   stage: ["camera", "device"],

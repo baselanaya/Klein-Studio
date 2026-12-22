@@ -112,7 +112,7 @@ test("SVG and font files are kept by signature and size, and read back only unde
   expect(store.read(hash)).toBeNull();
 });
 
-test("sounds are known by signature; an MP4 with a video brand is not a sound", () => {
+test("sounds and clips are known by signature: an MP4 says which it is by its brand", () => {
   const b = (...parts: (string | number[])[]) =>
     new Uint8Array(parts.flatMap((p) => (typeof p === "string" ? [...Buffer.from(p, "latin1")] : p)));
   const ext = (bytes: Uint8Array) => sniffFile(bytes)?.ext ?? null;
@@ -123,7 +123,9 @@ test("sounds are known by signature; an MP4 with a video brand is not a sound", 
   expect(ext(b("ID3", [4, 0, 0]))).toBe("mp3");
   expect(ext(b([0xff, 0xfb, 0x90, 0x00]))).toBe("mp3");
   expect(ext(b([0, 0, 0, 32], "ftypM4A ", [0, 0, 0, 0]))).toBe("m4a");
-  expect(ext(b([0, 0, 0, 32], "ftypisom", [0, 0, 0, 0]))).toBeNull();
+  expect(ext(b([0, 0, 0, 32], "ftypisom", [0, 0, 0, 0]))).toBe("mp4");
+  expect(ext(b([0, 0, 0, 20], "ftypqt  ", [0, 0, 0, 0]))).toBe("mov");
+  expect(ext(b([0x1a, 0x45, 0xdf, 0xa3, 0x9f]))).toBe("webm");
 });
 
 test("an image that claims a huge size is refused before anything decodes it", () => {

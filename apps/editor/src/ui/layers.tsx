@@ -6,6 +6,7 @@ import {
   Circle,
   Component,
   Diamond,
+  Film,
   Frame,
   Group,
   Image,
@@ -37,6 +38,7 @@ const ICONS: Partial<Record<Kind, LucideIcon>> = {
   group: Group,
   stage: Box,
   camera: Video,
+  video: Film,
   device: Smartphone,
 };
 

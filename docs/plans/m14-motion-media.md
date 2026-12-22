@@ -67,7 +67,7 @@ the first emergency cut (§12.7).
 
 ### Task 6: Video clips
 
-- [ ] The kind, preview, frame-exact export; the 40 dB test.
+- [x] The kind, preview, frame-exact export; the 40 dB test.
 
 ### Task 7: Formats and glTF devices
 
@@ -150,3 +150,17 @@ the first emergency cut (§12.7).
   not the encoder's peaks, so it costs no round trip; a format the browser cannot decode shows the span without one.
   The filmstrip has no waveform: `klein_render_image` returns pictures, and the timeline already shows it to the
   person. The click lands 0.4 ms after 2.000 s (one frame is 16.7 ms).
+- **Task 6:** a `video` is a child of a scene only (not of a frame or a page), so HTML and React export never meet
+  one. The browser decodes the clips (Mediabunny), for the canvas, stills and exports alike, so a scene with a clip
+  is painted in the render tab as a scene with a stage is. A clip paints as the image `<hash>@<seconds>`; one
+  decoder per clip runs forward and seeks only backwards or more than 2 s ahead. Clips are capped at 32 MiB, as
+  every asset (the daemon reads an asset whole to serve it); H.264, VP8, VP9 and AV1 only, which every browser
+  decodes. Past the file's end a clip holds its last frame. A clip's own sound plays through an `audio` with the
+  same asset. Measured: each exported frame against the clip's own frame, 45 to 49 dB, 18 dB above its neighbour;
+  the 40 dB test uses footage-like content, as on FFmpeg's own decode a synthetic colour-bar pattern differs at its
+  edges (Chrome and FFmpeg upsample chroma differently) and even an FFmpeg-only re-encode of it scores 36 dB. Speed,
+  10 s at 1080p60: 44 s with a full-screen 1080p clip, 29 s with a full-screen still image, 10.5 s with neither, so
+  most of it is CanvasKit filling a 1080p image on the CPU each frame (older than this task); decoding all 300
+  frames takes 0.23 s, with the copy out of the canvas 2.5 s. Footage that names no colour matrix is read as
+  BT.709 by Chrome and as BT.601 by FFmpeg: a clip so made looks the same in the editor and the export, not in
+  other players.

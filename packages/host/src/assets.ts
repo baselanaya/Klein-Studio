@@ -25,7 +25,7 @@ export type ImageInfo = { ext: "png" | "jpg" | "webp"; mime: string; w: number; 
  * by `klein-encode --audio-info`, in its own process, before it is kept).
  */
 export type FileInfo = {
-  ext: "svg" | "ttf" | "otf" | "woff2" | "wav" | "mp3" | "flac" | "ogg" | "m4a";
+  ext: "svg" | "ttf" | "otf" | "woff2" | "wav" | "mp3" | "flac" | "ogg" | "m4a" | "mp4" | "mov" | "webm";
   mime: string;
   w: 0;
   h: 0;
@@ -91,6 +91,10 @@ export function sniffFile(b: Uint8Array): FileInfo | null {
   // an MP4 that says it is sound only; a video is not a sound asset
   if (b.length >= 12 && ascii(b, 4, "ftyp") && (ascii(b, 8, "M4A ") || ascii(b, 8, "M4B ")))
     return file("m4a", "audio/mp4");
+  // any other MP4 or QuickTime file, and WebM (EBML): a clip, whose streams the encoder checks at import
+  if (b.length >= 12 && ascii(b, 4, "ftyp"))
+    return ascii(b, 8, "qt  ") ? file("mov", "video/quicktime") : file("mp4", "video/mp4");
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return file("webm", "video/webm");
   return isSvgHead(new TextDecoder().decode(b.subarray(0, 4096))) ? file("svg", "image/svg+xml") : null;
 }
 
@@ -127,7 +131,7 @@ function inspect(bytes: Uint8Array): AssetInfo | string {
     const max =
       other.ext === "svg"
         ? MAX_SVG_BYTES
-        : other.mime.startsWith("audio/")
+        : other.mime.startsWith("audio/") || other.mime.startsWith("video/")
           ? MAX_AUDIO_BYTES
           : MAX_FONT_BYTES;
     return bytes.length > max ? `larger than ${max / 2 ** 20} MiB` : other;
@@ -142,18 +146,8 @@ function inspect(bytes: Uint8Array): AssetInfo | string {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const EXTS = [
-  "png",
-  "jpg",
-  "webp",
-  "svg",
-  "ttf",
-  "otf",
-  "woff2",
-  "wav",
-  "mp3",
-  "flac",
-  "ogg",
-  "m4a",
+  ...["png", "jpg", "webp", "svg", "ttf", "otf", "woff2"],
+  ...["wav", "mp3", "flac", "ogg", "m4a", "mp4", "mov", "webm"],
 ] as const;
 
 /** The assets beside one document: files named `<sha256>.<ext>` in `dir` (`<file>.klein.assets`). */

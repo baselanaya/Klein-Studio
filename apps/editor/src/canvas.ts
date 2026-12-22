@@ -2133,6 +2133,8 @@ export function createCanvas(
           const top = topAncestor(next, track.target, nextPage);
           if (top) animated.add(top);
         }
+      // a clip's picture changes with time though no block moves it
+      for (const n of childrenOf(next, nextPage)) if (n.kind === "video") animated.add(n.id);
       if (!samePage || (!animated.size && next.nodes.get(nextPage)?.kind !== "scene")) {
         time = 0; // another page or scene starts from its beginning
         playing = false;

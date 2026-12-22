@@ -97,5 +97,9 @@ Sound: import the file with `klein_import_asset` (WAV, MP3, FLAC, OGG or M4A, up
 `seconds`), then create an `audio` in the scene: `{ asset, start: 2, in: 0.5, gain: -6, fadeOut: 1 }`. `start` is
 where it plays in the scene, `in` and `out` trim the file. Every audio in the scene is mixed into the MP4.
 
+Footage: import an MP4, MOV or WebM the same way, then create a `video` in the scene:
+`{ asset, x: 0, y: 0, w: 1920, h: 1080, fit: "cover", start: 1, in: 4, out: 7 }` shows seconds 4 to 7 of the file
+from 1 s in the scene, frame by frame. For its sound, add an `audio` with the same `asset`, `start`, `in` and `out`.
+
 One export per document at a time: a second is refused as `busy`, naming the running job; wait for it.
 Clients with MCP Tasks get the export as a task instead of a job id.

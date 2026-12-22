@@ -337,9 +337,13 @@ async function still(
     throw new Refused("bad-value", (e as Error).message);
   }
 }
-/** A scene with a stage is painted in a browser (architecture §9); everything else here, in CanvasKit. */
-const hasStage = (doc: Doc, target: Id) =>
-  doc.nodes.get(target)?.kind === "scene" && childrenOf(doc, target).some((n) => n.kind === "stage");
+/**
+ * A scene with a stage or a clip is painted in a browser (architecture §9): WebGL draws the one, the browser's
+ * decoder the other. Everything else here, in CanvasKit.
+ */
+const inBrowser = (doc: Doc, target: Id) =>
+  doc.nodes.get(target)?.kind === "scene" &&
+  childrenOf(doc, target).some((n) => n.kind === "stage" || n.kind === "video");
 /** What to draw for a target: a stage, its camera or a device is drawn as the scene it is in (eval bug 8, minor). */
 const drawnAs = (doc: Doc, target: Id): Id => {
   let n = doc.nodes.get(target);
@@ -643,7 +647,9 @@ export function schemaOf(
     notes: kindNames.length
       ? [
           ...NOTES,
-          ...(kindNames.some((k) => k === "scene" || k === "block" || k === "audio") ? MOTION_NOTES : []),
+          ...(kindNames.some((k) => k === "scene" || k === "block" || k === "audio" || k === "video")
+            ? MOTION_NOTES
+            : []),
           ...(kindNames.some((k) => k === "frame" || k === "instance" || k === "variable")
             ? SYSTEM_NOTES
             : []),
@@ -666,7 +672,8 @@ async function stillFile(
   const d = o.session.doc;
   const target = drawnAs(d, id);
   if (format === "svg") {
-    if (hasStage(d, target)) throw new Refused("bad-value", "a stage is 3D: export it as png");
+    if (inBrowser(d, target))
+      throw new Refused("bad-value", "a stage or a clip is painted in the browser: export it as png");
     let svg: string;
     try {
       svg = (await renderStill(d, target, {
@@ -687,7 +694,7 @@ async function stillFile(
       );
     return { data: svg, width: round(w), height: round(h) };
   }
-  const picture = hasStage(d, target)
+  const picture = inBrowser(d, target)
     ? await stagePicture(ctx, o, {
         target,
         t: t ?? 0,
@@ -1189,9 +1196,9 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
             throw new Error(`node "${args.render}" does not exist`);
           const drawn = drawnAs(after, target as Id);
           // the stage is painted by the render tab from the live document (eval bug 2), which a dry run leaves be
-          if (hasStage(after, drawn) && r.preview)
-            throw new Error("a dry run's 3D stage is not painted: apply it, then render it");
-          picture = hasStage(after, drawn)
+          if (inBrowser(after, drawn) && r.preview)
+            throw new Error("a dry run's stage or clip is not painted: apply it, then render it");
+          picture = inBrowser(after, drawn)
             ? await stagePicture(ctx, o, { target: drawn, t: 0, maxSide: args.max_px ?? 1024 })
             : await still(after, drawn, o, args);
         } catch (e) {
@@ -1366,7 +1373,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
             ...(args.columns ? { columns: args.columns } : {}),
             ...(args.max_px ? { maxSide: args.max_px } : {}),
             // the 3D stage is painted by the render tab, frame by frame (eval bug 1)
-            ...(hasStage(d, scene.id)
+            ...(inBrowser(d, scene.id)
               ? {
                   paint: async (t: number, maxSide: number) =>
                     (await stagePicture(ctx, o, { target: scene.id, t, maxSide })).bytes,
@@ -1383,10 +1390,10 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         };
       }
       if (args.compare_to !== undefined) {
-        if (args.frames !== undefined || args.suggest_camera || hasStage(d, target))
+        if (args.frames !== undefined || args.suggest_camera || inBrowser(d, target))
           throw new Refused(
             "bad-value",
-            "compare_to draws one 2D still: not a filmstrip, cameras or a stage",
+            "compare_to draws one 2D still: not a filmstrip, cameras, a stage or a clip",
           );
         const before = docBefore(ctx, o, args.compare_to);
         let diff: Awaited<ReturnType<typeof renderDiff>>;
@@ -1413,7 +1420,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       }
       let picture: Awaited<ReturnType<typeof still>>;
       try {
-        picture = hasStage(d, target)
+        picture = inBrowser(d, target)
           ? await stagePicture(ctx, o, { target, t: args.t ?? 0, maxSide: longEdge(d, target, args) })
           : await still(d, target, o, args);
       } catch (e) {
@@ -1714,11 +1721,11 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_import_asset: {
     title: "Import asset",
     description:
-      "Add a workspace file to a document. PNG, JPEG, WebP: an image's \"asset\". SVG: for the markup op. TTF, OTF, WOFF2: a font (and licence) for text. WAV, MP3, FLAC, OGG, M4A: an audio's asset.",
+      "Add a workspace file. Its hash is the asset of an image (PNG, JPEG, WebP), audio (WAV, MP3, FLAC, OGG, M4A) or video (MP4, MOV, WebM). SVG: for the markup op. TTF, OTF, WOFF2: a font for text.",
     input: { doc, path: z.string().describe("A file in the workspace") },
     output: {
       hash: z.string(),
-      kind: z.enum(["image", "svg", "font", "audio"]),
+      kind: z.enum(["image", "svg", "font", "audio", "video"]),
       seconds: z.number().optional(),
       width: z.number(),
       height: z.number(),
@@ -1759,17 +1766,30 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
             },
           };
         }
-        if (file?.mime.startsWith("audio/")) {
+        const media = file?.mime.startsWith("audio/")
+          ? "audio"
+          : file?.mime.startsWith("video/")
+            ? "video"
+            : null;
+        if (media) {
           const encoder = ctx.video?.encoder;
           if (!encoder)
             throw new Refused(
               "bad-value",
-              "a sound is checked by the video encoder, which is not built here",
+              `a ${media} file is checked by the video encoder, which is not built here`,
             );
-          // decoded in the encoder's own process: what it cannot read, or what is too long, is never kept
-          const seconds = await soundLength(encoder, real);
+          // decoded in the encoder's own process: what it cannot read, or what is too long or too big, is never kept
+          const info = await mediaInfo(encoder, media, real);
           const hash = assetStore(o.assetsDir).add(bytes);
-          return { structured: { hash, kind: "audio", width: 0, height: 0, seconds } };
+          return {
+            structured: {
+              hash,
+              kind: media,
+              width: info.width ?? 0,
+              height: info.height ?? 0,
+              seconds: info.seconds,
+            },
+          };
         }
         if (file) return { structured: importFont(ctx, o, bytes) };
         const hash = assetStore(o.assetsDir).add(bytes);
@@ -1784,16 +1804,16 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
 };
 
 const run = promisify(execFile);
-/** A sound file's length in seconds, as `klein-encode` decodes it; refused if it cannot or the file is too long. */
-async function soundLength(encoder: string, file: string): Promise<number> {
+/** A sound's or a clip's length in seconds (and a clip's size), as `klein-encode` decodes it; refused if it cannot. */
+async function mediaInfo(encoder: string, media: "audio" | "video", file: string) {
   try {
-    const { stdout } = await run(encoder, ["--audio-info", file], { timeout: 60_000, maxBuffer: 1 << 20 });
-    const seconds = (JSON.parse(stdout) as { seconds?: unknown }).seconds;
-    if (typeof seconds !== "number" || !(seconds > 0)) throw new Error("it has no sound");
-    return seconds;
+    const { stdout } = await run(encoder, [`--${media}-info`, file], { timeout: 60_000, maxBuffer: 1 << 20 });
+    const info = JSON.parse(stdout) as { seconds?: unknown; width?: number; height?: number };
+    if (typeof info.seconds !== "number" || !(info.seconds > 0)) throw new Error(`it has no ${media}`);
+    return { ...info, seconds: info.seconds };
   } catch (e) {
     const why = (e as { stderr?: string }).stderr?.trim().replace(/^klein-encode: .*?: /, "");
-    throw new Refused("bad-asset", `the sound cannot be read: ${why || (e as Error).message}`);
+    throw new Refused("bad-asset", `the ${media} cannot be read: ${why || (e as Error).message}`);
   }
 }
 

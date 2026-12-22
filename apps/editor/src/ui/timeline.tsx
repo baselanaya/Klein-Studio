@@ -1,4 +1,4 @@
-import { blockName, childrenOf, DEFAULTS, type Env, type Id, type Node, snapTime } from "@klein/core";
+import { blockName, childrenOf, type Env, type Id, type Node, snapTime } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import { Circle, Clapperboard, Film, Pause, Play, Repeat, SkipBack } from "lucide-react";
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
@@ -56,7 +56,8 @@ export function Timeline({
   const node = doc && page ? doc.nodes.get(page) : undefined;
   const scene = node?.kind === "scene" ? sceneOf(node) : null;
   const frames = scene ? Math.round(scene.duration * scene.fps) : 0;
-  const sounds = scene && page ? childrenOf(doc, page).filter((n) => n.kind === "audio") : [];
+  const media =
+    scene && page ? childrenOf(doc, page).filter((n) => n.kind === "audio" || n.kind === "video") : [];
 
   const ruler = useRef<HTMLInputElement>(null);
   const head = useRef<HTMLDivElement>(null);
@@ -262,15 +263,15 @@ export function Timeline({
               />
             </div>
           </div>
-          {rows.length === 0 && sounds.length === 0 && (
+          {rows.length === 0 && media.length === 0 && (
             <p className="tl-empty c-2">
               Nothing moves yet. Turn on Record, move the playhead and change a layer; select layers and run
               Stagger in from the commands; or ask your agent to animate something.
             </p>
           )}
           <div ref={tracks} className="tl-rows">
-            {sounds.map((n) => (
-              <SoundRow key={n.id} node={n} duration={scene?.duration ?? 1} assets={assets} />
+            {media.map((n) => (
+              <MediaRow key={n.id} node={n} duration={scene?.duration ?? 1} assets={assets} />
             ))}
             {timelineGroups(rows).map((group) => (
               // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; this names a layer's tracks
@@ -420,25 +421,27 @@ export function Timeline({
   );
 }
 
-/** A sound: its span in the scene, from its start for its trimmed length, with the waveform of that part of the file. */
-function SoundRow({ node, duration, assets }: { node: Node; duration: number; assets: Assets }) {
-  const p = { ...DEFAULTS.audio, ...node.props } as {
-    asset?: string;
-    start: number;
-    in: number;
-    out?: number;
-  };
+/**
+ * A sound or a clip: its span in the scene, from its start for its trimmed length; a sound with the waveform of
+ * that part of the file. A clip without out shows to the scene's end, as past its file's end it holds the last frame.
+ */
+function MediaRow({ node, duration, assets }: { node: Node; duration: number; assets: Assets }) {
+  const clip = node.kind === "video";
+  const p = { start: 0, in: 0, ...node.props } as { asset?: string; start: number; in: number; out?: number };
   const [sound, setSound] = useState<Sound | null>(null);
   useEffect(() => {
     let live = true;
-    if (p.asset) assets.sound(p.asset).then((s) => live && setSound(s));
+    if (p.asset && !clip) assets.sound(p.asset).then((s) => live && setSound(s));
     return () => {
       live = false;
     };
-  }, [assets, p.asset]);
-  const end = Math.min(p.out ?? Number.POSITIVE_INFINITY, sound?.seconds ?? p.out ?? duration);
+  }, [assets, p.asset, clip]);
+  const end = Math.min(
+    p.out ?? Number.POSITIVE_INFINITY,
+    sound?.seconds ?? p.out ?? Number.POSITIVE_INFINITY,
+  );
   const length = Math.max(0, Math.min(end - p.in, duration - p.start));
-  const name = node.name || "Sound";
+  const name = node.name || (clip ? "Clip" : "Sound");
   // the slices of the file the span shows, as bars a slice wide, drawn in the span's own 0…1 box
   const bars: string[] = [];
   if (sound && length > 0) {
