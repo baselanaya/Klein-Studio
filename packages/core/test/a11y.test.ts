@@ -144,3 +144,33 @@ test("a11yUpTo skips the accessibility checks on a frame with more layers (an ap
   expect(lint(doc, "f" as Id, fakeEnv).map((i) => i.code)).toEqual(["contrast"]);
   expect(lint(doc, "f" as Id, fakeEnv, { a11yUpTo: 1 })).toEqual([]);
 });
+
+test("a layer clipped away from a text is not its background; one a clip may cut makes it unknown", () => {
+  const page = (ink: string, clipper: Record<string, unknown>) =>
+    docOf([
+      "frame",
+      "page",
+      { w: 1200, h: 1200, fills: solid("#FFFFFF") },
+      [
+        [
+          "frame",
+          "clipper",
+          { w: 100, h: 100, clip: true, ...clipper },
+          [["rect", "black", { w: 1100, h: 1100, fills: solid("#000000") }]],
+        ],
+        text("t", ink, { x: 500, y: 500 }),
+      ],
+    ]);
+  const contrastOf = (ink: string, clipper: Record<string, unknown> = {}) =>
+    lint(page(ink, clipper), "page" as Id, fakeEnv)
+      .filter((i) => i.code === "contrast")
+      .map((i) => i.message);
+  expect(contrastOf("#000000")).toEqual([]); // black on the white page, the black cut away
+  expect(contrastOf("#FFFFFF")).toEqual(["text #FFFFFF on #FFFFFF is 1.00:1; text needs 4.5:1 (WCAG AA)"]);
+  // the clip reaches the text's middle only: what is under it is not one colour
+  expect(contrastOf("#000000", { w: 510, h: 510 })).toEqual([]);
+  // the clip holds the whole text: the black is under it
+  expect(contrastOf("#000000", { w: 1100, h: 1100 })).toEqual([
+    "text #000000 on #000000 is 1.00:1; text needs 4.5:1 (WCAG AA)",
+  ]);
+});

@@ -4,7 +4,7 @@
  * a gradient, or over nothing, has no contrast issue, so every issue is a real one.
  */
 import { childrenOf } from "./index-derived.ts";
-import type { Rect, ResolvedLayer } from "./scene.ts";
+import type { Clip, Rect, ResolvedLayer } from "./scene.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 export type A11yCode = "contrast" | "target-size" | "small-text" | "flashing" | "reduced-motion";
@@ -51,8 +51,9 @@ const hexOf = (c: RGBA) =>
 const meets = (a: Rect, b: Rect) =>
   Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 &&
   Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5;
+type Shape = { kind: string; rect: Rect; style: { radius: number } };
 /** Whether a point is inside a layer's shape (a rectangle with its radius, or an ellipse), with half a pixel of slack. */
-function inside(l: ResolvedLayer, x: number, y: number): boolean {
+function inside(l: Shape, x: number, y: number): boolean {
   const { x: lx, y: ly, w, h } = l.rect;
   const [px, py] = [
     Math.min(Math.max(x, lx + 0.5), lx + w - 0.5),
@@ -65,6 +66,14 @@ function inside(l: ResolvedLayer, x: number, y: number): boolean {
   const cx = Math.min(Math.max(px, lx + r), lx + w - r);
   const cy = Math.min(Math.max(py, ly + r), ly + h - r);
   return (px - cx) ** 2 + (py - cy) ** 2 <= r * r + 0.0001;
+}
+/** A clip as a shape in scene space; undefined when rotated, flipped or cut to a path: what it holds is unknown. */
+function clipShape(c: Clip): Shape | undefined {
+  const [a, b, cc, d, x, y] = c.transform;
+  if (Math.abs(b) > 1e-6 || Math.abs(cc) > 1e-6 || a <= 0 || d <= 0 || c.shape?.kind === "path") return;
+  // the larger scale over-states the corner's cut, so a corner that may be cut never reads as covered
+  const style = { radius: c.radius * Math.max(a, d) };
+  return { kind: c.shape?.kind ?? "rect", rect: { x, y, w: c.w * a, h: c.h * d }, style };
 }
 
 /**
@@ -90,7 +99,11 @@ function backdrop(
       [t.x, t.y + t.h],
       [t.x + t.w, t.y + t.h],
     ];
-    if (!corners.every(([x, y]) => inside(l, x, y))) {
+    const cuts = l.clips.map(clipShape);
+    if (cuts.some((s) => s && !meets(s.rect, t))) continue; // clipped away from the text: not under it
+    // shortcut: a rotated or path clip makes the layer unknown even where it cannot reach the text, upgrade if such texts go unchecked
+    const covers = (s: Shape | undefined) => !!s && corners.every(([x, y]) => inside(s, x, y));
+    if (!covers(l) || !cuts.every(covers)) {
       // under part of the text only (or with corners that may cut it): what is under it is not one colour
       if (meets(l.rect, target.rect) && l.style.fills.length) return;
       continue;
