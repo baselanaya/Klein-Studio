@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -240,6 +241,14 @@ describe("who may talk to the editor server", () => {
         "cache-control": "no-store",
       });
     }
+  });
+
+  test("a bundle file that cannot be read ends that answer, not the daemon", async () => {
+    const { cookie } = await signIn();
+    chmodSync(join(dir, "static", "assets", "app.js"), 0o000);
+    await get("/assets/app.js", { cookie }).catch(() => undefined);
+    chmodSync(join(dir, "static", "assets", "app.js"), 0o644);
+    expect((await get("/assets/app.js", { cookie })).status).toBe(200);
   });
 
   test("only files of the bundle are served, and only to GET", async () => {

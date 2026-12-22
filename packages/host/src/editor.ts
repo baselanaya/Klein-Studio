@@ -3,6 +3,7 @@ import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, extname, join, sep } from "node:path";
 import type { Duplex } from "node:stream";
+import { pipeline } from "node:stream";
 import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
 import { type WebSocket, WebSocketServer } from "ws";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
@@ -392,7 +393,7 @@ export async function startEditorServer(opts: {
       return refuse(res, 404);
     }
     res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-    createReadStream(file).pipe(res);
+    pipeline(createReadStream(file), res, () => {}); // a file gone or unreadable since the stat ends this answer only
   };
 
   const server = createServer((req, res) => {
@@ -429,7 +430,7 @@ export async function startEditorServer(opts: {
           )
         : refuse(res, 404);
     res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-    createReadStream(file).pipe(res);
+    pipeline(createReadStream(file), res, () => {}); // a file gone or unreadable since the stat ends this answer only
   });
 
   const send = (ws: WebSocket, message: unknown) => ws.send(JSON.stringify(message));
