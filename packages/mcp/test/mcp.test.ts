@@ -593,6 +593,57 @@ test("two clients on one file interleave without losing an edit", async () => {
   expect(left.total).toBe(25);
 });
 
+test("leases: a claimed frame refuses other clients' writes inside it until its holder releases or leaves", async () => {
+  cpSync("fixtures/hello.klein", join(root, "leased.klein"));
+  const [a, b] = await Promise.all([connect("agent-a"), connect("agent-b")]);
+  const apply = (client: Client, label: string, ops: unknown[]) =>
+    call(client, "klein_apply", { doc: "leased.klein", label, ops });
+  const retitle = [{ op: "set", id: "n_title", props: { content: "Mine" } }];
+
+  const claimed = await apply(a, "Claim Home", [{ op: "claim", id: "n_home" }]);
+  expect(claimed).toMatchObject({ applied: true, rev: 0, changes: [{ id: "n_home", change: "claimed" }] });
+
+  const refused = await apply(b, "Retitle", retitle);
+  expect(refused.codes).toEqual(["locked"]);
+  expect(JSON.parse(refused.text).problems[0].message).toMatch(/agent-a/);
+  for (const ops of [
+    [{ op: "create", kind: "rect", at: { parent: "n_home" } }],
+    [{ op: "move", id: "n_card", at: { parent: "p1" } }],
+    [{ op: "delete", id: "n_card" }],
+    [{ op: "claim", id: "n_home" }],
+  ])
+    expect((await apply(b, "Try", ops)).codes).toEqual(["locked"]);
+  expect((await call(b, "klein_revert", { doc: "leased.klein", to_rev: 0 })).codes).toEqual(["locked"]);
+
+  const outside = await apply(b, "Add a frame", [
+    { op: "create", ref: "$f", kind: "frame", name: "Side", at: { parent: "p1" } },
+  ]);
+  expect(outside.applied).toBe(true);
+  const moveIn = [{ op: "move", id: outside.refs.$f, at: { parent: "n_home" } }];
+  expect((await apply(b, "Move in", moveIn)).codes).toEqual(["locked"]);
+  expect((await apply(a, "Retitle", retitle)).applied).toBe(true);
+
+  // a claim is not a transaction: nothing in the history, nothing to undo
+  const history = await call(a, "klein_get_history", { doc: "leased.klein" });
+  expect(history.entries.map((e: Answer) => e.label)).toEqual(["Retitle", "Add a frame"]);
+
+  await a.close();
+  let after: Answer;
+  for (let i = 0; i < 100; i++) {
+    after = await apply(b, "Retitle", retitle);
+    if (!after.isError) break;
+    await sleep(20);
+  }
+  expect(after.applied).toBe(true);
+
+  // released, the next client gets in at once
+  await apply(b, "Claim Home", [{ op: "claim", id: "n_home" }]);
+  const c = await connect("agent-c");
+  expect((await apply(c, "Move in", moveIn)).codes).toEqual(["locked"]);
+  await apply(b, "Release Home", [{ op: "release", id: "n_home" }]);
+  expect((await apply(c, "Move in", moveIn)).applied).toBe(true);
+});
+
 test("git checkout of an open file is never overwritten; the next apply works on what was checked out", async () => {
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {

@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type Actor,
   applyResolved,
   type Doc,
   emptyDoc,
+  type Id,
   type Logged,
   openSession,
   parse,
@@ -33,6 +35,10 @@ export interface Workspace {
   /** Why the last commit on this path could not be saved, once. Its edit stays in memory and in the journal. */
   takeUnsaved(real: string): string | undefined;
   readonly open: number;
+  /** Frames claimed per real path, and who holds each: daemon state, never saved and never undone. */
+  readonly leases: Map<string, Map<Id, Actor>>;
+  /** Ends every lease this actor holds: its connection has closed. */
+  dropLeases(actorId: string): void;
   /**
    * Tells `fn` what happens to documents, in order: a committed transaction (`event`), a document opened or
    * replaced by what is on disk (`doc`), or a path that can no longer be opened (`gone`).
@@ -110,6 +116,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
   const entries = new Map<string, { doc: OpenDoc; hash: string; text?: string }>();
   const conflicts = new Map<string, string>();
   const unsaved = new Map<string, string>();
+  const leases = new Map<string, Map<Id, Actor>>();
   /** The last revision each path has had, so a reload never reuses a number an agent may still hold. */
   const revs = new Map<string, number>();
 
@@ -307,6 +314,11 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     },
     get open() {
       return entries.size;
+    },
+    leases,
+    dropLeases(actorId) {
+      for (const held of leases.values())
+        for (const [id, who] of held) if (who.id === actorId) held.delete(id);
     },
     watch(fn) {
       watchers.add(fn);

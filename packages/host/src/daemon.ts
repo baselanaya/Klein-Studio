@@ -13,7 +13,7 @@ import {
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accept, dial, type Handler, type Link, Rejected } from "./rpc.ts";
+import { accept, type Conn, dial, type Handler, type Link, Rejected } from "./rpc.ts";
 import { openNoFollow } from "./sandbox.ts";
 
 type Discovery = { port: number; pid: number; version: string; secret: string };
@@ -87,6 +87,8 @@ export async function startDaemon(opts: {
   handler: Handler;
   /** True while something other than a connection needs the daemon (an editor tab): it does not exit idle. */
   busy?: () => boolean;
+  /** A connection has closed: what it held (its leases) ends. */
+  onDisconnect?: (conn: Conn) => void;
   /** Called once the daemon has stopped on its own: idle, or asked to by a front end of another version. */
   onExit?: () => void;
 }): Promise<Daemon | null> {
@@ -127,8 +129,9 @@ export async function startDaemon(opts: {
         return true;
       },
       onOpen: () => connections++,
-      onClose() {
+      onClose(conn) {
         connections--;
+        opts.onDisconnect?.(conn);
         arm();
       },
     });

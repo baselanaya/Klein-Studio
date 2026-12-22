@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { generate, generateHtml } from "@klein/codegen";
 import {
+  type Actor,
   type Doc,
   emptyDoc,
   type Id,
@@ -29,6 +30,7 @@ import {
 import {
   type Approval,
   assetStore,
+  type Conn,
   callTool,
   check,
   checkRoot,
@@ -185,6 +187,11 @@ const spawnDaemon = () =>
     cwd: homedir(),
   }).unref();
 
+/** One actor per connection: the CLI is a person at a terminal; every other front end is an agent client. */
+const actorOf = (conn: Conn): Actor => {
+  const kind = conn.name === CLI_NAME ? "user" : "agent";
+  return { kind, id: `${kind}:${conn.name}:${conn.id}`, name: conn.name };
+};
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {
   const dir = runtimeDir();
@@ -300,9 +307,7 @@ async function daemon(): Promise<void> {
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
     busy: () => (serving?.tabs ?? 0) > 0 || jobs.busy(),
     async handler(conn, tool, args) {
-      // the CLI is a person at a terminal; every other front end is an agent client
-      const kind = conn.name === CLI_NAME ? ("user" as const) : ("agent" as const);
-      const actor = { kind, id: `${kind}:${conn.name}:${conn.id}`, name: conn.name };
+      const actor = actorOf(conn);
       const began = performance.now();
       let outcome = "threw";
       let bytes = 0;
@@ -325,6 +330,7 @@ async function daemon(): Promise<void> {
         appendFileSync(join(dir, "calls", `${conn.id}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
       }
     },
+    onDisconnect: (conn) => workspace.dropLeases(actorOf(conn).id),
     onExit: () => void stopAll().then(() => process.exit(0)),
   });
   if (!started) return;

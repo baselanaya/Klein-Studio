@@ -61,7 +61,7 @@ export function accept(
     /** Asked by a front end of another version: exit if nobody else is connected. Returns whether it will. */
     shutdown(): boolean;
     onOpen(): void;
-    onClose(): void;
+    onClose(conn: Conn): void;
   },
 ): void {
   const nonce = randomBytes(16).toString("hex");
@@ -72,7 +72,7 @@ export function accept(
   socket.on("error", () => {});
   socket.on("close", () => {
     clearTimeout(timer);
-    if (conn) opts.onClose();
+    if (conn) opts.onClose(conn);
   });
   const fail = (id: unknown, e: unknown) =>
     send(socket, {

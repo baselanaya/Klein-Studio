@@ -49,7 +49,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 2: Leases
 
-- [ ] `{op:"claim", id}` and `{op:"release", id}` on a frame; another connection's write inside a claimed frame is
+- [x] `{op:"claim", id}` and `{op:"release", id}` on a frame; another connection's write inside a claimed frame is
   refused `locked` (naming the holder), the holder's goes through; the lease ends on release or disconnect.
   Two-client contract test.
 
@@ -121,3 +121,19 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   pages and scenes only. Comments are not shown in the editor (optional in the plan): their writes are chips in the
   lane like any other. One-`set` apply at 49,898 nodes, six runs each, alternating with the previous commit:
   set_p50 median 86.9 ms against 85.5, inside one run's spread.
+- **Task 2:** a lease is held by the connection's actor id, which the daemon makes from the connection (its name
+  and the id the daemon gave it), so nothing in a call names or borrows a holder; the daemon drops a connection's
+  leases when its socket closes (`startDaemon` `onDisconnect`). The map lives in the workspace, per real path, and
+  survives the file being reloaded. Claims and releases go in a `klein_apply` call of their own (mixed with other
+  ops: `bad-value`); they add no revision, are not in the history and undo does not touch them, and a dry run only
+  checks. A claim must name a frame that is there (`bad-value`, `unknown-node`); a claim on, inside or around
+  another connection's claim is `locked`, while one's own may nest; releasing another's lease is `locked`, and
+  releasing what nobody holds changes nothing. A write is checked by dry-running it when another connection holds
+  a lease on the document: every node it creates, sets, moves or deletes is looked up in the document before and
+  after, so a move in and a move out are both caught however the ops are written. With no such lease the check is
+  one map lookup: set_p50 85.4 ms at 49,898 nodes. `klein_revert` with `to_rev` is refused `locked` while another
+  connection holds any lease on the document; `steps` (one's own work) is not checked (a shortcut in the code).
+  **The person is not bound by leases:** the editor writes through its own session, not `klein_apply`, so they can
+  always override an agent. The CLI's daemon connection is bound like any other connection, since its name is
+  chosen by the client. `locked` is a host problem code, not a core one; the ops topic documents both ops, and
+  `tools/list` is unchanged at 4,999 tokens.

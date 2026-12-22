@@ -170,6 +170,8 @@ const HINTS: Record<string, string> = {
     "Read the document again, then make the call again: the person will be asked about what it does now.",
   "approval-pending":
     "Tell the person that Klein is asking them in the editor. Once they have answered, make the same call again.",
+  locked:
+    "Work outside that frame, or wait: the lease ends when its holder releases it or disconnects. If it cannot wait, ask the person.",
   internal: "This is a bug in Klein. Read the document again before retrying.",
 };
 const LINT_HINTS: Record<string, string> = {
@@ -253,6 +255,85 @@ const stale = () =>
       "the document changed while the person was deciding, so what they allowed is not what this would do now; nothing was applied",
     ),
   ]);
+/** Whether `id` is `frame` or inside it. */
+function within(doc: Doc, id: Id, frame: Id): boolean {
+  for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
+    if (n.id === frame) return true;
+  return false;
+}
+const locked = (doc: Doc, frame: Id, who: Actor, path = "", i = -1) =>
+  problem(
+    "locked",
+    `${cut(who.name ?? who.id, 80)} holds a lease on frame "${cut(doc.nodes.get(frame)?.name ?? frame, 80)}" (${frame}); it ends when they release it or their connection closes`,
+    path,
+    i,
+  );
+/** Another connection's leases that `ids` fall inside, in either document: one problem per frame. */
+function leaseProblems(docs: Doc[], held: Map<Id, Actor>, me: Actor, ids: Iterable<Id>): ToolProblem[] {
+  const hit = new Map<Id, ToolProblem>();
+  for (const id of ids)
+    for (const [frame, who] of held)
+      if (who.id !== me.id && !hit.has(frame)) {
+        const doc = docs.find((d) => within(d, id, frame));
+        if (doc) hit.set(frame, locked(doc, frame, who));
+      }
+  return [...hit.values()];
+}
+/**
+ * A call of claims and releases (M15 leases). The holder is the calling connection, never an argument. Leases
+ * are the daemon's, not the document's: no transaction, no revision, nothing for undo to take back.
+ */
+function lease(
+  ctx: Ctx,
+  args: { doc: string; dry_run?: boolean },
+  ops: Record<string, unknown>[],
+): ToolResult {
+  const o = openDoc(ctx, args.doc);
+  const { doc } = o.session;
+  const held = ctx.workspace.leases.get(o.path) ?? new Map<Id, Actor>();
+  const problems: ToolProblem[] = [];
+  ops.forEach(({ op, id }, i) => {
+    const node = typeof id === "string" ? doc.nodes.get(id as Id) : undefined;
+    if (op !== "claim" && op !== "release")
+      problems.push(problem("bad-value", "claim and release go in a call of their own", "op", i));
+    else if (typeof id !== "string") problems.push(problem("bad-value", "give the frame's id", "id", i));
+    else if (!node) problems.push(problem("unknown-node", `node "${id}" does not exist`, "id", i));
+    else if (op === "claim" && node.kind !== "frame")
+      problems.push(problem("bad-value", `only a frame can be claimed; ${id} is a ${node.kind}`, "id", i));
+    else {
+      // a claim may not sit inside or around another's; a release only ends one's own
+      const other = [...held].find(
+        ([frame, who]) =>
+          who.id !== ctx.actor.id &&
+          (op === "claim" ? within(doc, node.id, frame) || within(doc, frame, node.id) : frame === node.id),
+      );
+      if (other) problems.push(locked(doc, other[0], other[1], "id", i));
+    }
+  });
+  if (problems.length) throw new Problems(problems);
+  if (!args.dry_run) {
+    for (const { op, id } of ops)
+      if (op === "claim") held.set(id as Id, ctx.actor);
+      else held.delete(id as Id);
+    if (held.size) ctx.workspace.leases.set(o.path, held);
+    else ctx.workspace.leases.delete(o.path);
+  }
+  return {
+    structured: {
+      rev: o.session.rev,
+      applied: !args.dry_run,
+      refs: {},
+      summary: { created: 0, updated: 0, moved: 0, deleted: 0 },
+      changes: ops.map(({ op, id }) => ({
+        id: id as Id,
+        name: cut(doc.nodes.get(id as Id)?.name ?? "", 80),
+        change: op === "claim" ? "claimed" : "released",
+      })),
+      changes_truncated: false,
+      issues: [],
+    },
+  };
+}
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function nodeIn(doc: Doc, id: string, path: string): Node {
@@ -1277,6 +1358,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
     },
     annotations: WRITE,
     async run(ctx, args) {
+      const ops = args.ops as Record<string, unknown>[];
+      if (ops.some(({ op }) => op === "claim" || op === "release")) return lease(ctx, args, ops);
       const tx = {
         actor: ctx.actor,
         label: args.label,
@@ -1331,6 +1414,20 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       }
       const o = openDoc(ctx, args.doc);
       const before = o.session.doc;
+      const held = ctx.workspace.leases.get(o.path);
+      // only with a lease held: a dry run first finds every node the ops reach, however they are written
+      if (held && [...held.values()].some((who) => who.id !== ctx.actor.id)) {
+        const dry = o.session.apply(tx, { dryRun: true, lower });
+        const refused = dry.ok
+          ? leaseProblems(
+              [before, dry.preview ?? before],
+              held,
+              ctx.actor,
+              dry.changes.map((c) => c.id),
+            )
+          : [];
+        if (refused.length) throw new Problems(refused);
+      }
       const r = o.session.apply(
         { ...tx, ...(args.key === undefined ? {} : { key: args.key }) },
         { dryRun: args.dry_run ?? false, lower },
@@ -1883,6 +1980,11 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       if (to !== undefined) {
         const first = openDoc(ctx, args.doc);
         const { rev } = first.session;
+        // returning the whole document reaches into every frame, so any other connection's lease refuses it
+        const other = [...(ctx.workspace.leases.get(first.path) ?? [])].find(
+          ([, who]) => who.id !== ctx.actor.id,
+        );
+        if (other) throw new Problems([locked(first.session.doc, ...other)]);
         if (to < rev && first.session.at(to)) {
           const verdict = await approved(
             ctx,
@@ -1905,6 +2007,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         if (r.applied) done(r.rev);
       } else
         for (let i = 0; i < (args.steps as number); i++) {
+          // shortcut: undoing one's own earlier work is not checked against leases, so it can reach into a frame
+          // claimed since. Give undo a dry run in core if agents are seen doing that.
           const r = session.undo(ctx.actor);
           if (!r?.ok) break; // nothing of this actor's left to undo
           done(r.rev);
