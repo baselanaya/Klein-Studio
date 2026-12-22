@@ -352,10 +352,24 @@ deleting a page, a scene or a component that has instances; and `klein_revert` w
 |---|---|
 | A person is attached and their permission setting is `ask` (the default) | The editor shows the diff and asks. The tool call waits up to 25 seconds (inside common client tool timeouts; verify per client), then returns `approval-pending` with a hint to tell the person. Denial returns `approval-denied` |
 | A person is attached and the setting is `auto` | Applied, shown in the lane, revertible |
-| No editor attached | Applied. The human check is the MCP client's own permission prompt (the tools are annotated destructive), and recovery is `klein_revert` or git. This is stated in the tool description |
+| No tab shows the document, and the client can ask (it declares elicitation) | The client asks the person (M15): `input_required` on 2026-07-28, an elicitation request on 2025-11-25, with the same lines the editor shows. Yes applies; no, decline or cancel returns `approval-denied` |
+| No tab shows the document, and the client cannot ask | Applied. The human check is the MCP client's own permission prompt (the tools are annotated destructive), and recovery is `klein_revert` or git. This is stated in the tool description. A persona whose policy is `deny` refuses instead |
 
-Everything else, including ordinary deletes, is applied at once and is revertible. Not built: M15, where the client supports MCP
-elicitation [R-C15] (MRTR in 2026-07-28), approval can also be asked through the client.
+Everything else, including ordinary deletes, is applied at once and is revertible.
+
+**Asking through the client** (M15). The daemon decides whether to ask; the front end owns the MCP conversation.
+With no tab to ask, the daemon answers the front end with the question and a token, a random name for it that it
+keeps for 5 minutes beside the approval key (the actor, the document and the digest of the effect, as above). The
+front end returns `input_required` with one form elicitation (`approve`, a boolean `allow`) and the token as
+`requestState`. On the retry it reads the answer from the request's `inputResponses`, never from the tool's
+arguments (which the input schema refuses), and sends it beside the arguments. The daemon takes the answer only if
+the token names a question it asked this connection about this exact effect; the token is spent once read, so a
+yes cannot be replayed, nor used for another transaction or document: those are asked about anew.
+
+Trust: an elicitation is answered by the client application, not by the model, which writes only tool arguments.
+Nothing in MCP proves a human answered: a client that answers elicitations by itself, or one an agent wrote, can
+say yes. So asking through the client is never weaker than what it replaces (no editor: applied), and it is not a
+guarantee. For a guarantee, open the editor or give the persona `deny`.
 
 **Personas** (M15). `klein mcp --as <name>`, in the client's MCP config, fixes what that connection may do. The
 front end sends the name in the daemon handshake; the daemon reads `klein.agents.json` from the connection's
@@ -370,8 +384,9 @@ is refused `not-allowed` by the daemon; `--tools <mode>` narrows the list furthe
 | `reviewer` | the `review` mode's tools and `klein_apply` | every node it creates, sets, moves or deletes is a `comment`; no claims | `deny`, `deny` |
 | `exporter` | the reads, `klein_export`, `klein_job` | (no writes) | `deny`, `deny` |
 
-`ask` asks the person at the editor where one is attached (§6 above); `deny` refuses
-`not-allowed`. A reviewer's `klein_revert` with `steps` undoes only its own transactions, so only its comments.
+`ask` asks the person at the editor where a tab shows the document, else through the client where it can ask, else
+applies (§6 above); `deny` refuses `not-allowed`. A reviewer's `klein_revert` with `steps` undoes only its own
+transactions, so only its comments.
 Op rules are checked on a dry run of the transaction, so no way of writing the ops hides a deleted page.
 
 ```json

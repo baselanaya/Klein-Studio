@@ -189,8 +189,10 @@ All sixteen definitions together are under 5,000 tokens, and no answer exceeds 2
   default). `klein.agents.json` in the workspace may narrow them or add others, each with its tools, what it may
   change, and whether a deleted page or a restored revision asks you or is refused (a file there never widens a
   persona or relaxes an approval, since a cloned repository can carry one)
-  ([docs/mcp.md](docs/mcp.md) §6). Nothing an agent sends can change its persona, and no Klein tool writes that
-  file. Out of scope: an agent with a shell can edit any file you can, that one included.
+  ([docs/mcp.md](docs/mcp.md) §6). "Asks you" asks in the editor, or with no editor open, in your MCP client if it
+  can ask (elicitation); a client that cannot ask lets it go ahead. Nothing an agent sends can change its persona,
+  and no Klein tool writes that file. Out of scope: an agent with a shell can edit any file you can, that one
+  included.
 - The daemon listens on loopback only. Its discovery file is private to your user (mode `0600` in a `0700`
   directory); a front end and the daemon prove to each other that they know its secret without sending it.
 - The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (60 seconds,

@@ -63,7 +63,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 4: Approval without an editor
 
-- [ ] A destructive transaction with no editor attached asks through `input_required` where the client supports
+- [x] A destructive transaction with no editor attached asks through `input_required` where the client supports
   it; otherwise the persona's policy decides (`auto` is today's behaviour). Contract test with the SDK client
   answering yes and no.
 
@@ -170,3 +170,26 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   A persona with op rules (`designer`, `reviewer`, or any with `only_kinds` or `no_delete`) may not restore a whole
   revision, since one from before a page or a component was made deletes it (a shortcut until a restore is checked
   node by node).
+- **Task 4:** the daemon decides and the front end asks. With policy `ask` and no tab showing the document (the
+  editor's `approve` now answers `nobody` for that, apart from `none` for the person's `auto` setting, which still
+  asks nobody), a call whose front end said its client can ask is answered with the question and a token: 16
+  random bytes the daemon keeps 5 minutes beside the approval key (actor, document, digest of the effect, as
+  before). The question is the editor dialog's words: who, the label in quotes, a line per page, scene or revision.
+  The front end returns `input_required` with one form elicitation (`approve`, boolean `allow`) and the token as
+  `requestState`; on 2025-11-25 the SDK's shim sends the same as an elicitation request, so both eras work (both
+  tested). The front end tells the daemon "can ask" and the answer in an `ask` field of the rpc message beside
+  `params`, never inside the arguments, which are parsed strictly. On the retry the daemon takes the answer only if
+  the token names a question it asked about this key, and spends the token whatever it was for: a yes sent with
+  another transaction, a second time, with a made-up token or with none is no answer, and the call is asked
+  about anew (tested over the wire with a manual-mode client). Accept with `allow: true` applies; accept with
+  `false`, decline or cancel is `approval-denied`. The SDK's `requestState` codec (HMAC) is not used: the token
+  is looked up in the daemon, so a forged or altered one names nothing. A client that does not declare
+  elicitation (form, or empty) gets today's behaviour, `ask` with nobody to ask goes ahead, as the plan says;
+  `deny` is the policy that never applies unasked. **Trust:** `inputResponses` is filled by the client
+  application, not by the model, which writes only arguments; but MCP gives no proof that a human answered, and a
+  client that answers elicitations itself (or one an agent with a shell writes, with the daemon's secret) can say
+  yes. Since the fallback without the capability is to apply, asking through the client can only add refusals,
+  never remove one, so it is on wherever the client can ask; mcp.md §6 says it is not a guarantee and that the
+  editor or `deny` is. The editor path is unchanged: with a tab, only the tab answers, and the client is not
+  asked. `tools/list` is unchanged (no description or schema bytes): all 4,999 tokens. Nothing is on the apply's
+  hot path (the question is reached only from a delete of a page or scene or a `to_rev` restore).
