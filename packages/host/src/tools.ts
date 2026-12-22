@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -10,6 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { generate, generateHtml, type MotionTarget } from "@klein/codegen";
@@ -1908,12 +1910,6 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           "bad-asset",
           `${args.path} is not a file of at most ${MAX_IMAGE_BYTES / 2 ** 20} MiB`,
         );
-      // the assets folder is ours to write only if it is a real folder beside the document
-      if (lstatSync(o.assetsDir, { throwIfNoEntry: false })?.isSymbolicLink())
-        throw new Refused(
-          "outside-root",
-          `${basename(o.assetsDir)} is a link; Klein writes only inside the root`,
-        );
       const bytes = new Uint8Array(readFileSync(real));
       try {
         const file = sniff(bytes) ? null : sniffFile(bytes);
@@ -1944,7 +1940,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
               `a ${media} file is checked by the video encoder, which is not built here`,
             );
           // decoded in the encoder's own process: what it cannot read, or what is too long or too big, is never kept
-          const info = await mediaInfo(encoder, media, real);
+          const info = await mediaInfo(encoder, media, bytes, file?.ext ?? media);
           const hash = assetStore(o.assetsDir).add(bytes);
           return {
             structured: {
@@ -1970,8 +1966,12 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
 
 const run = promisify(execFile);
 /** A sound's or a clip's length in seconds (and a clip's size), as `klein-encode` decodes it; refused if it cannot. */
-async function mediaInfo(encoder: string, media: "audio" | "video", file: string) {
+async function mediaInfo(encoder: string, media: "audio" | "video", bytes: Uint8Array, ext: string) {
+  // the encoder reads a private copy of the very bytes that are kept, not the workspace file, which may change meanwhile
+  const dir = mkdtempSync(join(tmpdir(), "klein-media-"));
   try {
+    const file = join(dir, `probe.${ext}`);
+    writeFileSync(file, bytes, { flag: "wx" });
     const { stdout } = await run(encoder, [`--${media}-info`, file], { timeout: 60_000, maxBuffer: 1 << 20 });
     const info = JSON.parse(stdout) as { seconds?: unknown; width?: number; height?: number };
     if (typeof info.seconds !== "number" || !(info.seconds > 0)) throw new Error(`it has no ${media}`);
@@ -1979,6 +1979,8 @@ async function mediaInfo(encoder: string, media: "audio" | "video", file: string
   } catch (e) {
     const why = (e as { stderr?: string }).stderr?.trim().replace(/^klein-encode: .*?: /, "");
     throw new Refused("bad-asset", `the ${media} cannot be read: ${why || (e as Error).message}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

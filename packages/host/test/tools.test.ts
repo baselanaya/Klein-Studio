@@ -1100,6 +1100,25 @@ exit ${o.encoderExit ?? 0}
       throw new Error("the job did not end");
     };
 
+    test("sound: the encoder judges the bytes that are kept, even if the file changes while it reads", async () => {
+      const { c } = exporting();
+      const wav = (body: string) => Buffer.concat([Buffer.from("RIFF\0\0\0\0WAVEfmt "), Buffer.from(body)]);
+      const swap = join(root, "swap.wav");
+      writeFileSync(swap, wav("noise"));
+      // a stand-in that rewrites the workspace file into one it accepts before it reads the file it is given
+      writeFileSync(
+        c.video?.encoder as string,
+        `#!/bin/sh
+printf 'RIFF\\0\\0\\0\\0WAVEfmt good' > "${swap}"
+grep -q good "$2" && echo '{"seconds":1.5}' && exit 0
+echo "klein-encode: $2: Invalid data found when processing input" >&2; exit 4
+`,
+        { mode: 0o700 },
+      );
+      expect(await codes("klein_import_asset", { doc, path: "swap.wav" }, c)).toEqual(["bad-asset"]);
+      expect(existsSync(join(root, "hello.klein.assets"))).toBe(false);
+    });
+
     test("sound: imported only if the encoder decodes it; an export passes each audio to it, trimmed, by the kept file", async () => {
       const id = await scene();
       const { c } = exporting();

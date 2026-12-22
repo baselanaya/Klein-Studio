@@ -3,13 +3,16 @@ import {
   closeSync,
   existsSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
-  writeFileSync,
+  rmSync,
+  writeSync,
 } from "node:fs";
-import { join } from "node:path";
-import { openNoFollow } from "./sandbox.ts";
+import { basename, join } from "node:path";
+import { openNoFollow, Refused } from "./sandbox.ts";
 
 export const MAX_IMAGE_SIDE = 8192;
 export const MAX_IMAGE_BYTES = 32 * 2 ** 20;
@@ -160,8 +163,19 @@ export function assetStore(dir: string): AssetStore {
       const file = join(dir, `${hash}.${info.ext}`);
       if (!existsSync(file)) {
         mkdirSync(dir, { recursive: true });
-        writeFileSync(`${file}.tmp`, bytes);
-        renameSync(`${file}.tmp`, file);
+        // checked here, at the write, not by the caller before a slow probe a link could be swapped in during.
+        // shortcut: a link swapped in between this check and the open still wins; closing that needs openat, which Node lacks
+        if (lstatSync(dir).isSymbolicLink())
+          throw new Refused("outside-root", `${basename(dir)} is a link; Klein writes only inside the root`);
+        const tmp = `${file}.tmp`;
+        rmSync(tmp, { force: true });
+        const fd = openSync(tmp, "wx"); // exclusive: never through a link left under that name
+        try {
+          writeSync(fd, bytes);
+        } finally {
+          closeSync(fd);
+        }
+        renameSync(tmp, file);
       }
       return hash;
     },

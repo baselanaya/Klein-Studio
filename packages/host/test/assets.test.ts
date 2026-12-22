@@ -80,6 +80,14 @@ test("a symlink in the folder is not followed out of it", () => {
   expect(assetStore(dir).read(hash)).toBeNull();
 });
 
+test("add never writes through a folder that is a link", () => {
+  const outside = join(root, "outside");
+  mkdirSync(outside);
+  symlinkSync(outside, dir);
+  expect(() => assetStore(dir).add(png(7, 5))).toThrow(/is a link/);
+  expect(readdirSync(outside)).toEqual([]);
+});
+
 test("a file that is not the image its name says is treated as missing", () => {
   mkdirSync(dir);
   const store = assetStore(dir);
