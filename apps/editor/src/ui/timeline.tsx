@@ -57,7 +57,7 @@ export function Timeline({
   const scene = node?.kind === "scene" ? sceneOf(node) : null;
   const frames = scene ? Math.round(scene.duration * scene.fps) : 0;
   const media =
-    scene && page ? childrenOf(doc, page).filter((n) => n.kind === "audio" || n.kind === "video") : [];
+    scene && doc && page ? childrenOf(doc, page).filter((n) => n.kind === "audio" || n.kind === "video") : [];
 
   const ruler = useRef<HTMLInputElement>(null);
   const head = useRef<HTMLDivElement>(null);

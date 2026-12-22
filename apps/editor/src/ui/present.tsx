@@ -16,7 +16,7 @@ async function paint(renderer: Renderer, env: Env, doc: Doc, id: Id, into?: HTML
   const canvas = into ?? document.createElement("canvas");
   [canvas.width, canvas.height] = [pw, ph];
   Object.assign(canvas.style, { width: `${w * scale}px`, height: `${h * scale}px` });
-  canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), pw, ph), 0, 0);
+  canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(rgba), pw, ph), 0, 0);
   canvas.dataset.screen = id;
   return { canvas, scale };
 }
