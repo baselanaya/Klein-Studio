@@ -1,6 +1,6 @@
 ---
 name: klein-motion
-description: Make motion and launch videos in Klein Studio with scenes, animated blocks, 3D device mockups (phone, tablet, laptop), camera moves, and MP4 or PNG-sequence export. Use when asked to animate a design, make a promo, launch or product video, or put a screen on a device with Klein's klein_* tools.
+description: Make motion and launch videos in Klein Studio with scenes, animated blocks, 3D device mockups (phone, tablet, laptop), camera moves, and MP4, WebM, GIF, PNG-sequence or Lottie export. Use when asked to animate a design, make a promo, launch or product video, or put a screen on a device with Klein's klein_* tools.
 ---
 
 # Motion and video with Klein
@@ -103,6 +103,10 @@ where it plays in the scene, `in` and `out` trim the file. Every audio in the sc
 Footage: import an MP4, MOV or WebM the same way, then create a `video` in the scene:
 `{ asset, x: 0, y: 0, w: 1920, h: 1080, fit: "cover", start: 1, in: 4, out: 7 }` shows seconds 4 to 7 of the file
 from 1 s in the scene, frame by frame. For its sound, add an `audio` with the same `asset`, `start`, `in` and `out`.
+
+Lottie: `klein_export { format: "lottie", target: "<scene id>", save_as: "intro.json" }` writes a 2D scene for
+lottie-web and the app players, text as outlines. What it leaves out (the 3D stage, sound, clips, blur, shadows)
+comes back in `warnings`.
 
 Motion as code: `klein_export { format: "react" | "html", target: "<scene id>", motion: "css" | "waapi" |
 "framer-motion" }` writes the scene as a page that plays its blocks (framer-motion is React only). What a page cannot

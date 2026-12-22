@@ -85,7 +85,7 @@ the first emergency cut (§12.7).
 
 ### Task 10: Lottie
 
-- [ ] The documented subset; every dropped feature in `warnings`; 35 dB against `lottie-web`.
+- [x] The documented subset; every dropped feature in `warnings`; 35 dB against `lottie-web`.
 
 ### Task 11: Session replay film
 
@@ -210,3 +210,21 @@ the first emergency cut (§12.7).
   spring; no seek fails framer-motion. `serveApp` now builds each app in its own folder: spec files that built in
   one fixed folder could clash under several workers. Apply is untouched (codegen and the tool's arguments only),
   so the 49,898-node bench was not rerun.
+- **Task 10:** `klein_export { format: "lottie", target: <scene>, save_as: "*.json" }`, in the daemon (no job: the
+  ten fixtures export in 2 to 44 ms). Every frame at the scene's fps is `evaluate`d and each layer becomes one flat
+  shape layer keyed from those frames, keyframes on a line between their neighbours dropped; so easing, springs,
+  takeovers and auto layout reflowing come out as drawn. Deviation from §12.3: cubic easing is baked like springs,
+  not written as Lottie's bezier easing, because a layer's place comes from parents and layout as well as its own
+  blocks. Rects and ellipses are `rc` and `el`; a dashed one is Skia's own outline, since dashes start where the
+  outline starts; paths, lines and clips go through Skia (conics as cubics), several clips intersected first;
+  linear gradients are moved to pixel ends that keep Klein's unit-box lean. Text is glyph outlines: positions from
+  Skia's shaping of the paragraph, outlines from the font file by `fontkit` 2.0.4 (pinned, 2024; CanvasKit has no
+  glyph-to-path call), a variable font at the weight drawn. `lottie-web` 5.13.0 is a dev dependency.
+  Check, `e2e/lottie.spec.ts`: 10 scenes (fade, move, spring, stagger, colour, strokes, path, gradients, text, clip
+  with auto layout), 12 frames each against `renderStill`: 38.3 to 58.8 dB. Text: 31.3 dB, and its floor is 30:
+  Klein's own text against Klein drawing the exported outlines as paths is 31.4 dB, so the gap is Skia hinting text
+  it draws as text, not the outlines. Mutation: sampling one frame late fails 8 of 10. A scene with a stage, sound,
+  a clip, blur, a shadow, an image fill, a non-square radial gradient and an underline gives exactly one warning
+  each. shortcut: text that changes size or content over time, and fills added or removed mid-scene, are drawn as
+  at their first frame (warned); a radial gradient on a box that is not square is drawn round (warned); Skia's fake
+  bold for a weight a family has no file for is not reproduced.

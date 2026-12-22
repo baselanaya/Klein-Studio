@@ -24,6 +24,7 @@
     "@playwright/test": "1.66.0",
     "@types/node": "26.6.12",
     "fast-check": "5.0.0",
+    "lottie-web": "5.13.0",
     "tsdown": "0.23.10",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

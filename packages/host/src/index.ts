@@ -9,12 +9,14 @@ export { PERSON, startEditorServer } from "./editor.ts";
 export { findChrome, type Headless, headlessChrome } from "./headless.ts";
 export { searchIcons } from "./icons.ts";
 export { createJobs, type Job, type JobState, type Jobs } from "./jobs.ts";
+export { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
 export { LOWERINGS } from "./lower.ts";
 export type { Conn, Handler } from "./rpc.ts";
 export { checkRoot, exportPath, Refused, resolveInside } from "./sandbox.ts";
 export { saveFile } from "./save.ts";
 export {
   check,
+  drawing,
   MAX_FILMSTRIP_FRAMES,
   MAX_STILL_SIDE,
   renderDiff,

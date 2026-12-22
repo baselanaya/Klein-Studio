@@ -1736,6 +1736,108 @@ describe("klein_export react", () => {
     const frame = { doc: "settings.klein", target: "n_6lxnp4", format: "react", save_as: "e", motion: "css" };
     expect(await codes("klein_export", frame)).toEqual(["bad-value"]);
   });
+  test("lottie: a scene as .json; each feature Lottie cannot hold is one warning, none dropped silently", async () => {
+    const asset = "ab".repeat(32);
+    const at = { parent: "$s" };
+    const r = await ok("klein_apply", {
+      doc: "settings.klein",
+      label: "Scene",
+      ops: [
+        {
+          op: "create",
+          ref: "$s",
+          kind: "scene",
+          at: { parent: "doc" },
+          props: { w: 200, h: 100, duration: 1, fps: 10 },
+        },
+        { op: "create", ref: "$stage", kind: "stage", at },
+        { op: "create", kind: "camera", at: { parent: "$stage" } },
+        { op: "create", kind: "audio", name: "Music", at, props: { asset } },
+        { op: "create", kind: "video", name: "Clip", at, props: { asset, w: 40, h: 30 } },
+        { op: "create", kind: "rect", name: "Soft", at, props: { w: 20, h: 20, blur: 4 } },
+        {
+          op: "create",
+          kind: "rect",
+          name: "Card",
+          at,
+          props: { w: 20, h: 20, shadows: [{ x: 0, y: 2, blur: 4, color: "#000000" }] },
+        },
+        {
+          op: "create",
+          kind: "rect",
+          name: "Photo",
+          at,
+          props: { w: 20, h: 20, fills: [{ kind: "image", asset, fit: "cover" }] },
+        },
+        {
+          op: "create",
+          kind: "rect",
+          name: "Glow",
+          at,
+          props: {
+            w: 40,
+            h: 20,
+            fills: [
+              {
+                kind: "radial",
+                center: [0.5, 0.5],
+                radius: 0.5,
+                stops: [
+                  { at: 0, color: "#FFFFFF" },
+                  { at: 1, color: "#000000" },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          op: "create",
+          kind: "text",
+          name: "Link",
+          at,
+          props: { content: "Go", runs: [{ start: 0, end: 2, underline: true }] },
+        },
+        { op: "create", ref: "$plain", kind: "rect", name: "Plain", at, props: { w: 20, h: 20 } },
+        { op: "create", kind: "block", at, props: { target: "$plain", prop: "x", to: 100 } },
+      ],
+    });
+    const scene = (r.refs as Record<string, string>).$s;
+    const out = await ok("klein_export", {
+      doc: "settings.klein",
+      target: scene,
+      format: "lottie",
+      save_as: "intro.json",
+    });
+    expect(out).toMatchObject({ path: "klein-out/intro.json", width: 200, height: 100, frames: 10 });
+    const said = (out.warnings ?? []) as string[];
+    const features = [
+      /3D stage/,
+      /"Music"/,
+      /"Clip"/,
+      /"Soft": a blur/,
+      /"Card": a shadow/,
+      /"Photo": an image fill/,
+      /"Glow": a radial gradient/,
+      /"Link": an underline/,
+    ];
+    for (const f of features)
+      expect(
+        said.filter((w) => f.test(w)),
+        String(f),
+      ).toHaveLength(1);
+    expect(said).toHaveLength(features.length);
+    const json = JSON.parse(readFileSync(join(root, "klein-out/intro.json"), "utf8"));
+    expect(json).toMatchObject({ fr: 10, ip: 0, op: 10, w: 200, h: 100 });
+    const plain = json.layers.find((l: { nm: string }) => l.nm === (r.refs as Record<string, string>).$plain);
+    expect(plain.ks.p.a).toBe(1); // its move is keyframed
+    const args = { doc: "settings.klein", format: "lottie" };
+    expect(await codes("klein_export", { ...args, target: "n_6lxnp4", save_as: "a.json" })).toEqual([
+      "bad-value",
+    ]);
+    expect(await codes("klein_export", { ...args, target: scene, save_as: "a.lottie" })).toEqual([
+      "bad-path",
+    ]);
+  });
   test("refuses a path, a dot name, a link, and what is not a frame", async () => {
     const args = { doc: "settings.klein", target: "n_6lxnp4", format: "react" };
     for (const save_as of ["../x", "a/../b", ".git", ""])

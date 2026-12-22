@@ -51,8 +51,10 @@ import "./icons.ts";
 import "./lower-markup.ts";
 import "./lower-path.ts";
 import "./lower-stagger.ts";
+import { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import {
+  drawing,
   MAX_FILMSTRIP_FRAMES,
   MAX_STILL_SIDE,
   renderDiff,
@@ -509,6 +511,38 @@ async function exportCode(
       path: posix(relative(o.root, dir)),
       files: files.map((f) => f.path),
       ...(warnings.length ? { warnings } : {}),
+    },
+  };
+}
+
+/** `klein_export` to Lottie: a 2D scene as one JSON file, with what Lottie cannot hold in warnings. */
+async function exportLottie(
+  o: OpenDoc & { root: string },
+  scene: Node,
+  save_as: string,
+): Promise<ToolResult> {
+  if (scene.kind !== "scene")
+    throw new Refused("bad-value", `"${scene.id}" is a ${scene.kind}; lottie exports a scene`);
+  if (!save_as.toLowerCase().endsWith(".json"))
+    throw new Refused("bad-path", "a Lottie file is .json: name save_as like intro.json");
+  const d = o.session.doc;
+  const file = exportPath(o.root, save_as);
+  const { duration, fps } = { ...DEFAULTS.scene, ...scene.props } as { duration: number; fps: number };
+  if (Math.round(duration * fps) > MAX_LOTTIE_FRAMES)
+    throw new Refused(
+      "export-limit",
+      `the scene is ${Math.round(duration * fps)} frames; Lottie takes ${MAX_LOTTIE_FRAMES}`,
+    );
+  const made = sceneLottie(d, scene.id, await drawing(o.assetsDir, d));
+  writeFileSync(file, JSON.stringify(made.json));
+  return {
+    structured: {
+      path: posix(relative(o.root, file)),
+      rev: o.session.rev,
+      width: made.json.w as number,
+      height: made.json.h as number,
+      frames: made.json.op as number,
+      ...(made.warnings.length ? { warnings: made.warnings } : {}),
     },
   };
 }
@@ -1476,11 +1510,11 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_export: {
     title: "Export",
     description:
-      "Write to klein-out/: png, svg: a still of a node (several targets or scales: a folder); react, html: a frame, or a scene with motion, as React + Tailwind or HTML + CSS in folder save_as, replacing it; mp4, webm (alpha), gif, png-seq: a scene, as a job for klein_job.",
+      "To klein-out/: png, svg: a still of a node (several targets or scales: a folder); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job (klein_job).",
     input: {
       doc,
       target: z.union([z.string(), z.array(z.string()).min(1).max(50)]),
-      format: z.enum(["png", "svg", "react", "html", "mp4", "webm", "gif", "png-seq"]),
+      format: z.enum(["png", "svg", "react", "html", "mp4", "webm", "gif", "png-seq", "lottie"]),
       save_as: z.string().describe("e.g. home.png, app (a folder)"),
       t: z.number().min(0).optional().describe("png, svg: seconds in a scene"),
       scale: z
@@ -1506,7 +1540,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       args: {
         doc: string;
         target: string | string[];
-        format: "png" | "svg" | "react" | "html" | VideoFormat | "png-seq";
+        format: "png" | "svg" | "react" | "html" | VideoFormat | "png-seq" | "lottie";
         save_as: string;
         t?: number;
         scale?: number | number[];
@@ -1541,6 +1575,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         });
       if (args.format === "react" || args.format === "html")
         return exportCode(o, node, args.save_as, args.format, args.motion);
+      if (args.format === "lottie") return exportLottie(o, node, args.save_as);
       for (const n of nodes)
         if (args.t !== undefined && !sceneAround(d, drawnAs(d, n.id)))
           throw new Refused("bad-value", "t is for a scene or a node inside one; a page has no time");

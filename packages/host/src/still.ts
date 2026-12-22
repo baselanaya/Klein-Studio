@@ -186,6 +186,23 @@ export async function renderDiff(
   };
 }
 
+/** What draws a document, and every font file it draws text with (built in, then the document's own). */
+export async function drawing(assetsDir: string, doc: Doc) {
+  const { renderer, env, read } = await open(assetsDir, doc);
+  loaded ??= load();
+  const { ck, fonts } = await loaded;
+  const own = facesOf(doc).flatMap(([family, asset]) => {
+    const file = read(asset);
+    return file && ["ttf", "otf", "woff2"].includes(file.ext) ? [{ family, data: file.bytes }] : [];
+  });
+  return {
+    ck,
+    renderer,
+    env,
+    fonts: [...fonts.map((f) => ({ family: f.family, data: new Uint8Array(f.data) })), ...own],
+  };
+}
+
 /** CanvasKit, loaded once per process: PathOps and SVG path parsing for lowered ops. */
 export const canvasKit = async () => {
   loaded ??= load();
