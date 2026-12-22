@@ -156,7 +156,8 @@ the first emergency cut (§12.7).
   decoder per clip runs forward and seeks only backwards or more than 2 s ahead. Clips are capped at 32 MiB, as
   every asset (the daemon reads an asset whole to serve it); H.264, VP8, VP9 and AV1 only, which every browser
   decodes. Past the file's end a clip holds its last frame. A clip's own sound plays through an `audio` with the
-  same asset. Measured: each exported frame against the clip's own frame, 45 to 49 dB, 18 dB above its neighbour;
+  same asset, so a clip is silent unless one is added (this is its mute). A clip plays at its own rate: the `rate`
+  the v1 plan names was not built, and is on the M15 list if a brief asks for it. Measured: each exported frame against the clip's own frame, 45 to 49 dB, 18 dB above its neighbour;
   the 40 dB test uses footage-like content, as on FFmpeg's own decode a synthetic colour-bar pattern differs at its
   edges (Chrome and FFmpeg upsample chroma differently) and even an FFmpeg-only re-encode of it scores 36 dB. Speed,
   10 s at 1080p60: 44 s with a full-screen 1080p clip, 29 s with a full-screen still image, 10.5 s with neither, so
