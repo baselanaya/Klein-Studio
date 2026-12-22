@@ -11,8 +11,9 @@ export { searchIcons } from "./icons.ts";
 export { createJobs, type Job, type JobState, type Jobs } from "./jobs.ts";
 export { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
 export { LOWERINGS } from "./lower.ts";
+export { PERSONAS, type Persona, personaOf } from "./personas.ts";
 export type { Conn, Handler } from "./rpc.ts";
-export { checkRoot, exportPath, Refused, resolveInside } from "./sandbox.ts";
+export { checkRoot, exportPath, PERSONAS_FILE, Refused, resolveInside } from "./sandbox.ts";
 export { saveFile } from "./save.ts";
 export {
   check,

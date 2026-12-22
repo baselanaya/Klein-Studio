@@ -1,4 +1,4 @@
-import { TOKEN_CAP, TOOLS, type ToolProblem, type ToolResult, tokens } from "@klein/host";
+import { type Persona, TOKEN_CAP, TOOLS, type ToolProblem, type ToolResult, tokens } from "@klein/host";
 import {
   type CallToolResult,
   CLIENT_INFO_META_KEY,
@@ -70,7 +70,7 @@ const PUBLISHED = new Set(["klein_apply", "klein_export", "klein_job"]);
 /**
  * `klein mcp --tools <mode>`: the tools a session is offered. `review` reads, looks, and undoes, and changes
  * nothing else; `design` leaves out the export job (`klein_job`); `motion` leaves out image import. A tool outside
- * the mode is refused if called anyway.
+ * the mode is refused if called anyway. A persona (`--as`) offers its own tools, and the mode narrows them.
  */
 export const MODES = {
   all: Object.keys(TOOLS),
@@ -100,6 +100,8 @@ export function createServer(
   mode: Mode = "all",
   /** The Klein skills, served over the Skills extension (skill://<name>/SKILL.md, also in resources/list). */
   skills?: SkillsExtension,
+  /** The persona of `klein mcp --as`: its tools narrow the mode's. The daemon enforces it; this only lists. */
+  persona?: Persona,
 ): McpServer {
   // an export started by a client that negotiates the Tasks extension is a task; klein_job stays the fallback
   const store = new InMemoryTaskStore();
@@ -149,7 +151,7 @@ export function createServer(
     }, 500);
     return () => clearInterval(timer);
   };
-  const offered: readonly string[] = MODES[mode];
+  const offered: readonly string[] = MODES[mode].filter((n) => persona?.tools.includes(n) ?? true);
   const tools: Tool[] = Object.entries(TOOLS)
     .filter(([name]) => offered.includes(name))
     .map(([name, t]) => ({
@@ -206,7 +208,7 @@ export function createServer(
         return one(
           "bad-value",
           Object.hasOwn(TOOLS, name)
-            ? `${name} is not offered in this session's ${mode} mode`
+            ? `${name} is not offered in this session (mode ${mode}, persona ${persona?.name ?? "full"})`
             : `there is no tool named ${name}`,
           "tools/list names the tools.",
         );

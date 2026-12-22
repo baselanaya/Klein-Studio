@@ -45,6 +45,8 @@ import {
   headlessChrome,
   openWorkspace,
   PERSON,
+  type Persona,
+  personaOf,
   type RenderRequest,
   readDiscovery,
   renderDiff,
@@ -80,9 +82,11 @@ const USAGE = `usage:
                                            an MP4 in klein-out/ beside the file
   klein export code <file> --node <id> --format react|html -o <dir>
                                            a frame as React + Tailwind or HTML + CSS files in a new folder
-  klein mcp [--root <dir>] [--tools all|design|motion|review]
+  klein mcp [--root <dir>] [--tools all|design|motion|review] [--as <persona>]
                                            the MCP server for agents, on stdio; the workspace is --root or the
-                                           folder it runs in; --tools offers a subset (review: read, look, undo)
+                                           folder it runs in; --tools offers a subset (review: read, look, undo);
+                                           --as works as a persona of klein.agents.json (reviewer, designer,
+                                           exporter, full: the default)
   klein skill install [--dir <path>] [--force]
                                            copy the Klein skills into ~/.claude/skills (or --dir) for Claude Code
   klein daemon                             the background process that owns open documents (started by klein mcp)
@@ -312,7 +316,11 @@ async function daemon(): Promise<void> {
       let outcome = "threw";
       let bytes = 0;
       try {
-        const result = await callTool({ actor, roots: conn.roots, workspace, editor, video }, tool, args);
+        const result = await callTool(
+          { actor, roots: conn.roots, persona: conn.persona, workspace, editor, video },
+          tool,
+          args,
+        );
         outcome = "problems" in result ? result.problems.map((p) => p.code).join(",") : "ok";
         bytes = JSON.stringify(result).length;
         return result;
@@ -480,10 +488,13 @@ async function exportCode(file: string, id: string, format: "react" | "html", ou
  * The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. The
  * workspace root is `--root`, else the folder it was started in; MCP roots are not used (deprecated in 2026-07-28).
  */
-async function mcp(dir: string, mode: Mode): Promise<void> {
+async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<void> {
   let root: string;
+  let persona: Persona;
   try {
     root = checkRoot(dir);
+    // read here only to list the persona's tools: the daemon reads it again and enforces it
+    persona = personaOf(root, as);
   } catch (e) {
     throw new Failure(2, `klein mcp: ${(e as Error).message}`);
   }
@@ -495,6 +506,7 @@ async function mcp(dir: string, mode: Mode): Promise<void> {
       version: pkg.version,
       name,
       roots: [root],
+      ...(as === undefined ? {} : { as }),
       spawn: spawnDaemon,
     });
     client.catch(() => {
@@ -506,7 +518,7 @@ async function mcp(dir: string, mode: Mode): Promise<void> {
   // one catalog for every connection; read once, at start
   const skills = await loadSkills(SKILLS_DIR, { strict: true });
   // one server per connection, answering 2026-07-28 and the 2025 handshake alike
-  serveStdio(() => createServer(call, pkg.version, mode, skills), {
+  serveStdio(() => createServer(call, pkg.version, mode, skills, persona), {
     onerror: (e) => console.error(`klein mcp: ${e.message}`),
   });
 }
@@ -552,6 +564,7 @@ async function main(argv: string[]): Promise<void> {
       format: { type: "string" },
       root: { type: "string" },
       tools: { type: "string" },
+      as: { type: "string" },
       dir: { type: "string" },
       force: { type: "boolean" },
     },
@@ -587,7 +600,7 @@ async function main(argv: string[]): Promise<void> {
   if (command === "mcp") {
     const mode = values.tools ?? "all";
     if (!Object.hasOwn(MODES, mode)) throw new Failure(2, USAGE);
-    return mcp(values.root ?? process.cwd(), mode as Mode);
+    return mcp(values.root ?? process.cwd(), mode as Mode, values.as);
   }
   if (command === "doctor") {
     const { text, code } = report(await doctor(systemProbes(encoder)));

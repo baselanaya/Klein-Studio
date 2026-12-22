@@ -49,6 +49,7 @@ import { importFont } from "./import-font.ts";
 import { checkSvg } from "./import-svg.ts";
 import type { Job, Jobs } from "./jobs.ts";
 import { lowerFor } from "./lower.ts";
+import type { Persona } from "./personas.ts";
 import "./icons.ts";
 import "./lower-markup.ts";
 import "./lower-path.ts";
@@ -84,6 +85,8 @@ import type { OpenDoc, Workspace } from "./workspace.ts";
 export type Ctx = {
   actor: Actor;
   roots: readonly string[];
+  /** What this connection may do (`klein mcp --as`), fixed at its handshake. Absent: the person, unrestricted. */
+  persona?: Persona;
   workspace: Workspace;
   /** The person's browser, where there is one to open. Absent in a process that serves no editor. */
   editor?: {
@@ -172,6 +175,8 @@ const HINTS: Record<string, string> = {
     "Tell the person that Klein is asking them in the editor. Once they have answered, make the same call again.",
   locked:
     "Work outside that frame, or wait: the lease ends when its holder releases it or disconnects. If it cannot wait, ask the person.",
+  "not-allowed":
+    "This connection's persona (klein mcp --as) does not allow it. Do not retry; tell the person what you wanted to do.",
   internal: "This is a bug in Klein. Read the document again before retrying.",
 };
 const LINT_HINTS: Record<string, string> = {
@@ -218,17 +223,27 @@ function openDoc(ctx: Ctx, doc: string): OpenDoc & { root: string } {
   return { ...ctx.workspace.use(real), root };
 }
 /**
- * A destructive change (mcp.md §6) goes ahead only if the person at the editor allows it, where there is one.
- * Nothing the caller sends decides this: the answer is the editor's.
+ * A destructive change (mcp.md §6) of class `cls` goes ahead as the connection's persona says: at once
+ * (`auto`), never (`deny`), or (`ask`) only if the person at the editor allows it, where there is one. Nothing
+ * the caller sends decides this.
  */
 async function approved(
   ctx: Ctx,
+  cls: "delete" | "restore",
   real: string,
   label: string,
   lines: string[],
   what: unknown,
 ): Promise<Verdict> {
-  if (!ctx.editor) return "none";
+  const policy = ctx.persona?.approvals[cls] ?? "ask";
+  if (policy === "deny")
+    throw new Problems([
+      problem(
+        "not-allowed",
+        `persona ${ctx.persona?.name} may not ${cls === "delete" ? "delete a page or a scene" : "restore a revision"}; nothing was applied`,
+      ),
+    ]);
+  if (policy === "auto" || !ctx.editor) return "none";
   // `what` names the exact effect, so an answer is good for that effect and no other
   const key = createHash("sha256")
     .update(JSON.stringify([ctx.actor.id, real, what]))
@@ -246,6 +261,29 @@ async function approved(
       ),
     ]);
   return verdict;
+}
+/** What `p` forbids in a transaction that touches `ids`, read in the document before it and after. */
+function forbidden(p: Persona, before: Doc, after: Doc, ids: Iterable<Id>): ToolProblem[] {
+  const is = (n: Node | undefined, what: Kind | "component") =>
+    what === "component" ? n?.kind === "frame" && n.props.component === true : n?.kind === what;
+  const out: ToolProblem[] = [];
+  for (const id of new Set(ids)) {
+    const was = before.nodes.get(id);
+    const now = after.nodes.get(id);
+    const kind = (now ?? was)?.kind;
+    // an id that names no node (an override inside an instance) is not of an allowed kind either
+    if (p.only_kinds && !(kind && p.only_kinds.includes(kind)))
+      out.push(
+        problem(
+          "not-allowed",
+          `persona ${p.name} changes only ${p.only_kinds.join(", ")}; ${id} is a ${kind ?? "layer in an instance"}`,
+        ),
+      );
+    const lost = p.no_delete.find((what) => is(was, what) && !is(now, what));
+    if (lost)
+      out.push(problem("not-allowed", `persona ${p.name} may not delete or unmake a ${lost} (${id})`));
+  }
+  return out.slice(0, 20);
 }
 /** The document moved under an approval: what the person allowed is not what would happen now. */
 const stale = () =>
@@ -1359,7 +1397,11 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
     annotations: WRITE,
     async run(ctx, args) {
       const ops = args.ops as Record<string, unknown>[];
-      if (ops.some(({ op }) => op === "claim" || op === "release")) return lease(ctx, args, ops);
+      if (ops.some(({ op }) => op === "claim" || op === "release")) {
+        if (ctx.persona?.only_kinds && !ctx.persona.only_kinds.includes("frame"))
+          throw new Problems([problem("not-allowed", `persona ${ctx.persona.name} may not claim frames`)]);
+        return lease(ctx, args, ops);
+      }
       const tx = {
         actor: ctx.actor,
         label: args.label,
@@ -1369,6 +1411,22 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       // loaded before the approval below: nothing awaits between the person's answer and the apply
       const opened = openDoc(ctx, args.doc);
       const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
+      const rules = ctx.persona?.only_kinds || ctx.persona?.no_delete.length ? ctx.persona : undefined;
+      /** Refuses what the persona forbids, read from a dry run so no way of writing the ops hides it. */
+      const allow = (o: OpenDoc) => {
+        if (!rules) return;
+        const now = o.session.doc;
+        const dry = o.session.apply(tx, { dryRun: true, lower });
+        const refused = dry.ok
+          ? forbidden(
+              rules,
+              now,
+              dry.preview ?? now,
+              dry.changes.map((c) => c.id),
+            )
+          : [];
+        if (refused.length) throw new Problems(refused);
+      };
       /**
        * The destructive part of this transaction on the document as it is now: a line per page it deletes,
        * and a digest of everything it deletes, as it stands. Read from a dry run, so no way of writing the
@@ -1405,14 +1463,16 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       // only a delete removes anything; each openDoc reads the whole file, so other edits skip this one
       if (!args.dry_run && tx.ops.some((op) => op?.op === "delete")) {
         const first = openDoc(ctx, args.doc);
+        allow(first); // never ask the person about what the persona refuses anyway
         const asked = effect(first);
         const verdict = asked
-          ? await approved(ctx, first.path, args.label, asked.lines, [args.ops, asked.digest])
+          ? await approved(ctx, "delete", first.path, args.label, asked.lines, [args.ops, asked.digest])
           : "none";
         // the person allowed what they were shown. Checked again here, with no await before the apply below
         if (verdict === "allowed" && effect(openDoc(ctx, args.doc))?.digest !== asked?.digest) throw stale();
       }
       const o = openDoc(ctx, args.doc);
+      allow(o); // again after any approval wait: nothing awaits between this and the apply
       const before = o.session.doc;
       const held = ctx.workspace.leases.get(o.path);
       // only with a lease held: a dry run first finds every node the ops reach, however they are written
@@ -1988,6 +2048,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         if (to < rev && first.session.at(to)) {
           const verdict = await approved(
             ctx,
+            "restore",
             first.path,
             `Restore revision ${to}`,
             [`Return the whole document to revision ${to}, undoing ${plural(rev - to, "change")} by anyone`],
@@ -2129,6 +2190,8 @@ export async function callTool(
 ): Promise<ToolResult | { problems: ToolProblem[] }> {
   const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined;
   if (!tool) return { problems: [problem("bad-value", `there is no tool named ${name}`)] };
+  if (ctx.persona && !ctx.persona.tools.includes(name))
+    return { problems: [problem("not-allowed", `persona ${ctx.persona.name} may not call ${name}`)] };
   if ((JSON.stringify(args)?.length ?? 0) > MAX_CALL)
     return { problems: [problem("too-large", "a call is at most 256 kB; split it into several")] };
   const parsed = z.strictObject(tool.input).safeParse(args);

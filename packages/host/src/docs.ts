@@ -72,6 +72,7 @@ export const TOPICS = {
     '"at" places a node last by default; "after": null is first; "before" or "after" names a sibling. A $ref names a node created earlier in the same call, and refs maps each to its id in the answer.',
     `- ${COMMENT_NOTE}`,
     '- claim: {"op":"claim","id":"<frame id>"} holds a frame for this connection: another\'s write inside it is refused locked, until {"op":"release","id":"<frame id>"} or this connection closes. Claims and releases go in a call of their own; they add no revision and undo does not touch them.',
+    "- not-allowed: this connection's persona (klein mcp --as: reviewer, designer, exporter, full, or one of klein.agents.json) forbids the tool or the change. A reviewer's klein_apply takes only comments; a designer never deletes a page or a component. Tell the person; do not try another way round.",
     "Build a screen in one call or a few: a frame on a page, nested auto-layout frames inside. render: true returns a picture of what changed. Read the issues each apply returns and fix them.",
     "",
     ...NOTES.map((n) => `- ${n}`),

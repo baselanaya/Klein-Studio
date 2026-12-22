@@ -199,6 +199,8 @@ export async function connectDaemon(opts: {
   version: string;
   name: string;
   roots: readonly string[];
+  /** The persona this connection works as (`klein mcp --as`); the daemon reads it from the workspace. */
+  as?: string;
   /** Starts a detached daemon process. Called when there is no discovery file. */
   spawn: () => void;
 }): Promise<DaemonClient> {
@@ -215,6 +217,7 @@ export async function connectDaemon(opts: {
             version: opts.version,
             name: opts.name,
             roots,
+            ...(opts.as === undefined ? {} : { as: opts.as }),
           });
         } catch (e) {
           if (e instanceof Rejected) throw e;

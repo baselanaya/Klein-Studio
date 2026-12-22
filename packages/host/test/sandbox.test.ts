@@ -112,6 +112,8 @@ test("the export directory takes names with @ in up to 3 sub-folders, never a do
     "a b.png",
     "/a.png",
     "a//b.png",
+    "klein.agents.json", // the personas file is never written by a tool, even in klein-out
+    "a/klein.agents.json",
   ])
     expect(code(() => exportPath(root, name))).toBe("bad-path");
   expect(code(() => exportPath(root, "a/b/c/d/e.png"))).toBe("bad-path");

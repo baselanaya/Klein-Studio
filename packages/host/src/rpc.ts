@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { connect, type Socket } from "node:net";
+import { type Persona, personaOf } from "./personas.ts";
 import { checkRoot } from "./sandbox.ts";
 
 /**
@@ -7,14 +8,15 @@ import { checkRoot } from "./sandbox.ts";
  *
  *   client → { v, nonce }
  *   daemon → { v, nonce, mac }            mac = HMAC(secret, "daemon <client nonce> <daemon nonce>")
- *   client → { mac, name, roots }         mac = HMAC(secret, "client <daemon nonce> <client nonce>")
+ *   client → { mac, name, roots, as? }    mac = HMAC(secret, "client <daemon nonce> <client nonce>")
  *   daemon → { ok, id } | { error }
  *   then    { id, method, params } → { id, result } | { id, error: { code, message } }
  *
  * Each side proves it knows the secret from the discovery file without sending it, and the client checks the
- * daemon first, so a stale file that points at some other program's port leaks nothing.
+ * daemon first, so a stale file that points at some other program's port leaks nothing. `as` names the
+ * connection's persona (`klein mcp --as`), read here from its first root and fixed for the connection's life.
  */
-export type Conn = { id: string; name: string; roots: string[] };
+export type Conn = { id: string; name: string; roots: string[]; persona: Persona };
 export type Handler = (conn: Conn, method: string, params: unknown) => Promise<unknown>;
 
 const HANDSHAKE_MS = 5000;
@@ -91,7 +93,13 @@ export function accept(
       clearTimeout(timer);
       try {
         const roots = (Array.isArray(m.roots) ? m.roots : []).map((r) => checkRoot(String(r)));
-        conn = { id: randomBytes(4).toString("hex"), name: String(m.name ?? "client").slice(0, 64), roots };
+        const persona = personaOf(roots[0], m.as === undefined ? undefined : String(m.as));
+        conn = {
+          id: randomBytes(4).toString("hex"),
+          name: String(m.name ?? "client").slice(0, 64),
+          roots,
+          persona,
+        };
       } catch (e) {
         send(socket, { error: { code: (e as { code?: unknown }).code, message: (e as Error).message } });
         return socket.end();
@@ -137,7 +145,7 @@ export class Rejected extends Error {
 /** The front end's side: connects, checks the daemon, proves itself. Rejects if any of that fails. */
 export function dial(
   port: number,
-  opts: { secret: string; version: string; name: string; roots: readonly string[] },
+  opts: { secret: string; version: string; name: string; roots: readonly string[]; as?: string },
 ): Promise<Link> {
   return new Promise((resolve, reject) => {
     const nonce = randomBytes(16).toString("hex");
@@ -168,7 +176,12 @@ export function dial(
           return giveUp(new Error("whatever answered on the daemon's port is not the daemon"));
         version = String(m.v);
         stage = "proof";
-        send(socket, { mac: mac(opts.secret, "client", m.nonce, nonce), name: opts.name, roots: opts.roots });
+        send(socket, {
+          mac: mac(opts.secret, "client", m.nonce, nonce),
+          name: opts.name,
+          roots: opts.roots,
+          as: opts.as,
+        });
       } else if (stage === "proof") {
         clearTimeout(timer);
         const error = m.error as { code?: string; message?: string } | undefined;

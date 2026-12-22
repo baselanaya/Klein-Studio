@@ -16,6 +16,7 @@ import type { Actor } from "@klein/core";
 import { z } from "zod";
 import { sniff } from "../src/assets.ts";
 import { createJobs } from "../src/jobs.ts";
+import { PERSONAS, type Persona } from "../src/personas.ts";
 import { type Ctx, callTool, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
 import { decodePng, solidPng } from "./png.ts";
@@ -839,6 +840,23 @@ describe("destructive transactions wait for the person", () => {
       { real: join(root, doc), label: "Tidy up", lines: ["Delete page Archive (empty)"] },
     ]);
     expect(asked[0]?.actor).toEqual(ctx.actor);
+  });
+
+  test("a persona's policy decides before the person is asked: auto never asks, deny never applies", async () => {
+    const page = (await addPage()).refs.$p;
+    const { as, asked } = withPerson("denied");
+    const ops = [{ op: "delete", id: page }];
+    const persona = (approvals: Persona["approvals"]) => ({
+      ...as,
+      persona: { ...(PERSONAS.full as Persona), name: "p", approvals },
+    });
+    expect(
+      await codes("klein_apply", { doc, label: "Tidy up", ops }, persona({ delete: "deny", restore: "ask" })),
+    ).toEqual(["not-allowed"]);
+    expect(pages()).toBe(2);
+    await ok("klein_apply", { doc, label: "Tidy up", ops }, persona({ delete: "auto", restore: "ask" }));
+    expect(pages()).toBe(1);
+    expect(asked).toEqual([]);
   });
 
   test("a batch with an op the host lowers asks too: an icon beside the delete does not hide the page", async () => {

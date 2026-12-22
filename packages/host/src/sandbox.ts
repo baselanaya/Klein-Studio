@@ -96,12 +96,22 @@ export function resolveInside(
   throw refusal ?? new Refused("outside-root", `${path}: this connection has no workspace root`);
 }
 
+/** The workspace file that names personas (personas.ts): read by Klein, never written by a Klein tool. */
+export const PERSONAS_FILE = "klein.agents.json";
+
 /** The path of a file in the export directory, `<root>/klein-out`, which is made if needed. `name` is a plain file name. */
 /** One folder or file name under klein-out: never a dot name, so never `..` or `.git`. */
 const EXPORT_NAME = /^[A-Za-z0-9@][A-Za-z0-9@._-]{0,99}$/;
 export function exportPath(root: string, name: string): string {
   const parts = typeof name === "string" ? name.split("/") : [];
-  if (!parts.length || parts.length > 4 || name.length > 200 || !parts.every((p) => EXPORT_NAME.test(p)))
+  // never the personas file, even in klein-out: a workspace opened at a klein-out folder reads it there
+  if (
+    !parts.length ||
+    parts.length > 4 ||
+    name.length > 200 ||
+    !parts.every((p) => EXPORT_NAME.test(p)) ||
+    parts.at(-1) === PERSONAS_FILE
+  )
     throw new Refused(
       "bad-path",
       "expected a file name of letters, digits, @ . - _, in at most 3 sub-folders of klein-out (shots/home@2x.png)",

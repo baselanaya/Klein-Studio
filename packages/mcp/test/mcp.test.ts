@@ -14,11 +14,12 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Doc, emptyDoc, type Id, type Node, parse, serialize } from "@klein/core";
-import { readDiscovery, TOOLS, tokens } from "@klein/host";
+import { connectDaemon, readDiscovery, TOOLS, tokens } from "@klein/host";
 import { Client } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
+import pkg from "../package.json" with { type: "json" };
 
 const cli = resolve("packages/mcp/src/cli.ts");
 let run: string;
@@ -748,4 +749,259 @@ test("klein open asks the daemon to show the document", async ({ skip }) => {
   });
   expect(missing.status).toBe(1);
   expect(missing.stderr).toMatch(/not-found|does not exist/);
+});
+
+describe("personas (klein mcp --as)", () => {
+  let team: string;
+  let ids: { spare: string; button: string };
+  const as = (persona: string, cwd = team, name = `as-${persona}`) =>
+    connect(name, false, ["mcp", "--as", persona], cwd);
+  /** A connection straight to the daemon, as a front end makes one: what it enforces, whatever lists the tools. */
+  const raw = (persona: string, cwd = team) =>
+    connectDaemon({
+      runtimeDir: run,
+      version: pkg.version,
+      name: "raw",
+      roots: [cwd],
+      as: persona,
+      spawn() {},
+    });
+  const apply = (client: Client, ops: unknown[], doc = "team.klein") =>
+    call(client, "klein_apply", { doc, label: "Try", ops });
+  const codes = (r: Answer) => (r.problems as Answer[]).map((p) => p.code);
+
+  beforeAll(async () => {
+    team = realpathSync(mkdtempSync(join(tmpdir(), "klein-team-")));
+    cpSync("fixtures/hello.klein", join(team, "team.klein"));
+    const made = await apply(await connect("lead", false, ["mcp"], team), [
+      { op: "create", ref: "$spare", kind: "page", name: "Spare", at: { parent: "doc" } },
+      {
+        op: "create",
+        ref: "$button",
+        kind: "frame",
+        name: "Button",
+        at: { parent: "p1" },
+        props: { component: true },
+      },
+    ]);
+    ids = { spare: made.refs.$spare, button: made.refs.$button };
+  });
+  afterAll(() => rmSync(team, { recursive: true, force: true }));
+
+  test("reviewer: lists the review tools and klein_apply, comments and undoes its own steps, nothing else", async () => {
+    const reviewer = await as("reviewer");
+    const { tools } = await reviewer.listTools();
+    const review = (await (await connect("mode-review-2", false, ["mcp", "--tools", "review"])).listTools())
+      .tools;
+    const names = tools.map((t) => t.name);
+    expect(names.filter((n) => n !== "klein_apply")).toEqual(review.map((t) => t.name));
+    expect(names).toContain("klein_apply");
+
+    const made = await apply(reviewer, [
+      {
+        op: "create",
+        ref: "$c",
+        kind: "comment",
+        at: { parent: "doc" },
+        props: { text: "Too tight", on: "n_card" },
+      },
+    ]);
+    expect(made.applied).toBe(true);
+    const comment = made.refs.$c;
+    expect((await apply(reviewer, [{ op: "set", id: comment, props: { resolved: true } }])).applied).toBe(
+      true,
+    );
+
+    for (const ops of [
+      [{ op: "set", id: "n_card", props: { radius: 4 } }],
+      [{ op: "delete", id: "n_card" }],
+      [{ op: "create", kind: "rect", at: { parent: "n_home" } }],
+      [{ op: "delete", id: ids.spare }],
+      [{ op: "claim", id: "n_home" }],
+    ])
+      expect((await apply(reviewer, ops)).codes, JSON.stringify(ops)).toEqual(["not-allowed"]);
+    expect((await call(reviewer, "klein_revert", { doc: "team.klein", to_rev: 0 })).codes).toEqual([
+      "not-allowed",
+    ]);
+    const undone = await call(reviewer, "klein_revert", { doc: "team.klein", steps: 1 });
+    expect(undone.reverted).toHaveLength(1);
+
+    // the daemon refuses what the front end does not list, for a front end that lists it anyway
+    const direct = await raw("reviewer");
+    expect(
+      codes(
+        await direct.call("klein_export", {
+          doc: "team.klein",
+          target: "n_home",
+          format: "png",
+          save_as: "x.png",
+        }),
+      ),
+    ).toEqual(["not-allowed"]);
+    expect(codes(await direct.call("klein_import_asset", { doc: "team.klein", path: "team.klein" }))).toEqual(
+      ["not-allowed"],
+    );
+    direct.close();
+  });
+
+  test("an argument cannot change the persona", async () => {
+    const reviewer = await as("reviewer", team, "full");
+    const ops = [{ op: "delete", id: "n_card" }];
+    for (const extra of [{ as: "full" }, { persona: "full" }, { _meta: { persona: "full" } }])
+      expect(
+        (await call(reviewer, "klein_apply", { doc: "team.klein", label: "Try", ops, ...extra })).isError,
+      ).toBe(true);
+    expect((await apply(reviewer, [{ op: "delete", id: "n_card", as: "full" }])).isError).toBe(true);
+    // the client's name is not a persona either
+    expect((await apply(reviewer, ops)).codes).toEqual(["not-allowed"]);
+    const direct = await raw("reviewer");
+    const extra = await direct.call("klein_apply", { doc: "team.klein", label: "Try", ops, as: "full" });
+    expect(codes(extra)).toEqual(["bad-value"]);
+    // nor are new roots: the persona was read from the workspace at the handshake, and stays
+    const lax = realpathSync(mkdtempSync(join(tmpdir(), "klein-lax-")));
+    cpSync("fixtures/hello.klein", join(lax, "lax.klein"));
+    writeFileSync(
+      join(lax, "klein.agents.json"),
+      '{"personas":{"reviewer":{"only_kinds":["rect","comment"]}}}',
+    );
+    await direct.setRoots([lax]);
+    const moved = await direct.call("klein_apply", { doc: "lax.klein", label: "Try", ops });
+    expect(codes(moved)).toEqual(["not-allowed"]);
+    direct.close();
+    rmSync(lax, { recursive: true, force: true });
+  });
+
+  test("designer: everything but deleting pages and components", async () => {
+    const designer = await as("designer");
+    expect((await designer.listTools()).tools).toHaveLength(NAMES.length);
+    expect((await apply(designer, [{ op: "delete", id: ids.spare }])).codes).toEqual(["not-allowed"]);
+    expect((await apply(designer, [{ op: "delete", id: ids.button }])).codes).toEqual(["not-allowed"]);
+    // unmaking a component, or deleting what holds one, deletes it as surely
+    expect(
+      (await apply(designer, [{ op: "set", id: ids.button, props: { component: false } }])).codes,
+    ).toEqual(["not-allowed"]);
+    const box = await apply(designer, [{ op: "create", ref: "$box", kind: "frame", at: { parent: "p1" } }]);
+    await apply(designer, [{ op: "move", id: ids.button, at: { parent: box.refs.$box } }]);
+    expect((await apply(designer, [{ op: "delete", id: box.refs.$box }])).codes).toEqual(["not-allowed"]);
+    expect((await apply(designer, [{ op: "set", id: "n_card", props: { radius: 8 } }])).applied).toBe(true);
+    expect(
+      (await apply(designer, [{ op: "create", kind: "page", name: "Mine", at: { parent: "doc" } }])).applied,
+    ).toBe(true);
+  });
+
+  test("exporter: reads and exports, never writes", async () => {
+    const exporter = await as("exporter");
+    const names = (await exporter.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("klein_export");
+    expect(names).toContain("klein_job");
+    expect(
+      names.filter((n) => !/^klein_(list|get|find|check|render)|^klein_check$|export|job/.test(n)),
+    ).toEqual([]);
+    expect((await apply(exporter, [{ op: "delete", id: "n_card" }])).text).toMatch(/not offered/);
+    const shot = await call(exporter, "klein_export", {
+      doc: "team.klein",
+      target: "n_home",
+      format: "png",
+      save_as: "home.png",
+    });
+    expect(shot.isError).toBeUndefined();
+    const direct = await raw("exporter");
+    expect(
+      codes(
+        await direct.call("klein_apply", {
+          doc: "team.klein",
+          label: "x",
+          ops: [{ op: "delete", id: "n_card" }],
+        }),
+      ),
+    ).toEqual(["not-allowed"]);
+    expect(codes(await direct.call("klein_revert", { doc: "team.klein", steps: 1 }))).toEqual([
+      "not-allowed",
+    ]);
+    direct.close();
+  });
+
+  test("full is the default and deletes a page (no editor: nobody to ask); every persona is under the budget", async () => {
+    const full = await connect("lead-2", false, ["mcp"], team);
+    expect((await full.listTools()).tools).toHaveLength(NAMES.length);
+    const sizes: string[] = [];
+    for (const persona of ["full", "designer", "reviewer", "exporter"]) {
+      const { tools } = await (await as(persona, team, `size-${persona}`)).listTools();
+      sizes.push(`${persona} ${tools.length} tools ${tokens(JSON.stringify(tools))} tokens`);
+      expect(tokens(JSON.stringify(tools)), persona).toBeLessThan(5000);
+    }
+    console.log(`personas: ${sizes.join("; ")}`);
+    expect((await apply(full, [{ op: "delete", id: ids.spare }])).applied).toBe(true);
+  });
+
+  test("klein.agents.json: a custom persona, a redefined built-in, and a bad file refuses to start", async () => {
+    const shop = realpathSync(mkdtempSync(join(tmpdir(), "klein-shop-")));
+    try {
+      cpSync("fixtures/hello.klein", join(shop, "shop.klein"));
+      writeFileSync(
+        join(shop, "klein.agents.json"),
+        JSON.stringify({
+          personas: {
+            copywriter: { tools: ["klein_get_outline", "klein_apply"], only_kinds: ["text"] },
+            designer: { approvals: { delete: "deny" } },
+          },
+        }),
+      );
+      const writer = await as("copywriter", shop);
+      expect((await writer.listTools()).tools.map((t) => t.name)).toEqual([
+        "klein_get_outline",
+        "klein_apply",
+      ]);
+      const retitle = [{ op: "set", id: "n_title", props: { content: "Sale" } }];
+      expect((await apply(writer, retitle, "shop.klein")).applied).toBe(true);
+      expect((await apply(writer, [{ op: "delete", id: "n_card" }], "shop.klein")).codes).toEqual([
+        "not-allowed",
+      ]);
+      // --tools narrows the persona further
+      const narrow = await connect("narrow", false, ["mcp", "--as", "copywriter", "--tools", "review"], shop);
+      expect((await narrow.listTools()).tools.map((t) => t.name)).toEqual(["klein_get_outline"]);
+
+      // a redefined built-in keeps what the file leaves out (its tools and rules); deleting a scene is now denied
+      const designer = await as("designer", shop);
+      const scene = await apply(
+        designer,
+        [{ op: "create", ref: "$s", kind: "scene", at: { parent: "doc" } }],
+        "shop.klein",
+      );
+      const gone = await apply(designer, [{ op: "delete", id: scene.refs.$s }], "shop.klein");
+      expect(gone.codes).toEqual(["not-allowed"]);
+      expect(gone.text).toMatch(/may not delete a page or a scene/);
+
+      // the file is read at each connection's handshake, and a bad one refuses it with the reason
+      for (const [text, reason] of [
+        ["{", /klein\.agents\.json is not JSON/],
+        ['{"personas":{"x":{"tools":["klein_everything"]}}}', /personas\.x\.tools\.0/],
+        ['{"personas":{"x":{"powers":"all"}}}', /powers/],
+        ['{"personas":{"Bad Name":{}}}', /personas\.Bad Name: a persona name/],
+      ] as const) {
+        writeFileSync(join(shop, "klein.agents.json"), text);
+        const r = spawnSync(process.execPath, [cli, "mcp", "--as", "designer"], {
+          cwd: shop,
+          env: env(),
+          encoding: "utf8",
+          input: "",
+        });
+        expect(r.status, text).toBe(2);
+        expect(r.stderr, text).toMatch(reason);
+        await expect(raw("designer", shop)).rejects.toThrow(reason);
+      }
+      rmSync(join(shop, "klein.agents.json"));
+      const r = spawnSync(process.execPath, [cli, "mcp", "--as", "nobody"], {
+        cwd: shop,
+        env: env(),
+        encoding: "utf8",
+        input: "",
+      });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toMatch(/no persona named nobody/);
+      await expect(raw("nobody", shop)).rejects.toThrow(/no persona named nobody/);
+    } finally {
+      rmSync(shop, { recursive: true, force: true });
+    }
+  });
 });

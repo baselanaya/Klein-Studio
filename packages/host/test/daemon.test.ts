@@ -137,11 +137,16 @@ describe("a discovery file that is not provably ours is never dialled", () => {
   });
 });
 
-test("a call round-trips and carries the connection's name and roots", async () => {
+test("a call round-trips and carries the connection's name, roots and persona", async () => {
   await start();
   const c = await client();
   expect(await c.call("hello", { a: 1 })).toEqual({
-    conn: { id: expect.stringMatching(/^[0-9a-f]{8}$/), name: "test", roots: [root] },
+    conn: {
+      id: expect.stringMatching(/^[0-9a-f]{8}$/),
+      name: "test",
+      roots: [root],
+      persona: expect.objectContaining({ name: "full" }),
+    },
     method: "hello",
     params: { a: 1 },
   });
