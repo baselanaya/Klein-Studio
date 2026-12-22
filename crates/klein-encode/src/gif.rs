@@ -46,6 +46,8 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
             enc.send_frame(&paletted)?;
             while enc.receive_packet(&mut packet).is_ok() {
                 packet.set_stream(0);
+                // the muxer times a frame by the next one's start, so the last has only this to go by
+                packet.set_duration(1);
                 packet.rescale_ts(time_base, stream_tb);
                 packet.write_interleaved(octx)?;
             }
@@ -66,6 +68,7 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
     enc.send_eof()?;
     while enc.receive_packet(&mut packet).is_ok() {
         packet.set_stream(0);
+        packet.set_duration(1);
         packet.rescale_ts(time_base, stream_tb);
         packet.write_interleaved(&mut octx)?;
     }

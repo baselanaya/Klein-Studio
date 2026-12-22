@@ -73,3 +73,22 @@ fn probe_lists_software_h264() {
     let o = Command::new(BIN).arg("--probe").output().unwrap();
     assert!(String::from_utf8(o.stdout).unwrap().contains("\"libx264\""));
 }
+
+#[test]
+fn every_gif_frame_lasts_one_frame_the_last_too() {
+    let out = temp("delays.gif");
+    let (code, stdout) = encode(&out, 12, 12, &["--format", "gif"]);
+    assert_eq!(code, 0, "{stdout}");
+    // each Graphic Control Extension (21 F9 04 flags delay-lo delay-hi index 00) holds a frame's delay in 1/100 s
+    let b = std::fs::read(&out).unwrap();
+    let delays: Vec<u16> = b
+        .windows(8)
+        .filter(|w| w[..3] == [0x21, 0xf9, 4] && w[7] == 0)
+        .map(|w| u16::from_le_bytes([w[4], w[5]]))
+        .collect();
+    assert_eq!(delays.len(), 12, "{delays:?}");
+    // 12 frames at 30 fps: 40 in all, and a browser plays a delay under 2 as 10
+    assert_eq!(delays.iter().sum::<u16>(), 40, "{delays:?}");
+    assert!(delays.iter().all(|d| (3..=4).contains(d)), "{delays:?}");
+    std::fs::remove_file(&out).unwrap();
+}
