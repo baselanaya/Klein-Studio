@@ -793,7 +793,10 @@ function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: s
  * a slot, a link, a device's screen, an instance's component and its override paths, a component's property
  * nodes and the paths in its variants. An id outside the copy is kept.
  */
-function rewire(props: Readonly<Record<string, unknown>>, twins: ReadonlyMap<Id, Id>): Record<string, unknown> {
+function rewire(
+  props: Readonly<Record<string, unknown>>,
+  twins: ReadonlyMap<Id, Id>,
+): Record<string, unknown> {
   const path = (p: string) => {
     const [head = "", ...rest] = p.split("/");
     const twin = twins.get(head as Id);
