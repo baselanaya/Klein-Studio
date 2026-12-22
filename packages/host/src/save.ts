@@ -10,7 +10,9 @@ export function saveFile(path: string, text: string | Uint8Array): void {
   rmSync(tmp, { force: true });
   const fd = openSync(tmp, "wx"); // exclusive: never through a link left under that name
   try {
-    writeSync(fd, typeof text === "string" ? Buffer.from(text) : text);
+    // a string is written as it is: Buffer.from would copy a large document once more on every save
+    if (typeof text === "string") writeSync(fd, text);
+    else writeSync(fd, text);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
