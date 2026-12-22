@@ -15,7 +15,9 @@ import {
   type ResolvedLayer,
 } from "@klein/core";
 import type { CanvasKit, Path } from "canvaskit-wasm";
-import * as fontkit from "fontkit";
+// type-only: loaded by the export itself. Loaded at start, fontkit slowed every klein_apply on a 50,000-node
+// document from 86 to 104 ms p50; loaded after, it does not (M14 Task 12)
+import type * as Fontkit from "fontkit";
 import type { drawing } from "./still.ts";
 
 type Drawing = Awaited<ReturnType<typeof drawing>>;
@@ -175,14 +177,14 @@ function clipPath(ck: CanvasKit, c: Clip): Path {
 }
 
 /** Each font file, read once; a variable one at each weight asked for. */
-function fontBook(fonts: Drawing["fonts"]) {
+function fontBook(fontkit: typeof Fontkit, fonts: Drawing["fonts"]) {
   const files = fonts.map((f) => ({
     family: f.family,
-    font: fontkit.create(Buffer.from(f.data)) as fontkit.Font,
+    font: fontkit.create(Buffer.from(f.data)) as Fontkit.Font,
   }));
-  const made = new Map<string, fontkit.Font>();
+  const made = new Map<string, Fontkit.Font>();
   /** The file Skia draws `family` at `weight` with: a variable one moved to it, or the nearest weight. */
-  return (family: string, weight: number): fontkit.Font => {
+  return (family: string, weight: number): Fontkit.Font => {
     const key = `${family}|${weight}`;
     let font = made.get(key);
     if (!font) {
@@ -196,7 +198,7 @@ function fontBook(fonts: Drawing["fonts"]) {
             Math.abs((a.font["OS/2"]?.usWeightClass ?? 400) - weight)
               ? b
               : a,
-          )?.font as fontkit.Font);
+          )?.font as Fontkit.Font);
       made.set(key, font);
     }
     return font;
@@ -525,7 +527,11 @@ function unwrap(frames: (Tree | undefined)[]) {
 }
 
 /** A 2D scene as a Lottie animation, and what it could not carry. Throws a plain Error for what it refuses. */
-export function sceneLottie(doc: Doc, scene: Id, d: Drawing): { json: Tree; warnings: string[] } {
+export async function sceneLottie(
+  doc: Doc,
+  scene: Id,
+  d: Drawing,
+): Promise<{ json: Tree; warnings: string[] }> {
   const warnings: string[] = [];
   const say = (m: string) => {
     if (!warnings.includes(m)) warnings.push(m);
@@ -539,7 +545,7 @@ export function sceneLottie(doc: Doc, scene: Id, d: Drawing): { json: Tree; warn
   const order: string[] = [];
   const byAddr = new Map<string, (Tree | undefined)[]>();
   const cache = new Map<string, unknown>();
-  const fontOf = fontBook(d.fonts);
+  const fontOf = fontBook(await import("fontkit"), d.fonts);
   for (let k = 0; k < n; k++) {
     const frame = k ? evaluate(doc, scene, k / first.fps, d.env) : first;
     if (frame.stage) say("the 3D stage (devices and camera) is left out: Lottie is 2D");

@@ -535,7 +535,7 @@ async function exportLottie(
       "export-limit",
       `the scene is ${Math.round(duration * fps)} frames; Lottie takes ${MAX_LOTTIE_FRAMES}`,
     );
-  const made = sceneLottie(d, scene.id, await drawing(o.assetsDir, d));
+  const made = await sceneLottie(d, scene.id, await drawing(o.assetsDir, d));
   saveFile(file, JSON.stringify(made.json));
   return {
     structured: {

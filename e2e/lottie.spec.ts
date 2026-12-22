@@ -35,7 +35,7 @@ for (const [name, doc] of Object.entries(LOTTIE_FIXTURES))
     page,
   }) => {
     const assets = resolve("fixtures");
-    const { json, warnings } = sceneLottie(doc as Doc, S1, await drawing(assets, doc as Doc));
+    const { json, warnings } = await sceneLottie(doc as Doc, S1, await drawing(assets, doc as Doc));
     expect(warnings).toEqual([]);
     const [w, h, frames] = [json.w as number, json.h as number, json.op as number];
     await page.setContent(`<div id="player" style="width:${w}px;height:${h}px"></div>`);
