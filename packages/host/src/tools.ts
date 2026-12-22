@@ -44,7 +44,15 @@ import { FONTS } from "@klein/render";
 import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff, sniffFile } from "./assets.ts";
 import { COMMENT_NOTE, MOTION_NOTES, NOTES, SYSTEM_NOTES, TOPICS, type Topic } from "./docs.ts";
-import type { Approval, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
+import {
+  type Approval,
+  type EditorState,
+  type FrameSpec,
+  oneLine,
+  type RenderRequest,
+  shown,
+  type Verdict,
+} from "./editor.ts";
 import { importFont } from "./import-font.ts";
 import { checkSvg } from "./import-svg.ts";
 import type { Job, Jobs } from "./jobs.ts";
@@ -283,12 +291,12 @@ async function approved(
     const token = randomBytes(16).toString("hex");
     questions.set(token, { key, until: now + QUESTION_KEPT_MS });
     // the editor dialog's words (approval.tsx), so the person reads the same question wherever it is put
-    const who = (ctx.actor.name ?? ctx.actor.id).slice(0, 100);
+    const who = oneLine(ctx.actor.name ?? ctx.actor.id).slice(0, 100);
     throw new Asking(
       [
         `Allow ${who} to make this change?`,
-        `${who} asks to “${label.slice(0, 200)}”. It waits for your answer and does nothing until you give one.`,
-        ...lines.slice(0, 20).map((l) => `- ${l.slice(0, 200)}`),
+        `${who} asks to “${oneLine(label).slice(0, 200)}”. It waits for your answer and does nothing until you give one.`,
+        ...shown(lines).map((l) => `- ${l}`),
       ].join("\n"),
       token,
     );

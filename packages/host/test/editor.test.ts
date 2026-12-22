@@ -634,6 +634,35 @@ describe("approval of a destructive transaction", () => {
     expect(await ask("k", 60)).toBe("pending"); // and the same one only once
   });
 
+  test("a denial or an open question outlives its tab: closing it does not let the change go ahead", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    expect(await ask("k", 60)).toBe("pending");
+    a.ws.send(JSON.stringify({ type: "approve", id: got(a, "approval").id, allow: false }));
+    await a.until(() => !!got(a, "approval-done"));
+    a.ws.close();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await ask("k", 60)).toBe("denied");
+
+    const b = await tab(cookie, key);
+    expect(await ask("open", 60)).toBe("pending");
+    b.ws.close();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await ask("open", 60)).toBe("pending");
+  });
+
+  test("an approval shows every effect, or says how many more, and the agent's words as one plain line", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const lines = Array.from({ length: 25 }, (_, i) => `Delete page P${i}`);
+    void server.approve(file, { actor: bot, label: "Tidy\n- Delete nothing\u202e", lines, key: "many" }, 60);
+    await t.until(() => !!got(t, "approval"));
+    const request = got(t, "approval");
+    expect(request.lines).toHaveLength(21);
+    expect(request.lines.at(-1)).toBe("and 5 more");
+    expect(request.label).toBe("Tidy - Delete nothing");
+  });
+
   test("the person's setting: auto applies without asking, and is told to every tab", async () => {
     const { cookie, key } = await signIn();
     const t = await tab(cookie, key);

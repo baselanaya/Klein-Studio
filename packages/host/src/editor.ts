@@ -90,6 +90,14 @@ const APPROVAL_WAIT_MS = 25_000; // inside common MCP client tool timeouts (mcp.
 const APPROVAL_KEPT_MS = 5 * 60_000;
 const COOKIE = "klein_session";
 // a paste of 5,000 layers, the most the editor's clipboard allows, is one apply message of about 1 MB
+/** Text an agent chose, as one plain line: no breaks, control, bidi or zero-width characters to fake a layout. */
+export const oneLine = (s: string) => s.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim();
+/** What an approval shows: at most 20 lines, and never fewer things than it will do without saying so. */
+export function shown(lines: readonly string[]): string[] {
+  const out = lines.slice(0, 20).map((l) => oneLine(l).slice(0, 200));
+  if (lines.length > 20) out.push(`and ${lines.length - 20} more`);
+  return out;
+}
 const MAX_MESSAGE = 4 * 2 ** 20;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -532,21 +540,23 @@ export async function startEditorServer(opts: {
   const approve = (real: string, ask: Approval, waitMs = APPROVAL_WAIT_MS): Promise<Verdict> => {
     const key = keyOf(real);
     if (approvals === "auto") return Promise.resolve("none");
-    if (!(tabs.get(key) ?? []).some((t) => !t.render)) return Promise.resolve("nobody");
+    // an answer the person gave stands whether or not their tab is still open
     const late = answers.get(ask.key);
     answers.delete(ask.key);
     if (late && late.expires > Date.now()) return Promise.resolve(late.allow ? "allowed" : "denied");
     // the same request asked again while it is still on screen waits on that one
     let r = [...requests.values()].find((x) => x.key === ask.key && x.doc === key);
+    // a question still open when its tab closed is not "nobody to ask": that would let it go ahead unanswered
+    if (!(tabs.get(key) ?? []).some((t) => !t.render)) return Promise.resolve(r ? "pending" : "nobody");
     if (!r) {
       const id = randomBytes(16).toString("hex");
       const message = JSON.stringify({
         type: "approval",
         id,
         agent: ask.actor.id,
-        name: (ask.actor.name ?? ask.actor.id).slice(0, 100),
-        label: ask.label.slice(0, 200),
-        lines: ask.lines.slice(0, 20).map((l) => l.slice(0, 200)),
+        name: oneLine(ask.actor.name ?? ask.actor.id).slice(0, 100),
+        label: oneLine(ask.label).slice(0, 200),
+        lines: shown(ask.lines),
       });
       const made: Request = {
         id,
