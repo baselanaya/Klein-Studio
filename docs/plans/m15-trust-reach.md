@@ -1,0 +1,107 @@
+# M15 Trust, Reach and Review Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** agents can be given different powers, reach Klein over HTTP, work variants in parallel, and get loops
+without giving up review ([v1-product.md](v1-product.md) §8, §13.1; acceptance is there and is not repeated here).
+
+**Order.** Review channels first (comments, leases), because they are small, need nothing else and every later task
+can use them. Then trust (personas, then approval without an editor, which reads the persona's policy), then reach
+(HTTP, which takes the persona from its token), then the script op (a permission personas grant), the MCP App
+preview, and Explorations last: it is the largest, and it needs personas (one agent per branch) and leases.
+The first emergency cut is the MCP App preview, then remote `--listen` (loopback HTTP stays).
+
+**Architecture:**
+
+- **Comments** are a kind (`comment`) in the document, anchored to a node by id, written with `klein_apply`
+  like any node, so history, undo, revert and the lane see them. They draw nowhere.
+- **Personas** are read by the daemon from `klein.agents.json` at the workspace root (beside the documents), never
+  from a call. A connection's persona is fixed at its handshake (`klein mcp --as <name>`); tools a persona lacks are
+  neither listed nor callable, and its op rules are checked in the daemon before a transaction is applied.
+- **Leases** are daemon state per document (not saved): a claim names a frame and its connection; writes by other
+  connections inside it are refused with `locked`; a lease ends on release or when its connection closes.
+- **HTTP** is the same tool table behind `createMcpHandler`, served by the daemon on loopback with a bearer token;
+  the token names its persona.
+- **The script op** is lowered (as `stagger` is): QuickJS in a worker returns ops, which then go through the same
+  validation, lint and transaction. The transaction stores the source.
+- **Explorations** keep branches in the file as a fork revision and the branch's own transactions; reads and
+  applies take `branch`. Merge works on cells (node, property).
+
+## Global Constraints
+
+- Everything in the M0 to M14 plans' Global Constraints still holds.
+- `tools/list` stays under 5,000 tokens in every mode (4,999 in `all` at the start): every new argument is paid for
+  by trimming a description; no new tool.
+- A one-`set` apply at 49,898 nodes stays within 92 ms set_p50 (85.6 at the start). Compare with the previous commit
+  on the same machine, alternating runs, at least six each: one run varies by about 8 ms.
+- Nothing an agent sends can widen its own powers: persona, lease owner and branch permissions come from the
+  connection, never from arguments.
+- Each task ends with `npm run check` passing, the e2e specs it touches passing, a Deviations entry and its box
+  ticked.
+
+## M15a: review channels and trust
+
+### Task 1: Comments
+
+- [ ] A `comment` kind (`text`, `on` a node id, `resolved`, `author` set by the daemon from the actor); it draws
+  nothing and is ignored by lint, export and codegen. `klein_find_nodes` finds open comments; `klein_get_outline`
+  counts them. Scripted acceptance: an agent finds an open comment, fixes its node and resolves it.
+
+### Task 2: Leases
+
+- [ ] `{op:"claim", id}` and `{op:"release", id}` on a frame; another connection's write inside a claimed frame is
+  refused `locked` (naming the holder), the holder's goes through; the lease ends on release or disconnect.
+  Two-client contract test.
+
+### Task 3: Personas
+
+- [ ] `klein.agents.json` with `reviewer`, `designer`, `exporter` and `full` built in (the file may redefine or
+  add); each persona has tools, op rules (designer: no deleting pages or components) and an approval policy per
+  destructive class (`auto`, `ask`, `deny`). `klein mcp --as <name>` fixes it per connection; the daemon enforces
+  it. A `reviewer` connection lists only review tools. Contract test per persona's refusals. Klein tools cannot
+  write the file.
+
+### Task 4: Approval without an editor
+
+- [ ] A destructive transaction with no editor attached asks through `input_required` where the client supports
+  it; otherwise the persona's policy decides (`auto` is today's behaviour). Contract test with the SDK client
+  answering yes and no.
+
+## M15b: reach and loops
+
+### Task 5: Streamable HTTP and remote mode
+
+- [ ] `klein serve --http` on loopback with a bearer token from the daemon; no OAuth advertised. `--listen <addr>`
+  needs TLS and a token, and takes the persona from the token. The contract suite passes over HTTP; no token, a
+  wrong `Origin`, and a non-loopback address without `--listen` are refused, each tested.
+
+### Task 6: The script op
+
+- [ ] `{op:"script", src, seed?}` runs in QuickJS (WASM) in a worker: a read-only snapshot of the target subtree
+  and a seeded random, nothing else; 64 MB, 2 s CPU (terminated), 2,000 ops, 256 kB source, one at a time per
+  document. The ops go through the normal path; the transaction stores the source. Escape and fuzz suite; 200
+  cards from one script is one revertible transaction; same source, snapshot and seed give the same ops. A written
+  security review of the suite before it is on by default; `reviewer` never has it.
+
+### Task 7: MCP App preview
+
+- [ ] A `ui://klein/preview` resource on `klein_render_image` and `klein_apply`: a filmstrip, before and after,
+  approve and revert (through `klein_revert`). Text and image fallbacks always. Tested in a test host.
+
+## M15c: Explorations
+
+### Task 8: Branches in core
+
+- [ ] A branch is a fork revision plus its own transactions, stored one per line; `{op:"branch"}` makes one;
+  merge on cells with `conflicts` and `prefer`; cherry-pick by transaction. Property tests as §13.1 says.
+
+### Task 9: Branches through the tools and the editor
+
+- [ ] `branch` on reads, applies and renders; `compare_to: "branch:<name>"`; three clients in parallel each see
+  their branch; the editor shows up to four branches side by side; e2e compare, merge, revert.
+
+### Task 10: Phase acceptance
+
+- [ ] Every check above, the benchmark once (paid), the plan's Deviations, tag `milestone-m15`.
+
+## Deviations
