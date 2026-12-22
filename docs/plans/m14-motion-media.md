@@ -46,7 +46,12 @@ the first emergency cut (§12.7).
 
 ### Task 3: Animate inside instances and device pages
 
-- [ ] NodeAddr and page targets; `scroll` on a device; deletes and copies keep blocks right; golden frame.
+- [x] NodeAddr and page targets; `scroll` on a device; deletes and copies keep blocks right; golden frame.
+  A block's target may be `instance/…/layer` (a `$ref` at its head too) or a layer on a frame a device of the
+  scene shows; the sampler moves those layers in the screen only. `scroll` crops a frame taller than the screen from
+  that far down; a block on a property with no value of its own must give `from`. e2e: a block turns the page's
+  button on the phone and leaves the page as it is, and an edit to the page shows in the video; a scroll moves the
+  screen from the top of a long page to its bottom. Brief 5's run is left for the benchmark at the end of M14.
 
 ### Task 4: Camera paths and presets
 
@@ -123,3 +128,10 @@ the first emergency cut (§12.7).
   8.3 s, so the 2D layers in a worker would save 2 s at most, and need CanvasKit, every font and every image there,
   with text that must come out the same: not done. Rendering the 2D layers on the GPU too, or encoding in the tab
   (WebCodecs), would remove the readback; both are a new renderer, which §7 rules out for M14.
+- **Task 3:** `scroll` unset keeps the middle of the frame, as before, so existing videos do not change. While a
+  screen's layers move, the screen's document is a copy of the node table at each frame (marked `shortcut:`), and a
+  move on x or y of a child of an auto-layout frame on that page is not shifted as it is in the scene. A one-`set`
+  apply at 49,898 nodes, three alternating runs: p50 88.0 ms before, 88.9 after (M13: 92.4).
+- **Seen again, not fixed:** with the machine swapping under another program's build, one 1080p video in four lost
+  the phone's side buttons in one frame. The side buttons are what goes missing every time, here, with several
+  painters and with `createImageBitmap`: a lead for whoever takes the wrong-frame issue.

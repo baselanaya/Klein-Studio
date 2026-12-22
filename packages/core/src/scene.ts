@@ -140,6 +140,8 @@ export interface ResolvedDevice {
   rotation: Vec3;
   /** The frame on the screen, as `evaluate` gives it; null when it is gone, hidden or not a frame. */
   screen: ResolvedScene | null;
+  /** How far down the frame the screen starts, in its pixels; without it the screen shows the frame's middle. */
+  scroll?: number;
 }
 /** A scene's 3D part, in centimetres and degrees. */
 export interface ResolvedStage {

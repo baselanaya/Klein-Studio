@@ -160,8 +160,9 @@ export function evaluate(
   let scene: Node | undefined = root;
   while (scene && scene.kind !== "scene") scene = scene.parent ? doc.nodes.get(scene.parent) : undefined;
   let shift: ReadonlyMap<Id, { x: number; y: number }> = new Map();
+  let screens: ReadonlyMap<Id, Node> = new Map();
   if (scene) {
-    ({ doc, shift } = sampleScene(source, scene.id, t));
+    ({ doc, shift, screens } = sampleScene(source, scene.id, t));
     root = doc.nodes.get(target) as Node;
   }
   // shortcut: a scene is evaluated whole each time, as its sampled document is new at every t; memoise per t if
@@ -295,7 +296,7 @@ export function evaluate(
       duration: p.duration,
       fps: p.fps,
       background: rgba(p.background),
-      stage: stageOf(source, doc, root.id, t, env),
+      stage: stageOf(source, doc, screens, root.id, t, env),
       layers,
     };
   }
@@ -310,11 +311,12 @@ export function evaluate(
 export function stageAt(source: Doc, scene: Id, t: number, env: Env): ResolvedStage | null {
   const doc = resolveDoc(source);
   if (doc.nodes.get(scene)?.kind !== "scene") return null;
-  return stageOf(doc, sampleScene(doc, scene, t).doc, scene, t, env);
+  const { doc: sampled, screens } = sampleScene(doc, scene, t);
+  return stageOf(doc, sampled, screens, scene, t, env);
 }
 
 /** A frame on a page shows the same at every time: one evaluation per document, env and frame. */
-const screens = new WeakMap<Env, WeakMap<Doc, Map<Id, ResolvedScene | null>>>();
+const drawnScreens = new WeakMap<Env, WeakMap<Doc, Map<Id, ResolvedScene | null>>>();
 function screenOf(source: Doc, frame: unknown, t: number, env: Env): ResolvedScene | null {
   const node = typeof frame === "string" ? source.nodes.get(frame as Id) : undefined;
   if (node?.kind !== "frame") return null;
@@ -329,16 +331,26 @@ function screenOf(source: Doc, frame: unknown, t: number, env: Env): ResolvedSce
     }
   };
   if (inScene) return draw(); // it moves with the scene's time
-  const byDoc = screens.get(env) ?? new WeakMap<Doc, Map<Id, ResolvedScene | null>>();
-  screens.set(env, byDoc);
+  const byDoc = drawnScreens.get(env) ?? new WeakMap<Doc, Map<Id, ResolvedScene | null>>();
+  drawnScreens.set(env, byDoc);
   const byId = byDoc.get(source) ?? new Map<Id, ResolvedScene | null>();
   byDoc.set(source, byId);
   if (!byId.has(node.id)) byId.set(node.id, draw());
   return byId.get(node.id) ?? null;
 }
 
-/** The scene's stage at `t`, from the sampled document; screens come from the document as it is. */
-function stageOf(source: Doc, sampled: Doc, scene: Id, t: number, env: Env): ResolvedStage | null {
+/**
+ * The scene's stage at `t`, from the sampled document. Screens come from the document as it is, with the layers on
+ * them that the scene's blocks move (`screens`) at their values at `t`.
+ */
+function stageOf(
+  source: Doc,
+  sampled: Doc,
+  screens: ReadonlyMap<Id, Node>,
+  scene: Id,
+  t: number,
+  env: Env,
+): ResolvedStage | null {
   const stage = childrenOf(sampled, scene).find((n) => n.kind === "stage");
   if (!stage) return null;
   const kids = childrenOf(sampled, stage.id);
@@ -352,6 +364,9 @@ function stageOf(source: Doc, sampled: Doc, scene: Id, t: number, env: Env): Res
     kids.find((n) => n.kind === "camera"),
     "camera",
   );
+  // shortcut: the whole node table is copied at each t while a screen's layers move; keep the copy across frames
+  // if that shows in a profile of a large document. A move on x or y inside an auto-layout frame is not shifted here.
+  const moved = screens.size ? { ...source, nodes: new Map([...source.nodes, ...screens]) } : source;
   const devices: ResolvedDevice[] = kids
     .filter((n) => n.kind === "device")
     .map((n) => {
@@ -363,7 +378,8 @@ function stageOf(source: Doc, sampled: Doc, scene: Id, t: number, env: Env): Res
         finish: d.finish,
         position: d.position,
         rotation: d.rotation,
-        screen: screenOf(source, d.screen, t, env),
+        ...(typeof d.scroll === "number" ? { scroll: d.scroll } : {}),
+        screen: screenOf(moved, d.screen, t, env),
       };
     });
   return {

@@ -57,17 +57,15 @@ split the move into two pairs of blocks back to back. Hold each pose a beat befo
 fits a phone exactly.
 
 **Laptop: mind the crop.** A laptop screen is 1.2 to 2.4 wide per high. A taller frame (a long landing page)
-is cropped around its middle, never stretched. Make a dedicated 1440 × 900 frame as the screen: `clip: true`,
-layout `"none"`, holding the content (or a `copy` of the page frame) as one child.
+is cropped, never stretched: it shows its middle, or from the device's `scroll` (pixels down the frame) on.
 
-**Scrolling a device screen.** In that clipped screen frame, animate the content child's `y` from `0` to
-`-(content height - 900)` with an ease such as `{ "cubic": [0.65, 0, 0.35, 1] }`.
+**Scrolling a device screen.** Animate the device's `scroll` with a block from `0` to `content height - 900`
+(for a 1440-wide page on a 16:10 screen), with an ease such as `{ "cubic": [0.65, 0, 0.35, 1] }`. Give `from`.
 
-**Animating what is on a screen.** Blocks only target layers of their own scene, never a node on a page or
-inside an instance. A screen frame on a page shows still; to animate its content, the screen frame must be a
-layer of the scene: `copy` the page frame into the scene, place it outside the scene's area (`x: -4000`) so it
-does not also draw flat, point the device's `screen` at the copy, and put blocks on the copy's children.
-The copy no longer follows the original; say so to the person.
+**Animating what is on a screen.** Point the device at the real page frame and put the blocks in the scene:
+a block may target any layer on a frame a device of its scene shows, and a layer inside an instance by its
+address (`instance/…/layer`, as `set` takes it). The video moves them; the page itself stays as it is, and an
+edit to the page shows in the video.
 
 ## Look before exporting
 

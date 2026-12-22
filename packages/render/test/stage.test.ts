@@ -63,6 +63,14 @@ test("a frame covers the screen, cropped and never stretched", () => {
   expect(1 * half.repeat[0] + half.offset[0]).toBeCloseTo(1);
 });
 
+test("a frame taller than the screen shows its middle, or from a scroll down, never past its end", () => {
+  // a page four screens tall: a quarter of it shows
+  expect(screenFit(0.4, 1.6).offset[1]).toBeCloseTo(0.375);
+  expect(screenFit(0.4, 1.6, undefined, 0).offset[1]).toBeCloseTo(0);
+  expect(screenFit(0.4, 1.6, undefined, 0.5).offset[1]).toBeCloseTo(0.5);
+  expect(screenFit(0.4, 1.6, undefined, 0.9).offset[1]).toBeCloseTo(0.75);
+});
+
 const entry: ManifestEntry = { file: "phone.glb", screen: "Screen", aspect: 0.46, licence: "LICENCE.txt" };
 test("the manifest is checked before anything is loaded", () => {
   expect(checkManifest({ devices: { "studio-phone": entry } }).ok).toBe(true);

@@ -2,7 +2,7 @@
 import { expect, test } from "@playwright/test";
 import { SHEET } from "../packages/render/src/index.ts";
 import { type Klein, pixelAt, startKlein } from "./harness.ts";
-import { stageScene } from "./stage-fixture.ts";
+import { solid, stageScene } from "./stage-fixture.ts";
 
 let klein: Klein;
 test.beforeEach(async () => {
@@ -118,4 +118,50 @@ test("apply's render of a phone scene shows the stage, as klein_render_image doe
   // a stage node renders its scene
   const node = imageOf(await agent.raw("klein_render_image", { doc, target: ids.$stage, t: 0, max_px: 640 }));
   expect(psnr(await grid(node), await grid(still))).toBeGreaterThanOrEqual(40);
+});
+
+/** The colour at the middle of the scene at `t`: the middle of the phone's screen. */
+const middle = async (agent: Agent, target: string, t: number) =>
+  (
+    await pixelAt(imageOf(await agent.raw("klein_render_image", { doc, target, t, max_px: 1280 })), 640, 360)
+  ).slice(0, 3);
+const blueish = ([r = 0, , b = 0]: number[]) => b > r + 60;
+const dark = (rgb: number[]) => rgb.every((v) => v < 60);
+
+test("M14: a scene's block animates the page its phone shows; an edit to the page shows in the video", async () => {
+  const agent = await klein.agent("claude-code");
+  const ids = await stageScene(agent);
+  await agent.apply(doc, "Turn the button red", [
+    {
+      op: "create",
+      kind: "block",
+      at: { parent: ids.$scene },
+      props: { target: ids.$button, prop: "fills", to: solid("#E0402B"), t0: 0, t1: 1, ease: "linear" },
+    },
+  ]);
+  expect(blueish(await middle(agent, ids.$scene, 0))).toBe(true);
+  const red = await middle(agent, ids.$scene, 1);
+  expect(red[0]).toBeGreaterThan((red[2] as number) + 60);
+  // the page is as it was
+  const page = imageOf(await agent.raw("klein_render_image", { doc, target: ids.$app, max_px: 844 }));
+  expect(blueish((await pixelAt(page, 195, 422)).slice(0, 3))).toBe(true);
+  await agent.apply(doc, "A shorter button", [{ op: "set", id: ids.$button, props: { h: 300 } }]);
+  expect(dark(await middle(agent, ids.$scene, 1))).toBe(true);
+});
+
+test("M14: a device's scroll moves down a frame taller than its screen", async () => {
+  const agent = await klein.agent("claude-code");
+  const ids = await stageScene(agent);
+  // blue above 844, the app's near-black below: the phone shows about 1,300 of the 1,688
+  await agent.apply(doc, "A long page, scrolled", [
+    { op: "set", id: ids.$app, props: { h: 1688 } },
+    {
+      op: "create",
+      kind: "block",
+      at: { parent: ids.$scene },
+      props: { target: ids.$phone, prop: "scroll", from: 0, to: 388, t0: 0, t1: 1, ease: "linear" },
+    },
+  ]);
+  expect(blueish(await middle(agent, ids.$scene, 0))).toBe(true);
+  expect(dark(await middle(agent, ids.$scene, 1))).toBe(true);
 });

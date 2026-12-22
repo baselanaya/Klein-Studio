@@ -97,6 +97,13 @@ export const kids = (nodes: ReadonlyMap<Id, Node>, parent: Id): readonly Node[] 
  * nearest below and above `key`. One pass, no index: an index of the whole table on every create made a 500-op
  * batch on a 50,000-node board take 11 s (bench-m10).
  */
+/**
+ * Whether a block's target goes with the nodes `going`: the node itself, or for an address the instance it is in,
+ * an instance on the way, or the component's node it copies.
+ */
+const aimsAt = (going: ReadonlySet<Id>, target: string) =>
+  target.split("/").some((id) => going.has(id as Id));
+
 function around(nodes: ReadonlyMap<Id, Node>, parent: Id, key: string | null) {
   let first: string | null = null;
   let last: string | null = null;
@@ -455,7 +462,10 @@ export function applyBatch(
               : undefined;
       const name = key && values[key];
       if (!key || typeof name !== "string" || !name.startsWith("$")) return values;
-      return { ...values, [key]: resolve(name, `props.${key}`)?.id ?? name };
+      // a block may target a layer inside an instance made in the batch: "$card/title"
+      const [head = "", ...rest] = key === "target" ? name.split("/") : [name];
+      const id = resolve(head, `props.${key}`)?.id;
+      return { ...values, [key]: id ? [id, ...rest].join("/") : name };
     };
     const run = (resolved: ResolvedOp) => {
       const done = step(nodes, resolved);
@@ -527,7 +537,10 @@ export function applyBatch(
       for (const n of todo) {
         const twin = twins.get(n.id) as Id;
         if (checked(n.kind)) blocks.set(twin, opIndex);
-        const target = n.kind === "block" ? twins.get(n.props.target as Id) : undefined;
+        // an address inside a copied instance points into the copy
+        const [head = "", ...rest] = n.kind === "block" ? String(n.props.target).split("/") : [];
+        const copied = twins.get(head as Id);
+        const target = copied && [copied, ...rest].join("/");
         run({
           op: "create",
           id: twin,
@@ -658,18 +671,24 @@ export function applyBatch(
         const going = new Set([node.id, ...below(nodes, node.id).list.map((n) => n.id)]);
         const orphans: Id[] = [];
         for (const b of nodes.values())
-          if (b.kind === "block" && going.has(b.props.target as Id) && !going.has(b.id)) orphans.push(b.id);
+          if (b.kind === "block" && !going.has(b.id) && aimsAt(going, String(b.props.target)))
+            orphans.push(b.id);
         for (const id of orphans) run({ op: "delete", id });
         run({ op: "delete", id: node.id });
       }
     }
   }
 
+  let expanded: Doc | undefined; // instances expanded once, for the blocks that animate inside one
+  const inInstance = (addr: Id) => {
+    expanded ??= resolveDoc({ ...doc, nodes });
+    return expanded.nodes.get(addr);
+  };
   for (const [id, opIndex] of blocks) {
     const block = nodes.get(id);
     const issues =
       block?.kind === "block"
-        ? blockIssues(nodes, block)
+        ? blockIssues(nodes, block, inInstance)
         : block?.kind === "instance"
           ? instanceIssues(nodes, block)
           : block

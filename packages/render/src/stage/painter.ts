@@ -182,9 +182,6 @@ export function createStagePainter(opts: {
           p.texture.magFilter = THREE.LinearFilter;
           p.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
         } else p.texture.image.data = data;
-        const { repeat, offset } = screenFit(w / h, screenAspect(d, asset), asset?.entry.uv);
-        p.texture.repeat.set(...repeat);
-        p.texture.offset.set(...offset);
         p.texture.needsUpdate = true;
         material.map = p.texture;
         material.color.set("#FFFFFF");
@@ -193,6 +190,14 @@ export function createStagePainter(opts: {
         material.color.set("#050507"); // a screen that is off
       }
       material.needsUpdate = true;
+    }
+    // where on the frame the screen looks: each frame, as a scroll moves it with the same picture
+    if (d.screen && p.texture) {
+      const top = d.scroll === undefined ? undefined : d.scroll / d.screen.size.h;
+      const { width, height } = p.texture.image;
+      const { repeat, offset } = screenFit(width / height, screenAspect(d, asset), asset?.entry.uv, top);
+      p.texture.repeat.set(...repeat);
+      p.texture.offset.set(...offset);
     }
     return p;
   };

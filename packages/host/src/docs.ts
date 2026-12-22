@@ -13,7 +13,7 @@ export const NOTES = [
 
 export const MOTION_NOTES = [
   "A scene is a child of the document with w, h, duration (seconds), fps and background. It holds layers, as a page does, and blocks.",
-  "A block animates one property of one layer of its scene: { target, prop, from?, to, t0, t1, ease }, times in seconds. Without from it starts from the value the property has at t0. After t1 the value stays at to. A block that starts later on the same property takes over at its t0; blocks never blend.",
+  "A block animates one property of one layer of its scene: { target, prop, from?, to, t0, t1, ease }, times in seconds. target may be a layer inside an instance there (instance/…/layer, as set takes it), or a layer on a frame a device of the scene shows. Without from it starts from the value the property has at t0. After t1 the value stays at to. A block that starts later on the same property takes over at its t0; blocks never blend.",
   'ease is "linear", { cubic: [x1, y1, x2, y2] } or { spring: { bounce } } with bounce 0 (no overshoot) to 0.8.',
   "Numbers, colours and paint lists of the same shape are interpolated; anything else switches at t0.",
   "In an auto-layout frame a child's x and y are ignored at rest, and a block on them moves the child by its value minus the rest value: from 24 to 0 on y slides it up into place.",
@@ -106,6 +106,8 @@ export const TOPICS = {
     "- The device is built around its screen: the screen keeps the frame's aspect, within what the model allows.",
     "- asset names a bought model from assets/devices where the workspace has one; the procedural model stands in where it is missing.",
     "- Animate rotation and position with blocks, as any property. Frame the device with suggest_camera (klein://docs/camera).",
+    "- A frame taller than the screen shows its middle; scroll (pixels down the frame) shows it from there. Animate scroll with a block that has from.",
+    "- Blocks in the scene may animate the layers on the frame a device shows: the video moves them, the page stays as it is.",
   ),
   icons: lines(
     "# Icons",

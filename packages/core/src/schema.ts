@@ -320,6 +320,7 @@ const table = {
       // a bought model from assets/devices (docs/devices.md); the procedural model stands in where it is missing
       asset: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "expected a model id: a-z, 0-9 and -"),
       screen: z.string(), // the frame shown on the screen; checked when written (stage.ts)
+      scroll: z.number().min(0), // how far down the frame the screen starts; unset, it shows the middle
       position: vec3,
       rotation: vec3,
       finish: z.enum(["graphite", "silver", "sand"]),

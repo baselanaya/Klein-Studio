@@ -1,5 +1,6 @@
 /** Blocks: easing, interpolation and the sampler of architecture §4.5. Pure; nothing here knows about pixels. */
 import { childrenOf } from "./index-derived.ts";
+import { resolveDoc } from "./resolve.ts";
 import { DEFAULTS, type Ease, PROPS, validateProps } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
@@ -120,16 +121,50 @@ export function valueAt(
 const read = (n: Node) => ({ ...DEFAULTS[n.kind], ...n.props }) as Record<string, unknown>;
 const spanOf = (block: Node) => read(block) as unknown as Span & { target: Id; prop: string };
 
-/** What is wrong with a block, if anything: it must animate a real property of a layer in its own scene. */
-export function blockIssues(nodes: ReadonlyMap<Id, Node>, block: Node): { path: string; message: string }[] {
+/** The frames the devices of a scene show: blocks may animate what is on them. */
+function screensOf(nodes: ReadonlyMap<Id, Node>, scene: Id | null | undefined): Set<Id> {
+  const shown = new Set<Id>();
+  for (const n of nodes.values()) {
+    if (n.kind !== "device" || typeof n.props.screen !== "string") continue;
+    const stage = n.parent ? nodes.get(n.parent) : undefined;
+    if (stage?.parent === scene) shown.add(n.props.screen as Id);
+  }
+  return shown;
+}
+
+/**
+ * What is wrong with a block, if anything: it must animate a real property of a layer in its own scene, of a layer
+ * inside an instance there (a NodeAddr, `instance/…/source`), or of a layer on a frame one of its devices shows.
+ * `resolved` finds a NodeAddr when `nodes` are a document's own, before instances are expanded.
+ */
+export function blockIssues(
+  nodes: ReadonlyMap<Id, Node>,
+  block: Node,
+  resolved: (addr: Id) => Node | undefined = () => undefined,
+): { path: string; message: string }[] {
   const p = read(block);
   if (typeof p.target !== "string" || typeof p.prop !== "string" || p.to === undefined)
     return [{ path: "", message: "a block needs target, prop and to" }];
-  const target = nodes.get(p.target as Id);
-  let inside = false;
-  for (let n = target; n?.parent; n = nodes.get(n.parent)) if (n.parent === block.parent) inside = true;
+  const target = nodes.get(p.target as Id) ?? (p.target.includes("/") ? resolved(p.target as Id) : undefined);
+  // where the target hangs: an address hangs where its outermost instance does
+  const head = nodes.get(p.target.split("/")[0] as Id);
+  const above = (inside: (n: Node) => boolean) => {
+    for (let n = head; n; n = n.parent ? nodes.get(n.parent) : undefined) if (inside(n)) return true;
+    return false;
+  };
+  const inside =
+    above((n) => n.parent === block.parent) ||
+    (() => {
+      const screens = screensOf(nodes, block.parent);
+      return screens.size > 0 && above((n) => screens.has(n.id));
+    })();
   if (!target || !inside || target.kind === "block")
-    return [{ path: "target", message: `"${p.target}" is not a layer in this block's scene` }];
+    return [
+      {
+        path: "target",
+        message: `"${p.target}" is not a layer in this block's scene, nor on a frame its devices show`,
+      },
+    ];
   const issues: { path: string; message: string }[] = [];
   if (!Object.hasOwn(PROPS[target.kind].shape, p.prop))
     return [
@@ -138,6 +173,11 @@ export function blockIssues(nodes: ReadonlyMap<Id, Node>, block: Node): { path: 
         message: `${target.kind} has no property "${p.prop}" (it has: ${Object.keys(PROPS[target.kind].shape).join(", ")})`,
       },
     ];
+  if (p.from === undefined && read(target)[p.prop] === undefined)
+    issues.push({
+      path: "from",
+      message: `${p.prop} is not set on "${p.target}": give from, where the block starts`,
+    });
   for (const end of ["from", "to"] as const) {
     if (p[end] === undefined) continue;
     const r = validateProps(target.kind, { [p.prop]: p[end] });
@@ -164,7 +204,8 @@ export function tracksOf(doc: Doc, scene: Id): readonly Track[] {
   if (!list) {
     const by = new Map<string, { target: Id; prop: string; blocks: Node[] }>();
     for (const b of childrenOf(doc, scene)) {
-      if (b.kind !== "block" || blockIssues(doc.nodes, b).length) continue;
+      if (b.kind !== "block" || blockIssues(doc.nodes, b, (addr) => resolveDoc(doc).nodes.get(addr)).length)
+        continue;
       const { target, prop } = spanOf(b);
       const key = `${target} ${prop}`;
       const track = by.get(key);
@@ -178,7 +219,12 @@ export function tracksOf(doc: Doc, scene: Id): readonly Track[] {
   return list;
 }
 
-export type Sampled = { doc: Doc; shift: ReadonlyMap<Id, { x: number; y: number }> };
+/** `screens`: layers outside the scene, on frames its devices show, as they are at `t`; empty when none move. */
+export type Sampled = {
+  doc: Doc;
+  shift: ReadonlyMap<Id, { x: number; y: number }>;
+  screens: ReadonlyMap<Id, Node>;
+};
 const last = new WeakMap<Doc, { scene: Id; t: number; out: Sampled }>();
 /**
  * The scene's own subtree, without its blocks, with every animated property at its value at `t`. `shift` is
@@ -196,22 +242,25 @@ export function sampleScene(doc: Doc, scene: Id, t: number): Sampled {
     stack.push(...childrenOf(doc, n.id));
   }
   const shift = new Map<Id, { x: number; y: number }>();
+  const screens = new Map<Id, Node>();
   for (const { target, prop, blocks } of tracksOf(doc, scene)) {
-    const node = nodes.get(target);
+    const outside = !nodes.has(target);
+    const set = outside ? screens : nodes;
+    const node = set.get(target) ?? doc.nodes.get(target);
     const before = doc.nodes.get(target);
     if (!node || !before) continue;
     const schema = PROPS[node.kind].shape[prop];
     const rest = read(before)[prop];
     const value = valueAt(blocks.map(spanOf), rest, t, (v) => !!schema?.safeParse(v).success);
     if (value === undefined) continue;
-    nodes.set(target, { ...node, props: { ...node.props, [prop]: value } });
+    set.set(target, { ...node, props: { ...node.props, [prop]: value } });
     const parent = before.parent ? doc.nodes.get(before.parent) : undefined;
     if ((prop === "x" || prop === "y") && parent?.kind === "frame" && read(parent).layout !== "none") {
       const s = shift.get(target) ?? { x: 0, y: 0 };
       shift.set(target, { ...s, [prop]: (value as number) - (rest as number) });
     }
   }
-  const out = { doc: { ...doc, nodes }, shift };
+  const out = { doc: { ...doc, nodes }, shift, screens };
   last.set(doc, { scene, t, out });
   return out;
 }

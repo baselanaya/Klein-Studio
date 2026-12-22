@@ -206,12 +206,14 @@ export function buildDevice(model: DeviceModel, finish: Finish, aspect: number):
 
 /**
  * Where a frame's image lands on a screen: the frame covers the screen (cropped, never stretched), inside the
- * part of the texture space the screen's UVs use, [u0, v0, u1, v1].
+ * part of the texture space the screen's UVs use, [u0, v0, u1, v1]. A frame taller than the screen shows its
+ * middle, or from `top` (a share of its height) down as far as it goes.
  */
 export function screenFit(
   frameAspect: number,
   screenAspect: number,
   uv: readonly [number, number, number, number] = [0, 0, 1, 1],
+  top?: number,
 ): { repeat: [number, number]; offset: [number, number] } {
   let [rx, ry] = [1, 1];
   if (frameAspect > screenAspect) rx = screenAspect / frameAspect;
@@ -220,5 +222,7 @@ export function screenFit(
   // texture coordinate = uv * repeat + offset: map [u0, u1] onto the middle `rx` of the image
   const sx = rx / (u1 - u0);
   const sy = ry / (v1 - v0);
-  return { repeat: [sx, sy], offset: [(1 - rx) / 2 - u0 * sx, (1 - ry) / 2 - v0 * sy] };
+  // v runs down the image, as its rows do
+  const down = top === undefined ? (1 - ry) / 2 : Math.min(Math.max(top, 0), 1 - ry);
+  return { repeat: [sx, sy], offset: [(1 - rx) / 2 - u0 * sx, down - v0 * sy] };
 }

@@ -59,7 +59,7 @@ test("validation never adds or changes anything", () => {
 
 test("defaults cover exactly the schema and are valid", () => {
   for (const kind of Object.keys(PROPS) as Kind[]) {
-    // no default: an asset (absent means none), what a block must say for itself, a device's screen
+    // no default: an asset (absent means none), what a block must say for itself, a device's screen and scroll (absent: the middle)
     // nor a binding, an instance (its component's values), a variable (its value is its own)
     const none = [
       "asset",
@@ -82,7 +82,7 @@ test("defaults cover exactly the schema and are valid", () => {
       ...(kind === "style" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "instance" || kind === "variable" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "block" ? ["target", "prop", "from", "to"] : []),
-      ...(kind === "device" ? ["screen"] : []),
+      ...(kind === "device" ? ["screen", "scroll"] : []),
       ...(kind === "font" ? ["family"] : []),
     ];
     const named = Object.keys(PROPS[kind].shape).filter((k) => !none.includes(k));
