@@ -23,6 +23,21 @@ const sceneAbove = (node: Node, ctx: LowerCtx): Node | undefined => {
     if (n.kind === "scene") return n;
   return;
 };
+/**
+ * The scene of a device whose screen shows a page holding `node`: that scene's blocks reach the layer (M14 Task 3).
+ * shortcut: the first such device, in document order, when several show the page.
+ */
+const deviceShowing = (node: Node, ctx: LowerCtx): { scene: Node } | undefined => {
+  const chain = new Set<string>();
+  for (let n: Node | undefined = node; n; n = n.parent ? ctx.doc.nodes.get(n.parent) : undefined)
+    chain.add(n.id);
+  for (const device of ctx.doc.nodes.values()) {
+    if (device.kind !== "device" || !chain.has(String(device.props.screen))) continue;
+    const scene = sceneAbove(device, ctx);
+    if (scene) return { scene };
+  }
+  return;
+};
 
 /** The text's laid-out lines, or its letters each at its place, as parts of its content. */
 function partsOf(text: Node, by: "line" | "character", ctx: LowerCtx) {
@@ -106,8 +121,16 @@ LOWERINGS.stagger = (op, ctx): LowerResult => {
   if (op.by !== undefined && !text) return problem("by", "by splits a text: name one in children_of");
   if (op.ref !== undefined && !text)
     return problem("ref", "a stagger makes a layer only when it splits a text");
-  const scene = sceneAbove(text ?? (nodes[0] as Node), ctx);
-  if (!scene) return problem(op.targets ? "targets" : "children_of", "a stagger needs layers inside a scene");
+  const first = text ?? (nodes[0] as Node);
+  const shown = sceneAbove(first, ctx) ? undefined : deviceShowing(first, ctx);
+  const scene = sceneAbove(first, ctx) ?? shown?.scene;
+  if (!scene)
+    return problem(
+      op.targets ? "targets" : "children_of",
+      "a stagger needs layers inside a scene, or on a page a device in a scene shows",
+    );
+  if (shown && text)
+    return problem("by", "a text on a device's page is not split: stagger the layers around it instead");
 
   const made: Op[] = [];
   let targets: (Id | `$${string}`)[] = nodes.map((n) => n.id);

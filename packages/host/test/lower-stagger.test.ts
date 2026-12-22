@@ -203,3 +203,28 @@ test("what is wrong names its field and op, and nothing is applied", async () =>
   expect((await paths({ targets: [a], prop: "nope", to: 1 }))?.[0]?.[0]).toBe(1);
   expect(open()).toBe(before);
 });
+
+test("layers on a page a device in a scene shows are staggered in that scene, each rising to its own y", async () => {
+  const { refs } = await made(
+    scene,
+    { op: "create", ref: "$st", kind: "stage", at: { parent: "$s" } },
+    { op: "create", ref: "$dv", kind: "device", at: { parent: "$st" }, props: { screen: "n_home" } },
+    { op: "set", id: "n_card", props: { y: 60 } },
+    { op: "stagger", targets: ["n_title", "n_card"], start: 1 },
+  );
+  expect(
+    blocks(refs.$s as Id).map(([name, p]) => {
+      const { target, prop, from, to } = p as Record<string, unknown>;
+      return [name, target, prop, from, to];
+    }),
+  ).toEqual([
+    ["Fade in", "n_title", "opacity", 0, 1],
+    ["Rise", "n_title", "y", 24, 0],
+    ["Fade in", "n_card", "opacity", 0, 1],
+    ["Rise", "n_card", "y", 84, 60],
+  ]);
+  // children_of the page frame too; a text there is not split
+  const kids = await made({ op: "stagger", children_of: "n_home", start: 3 });
+  expect(kids.problems).toBeUndefined();
+  expect((await apply({ op: "stagger", children_of: "n_title", by: "line" })).problems?.[0]?.[1]).toBe("by");
+});
