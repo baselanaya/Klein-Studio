@@ -132,7 +132,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   a lease on the document: every node it creates, sets, moves or deletes is looked up in the document before and
   after, so a move in and a move out are both caught however the ops are written. With no such lease the check is
   one map lookup: set_p50 85.4 ms at 49,898 nodes. `klein_revert` with `to_rev` is refused `locked` while another
-  connection holds any lease on the document; `steps` (one's own work) is not checked (a shortcut in the code).
+  connection holds any lease on the document; `steps` is refused the same way (a shortcut: undo has no dry run to tell which frames it would reach), and both are checked again right before the revert, after any approval wait.
   **The person is not bound by leases:** the editor writes through its own session, not `klein_apply`, so they can
   always override an agent. The CLI's daemon connection is bound like any other connection, since its name is
   chosen by the client. `locked` is a host problem code, not a core one; the ops topic documents both ops, and
