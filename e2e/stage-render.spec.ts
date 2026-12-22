@@ -165,3 +165,19 @@ test("M14: a device's scroll moves down a frame taller than its screen", async (
   expect(blueish(await middle(agent, ids.$scene, 0))).toBe(true);
   expect(dark(await middle(agent, ids.$scene, 1))).toBe(true);
 });
+
+test("M14: roll turns the picture about its middle", async () => {
+  const agent = await klein.agent("claude-code");
+  const ids = await stageScene(agent);
+  const still = async () =>
+    imageOf(await agent.raw("klein_render_image", { doc, target: ids.$scene, t: 0, max_px: 1280 }));
+  const level = await still();
+  await agent.apply(doc, "Tilt", [{ op: "set", id: ids.$camera, props: { roll: 30 } }]);
+  const tilted = await still();
+  expect(blueish((await pixelAt(tilted, 640, 360)).slice(0, 3))).toBe(true);
+  // the phone's top edge, level at first: a corner of it leaves its place
+  const corner = [520, 165] as const;
+  expect((await pixelAt(level, ...corner)).slice(0, 3)).not.toEqual(
+    (await pixelAt(tilted, ...corner)).slice(0, 3),
+  );
+});

@@ -95,7 +95,8 @@ export const TOPICS = {
   ),
   camera: lines(
     "# Camera",
-    "A scene with a stage shows devices in 3D. The stage holds one camera: position [x, y, z], lookAt [x, y, z], fov (vertical degrees, 10 to 100), focus and aperture (depth of field; aperture 0 is all sharp).",
+    "A scene with a stage shows devices in 3D. The stage holds one camera: position [x, y, z], lookAt [x, y, z], fov (vertical degrees, 10 to 100), focus and aperture (depth of field; aperture 0 is all sharp), roll (degrees about the line of sight).",
+    "- A block on a 3D point (position, lookAt) takes a way: orbit: { around: [x, y, z], degrees? } keeps circling the point, the distance changing evenly (the short way round, or degrees round); through: [[x, y, z], ...] is a smooth curve through those points. A straight move between two side views passes too close: orbit around the lookAt.",
     "- Do not do the camera maths by hand: klein_render_image { target: <scene>, suggest_camera: true } returns cameras for the views front, hero-left, hero-right, top-down and close-up, framing the devices (a device as target frames only it). A number in place of true is the part of the frame height to fill (default 0.8).",
     '- Put a pose in an op: {"op":"set","id":"<camera id>","props":{ ...cameras["hero-left"] }}, or animate position and lookAt with blocks for a camera move.',
     "- Check a move with klein_render_image frames (a filmstrip of the scene).",

@@ -294,6 +294,10 @@ const table = {
       t0: z.number().min(0),
       t1: z.number().min(0),
       ease,
+      // a 3D point's way from start to `to`: a smooth curve through these points, or round `around` keeping the
+      // distance changing evenly (`degrees`: this far round, either way, in place of the short way to `to`)
+      through: z.array(vec3).min(1).max(16),
+      orbit: z.strictObject({ around: vec3, degrees: z.number().min(-3600).max(3600).optional() }),
     })
     .partial(),
   // 3D (architecture §4.1): world units are centimetres, angles degrees. Shown with three.js in a browser.
@@ -312,6 +316,7 @@ const table = {
       fov: z.number().min(10).max(100), // vertical, degrees
       focus: z.number().min(0), // the sharp distance; 0 is the distance to lookAt
       aperture: unit, // 0 is everything sharp
+      roll: z.number().min(-180).max(180), // degrees about the line of sight: a tilted horizon
     })
     .partial(),
   device: z
@@ -395,7 +400,7 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
   scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
   block: { t0: 0, t1: 0.5, ease: "linear" },
   stage: { environment: "studio", floor: -10, shadow: 0.45, bloom: 0.2 },
-  camera: { position: [0, 4, 60], lookAt: [0, 0, 0], fov: 30, focus: 0, aperture: 0 },
+  camera: { position: [0, 4, 60], lookAt: [0, 0, 0], fov: 30, focus: 0, aperture: 0, roll: 0 },
   device: { model: "phone", position: [0, 0, 0], rotation: [0, 0, 0], finish: "graphite" },
 };
 

@@ -81,7 +81,7 @@ test("defaults cover exactly the schema and are valid", () => {
       "reducedMotion",
       ...(kind === "style" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "instance" || kind === "variable" ? Object.keys(PROPS[kind].shape) : []),
-      ...(kind === "block" ? ["target", "prop", "from", "to"] : []),
+      ...(kind === "block" ? ["target", "prop", "from", "to", "through", "orbit"] : []),
       ...(kind === "device" ? ["screen", "scroll"] : []),
       ...(kind === "font" ? ["family"] : []),
     ];

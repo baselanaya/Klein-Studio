@@ -387,7 +387,14 @@ function stageOf(
     floor: s.floor,
     shadow: s.shadow,
     bloom: s.bloom,
-    camera: { position: c.position, lookAt: c.lookAt, fov: c.fov, focus: c.focus, aperture: c.aperture },
+    camera: {
+      position: c.position,
+      lookAt: c.lookAt,
+      fov: c.fov,
+      focus: c.focus,
+      aperture: c.aperture,
+      roll: c.roll,
+    },
     devices,
   };
 }

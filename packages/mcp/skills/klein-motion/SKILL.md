@@ -48,10 +48,16 @@ In an auto-layout frame, a block on x or y moves the child by its value minus th
 frames only it; a number such as `suggest_camera: 0.6` is the part of the frame height to fill). Copy a pose
 into the camera: `{ "op": "set", "id": "<camera id>", "props": { "position": [...], "lookAt": [...], "fov": 30 } }`.
 
-**Camera moves.** Two blocks with the same `t0`, `t1` and ease, one on `position` and one on `lookAt`, from
-one suggested pose to another. Moves are straight lines, so the middle of a move between two side views frames
-tighter than either end: look at the middle frame, and if the device is cut, add a third pose (say `front`) and
-split the move into two pairs of blocks back to back. Hold each pose a beat before moving.
+**Camera moves.** A block on `position` from one suggested pose to another. Between two views of the same
+subject, orbit: `"orbit": { "around": <the poses' lookAt> }` keeps the distance, where a straight line would pass
+too close and cut the device. `"degrees": 360` circles all the way round. For a flight past several points, give
+`"through": [[x, y, z], ...]`: a smooth curve through each. If the poses' `lookAt` differ, add a block on
+`lookAt` with the same `t0`, `t1` and ease. `roll` (degrees) tilts the horizon for energy; keep it under 10.
+Hold each pose a beat before moving.
+
+**Presets.** Depth of field, on the camera: soft `{ "aperture": 0.3 }`, product hero `{ "aperture": 0.6 }`,
+dreamy `{ "aperture": 1 }`; `focus` 0 keeps the lookAt sharp. Bloom, on the stage: off `0` for UI to read
+exactly, subtle `0.2` (the default), glow `0.6` for a dark scene with a bright screen.
 
 **Phone and tablet.** The screen keeps the frame's aspect (phone 0.3 to 0.9 wide per high). A 390 × 844 frame
 fits a phone exactly.

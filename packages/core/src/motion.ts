@@ -85,8 +85,59 @@ export function mix(a: unknown, b: unknown, e: number): unknown {
   return v === NO ? b : v;
 }
 
-/** A block as the sampler needs it. */
-export type Span = { from?: unknown; to: unknown; t0: number; t1: number; ease: Ease };
+type Vec3 = [number, number, number];
+type Orbit = { around: Vec3; degrees?: number };
+/** A block as the sampler needs it. `through` and `orbit` shape the way of a 3D point (one or neither). */
+export type Span = {
+  from?: unknown;
+  to: unknown;
+  t0: number;
+  t1: number;
+  ease: Ease;
+  through?: readonly Vec3[];
+  orbit?: Orbit;
+};
+
+const isVec3 = (v: unknown): v is Vec3 =>
+  Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number");
+
+/** Catmull-Rom through the points at progress e: it passes through each, and the ends are the first and last. */
+function curve(points: readonly Vec3[], e: number): Vec3 {
+  const n = points.length - 1;
+  const u = Math.min(Math.max(e, 0), 1) * n;
+  const i = Math.min(Math.floor(u), n - 1);
+  const s = u - i;
+  const [p1, p2] = [points[i] as Vec3, points[i + 1] as Vec3];
+  const [p0, p3] = [points[i - 1] ?? p1, points[i + 2] ?? p2];
+  return [0, 1, 2].map((k) => {
+    const [a, b, c, d] = [p0[k], p1[k], p2[k], p3[k]] as [number, number, number, number];
+    return (
+      0.5 * (2 * b + (c - a) * s + (2 * a - 5 * b + 4 * c - d) * s * s + (3 * b - a - 3 * c + d) * s ** 3)
+    );
+  }) as Vec3;
+}
+
+/** Round `around` from a to b: the distance, the height angle and the turn about y each change evenly. */
+function orbit({ around, degrees }: Orbit, a: Vec3, b: Vec3, e: number): Vec3 {
+  const polar = (p: Vec3) => {
+    const [x, y, z] = [p[0] - around[0], p[1] - around[1], p[2] - around[2]];
+    const r = Math.hypot(x, y, z);
+    return { r, yaw: Math.atan2(x, z), pitch: r ? Math.asin(y / r) : 0 };
+  };
+  const [p, q] = [polar(a), polar(b)];
+  const turn =
+    degrees !== undefined
+      ? (degrees * Math.PI) / 180
+      : ((((q.yaw - p.yaw + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI; // the short way
+  const r = p.r + (q.r - p.r) * e;
+  const yaw = p.yaw + turn * e;
+  const pitch = p.pitch + (q.pitch - p.pitch) * e;
+  return [
+    around[0] + r * Math.cos(pitch) * Math.sin(yaw),
+    around[1] + r * Math.sin(pitch),
+    around[2] + r * Math.cos(pitch) * Math.cos(yaw),
+  ];
+}
 
 /**
  * The value of one property at `t`, from its blocks sorted by (t0, order) and its rest value. `fits` says
@@ -102,6 +153,10 @@ export function valueAt(
   const at = (s: Span, start: unknown, time: number) => {
     const u = s.t1 > s.t0 ? (time - s.t0) / (s.t1 - s.t0) : 1;
     const e = ease(s.ease, u);
+    if ((s.through || s.orbit) && isVec3(start) && isVec3(s.to)) {
+      if (s.orbit) return e === 1 && s.orbit.degrees === undefined ? s.to : orbit(s.orbit, start, s.to, e);
+      return curve([start, ...(s.through as Vec3[]), s.to], e);
+    }
     const v = mix(start, s.to, e);
     return (e < 0 || e > 1) && !fits(v) ? mix(start, s.to, Math.min(1, Math.max(0, e))) : v;
   };
@@ -185,6 +240,14 @@ export function blockIssues(
       for (const i of r.issues)
         issues.push({ path: end + i.path.slice(p.prop.length), message: `${p.prop}: ${i.message}` });
   }
+  if (p.through !== undefined && p.orbit !== undefined)
+    issues.push({ path: "orbit", message: "a block takes through or orbit, not both" });
+  for (const way of ["through", "orbit"] as const)
+    if (p[way] !== undefined && !isVec3(p.to))
+      issues.push({
+        path: way,
+        message: `${way} is for a 3D point such as position or lookAt; ${p.prop} is not one`,
+      });
   if (!((p.t1 as number) > (p.t0 as number)))
     issues.push({ path: "t1", message: "a block ends after it starts: t1 must be more than t0" });
   return issues;

@@ -128,6 +128,8 @@ export interface ResolvedCamera {
   focus: number;
   /** 0 is everything sharp. */
   aperture: number;
+  /** Degrees about the line of sight. */
+  roll: number;
 }
 export interface ResolvedDevice {
   addr: Id;

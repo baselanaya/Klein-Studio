@@ -55,7 +55,11 @@ the first emergency cut (§12.7).
 
 ### Task 4: Camera paths and presets
 
-- [ ] Through-points, orbit, look-at, roll; the 60-sample framing test; DoF and bloom presets in the motion skill.
+- [x] Through-points, orbit, look-at, roll; the 60-sample framing test; DoF and bloom presets in the motion skill.
+  A block on a 3D point takes `through` (Catmull-Rom through each) or `orbit: { around, degrees? }` (distance,
+  height angle and turn change evenly); `lookAt` takes the same, so look-at is a block, not a new property. `roll` on
+  the camera. Test: hero-left to hero-right at 0.9 fill, 60 times; all eight corners of the phone stay in frame on
+  an orbit, and leave it on a straight move (the run 3 sweep).
 
 ### Task 5: Audio
 
@@ -135,3 +139,6 @@ the first emergency cut (§12.7).
 - **Seen again, not fixed:** with the machine swapping under another program's build, one 1080p video in four lost
   the phone's side buttons in one frame. The side buttons are what goes missing every time, here, with several
   painters and with `createImageBitmap`: a lead for whoever takes the wrong-frame issue.
+- **Task 4:** through-points are spaced by segment, not by length: a short segment is crossed as slowly as a long
+  one. The DoF presets were rendered once; with nothing in front of or behind the phone the blur barely shows, so the
+  values are a starting point. The eval's run 3 is left for the benchmark at the end of M14.

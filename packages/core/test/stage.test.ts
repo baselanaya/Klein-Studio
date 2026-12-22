@@ -148,3 +148,106 @@ test("suggestCamera frames a device as asked", () => {
         .every(Number.isFinite),
     ).toBe(true);
 });
+
+/** Where a point lands in the picture: -1 to 1 across and up when it is in frame (16:9, the camera's fov, roll 0). */
+const project = (
+  cam: { position: readonly number[]; lookAt: readonly number[]; fov: number },
+  p: number[],
+) => {
+  const sub = (a: readonly number[], b: readonly number[]) => a.map((v, i) => v - (b[i] as number));
+  const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * (b[i] as number), 0);
+  const norm = (a: number[]) => a.map((v) => v / Math.hypot(...a));
+  const cross = ([a = 0, b = 0, c = 0]: number[], [d = 0, e = 0, f = 0]: number[]) => [
+    b * f - c * e,
+    c * d - a * f,
+    a * e - b * d,
+  ];
+  const forward = norm(sub(cam.lookAt, cam.position));
+  const right = norm(cross(forward, [0, 1, 0]));
+  const up = cross(right, forward);
+  const d = sub(p, cam.position);
+  const half = Math.tan((cam.fov * Math.PI) / 360);
+  return [dot(d, right) / (dot(d, forward) * half * (16 / 9)), dot(d, up) / (dot(d, forward) * half)];
+};
+
+test("an orbit from hero-left to hero-right keeps the phone in frame at every one of 60 times; a straight move does not", () => {
+  const { doc, scene, cam, phone } = built();
+  const stage = evaluate(doc, scene, 0, fakeEnv).stage;
+  if (!stage) throw new Error("no stage");
+  const [left, right] = (["hero-left", "hero-right"] as const).map((v) =>
+    suggestCamera(stage, phone, v, 0.9),
+  );
+  const { body } = deviceSize("phone", 390 / 844);
+  const corners = [-1, 1].flatMap((x) =>
+    [-1, 1].flatMap((y) => [-1, 1].map((z) => [(x * body[0]) / 2, (y * body[1]) / 2, (z * body[2]) / 2])),
+  );
+  const framed = (way: Record<string, unknown>) => {
+    const moved = apply(
+      [
+        { op: "set", id: cam, props: { ...left } },
+        {
+          op: "create",
+          kind: "block",
+          at: { parent: scene },
+          props: { target: cam, prop: "position", to: right?.position, t0: 0, t1: 1, ...way },
+        },
+      ],
+      doc,
+    ).doc;
+    return Array.from({ length: 60 }, (_, i) => {
+      const c = evaluate(moved, scene, i / 59, fakeEnv).stage?.camera;
+      if (!c) throw new Error("no camera");
+      return corners.every((p) => project(c, p).every((v) => Math.abs(v) <= 1));
+    });
+  };
+  expect(framed({ orbit: { around: left?.lookAt } }).every(Boolean)).toBe(true);
+  expect(framed({}).every(Boolean)).toBe(false);
+});
+
+test("through-points: the camera passes each one, and starts and ends where the block says", () => {
+  const { doc, scene, cam } = built();
+  const moved = apply(
+    [
+      {
+        op: "create",
+        kind: "block",
+        at: { parent: scene },
+        props: {
+          target: cam,
+          prop: "position",
+          from: [0, 0, 50],
+          through: [
+            [30, 10, 40],
+            [0, 20, 30],
+          ],
+          to: [-30, 10, 40],
+          t0: 0,
+          t1: 3,
+          ease: "linear",
+        },
+      },
+      { op: "set", id: cam, props: { roll: 12 } },
+    ],
+    doc,
+  ).doc;
+  const at = (t: number) => evaluate(moved, scene, t, fakeEnv).stage?.camera;
+  for (const [t, p] of [
+    [0, [0, 0, 50]],
+    [1, [30, 10, 40]],
+    [2, [0, 20, 30]],
+    [3, [-30, 10, 40]],
+  ] as const)
+    for (const [k, v] of (at(t)?.position ?? []).entries()) expect(v).toBeCloseTo(p[k] as number);
+  expect(at(0)?.roll).toBe(12);
+  expect(
+    codes([
+      ...STAGE,
+      {
+        op: "create",
+        kind: "block",
+        at: { parent: "$scene" as Id },
+        props: { target: "$cam", prop: "fov", to: 40, through: [[1, 2, 3]] },
+      },
+    ]),
+  ).toEqual([["bad-value", "props.through"]]);
+});

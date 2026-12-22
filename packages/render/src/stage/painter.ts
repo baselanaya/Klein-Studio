@@ -250,6 +250,7 @@ export function createStagePainter(opts: {
     camera.up.set(0, 1, 0);
     if (Math.abs(dir.y) > 0.999) camera.up.set(0, 0, -1);
     camera.lookAt(at);
+    camera.rotateZ((stage.camera.roll * Math.PI) / 180);
     const distance = camera.position.distanceTo(at);
     camera.near = Math.max(0.5, distance / 200);
     camera.far = distance * 20 + 500;
