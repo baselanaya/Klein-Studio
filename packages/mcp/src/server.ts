@@ -48,11 +48,16 @@ const ENDED = ["done", "failed", "cancelled"];
 
 /**
  * A tool's input or output as JSON Schema, without what a model gains nothing from against the budget:
- * `$schema`, `propertyNames` of a record (JSON keys are strings), and `additionalProperties: false` of an answer.
+ * `$schema`, `propertyNames` of a record (JSON keys are strings), `additionalProperties: false` of an answer, and
+ * the safe-integer bounds Zod puts on every integer (a JSON number cannot say more).
  */
 const json = (shape: z.ZodRawShape, io: "input" | "output") =>
   JSON.parse(JSON.stringify(z.toJSONSchema(z.object(shape), { io })), (key, value) =>
-    key === "$schema" || key === "propertyNames" || (key === "additionalProperties" && value === false)
+    key === "$schema" ||
+    key === "propertyNames" ||
+    (key === "additionalProperties" && value === false) ||
+    (key === "maximum" && value === Number.MAX_SAFE_INTEGER) ||
+    (key === "minimum" && value === Number.MIN_SAFE_INTEGER)
       ? undefined
       : value,
   ) as Tool["inputSchema"];

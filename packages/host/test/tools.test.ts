@@ -1348,6 +1348,29 @@ printf video > "$out"; echo '{"done":1}'
       await jobs.stopAll();
     });
 
+    test("replay refuses a bad name, t outside 0.1 to 10 s, revs out of order or past now, a page, and no encoder", async () => {
+      const id = await scene();
+      const { c, jobs } = exporting();
+      const { rev } = await ok("klein_get_history", { doc }, c).then((h) => ({
+        rev: h.entries[0].rev as number,
+      }));
+      const bad = (args: Record<string, unknown>, as = c) =>
+        codes("klein_export", { doc, target: id, format: "replay", save_as: "r.mp4", ...args }, as);
+      expect(await bad({ save_as: "r.webm" })).toEqual(["bad-path"]);
+      expect(await bad({ t: 0.05 })).toEqual(["bad-value"]);
+      expect(await bad({ t: 11 })).toEqual(["bad-value"]);
+      expect(await bad({ revs: [rev, rev] })).toEqual(["bad-value"]);
+      expect(await bad({ revs: [0, rev + 1] })).toEqual(["bad-value"]);
+      expect(await bad({ target: "p1" })).toEqual(["bad-value"]);
+      expect(await bad({}, { ...c, video: { jobs: createJobs(), encoder: undefined } })).toEqual([
+        "bad-value",
+      ]);
+      const r = await ok("klein_export", { doc, target: id, format: "replay", save_as: "r.mp4" }, c);
+      expect(r.files).toEqual(["klein-out/r.mp4", "klein-out/r.vtt"]);
+      await ok("klein_job", { id: r.job, cancel: true }, c);
+      await jobs.stopAll();
+    });
+
     test("export mp4 refuses a non-scene, a bad name, a size over 4K, more than 120 s or 120 fps, and no encoder", async () => {
       const id = await scene();
       const { c } = exporting();

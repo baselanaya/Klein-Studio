@@ -52,6 +52,7 @@ import "./lower-markup.ts";
 import "./lower-path.ts";
 import "./lower-stagger.ts";
 import { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
+import { MAX_STEP, MIN_STEP, REPLAY_FPS, replayFrame, replayPlan, replayVtt } from "./replay.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import {
   drawing,
@@ -543,6 +544,94 @@ async function exportLottie(
       height: made.json.h as number,
       frames: made.json.op as number,
       ...(made.warnings.length ? { warnings: made.warnings } : {}),
+    },
+  };
+}
+
+/**
+ * `klein_export` to a replay film: a node at each revision of the session, captioned, as an MP4 job, and its
+ * captions as WebVTT beside it. The revisions are read when the call is made, so later edits do not enter it.
+ */
+function exportReplay(
+  ctx: Ctx,
+  o: OpenDoc & { root: string },
+  node: Node,
+  args: { save_as: string; t?: number; revs?: number[] | undefined },
+): ToolResult {
+  if (!args.save_as.endsWith(".mp4"))
+    throw new Refused("bad-path", "a replay is an MP4: name save_as like build.mp4");
+  const seconds = args.t ?? 1;
+  if (seconds < MIN_STEP || seconds > MAX_STEP)
+    throw new Refused("bad-value", `t is the seconds each step shows: ${MIN_STEP} to ${MAX_STEP}`);
+  const entries = o.session.history();
+  const oldest = Math.min(o.session.rev, ...entries.map((e) => e.rev)) - 1;
+  const [from, to] = (args.revs ?? [Math.max(0, oldest), o.session.rev]) as [number, number];
+  if (!(from < to) || to > o.session.rev)
+    throw new Refused("bad-value", `revs is [from, to] with from < to <= ${o.session.rev}, the current rev`);
+  const last = o.session.at(to);
+  if (from < oldest || !last)
+    throw new Refused("bad-value", `Klein remembers this session from rev ${oldest}`);
+  if (!last.nodes.has(node.id) || node.kind === "page" || node.kind === "document")
+    throw new Refused("bad-value", `replay watches a frame or another layer that exists at rev ${to}`);
+  const binary = ctx.video?.encoder;
+  if (!ctx.video || !binary)
+    throw new Refused(
+      "bad-value",
+      "the video encoder is not built: run `cargo build --release` in the Klein repository, or set KLEIN_ENCODE",
+    );
+  const running = ctx.video.jobs.of(o.path);
+  if (running)
+    throw new Refused(
+      "busy",
+      `this document already has an export job: "${running.id}" (${running.state}, ${running.path})`,
+    );
+  const file = exportPath(o.root, args.save_as);
+  const vtt = file.replace(/\.mp4$/, ".vtt");
+  // the size is a placeholder: how many steps and frames does not depend on it
+  const frames = replayPlan(entries, from, to, seconds, { w: 1, h: 1 }).starts.at(-1) as number;
+  if (!frames) throw new Refused("bad-value", `no transactions between rev ${from} and rev ${to}`);
+  const docs = new Map(
+    entries.filter((e) => e.rev > from && e.rev <= to).map((e) => [e.rev, o.session.at(e.rev)]),
+  );
+  const job = ctx.video.jobs.start(
+    { frames, fps: REPLAY_FPS, root: o.root, path: posix(relative(o.root, file)), doc: o.path },
+    async (signal, progress) => {
+      const d = await drawing(o.assetsDir, last);
+      const plan = replayPlan(entries, from, to, seconds, evaluate(last, node.id, 0, d.env).size);
+      const encoding = encodeVideo({
+        audio: [],
+        binary,
+        out: file,
+        ...{ w: plan.w, h: plan.h, fps: plan.fps, frames },
+        format: "mp4",
+        codec: "h264",
+        alpha: false,
+        signal,
+        onProgress: progress,
+      });
+      try {
+        for (const [k, step] of plan.steps.entries()) {
+          if (signal.aborted) throw new Error("cancelled");
+          const rgba = replayFrame(d, docs.get(step.rev) ?? null, node.id, step, plan);
+          for (let f = plan.starts[k] as number; f < (plan.starts[k + 1] as number); f++)
+            await encoding.put(rgba);
+        }
+      } catch (e) {
+        encoding.stop();
+        await encoding.done.catch(() => {});
+        throw e;
+      }
+      const done = await encoding.done;
+      writeFileSync(vtt, replayVtt(plan));
+      return done;
+    },
+  );
+  return {
+    structured: {
+      job: job.id,
+      state: job.state,
+      path: job.path,
+      files: [job.path, posix(relative(o.root, vtt))],
     },
   };
 }
@@ -1051,7 +1140,7 @@ export const TOOLS: Record<string, Tool> = {
   klein_get_schema: {
     title: "Get schema",
     description:
-      "Node kinds: properties, defaults, allowed children, layout rules; fonts; topic: guides (also klein://docs/<topic>). Read it before the first klein_apply, all in one call.",
+      "Node kinds: properties, defaults, allowed children, layout rules; fonts; topic: guides. Read it before the first klein_apply, all in one call.",
     input: {
       kinds: z.array(z.string()).max(12).optional().describe('e.g. ["frame", "text"]'),
       fonts: z.boolean().optional(),
@@ -1351,7 +1440,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
 
   klein_render_image: {
     title: "Render image",
-    description: `A PNG of a page, scene or node to look at. On a scene: frames gives a filmstrip (the time under each frame), the way to look at motion; suggest_camera gives camera poses per view. ${DATA}`,
+    description: `A PNG of a page, scene or node to look at. On a scene: frames gives a filmstrip, the way to look at motion; suggest_camera gives camera poses per view. ${DATA}`,
     input: {
       doc,
       target: z.string().describe("Page, scene or node id"),
@@ -1510,13 +1599,14 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_export: {
     title: "Export",
     description:
-      "To klein-out/: png, svg: a still of a node (several targets or scales: a folder); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job (klein_job).",
+      "To klein-out/: png, svg: a still of a node (several targets or scales: a folder); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job (klein_job); replay: a node over revs [from, to], t s each: captioned .mp4 + .vtt.",
     input: {
       doc,
       target: z.union([z.string(), z.array(z.string()).min(1).max(50)]),
-      format: z.enum(["png", "svg", "react", "html", "mp4", "webm", "gif", "png-seq", "lottie"]),
+      format: z.enum(["png", "svg", "react", "html", "mp4", "webm", "gif", "png-seq", "lottie", "replay"]),
       save_as: z.string().describe("e.g. home.png, app (a folder)"),
-      t: z.number().min(0).optional().describe("png, svg: seconds in a scene"),
+      t: z.number().min(0).optional().describe("png, svg: seconds in a scene; replay: per step"),
+      revs: z.array(z.number().int().min(0)).length(2).optional(),
       scale: z
         .union([z.number().min(0.1).max(4), z.array(z.number().min(0.1).max(4)).min(1).max(4)])
         .optional(),
@@ -1540,9 +1630,10 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       args: {
         doc: string;
         target: string | string[];
-        format: "png" | "svg" | "react" | "html" | VideoFormat | "png-seq" | "lottie";
+        format: "png" | "svg" | "react" | "html" | VideoFormat | "png-seq" | "lottie" | "replay";
         save_as: string;
         t?: number;
+        revs?: number[];
         scale?: number | number[];
         codec?: VideoCodec;
         motion?: "none" | MotionTarget;
@@ -1576,6 +1667,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       if (args.format === "react" || args.format === "html")
         return exportCode(o, node, args.save_as, args.format, args.motion);
       if (args.format === "lottie") return exportLottie(o, node, args.save_as);
+      if (args.format === "replay") return exportReplay(ctx, o, node, args);
       for (const n of nodes)
         if (args.t !== undefined && !sceneAround(d, drawnAs(d, n.id)))
           throw new Refused("bad-value", "t is for a scene or a node inside one; a page has no time");
@@ -1738,7 +1830,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_revert: {
     title: "Revert",
     description:
-      "Undo work. Exactly one of: steps undoes your own last transactions, leaving what others changed since (listed in skipped); to_rev returns the whole document to that revision, others' later work included. Both can be undone. With the editor open, to_rev needs the person's approval (approval-denied, approval-pending).",
+      "Undo work. Exactly one of: steps undoes your own last transactions, leaving what others changed since (listed in skipped); to_rev returns the whole document to that revision, others' later work included. With the editor open, to_rev needs the person's approval (approval-denied, approval-pending).",
     input: {
       doc,
       steps: z.number().int().min(1).max(20).optional(),

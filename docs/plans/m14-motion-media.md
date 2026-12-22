@@ -89,7 +89,7 @@ the first emergency cut (§12.7).
 
 ### Task 11: Session replay film
 
-- [ ] `format: replay` with WebVTT; determinism and duration tests.
+- [x] `format: replay` with WebVTT; determinism and duration tests.
 
 ### Task 12: Phase acceptance
 
@@ -228,3 +228,20 @@ the first emergency cut (§12.7).
   each. shortcut: text that changes size or content over time, and fills added or removed mid-scene, are drawn as
   at their first frame (warned); a radial gradient on a box that is not square is drawn round (warned); Skia's fake
   bold for a weight a family has no file for is not reproduced.
+- **Task 11:** `klein_export { format: "replay", target, save_as: "*.mp4", t?, revs? }`, as a job. §13.2 names
+  `from_rev`, `to_rev` and a seconds-per-step setting: they are `revs: [from, to]` and `t` (seconds a step, 0.1 to
+  10, default 1), because `tools/list` was at 4,998 of 5,000 tokens. To fit even those, Zod's safe-integer bounds
+  are now stripped from every schema (a JSON number cannot say more) and four phrases were cut from descriptions;
+  it is 4,999. The revisions come from the session, not the file journal: `Session.at(rev)` rebuilds any of the
+  500 it remembers, so a replay covers what this session remembers.
+  The documents are taken when the call is made; edits during the job do not enter it. Frames are painted in the
+  daemon by CanvasKit (not the editor's Chrome), each step once and held, at one scale for the whole film fitted
+  from the node's last size to 1920 x 1080 less a 64 px caption bar, so a node that grows does not seem to zoom.
+  Steps are grouped (k transactions a step, captioned "first label and k-1 more", "Several" when actors differ) so
+  steps x t stays within 120 s; a step starts on frame round(k x t x 30). Captions are burned in (one line, cut
+  with an ellipsis) and written as WebVTT, cue text escaped. Checks: `e2e/replay.spec.ts`, five transactions: two
+  exports decode to identical frame MD5s; ffprobe duration is 5 x t within a frame; one cue per transaction in
+  order with its label, start and end within a frame, the picture held through each cue and changed at its start.
+  `scripts/replay-run1.ts` rebuilds the eval's run 1 landing page as 228 transactions and exports its replay
+  (114 steps, 3,420 frames at 1080 high) in 7.4 s, against the 60 s target. shortcut: a step shows the node at its
+  t = 0; a scene's motion is not played in the film.

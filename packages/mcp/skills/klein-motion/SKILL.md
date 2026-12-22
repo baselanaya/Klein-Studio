@@ -108,6 +108,10 @@ Lottie: `klein_export { format: "lottie", target: "<scene id>", save_as: "intro.
 lottie-web and the app players, text as outlines. What it leaves out (the 3D stage, sound, clips, blur, shadows)
 comes back in `warnings`.
 
+Replay: `klein_export { format: "replay", target: "<frame id>", save_as: "build.mp4", t: 0.5 }` films how this
+session built the frame, one captioned step per transaction, with `build.vtt` beside it. `revs: [from, to]` picks
+the part of the session; `klein_get_history` gives the revisions.
+
 Motion as code: `klein_export { format: "react" | "html", target: "<scene id>", motion: "css" | "waapi" |
 "framer-motion" }` writes the scene as a page that plays its blocks (framer-motion is React only). What a page cannot
 play (the 3D stage, a blur) comes back in `warnings`.
