@@ -47,8 +47,20 @@ pub fn decode(path: &str, from: f64, max: f64) -> Result<[Vec<f32>; 2], String> 
     let index = stream.index();
     let mut decoder =
         codec::context::Context::from_parameters(stream.parameters()).and_then(|c| c.decoder().audio()).map_err(why)?;
+    // a player keeps silent until a stream that starts after the file does (a picture from 0, sound from 1 s); the
+    // file's own start counts as 0, so an MP3's encoder delay moves nothing.
+    // shortcut: only where the stream starts is kept, not a gap inside it; read each frame's time once one is seen
+    let lead = match (stream.start_time(), unsafe { (*input.as_ptr()).start_time }) {
+        (s, f) if s != ff::ffi::AV_NOPTS_VALUE && f != ff::ffi::AV_NOPTS_VALUE => {
+            s as f64 * f64::from(stream.time_base()) - f as f64 / ff::ffi::AV_TIME_BASE as f64
+        }
+        _ => 0.0,
+    };
+    let lead = (lead.max(0.0) * RATE as f64).round() as usize;
     let skip = (from.max(0.0) * RATE as f64).round() as usize;
-    let mut out = Kept { out: [Vec::new(), Vec::new()], skip, limit: (max.max(0.0) * RATE as f64).ceil() as usize };
+    let limit = (max.max(0.0) * RATE as f64).ceil() as usize;
+    let pad = lead.saturating_sub(skip).min(limit);
+    let mut out = Kept { out: [vec![0f32; pad], vec![0f32; pad]], skip: skip.saturating_sub(lead), limit };
     let flush = |r: &mut ff::software::resampling::Context, out: &mut Kept| -> Result<(), ff::Error> {
         loop {
             let mut rest = ff::frame::Audio::new(PLANAR, 4096, ChannelLayout::STEREO);
@@ -423,6 +435,43 @@ mod tests {
         assert!(video_info(dir.join("old.mp4").to_str().unwrap()).unwrap_err().contains("MPEG4"));
         // 320 x 180 pixels shown 16 times as wide: the size a browser draws it at, which is what is capped
         assert_eq!(video_info(dir.join("wide.mp4").to_str().unwrap()).unwrap().0, 5120);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sound_that_starts_late_in_its_file_is_read_from_where_it_starts() {
+        let dir = std::env::temp_dir().join(format!("klein-late-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ffmpeg = |args: &[&str], name: &str| {
+            std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y"])
+                .args(args)
+                .arg(dir.join(name))
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        // a picture from 0 and a tone from 1 s to 3 s, as a screen recording may have; and an MP3 of the tone alone,
+        // which starts a little after 0 in its own file for the encoder's delay and must not move
+        let late = ffmpeg(
+            &[
+                "-f", "lavfi", "-i", "testsrc2=s=64x64:r=30:d=3", "-itsoffset", "1", "-f", "lavfi", "-i",
+                "sine=f=440:d=2", "-c:v", "libx264", "-c:a", "aac",
+            ],
+            "late.mp4",
+        );
+        if !(late && ffmpeg(&["-f", "lavfi", "-i", "sine=f=440:d=2"], "tone.mp3")) {
+            eprintln!("skipped: no ffmpeg to make the files with");
+            return;
+        }
+        let loud = |s: &[f32]| s.iter().any(|v| v.abs() > 0.05);
+        let at = |s: f64| (s * RATE as f64) as usize;
+        let whole = decode(dir.join("late.mp4").to_str().unwrap(), 0.0, 3.0).unwrap();
+        assert!(!loud(&whole[0][..at(0.9)]), "silent before 1 s");
+        assert!(loud(&whole[0][at(1.1)..at(1.2)]) && loud(&whole[0][at(2.8)..at(2.9)]), "the tone from 1 s to 3 s");
+        let trimmed = decode(dir.join("late.mp4").to_str().unwrap(), 0.5, 1.0).unwrap();
+        assert!(!loud(&trimmed[0][..at(0.4)]) && loud(&trimmed[0][at(0.6)..at(0.7)]), "trimmed in at 0.5 s");
+        let tone = decode(dir.join("tone.mp3").to_str().unwrap(), 0.0, 1.0).unwrap();
+        assert!(loud(&tone[0][at(0.01)..at(0.02)]), "an MP3 starts at once");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
