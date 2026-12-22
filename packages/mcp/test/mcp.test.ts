@@ -887,6 +887,8 @@ describe("personas (klein mcp --as)", () => {
     expect(
       (await apply(designer, [{ op: "create", kind: "page", name: "Mine", at: { parent: "doc" } }])).applied,
     ).toBe(true);
+    // a revision from before the component was made would delete it
+    expect((await call(designer, "klein_revert", { doc: "team.klein", to_rev: 0 })).codes).toEqual(["not-allowed"]);
   });
 
   test("exporter: reads and exports, never writes", async () => {

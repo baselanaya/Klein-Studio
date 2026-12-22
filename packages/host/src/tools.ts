@@ -2037,6 +2037,12 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       if ((args.steps === undefined) === (args.to_rev === undefined))
         throw new Problems([problem("bad-value", "give exactly one of steps and to_rev")]);
       const to = args.to_rev;
+      const p = ctx.persona;
+      // a revision from before a page or a component was made would delete it, past the op rules: until a restore
+      // is checked node by node, a persona with op rules does not restore. shortcut: compare session.at(to) with
+      // the document and run the op rules on what differs, if such personas need to restore
+      if (to !== undefined && p && (p.only_kinds || p.no_delete.length))
+        throw new Problems([problem("not-allowed", `persona ${p.name} may not restore a whole revision`)]);
       if (to !== undefined) {
         const first = openDoc(ctx, args.doc);
         const { rev } = first.session;
