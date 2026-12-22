@@ -11,7 +11,15 @@ import {
   staggerOps,
   tracksOf,
 } from "@klein/core";
-import { minorTicks, recordOps, retime, splitLinesOps, timelineGroups, timelineRows } from "../src/motion.ts";
+import {
+  minorTicks,
+  recordOps,
+  restOps,
+  retime,
+  splitLinesOps,
+  timelineGroups,
+  timelineRows,
+} from "../src/motion.ts";
 
 const base = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -139,6 +147,18 @@ describe("retime", () => {
     expect(retime(block, "move", 0.004, scene)).toEqual([]);
     expect(retime(block, "end", 0, scene)).toEqual([]);
   });
+});
+
+test("restOps: with Record off, a drag from what the scene shows moves the rest value by the same distance", () => {
+  const { doc, refs, then } = make({ target: "$title", prop: "x", to: 500, t0: 0, t1: 1 });
+  const [s, title] = [refs.$s as Id, refs.$title as Id];
+  expect(shown(doc, s, title, "x", 1.5)).toBe(500);
+  // the canvas took hold of the title at 500 and dragged it 10 right and 7 down
+  const ops = restOps(doc, s, 1.5, [{ op: "set", id: title, props: { x: 510, y: 7 } }]);
+  expect(ops).toEqual([{ op: "set", id: title, props: { x: 10, y: 7 } }]);
+  const after = then(ops);
+  expect(shown(after, s, title, "x", 0)).toBe(10);
+  expect(shown(after, s, title, "x", 1.5)).toBe(500);
 });
 
 describe("recordOps: a change at the playhead becomes a pose there", () => {

@@ -29,7 +29,7 @@ import {
 import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "canvaskit-wasm";
 import type { Assets } from "./assets.ts";
 import { orbit, type Pose } from "./camera.ts";
-import type { ClientGesture, DocClient } from "./doc-client.ts";
+import { type ClientGesture, type DocClient, rewriting } from "./doc-client.ts";
 import { fitLabels, labelCache } from "./labels.ts";
 import {
   type CreateKind,
@@ -50,6 +50,7 @@ import {
   snapAngle,
   textFill,
 } from "./manip.ts";
+import { restOps } from "./motion.ts";
 import {
   type Anchor,
   type Contour,
@@ -188,7 +189,13 @@ export function createCanvas(
     onView(): void;
   },
 ): CanvasView {
-  const { ck, renderer, env, store, client } = deps;
+  const { ck, renderer, env, store } = deps;
+  // a layer in a scene is taken hold of as it is shown (itemsOf); unless Record makes that a pose, what the
+  // canvas writes goes onto the rest value
+  const client = rewriting(deps.client, (d, ops) => {
+    const s = store.get();
+    return d && page && sceneNow() && !(s.recording && !s.playing) ? restOps(d, page, time, ops) : ops;
+  });
   let view: View = { x: 0, y: 0, zoom: 1 };
   let size = { w: 1, h: 1 };
   let dpr = 1;
@@ -1367,7 +1374,14 @@ export function createCanvas(
     const path = editedPath();
     const point = path && pointAt(s);
     if (path && point) {
-      const { x = 0, y = 0, rotation = 0 } = path.node.props as { x?: number; y?: number; rotation?: number };
+      // taken hold of as it is shown, as itemsOf does
+      const shown =
+        doc && page && sceneNow() ? sampleScene(doc, page, time).doc.nodes.get(path.node.id) : undefined;
+      const {
+        x = 0,
+        y = 0,
+        rotation = 0,
+      } = (shown ?? path.node).props as { x?: number; y?: number; rotation?: number };
       drag = {
         ...base,
         mode: "point",

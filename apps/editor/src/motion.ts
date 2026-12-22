@@ -7,6 +7,7 @@ import {
   type Node,
   type Op,
   POSE_EASE,
+  sampleScene,
   snapTime,
   splitTextOps,
   tracksOf,
@@ -118,6 +119,29 @@ const posable = (prop: string, value: unknown) =>
   typeof value === "number" ||
   ((prop === "fills" || prop === "strokes") && Array.isArray(value)) ||
   (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "number")); // a camera's position
+
+/**
+ * The same change with Record off: the canvas takes hold of a layer as the scene shows it at `t`, so each number
+ * it writes is moved back onto the rest value, which then changes by as much as the shown one did.
+ */
+export function restOps(doc: Doc, scene: Id, t: number, ops: readonly Op[]): Op[] {
+  const shown = sampleScene(doc, scene, t).doc;
+  return ops.map((op) => {
+    const node = op.op === "set" ? doc.nodes.get(op.id as Id) : undefined;
+    const now = node && shown.nodes.get(node.id);
+    if (op.op !== "set" || !op.props || !node || !now) return op;
+    const rest = { ...DEFAULTS[node.kind], ...node.props } as Record<string, unknown>;
+    const props = Object.fromEntries(
+      Object.entries(op.props).map(([k, v]) => {
+        const [r, s] = [rest[k], now.props[k]];
+        return typeof v === "number" && typeof r === "number" && typeof s === "number"
+          ? [k, Math.round((r + v - s) * 100) / 100]
+          : [k, v];
+      }),
+    );
+    return { ...op, props };
+  });
+}
 
 /**
  * Pose to pose: rewrites a change made at time `t` so that the layer has the new value *then*, and keeps the

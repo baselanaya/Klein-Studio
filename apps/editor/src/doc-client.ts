@@ -477,16 +477,22 @@ export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Se
  * becomes a pose at that time (`recordOps`) instead of a new rest value. Everything else is the client's own.
  */
 export function recording(client: DocClient, at: () => { scene: Id; t: number } | null): DocClient {
-  const posed = (doc: Doc | null, ops: readonly Op[]) => {
+  return rewriting(client, (doc, ops) => {
     const now = at();
     return now && doc ? recordOps(doc, now.scene, now.t, ops) : ops;
-  };
+  });
+}
+/** The same document, with every change rewritten against the document as it was before the change. */
+export function rewriting(
+  client: DocClient,
+  rewrite: (doc: Doc | null, ops: readonly Op[]) => readonly Op[],
+): DocClient {
   return Object.assign(Object.create(client) as DocClient, {
-    apply: (label: string, ops: readonly Op[]) => client.apply(label, posed(client.doc, ops)),
+    apply: (label: string, ops: readonly Op[]) => client.apply(label, rewrite(client.doc, ops)),
     gesture(label: string): ClientGesture {
       const g = client.gesture(label);
-      const before = client.doc; // every preview is a pose on the document as it was, not on the last preview
-      return { ...g, preview: (ops) => g.preview(posed(before, ops)) };
+      const before = client.doc; // every preview is rewritten on the document as it was, not on the last preview
+      return { ...g, preview: (ops) => g.preview(rewrite(before, ops)) };
     },
   });
 }
