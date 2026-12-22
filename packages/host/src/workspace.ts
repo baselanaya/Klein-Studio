@@ -30,6 +30,8 @@ export interface Workspace {
   create(real: string, name: string): OpenDoc;
   /** The conflict file the last commit on this path had to write, once. */
   takeConflict(real: string): string | undefined;
+  /** Why the last commit on this path could not be saved, once. Its edit stays in memory and in the journal. */
+  takeUnsaved(real: string): string | undefined;
   readonly open: number;
   /**
    * Tells `fn` what happens to documents, in order: a committed transaction (`event`), a document opened or
@@ -107,6 +109,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
   // `text`: the file as this daemon last read or wrote it, when known
   const entries = new Map<string, { doc: OpenDoc; hash: string; text?: string }>();
   const conflicts = new Map<string, string>();
+  const unsaved = new Map<string, string>();
   /** The last revision each path has had, so a reload never reuses a number an agent may still hold. */
   const revs = new Map<string, number>();
 
@@ -164,14 +167,22 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     session.subscribe((e) => {
       if (entries.get(real) !== entry) return; // replaced by a reload: no longer the owner of the file
       const journal = journalPath(opts.journalDir, real);
-      // the whole transaction, so that a crash before the save still leaves it in the history (recover)
-      appendFileSync(journal, `${JSON.stringify({ base: entry.hash, ops: e.ops, event: logOf(e) })}\n`, {
-        mode: 0o600,
-      });
       const ours = serialize(session.doc);
       const now = read(real);
       if (now && unchanged(entry, now)) {
-        saveFile(real, ours);
+        try {
+          // the whole transaction, so that a crash before the save still leaves it in the history (recover)
+          appendFileSync(journal, `${JSON.stringify({ base: entry.hash, ops: e.ops, event: logOf(e) })}\n`, {
+            mode: 0o600,
+          });
+          saveFile(real, ours);
+        } catch (err) {
+          // a full disk or a read-only folder: the edit stands in memory, as the caller is told, and the next
+          // commit saves the whole document; the journal is kept so a restart before then recovers it
+          unsaved.set(real, (err as Error).message);
+          tell({ path: real, event: e });
+          return;
+        }
         entry.hash = sha(ours);
         entry.text = ours;
         logHistory(real, logOf(e), entry.hash);
@@ -288,6 +299,11 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       const path = conflicts.get(real);
       conflicts.delete(real);
       return path;
+    },
+    takeUnsaved(real) {
+      const why = unsaved.get(real);
+      unsaved.delete(real);
+      return why;
     },
     get open() {
       return entries.size;

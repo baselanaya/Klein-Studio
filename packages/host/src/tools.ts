@@ -1313,6 +1313,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       if (!r.ok) throw new Problems(r.problems.map(fromCore));
       const after = r.preview ?? o.session.doc;
       const conflict = ctx.workspace.takeConflict(o.path);
+      const unsaved = ctx.workspace.takeUnsaved(o.path);
+      if (unsaved) warnings.push(`not saved (${unsaved}): the edit stands, and the next one that saves keeps both`);
 
       // one line per node, in the order the nodes were first touched
       const per = new Map<Id, { change: Change["change"]; props: string[] }>();
