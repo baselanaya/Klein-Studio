@@ -37,6 +37,8 @@ export function Field(props: {
       onBlur={(e) => {
         const v = e.target.value.trim();
         if (v !== props.value) props.onCommit(v);
+        // a field that adds (New axis, Breakpoint width) shows nothing, and must not add the same again
+        if (!props.value) e.target.value = "";
       }}
     />
   );

@@ -168,6 +168,13 @@ test("a width axis adds a breakpoint: an instance at that width beside the compo
     ),
   );
   expect((node(ids.btn).props.axes as Record<string, string[]>).width).toEqual(["160", "120"]);
+  // the field empties once it is written, so leaving it again makes no second breakpoint
+  const width = props().getByLabel("Breakpoint width");
+  await expect(width).toHaveValue("");
+  await width.focus();
+  await width.blur();
+  const atWidth = () => nodes().filter((n) => (n.props.variant as Record<string, string>)?.width === "120");
+  await expect.poll(() => atWidth().length).toBe(1);
 });
 
 test("a collection with light and dark: a value per mode, and a frame shown in dark", async () => {
