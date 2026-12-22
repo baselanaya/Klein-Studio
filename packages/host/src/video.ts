@@ -15,7 +15,11 @@ export const MAX_VIDEO_SIDE = 4096;
 export const MAX_VIDEO_AREA = 3840 * 2160;
 export const MAX_VIDEO_FPS = 120;
 export const MAX_VIDEO_SECONDS = MAX_EXPORT_SECONDS; // one limit, which scene lint also reports
-export type VideoCodec = "h264" | "hevc" | "av1";
+export type VideoCodec = "h264" | "hevc" | "av1" | "vp9";
+export type VideoFormat = "mp4" | "webm" | "gif";
+/** klein-encode's caps on a GIF: every frame waits for the palette, and browsers slow delays under 2/100 s. */
+export const MAX_GIF_PIXELS = 100_000_000;
+export const MAX_GIF_FPS = 50;
 
 /** Every sidecar running now: killed when the daemon stops (and by their own stdin closing if it dies). */
 const live = new Set<ChildProcess>();
@@ -68,12 +72,17 @@ export function encodeVideo(o: {
   h: number;
   fps: number;
   frames: number;
+  format: VideoFormat;
   codec: VideoCodec;
+  /** WebM VP9: keep the frames' transparency. */
+  alpha?: boolean;
   signal: AbortSignal;
   onProgress(frame: number, encoder: string): void;
 }): Encoding {
   const temp = join(dirname(o.out), `.${basename(o.out)}.${randomBytes(6).toString("hex")}.part`);
-  const args = ["--width", o.w, "--height", o.h, "--fps", o.fps, "--frames", o.frames, "--codec", o.codec];
+  const args = ["--width", o.w, "--height", o.h, "--fps", o.fps, "--frames", o.frames, "--format", o.format];
+  if (o.format !== "gif") args.push("--codec", o.codec);
+  if (o.alpha) args.push("--alpha", "on");
   // KLEIN_ENCODER=cpu or gpu pins the encoder (to measure x264 on a machine with NVENC); default: the GPU's, else software
   const mode = process.env.KLEIN_ENCODER;
   if (mode === "cpu" || mode === "gpu") args.push("--encoder", mode);

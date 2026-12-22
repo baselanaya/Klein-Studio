@@ -5,6 +5,7 @@ use ffmpeg_next::{self as ff, ChannelLayout, Rational, codec, format};
 
 pub const RATE: u32 = 48_000;
 const PLANAR: format::Sample = format::Sample::F32(format::sample::Type::Planar);
+const PACKED: format::Sample = format::Sample::F32(format::sample::Type::Packed);
 
 /// Samples, left and right, kept from a decoded file: none before `skip`, none past `limit` after that.
 struct Kept {
@@ -224,11 +225,13 @@ pub fn mix<E>(
 }
 
 /// An AAC encoder for 48 kHz stereo, opened.
-pub fn encoder(global_header: bool) -> Result<ff::encoder::Audio, ff::Error> {
-    let found = ff::encoder::find(codec::Id::AAC).ok_or(ff::Error::EncoderNotFound)?;
+/// `aac` for an MP4, `libopus` for a WebM: stereo at 48 kHz, 192 kb/s.
+pub fn encoder(name: &str, global_header: bool) -> Result<ff::encoder::Audio, ff::Error> {
+    let found = ff::encoder::find_by_name(name).ok_or(ff::Error::EncoderNotFound)?;
     let mut enc = codec::context::Context::new_with_codec(found).encoder().audio()?;
     enc.set_rate(RATE as i32);
-    enc.set_format(PLANAR);
+    // libopus takes samples interleaved, AAC planar
+    enc.set_format(if name == "libopus" { PACKED } else { PLANAR });
     enc.set_channel_layout(ChannelLayout::STEREO);
     enc.set_bit_rate(192_000);
     enc.set_time_base(Rational::new(1, RATE as i32));
@@ -238,7 +241,7 @@ pub fn encoder(global_header: bool) -> Result<ff::encoder::Audio, ff::Error> {
     enc.open_as(found)
 }
 
-/// The mix as AAC packets, times in samples (1 / 48,000 s).
+/// The mix as encoded packets, times in samples (1 / 48,000 s).
 pub fn encode(enc: &mut ff::encoder::Audio, mix: &[Vec<f32>; 2]) -> Result<Vec<ff::Packet>, ff::Error> {
     let size = (enc.frame_size() as usize).max(1);
     let mut packets = Vec::new();
@@ -250,10 +253,17 @@ pub fn encode(enc: &mut ff::encoder::Audio, mix: &[Vec<f32>; 2]) -> Result<Vec<f
     };
     for at in (0..mix[0].len()).step_by(size) {
         let n = size.min(mix[0].len() - at);
-        let mut frame = ff::frame::Audio::new(PLANAR, n, ChannelLayout::STEREO);
+        let mut frame = ff::frame::Audio::new(enc.format(), n, ChannelLayout::STEREO);
         frame.set_rate(RATE);
-        for (c, side) in mix.iter().enumerate() {
-            frame.plane_mut::<f32>(c)[..n].copy_from_slice(&side[at..at + n]);
+        if enc.format() == PACKED {
+            let both = frame.plane_mut::<(f32, f32)>(0);
+            for (k, pair) in both[..n].iter_mut().enumerate() {
+                *pair = (mix[0][at + k], mix[1][at + k]);
+            }
+        } else {
+            for (c, side) in mix.iter().enumerate() {
+                frame.plane_mut::<f32>(c)[..n].copy_from_slice(&side[at..at + n]);
+            }
         }
         frame.set_pts(Some(at as i64));
         enc.send_frame(&frame)?;

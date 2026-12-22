@@ -1061,6 +1061,7 @@ describe("motion", () => {
       writeFileSync(
         fake,
         `#!/bin/sh
+echo "$@" > "${join(outside, "argv")}"
 for a in "$@"; do [ "$prev" = --out ] && out=$a; prev=$a; done
 echo '{"encoder":"libx264"}'
 cat > /dev/null
@@ -1163,9 +1164,12 @@ printf video > "$out"; echo '{"done":1}'
       expect(readFileSync(said, "utf8")).toContain(
         `--audio 0.5,0,1,-6,0,0,${join(root, "hello.klein.assets", `${sound.hash}.wav`)}`,
       );
-      expect(await codes("klein_export", { doc, target: id, format: "png-seq", save_as: "f" }, c)).toEqual([
-        "bad-value",
-      ]);
+      for (const [format, save_as] of [
+        ["png-seq", "f"],
+        ["gif", "f.gif"],
+      ])
+        expect(await codes("klein_export", { doc, target: id, format, save_as }, c)).toEqual(["bad-value"]);
+      await ok("klein_export", { doc, target: id, format: "webm", save_as: "a.webm" }, c);
       const many = Array.from({ length: 16 }, (_, i) => ({ ...audio({ asset: sound.hash }), ref: `$m${i}` }));
       const made = await ok("klein_apply", { doc, label: "more", ops: many }, c);
       expect(await codes("klein_export", { doc, target: id, format: "mp4", save_as: "b.mp4" }, c)).toEqual([
@@ -1218,6 +1222,44 @@ printf video > "$out"; echo '{"done":1}'
       // a connection without that root does not see the job
       const elsewhere = { ...c, roots: [outside] };
       expect(await codes("klein_job", { id: r.job }, elsewhere)).toEqual(["unknown-node"]);
+    });
+
+    test("webm and gif: each format's own arguments; a codec, name, size or sound it cannot take is refused first", async () => {
+      const id = await scene();
+      const { c, asked } = exporting();
+      const argv = () => readFileSync(join(outside, "argv"), "utf8");
+      const run = async (args: object) => {
+        const r = await ok("klein_export", { doc, target: id, ...args }, c);
+        expect((await until(c, r.job, ["done", "failed"])).state).toBe("done");
+        return r;
+      };
+      // an opaque background: no alpha channel to pay for
+      await run({ format: "webm", save_as: "a.webm" });
+      expect(argv()).toMatch(/--format webm --codec vp9 --out /);
+      await run({ format: "webm", save_as: "b.webm", codec: "av1" });
+      expect(argv()).toMatch(/--format webm --codec av1 --out /);
+      await ok(
+        "klein_apply",
+        { doc, label: "clear", ops: [{ op: "set", id, props: { background: "#00000000" } }] },
+        c,
+      );
+      await run({ format: "webm", save_as: "c.webm" });
+      expect(argv()).toMatch(/--format webm --codec vp9 --alpha on --out /);
+      // 60 fps plays as 30 in a gif: browsers slow a delay under 2/100 s to 10
+      await ok("klein_apply", { doc, label: "fast", ops: [{ op: "set", id, props: { fps: 60 } }] }, c);
+      const g = await run({ format: "gif", save_as: "d.gif" });
+      expect(g.frames).toBe(60);
+      expect(argv()).toMatch(/--fps 30 --frames 60 --format gif --out /);
+      expect(asked.at(-1)).toMatchObject({ fps: 30, frames: 60 });
+      const refused = async (args: object) => codes("klein_export", { doc, target: id, ...args }, c);
+      expect(await refused({ format: "gif", save_as: "e.gif", codec: "h264" })).toEqual(["bad-value"]);
+      expect(await refused({ format: "webm", save_as: "e.webm", codec: "hevc" })).toEqual(["bad-value"]);
+      expect(await refused({ format: "mp4", save_as: "e.mp4", codec: "vp9" })).toEqual(["bad-value"]);
+      expect(await refused({ format: "webm", save_as: "e.mp4" })).toEqual(["bad-path"]);
+      expect(await refused({ format: "png-seq", save_as: "e.gif" })).toEqual(["bad-path"]);
+      // at 4x, 1280 x 720: 60 frames are 55 M pixels, 120 (4 s) are 111 M, past the 100 M a gif holds
+      await ok("klein_apply", { doc, label: "long", ops: [{ op: "set", id, props: { duration: 4 } }] }, c);
+      expect(await refused({ format: "gif", save_as: "f.gif", scale: 4 })).toEqual(["too-large"]);
     });
 
     test("klein_job wait_seconds answers when the job ends, in one call; at most 25 s", async () => {

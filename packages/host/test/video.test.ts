@@ -46,6 +46,7 @@ const start = (signal = new AbortController().signal, progress: number[] = []) =
     h: 2,
     fps: 30,
     frames: 2,
+    format: "mp4",
     codec: "h264",
     signal,
     onProgress: (f) => progress.push(f),
@@ -65,7 +66,7 @@ sh(
     expect(progress).toEqual([2]);
     const args = readFileSync(join(dir, "args"), "utf8");
     expect(args).toMatch(
-      /^--width 4 --height 2 --fps 30 --frames 2 --codec h264 --out .*\/\.a\.mp4\.[0-9a-f]+\.part\n$/,
+      /^--width 4 --height 2 --fps 30 --frames 2 --format mp4 --codec h264 --out .*\/\.a\.mp4\.[0-9a-f]+\.part\n$/,
     );
     expect(liveEncoders()).toBe(0);
   },

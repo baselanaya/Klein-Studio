@@ -10,6 +10,20 @@ import { Seg } from "./inspector.tsx";
 const MAX_SIDE = 4096;
 const MAX_AREA = 3840 * 2160;
 const SCALES = [0.5, 1, 1.5, 2, 3];
+type Format = "mp4" | "webm" | "gif";
+/** The codecs each container takes, the first its default (klein_export); a GIF is its own. */
+const CODECS: Record<Format, [string, string][]> = {
+  mp4: [
+    ["h264", "H.264"],
+    ["hevc", "HEVC"],
+    ["av1", "AV1"],
+  ],
+  webm: [
+    ["vp9", "VP9"],
+    ["av1", "AV1"],
+  ],
+  gif: [],
+};
 const even = (n: number) => 2 * Math.ceil(Math.ceil(n) / 2);
 const slug = (name: string) =>
   `${
@@ -61,6 +75,7 @@ export function ExportDialog({
   const [scale, setScale] = useState(sizes.some(([s]) => s === 1) ? 1 : (sizes.at(-1)?.[0] ?? 1));
   const [codec, setCodec] = useState("h264");
   const [where, setWhere] = useState<Where>(client.tool ? "computer" : "browser");
+  const [format, setFormat] = useState<Format>("mp4"); // in this browser, MP4 only: WebCodecs writes no other
   const [name, setName] = useState(slug(scene.name ?? ""));
   const [run, setRun] = useState<Run>({ state: "setup" });
   const running = run.state === "running";
@@ -75,15 +90,16 @@ export function ExportDialog({
     if (!tool || !size) return;
     const started = await tool("klein_export", {
       target: scene.id,
-      format: "mp4",
+      format,
       save_as: name,
       scale,
-      codec,
+      ...(format === "gif" ? {} : { codec }),
     });
     if (!started || "problems" in started) return setRun({ state: "failed", message: problem(started) });
     const job = String(started.structured.job);
     const cancel = () => void tool("klein_job", { id: job, cancel: true });
-    setRun({ state: "running", frame: 0, frames, cancel });
+    // a GIF plays at most 50 fps, so it may have fewer frames than the scene
+    setRun({ state: "running", frame: 0, frames: Number(started.structured.frames) || frames, cancel });
     for (;;) {
       await new Promise((r) => setTimeout(r, 150));
       const a = await tool("klein_job", { id: job });
@@ -143,7 +159,13 @@ export function ExportDialog({
           : run.state === "cancelled"
             ? "Cancelled. No file was written."
             : "";
-  const badName = where === "computer" && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.mp4$/.test(name);
+  const badName =
+    where === "computer" && !new RegExp(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\.${format}$`).test(name);
+  const pickFormat = (f: Format) => {
+    setFormat(f);
+    setCodec(CODECS[f][0]?.[0] ?? "");
+    setName((n) => n.replace(/\.(mp4|webm|gif)$/, "") + `.${f}`);
+  };
 
   return (
     <dialog
@@ -178,19 +200,40 @@ export function ExportDialog({
               ))}
             </select>
           </span>
+          <label className="ex-label" htmlFor={`${ids}-format`}>
+            Format
+          </label>
+          <span className="k-field k-field--md k-select">
+            <select
+              id={`${ids}-format`}
+              value={format}
+              onChange={(e) => pickFormat(e.target.value as Format)}
+              disabled={where === "browser"}
+            >
+              <option value="mp4">MP4</option>
+              <option value="webm">WebM (keeps transparency)</option>
+              <option value="gif">GIF</option>
+            </select>
+          </span>
           <label className="ex-label" htmlFor={`${ids}-codec`}>
             Codec
           </label>
           <span className="k-field k-field--md k-select">
             <select
               id={`${ids}-codec`}
-              value={codec}
+              value={format === "gif" ? "palette" : codec}
               onChange={(e) => setCodec(e.target.value)}
-              disabled={where === "browser"}
+              disabled={where === "browser" || format === "gif"}
             >
-              <option value="h264">H.264</option>
-              <option value="hevc">HEVC</option>
-              <option value="av1">AV1</option>
+              {format === "gif" ? (
+                <option value="palette">One palette</option>
+              ) : (
+                CODECS[format].map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))
+              )}
             </select>
           </span>
           <span className="ex-label" id={`${ids}-where`}>
@@ -207,7 +250,10 @@ export function ExportDialog({
                   ]
                 : [["browser", "This browser"]]
             }
-            onChange={setWhere}
+            onChange={(w) => {
+              setWhere(w);
+              if (w === "browser") pickFormat("mp4");
+            }}
           />
           <label className="ex-label" htmlFor={`${ids}-name`}>
             {where === "computer" ? "Save as" : "File name"}

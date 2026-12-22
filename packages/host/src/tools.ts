@@ -62,12 +62,15 @@ import {
 } from "./still.ts";
 import {
   encodeVideo,
+  MAX_GIF_FPS,
+  MAX_GIF_PIXELS,
   MAX_VIDEO_AREA,
   MAX_VIDEO_FPS,
   MAX_VIDEO_SECONDS,
   MAX_VIDEO_SIDE,
   rgbaToPng,
   type VideoCodec,
+  type VideoFormat,
 } from "./video.ts";
 import type { OpenDoc, Workspace } from "./workspace.ts";
 
@@ -505,22 +508,26 @@ async function exportCode(
   };
 }
 
-/** `klein_export` to mp4 or png-seq: a scene, painted frame by frame in a browser, as a job. */
+/** `klein_export` to a video or png-seq: a scene, painted frame by frame in a browser, as a job. */
 function exportScene(
   ctx: Ctx,
   o: OpenDoc & { root: string },
   scene: Node,
-  args: { format: "mp4" | "png-seq"; save_as: string; scale?: number; codec?: VideoCodec },
+  args: { format: VideoFormat | "png-seq"; save_as: string; scale?: number; codec?: VideoCodec },
 ): ToolResult {
   if (scene.kind !== "scene")
     throw new Refused(
       "bad-value",
       `"${scene.id}" is a ${scene.kind}, not a scene: ${args.format} exports a scene`,
     );
-  const { w, h, duration, fps } = { ...DEFAULTS.scene, ...scene.props } as Record<
+  const { w, h, duration, background, ...rest } = { ...DEFAULTS.scene, ...scene.props } as Record<
     "w" | "h" | "duration" | "fps",
     number
-  >;
+  > & { background: string };
+  const gif = args.format === "gif";
+  // GIF delays are hundredths of a second, and browsers slow one under 2 to 10: 60 fps plays as 30
+  let fps = rest.fps;
+  while (gif && fps > MAX_GIF_FPS) fps /= 2;
   const even = (n: number) => 2 * Math.ceil(n / 2);
   const [width, height] = [even(Math.ceil(w * (args.scale ?? 1))), even(Math.ceil(h * (args.scale ?? 1)))];
   if (width > MAX_VIDEO_SIDE || height > MAX_VIDEO_SIDE || width * height > MAX_VIDEO_AREA)
@@ -530,13 +537,25 @@ function exportScene(
     );
   if (fps > MAX_VIDEO_FPS || duration > MAX_VIDEO_SECONDS)
     throw new Refused("too-large", `a video is at most ${MAX_VIDEO_SECONDS} s at ${MAX_VIDEO_FPS} fps`);
-  const mp4 = args.format === "mp4";
-  if (mp4 !== args.save_as.endsWith(".mp4"))
-    throw new Refused("bad-path", mp4 ? "save_as must end in .mp4" : "save_as of png-seq is a folder name");
+  const video = args.format === "png-seq" ? null : args.format;
+  if (video ? !args.save_as.endsWith(`.${video}`) : /\.(mp4|webm|gif)$/.test(args.save_as))
+    throw new Refused(
+      "bad-path",
+      video ? `save_as must end in .${video}` : "save_as of png-seq is a folder name",
+    );
+  const codec = args.codec ?? (video === "webm" ? "vp9" : "h264");
+  const fits: readonly VideoCodec[] = { mp4: ["h264", "hevc", "av1"], webm: ["vp9", "av1"], gif: [] }[
+    video ?? "gif"
+  ] as VideoCodec[];
+  if (video && args.codec && !fits.includes(args.codec))
+    throw new Refused(
+      "bad-value",
+      gif ? "a gif takes no codec" : `${video} is ${fits.join(" or ")}, not ${args.codec}`,
+    );
   const file = exportPath(o.root, args.save_as);
   const binary = ctx.video?.encoder;
   const paint = ctx.editor?.frames;
-  if (!ctx.video || (mp4 && !binary))
+  if (!ctx.video || (video && !binary))
     throw new Refused(
       "bad-value",
       "the video encoder is not built: run `cargo build --release` in the Klein repository, or set KLEIN_ENCODE",
@@ -554,13 +573,18 @@ function exportScene(
       throw new Refused("missing-asset", `the sound "${n.name}" has no imported file: ${String(p.asset)}`);
     audio.push([p.start, p.in, p.out ?? "-", p.gain, p.fadeIn, p.fadeOut, file].join(","));
   }
-  if (audio.length && !mp4)
-    throw new Refused("bad-value", "png-seq has no sound: export mp4 for the scene's audio");
+  if (audio.length && (!video || gif))
+    throw new Refused("bad-value", `${args.format} has no sound: export mp4 or webm for the scene's audio`);
   // the encoder's limit (klein-encode MAX_TRACKS), said before a job starts
   if (audio.length > 16)
     throw new Refused("too-large", `a video mixes 16 sounds at most; this scene has ${audio.length}`);
   // frames 0 … ceil(duration × fps) - 1 at t = frame / fps (architecture §9)
   const frames = Math.max(1, Math.ceil(duration * fps - 1e-9));
+  if (gif && width * height * frames > MAX_GIF_PIXELS)
+    throw new Refused(
+      "too-large",
+      `a gif is at most ${MAX_GIF_PIXELS / 1e6} M pixels in all its frames; this is ${Math.ceil((width * height * frames) / 1e6)} M: lower scale`,
+    );
   const spec = { target: scene.id, fps, frames, w: width, h: height };
   const running = ctx.video.jobs.of(o.path);
   if (running)
@@ -571,7 +595,7 @@ function exportScene(
   const job = ctx.video.jobs.start(
     { frames, fps, root: o.root, path: posix(relative(o.root, file)), doc: o.path },
     async (signal, progress) => {
-      if (!mp4) {
+      if (!video) {
         // shortcut: frames are deflated on the daemon's thread; move to a worker if exports of long scenes stall reads
         await intoPlace(file, (part) =>
           paint(
@@ -596,7 +620,10 @@ function exportScene(
         binary: binary as string,
         out: file,
         ...{ w: width, h: height, fps, frames },
-        codec: args.codec ?? "h264",
+        format: video,
+        codec,
+        // VP9 carries transparency; a scene that has any shows it, an opaque one need not pay for it
+        alpha: codec === "vp9" && !/^#[0-9A-F]{6}(FF)?$/i.test(background),
         signal,
         onProgress: progress,
       });
@@ -1444,19 +1471,19 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_export: {
     title: "Export",
     description:
-      "Write to klein-out/: png, svg: a still of a node (several targets or scales: a set in folder save_as); react, html: a frame as React + Tailwind or HTML + CSS in folder save_as, replacing it; mp4, png-seq (a folder of frames): a scene, as a job for klein_job.",
+      "Write to klein-out/: png, svg: a still of a node (several targets or scales: a set in folder save_as); react, html: a frame as React + Tailwind or HTML + CSS in folder save_as, replacing it; mp4, webm (alpha), gif, png-seq (a folder): a scene, as a job for klein_job.",
     input: {
       doc,
       target: z
         .union([z.string(), z.array(z.string()).min(1).max(50)])
-        .describe("Node id; a scene for mp4, png-seq"),
-      format: z.enum(["png", "svg", "react", "html", "mp4", "png-seq"]),
+        .describe("Node id; a scene for video, png-seq"),
+      format: z.enum(["png", "svg", "react", "html", "mp4", "webm", "gif", "png-seq"]),
       save_as: z.string().describe("e.g. home.png, launch.mp4, app (a folder)"),
       t: z.number().min(0).optional().describe("png, svg: seconds in a scene"),
       scale: z
         .union([z.number().min(0.1).max(4), z.array(z.number().min(0.1).max(4)).min(1).max(4)])
         .optional(),
-      codec: z.enum(["h264", "hevc", "av1"]).optional().describe("mp4; default h264"),
+      codec: z.enum(["h264", "hevc", "av1", "vp9"]).optional(),
     },
     output: {
       path: z.string(),
@@ -1475,7 +1502,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       args: {
         doc: string;
         target: string | string[];
-        format: "png" | "svg" | "react" | "html" | "mp4" | "png-seq";
+        format: "png" | "svg" | "react" | "html" | VideoFormat | "png-seq";
         save_as: string;
         t?: number;
         scale?: number | number[];
@@ -1495,7 +1522,12 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       if (set && args.format !== "png" && args.format !== "svg")
         throw new Refused("bad-value", "several targets or scales are for png and svg; give one target");
       const scale = scales[0] as number;
-      if (args.format === "mp4" || args.format === "png-seq")
+      if (
+        args.format === "mp4" ||
+        args.format === "webm" ||
+        args.format === "gif" ||
+        args.format === "png-seq"
+      )
         return exportScene(ctx, o, node, {
           save_as: args.save_as,
           scale,

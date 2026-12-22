@@ -1,12 +1,13 @@
 //! klein-encode: Klein Studio's video encoder (docs/adr/0004). The daemon spawns it with an argument array and
-//! writes raw RGBA frames, rows top first, to its stdin; it writes one MP4. NVENC when the GPU has it, software
-//! otherwise. Progress goes to stdout as JSON lines; the reason for a failure goes to stderr.
+//! writes raw RGBA frames, rows top first, to its stdin; it writes one MP4, WebM or GIF. NVENC when the GPU has it,
+//! software otherwise. Progress goes to stdout as JSON lines; the reason for a failure goes to stderr.
 //!
 //! Exit codes: 0 done; 2 bad arguments; 3 the input ended before the last frame; 4 encoder or I/O error.
 //! On 3 and 4 the output file is removed: a partial video is never left behind.
 
 mod audio;
 mod encode;
+mod gif;
 
 use std::process::ExitCode;
 
@@ -19,6 +20,10 @@ pub const MAX_SECONDS: u32 = 120;
 pub const MAX_TRACKS: usize = 16;
 /// The longest sound file `--audio-info` reads: what the daemon imports.
 pub const MAX_AUDIO_SECONDS: f64 = 600.0;
+/// A GIF holds every frame until its palette is made from all of them: 100 M pixels is 400 MB of RGBA.
+pub const MAX_GIF_PIXELS: u64 = 100_000_000;
+/// GIF delays are hundredths of a second, and browsers slow a delay under 2 to 10.
+pub const MAX_GIF_FPS: u32 = 50;
 /// Buckets in a waveform: enough for a timeline row as wide as a screen.
 const PEAKS: usize = 400;
 
@@ -39,6 +44,14 @@ pub enum Codec {
     H264,
     Hevc,
     Av1,
+    Vp9,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Mp4,
+    Webm,
+    Gif,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,11 +69,14 @@ pub struct Args {
     pub fps: u32,
     pub frames: u32,
     pub out: String,
+    pub format: Format,
     pub codec: Codec,
+    /// WebM VP9 only: keep the frames' transparency (GIF keeps it always, MP4 never).
+    pub alpha: bool,
     pub mode: Mode,
     /// Constant quality: lower is better; 18 keeps flat design colours above 40 dB.
     pub quality: u32,
-    /// Mixed into one AAC stream; none, no sound stream.
+    /// Mixed into one AAC (MP4) or Opus (WebM) stream; none, no sound stream.
     pub audio: Vec<Track>,
 }
 
@@ -102,6 +118,7 @@ pub fn encoders(codec: Codec, mode: Mode) -> Vec<&'static str> {
         Codec::H264 => ("h264_nvenc", "libx264"),
         Codec::Hevc => ("hevc_nvenc", "libx265"),
         Codec::Av1 => ("av1_nvenc", "libsvtav1"),
+        Codec::Vp9 => return vec!["libvpx-vp9"], // no GPU encodes VP9
     };
     match mode {
         Mode::Auto => vec![gpu, cpu],
@@ -118,7 +135,8 @@ fn number(name: &str, value: Option<&String>) -> Result<u32, String> {
 
 pub fn parse(argv: &[String]) -> Result<Args, String> {
     let (mut width, mut height, mut fps, mut frames) = (None, None, None, None);
-    let (mut out, mut codec, mut mode, mut quality) = (None, Codec::H264, Mode::Auto, 18);
+    let (mut out, mut codec, mut mode, mut quality) = (None, None, Mode::Auto, 18);
+    let (mut format, mut alpha) = (Format::Mp4, false);
     let mut audio = Vec::new();
     let mut it = argv.iter();
     while let Some(flag) = it.next() {
@@ -137,11 +155,27 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             }
             "--out" => out = Some(value.ok_or("--out needs a path")?.clone()),
             "--codec" => {
-                codec = match value.map(String::as_str) {
+                codec = Some(match value.map(String::as_str) {
                     Some("h264") => Codec::H264,
                     Some("hevc") => Codec::Hevc,
                     Some("av1") => Codec::Av1,
-                    _ => return Err("--codec is h264, hevc or av1".into()),
+                    Some("vp9") => Codec::Vp9,
+                    _ => return Err("--codec is h264, hevc, av1 or vp9".into()),
+                })
+            }
+            "--format" => {
+                format = match value.map(String::as_str) {
+                    Some("mp4") => Format::Mp4,
+                    Some("webm") => Format::Webm,
+                    Some("gif") => Format::Gif,
+                    _ => return Err("--format is mp4, webm or gif".into()),
+                }
+            }
+            "--alpha" => {
+                alpha = match value.map(String::as_str) {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => return Err("--alpha is on or off".into()),
                 }
             }
             "--encoder" => {
@@ -175,7 +209,29 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
     if !(1..=51).contains(&quality) {
         return Err("--quality is 1 to 51".into());
     }
-    Ok(Args { width, height, fps, frames, out, codec, mode, quality, audio })
+    let codec = match (format, codec) {
+        (Format::Mp4, None) => Codec::H264,
+        (Format::Webm, None) => Codec::Vp9,
+        (Format::Mp4, Some(c @ (Codec::H264 | Codec::Hevc | Codec::Av1))) => c,
+        (Format::Webm, Some(c @ (Codec::Vp9 | Codec::Av1))) => c,
+        (Format::Gif, None) => Codec::H264, // unused: a GIF is its own codec
+        _ => return Err("--codec: mp4 is h264, hevc or av1; webm is vp9 or av1; gif takes none".into()),
+    };
+    if alpha && !(format == Format::Webm && codec == Codec::Vp9) {
+        return Err("--alpha is for webm in vp9".into());
+    }
+    if format == Format::Gif {
+        if !audio.is_empty() {
+            return Err("a gif has no sound".into());
+        }
+        if fps > MAX_GIF_FPS {
+            return Err(format!("a gif is at most {MAX_GIF_FPS} fps"));
+        }
+        if width as u64 * height as u64 * frames as u64 > MAX_GIF_PIXELS {
+            return Err(format!("a gif is at most {MAX_GIF_PIXELS} pixels in all its frames"));
+        }
+    }
+    Ok(Args { width, height, fps, frames, out, format, codec, alpha, mode, quality, audio })
 }
 
 fn main() -> ExitCode {
@@ -295,6 +351,19 @@ mod tests {
     }
 
     #[test]
+    fn each_format_takes_its_own_codecs() {
+        let a = parse(&args("--format webm")).unwrap();
+        assert_eq!((a.format, a.codec, a.alpha), (Format::Webm, Codec::Vp9, false));
+        let a = parse(&args("--format webm --alpha on")).unwrap();
+        assert!(a.alpha);
+        assert_eq!(parse(&args("--format webm --codec av1")).unwrap().codec, Codec::Av1);
+        let a = parse(&args("--format gif --fps 50 --frames 50")).unwrap();
+        assert_eq!(a.format, Format::Gif);
+        // 1600 x 1000 x 60 frames is 96 M pixels: under the cap
+        assert!(parse(&args("--format gif --width 1600 --height 1000 --frames 60")).is_ok());
+    }
+
+    #[test]
     fn defaults_to_h264_auto_18() {
         let a = parse(&args("")).unwrap();
         assert_eq!((a.codec, a.mode, a.quality), (Codec::H264, Mode::Auto, 18));
@@ -314,6 +383,15 @@ mod tests {
             "--frames 3601",
             "--quality 0",
             "--codec vp9",
+            "--codec vp8",
+            "--format avi",
+            "--alpha on",
+            "--format webm --codec hevc",
+            "--format webm --codec av1 --alpha on",
+            "--format gif --codec h264",
+            "--format gif --audio 0,0,-,0,0,0,a.wav",
+            "--format gif --fps 60 --frames 60",
+            "--format gif --width 2000 --height 1000 --frames 60",
             "--encoder fast",
             "--bogus 1",
             "--width",

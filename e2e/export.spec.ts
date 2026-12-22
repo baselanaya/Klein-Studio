@@ -478,6 +478,84 @@ test("the export dialog: the person exports on this computer, watches the gold p
   await expect(dialog).toBeHidden();
 });
 
+test("webm and gif keep transparency: an agent's WebM in VP9 with alpha; a person's GIF from the dialog, at 30 fps", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const agent = await klein.agent();
+  const made = await agent.apply(doc, "A red box over nothing", [
+    {
+      op: "create",
+      ref: "$scene",
+      kind: "scene",
+      name: "Clear",
+      at: { parent: "doc" },
+      props: { w: 320, h: 180, duration: 1, fps: 60, background: "#00000000" },
+    },
+    {
+      op: "create",
+      ref: "$box",
+      kind: "rect",
+      at: { parent: "$scene" },
+      props: { x: 0, y: 70, w: 40, h: 40, fills: solid("#FF0000") },
+    },
+    {
+      op: "create",
+      kind: "block",
+      at: { parent: "$scene" },
+      props: { target: "$box", prop: "x", from: 0, to: 280, t0: 0, t1: 1, ease: "linear" },
+    },
+  ]);
+  const scene = made.refs.$scene as string;
+  // the frame at 0.5 s: the box at x 140…180
+  const pixels = (file: string, n: number, decoder: string[] = []) => {
+    const d = execFileSync("ffmpeg", [
+      ...["-v", "error", ...decoder, "-i", file, "-vf", `select=eq(n\\,${n})`, "-frames:v", "1"],
+      ...["-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+    ]);
+    const at = (x: number, y: number) => [...d.subarray((y * 320 + x) * 4, (y * 320 + x) * 4 + 4)];
+    return { corner: at(5, 5), box: at(160, 90) };
+  };
+
+  const started = await agent.call("klein_export", {
+    doc,
+    target: scene,
+    format: "webm",
+    save_as: "clear.webm",
+  });
+  expect((await finished(agent, started.job)).state).toBe("done");
+  const webm = join(klein.root, "klein-out", "clear.webm");
+  expect(probe(webm, "stream=codec_name,width,height,nb_read_frames:stream_tags=alpha_mode")).toBe(
+    "vp9,320,180,60,1",
+  );
+  // libvpx reads the alpha the stream carries beside the picture
+  const w = pixels(webm, 30, ["-c:v", "libvpx-vp9"]);
+  expect(w.corner[3]).toBe(0);
+  expect(w.box[3]).toBe(255);
+  expect(w.box[0]).toBeGreaterThan(240);
+  expect(w.box[1]).toBeLessThan(15);
+
+  await page.goto(await agent.open(doc));
+  await page.waitForFunction(ready);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Clear/ }).click();
+  await page.waitForFunction(() => window.__klein.scene !== null);
+  await page.getByRole("button", { name: "Export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Export video" });
+  await dialog.getByLabel("Format").selectOption("gif");
+  await expect(dialog.getByLabel("Save as")).toHaveValue("clear.gif");
+  await expect(dialog.getByLabel("Codec")).toBeDisabled();
+  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Saved klein-out/clear.gif", { timeout: 60_000 });
+  const gif = join(klein.root, "klein-out", "clear.gif");
+  // 60 fps plays as 30: browsers slow a GIF delay under 2/100 s to 10
+  expect(probe(gif, "stream=codec_name,width,height,nb_read_frames")).toBe("gif,320,180,30");
+  const g = pixels(gif, 15);
+  expect(g.corner[3]).toBe(0);
+  expect(g.box[3]).toBe(255);
+  expect(g.box[0]).toBeGreaterThan(240);
+  expect(g.box[1]).toBeLessThan(15);
+});
+
 test("the export dialog: Cancel stops a running export and leaves no file; Escape does not drop it", async ({
   page,
 }) => {

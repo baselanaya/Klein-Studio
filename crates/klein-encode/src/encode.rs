@@ -1,5 +1,5 @@
-//! FFmpeg's libraries: RGBA → BT.709 YUV 4:2:0 with swscale, the first encoder that opens, an MP4.
-use crate::{Args, Codec, Mode, audio, encoders};
+//! FFmpeg's libraries: RGBA → BT.709 YUV 4:2:0 with swscale, the first encoder that opens, an MP4 or a WebM.
+use crate::{Args, Codec, Format, Mode, audio, encoders, gif};
 use ffmpeg_next::{self as ff, Dictionary, Rational, codec, color, format, software::scaling};
 use std::io::{ErrorKind, Read, Write};
 
@@ -14,7 +14,7 @@ impl From<ff::Error> for Failure {
     }
 }
 
-fn failure(message: impl Into<String>) -> Failure {
+pub(crate) fn failure(message: impl Into<String>) -> Failure {
     Failure { message: message.into(), early_end: false }
 }
 
@@ -27,6 +27,12 @@ fn options(name: &str, quality: u32) -> Dictionary<'static> {
         o.set("tune", "hq");
         o.set("rc", "vbr");
         o.set("cq", &q);
+    } else if name == "libvpx-vp9" {
+        // constant quality needs a bit rate of 0, which open sets; row-mt and cpu-used 5 for speed
+        o.set("crf", &q);
+        o.set("deadline", "good");
+        o.set("cpu-used", "5");
+        o.set("row-mt", "1");
     } else if name == "libsvtav1" {
         o.set("preset", "8");
         o.set("crf", &q);
@@ -46,7 +52,7 @@ fn open(name: &str, a: &Args, global_header: bool) -> Result<ff::encoder::Video,
     let mut enc = codec::context::Context::new_with_codec(found).encoder().video()?;
     enc.set_width(a.width);
     enc.set_height(a.height);
-    enc.set_format(format::Pixel::YUV420P);
+    enc.set_format(if a.alpha { format::Pixel::YUVA420P } else { format::Pixel::YUV420P });
     enc.set_time_base(Rational::new(1, a.fps as i32));
     enc.set_frame_rate(Some(Rational::new(a.fps as i32, 1)));
     enc.set_bit_rate(0);
@@ -70,7 +76,9 @@ pub fn probe() -> Vec<&'static str> {
         fps: 30,
         frames: 1,
         out: String::new(),
+        format: Format::Mp4,
         codec: Codec::H264,
+        alpha: false,
         mode: Mode::Auto,
         quality: 18,
         audio: vec![],
@@ -82,16 +90,45 @@ pub fn probe() -> Vec<&'static str> {
         .collect()
 }
 
-fn say(progress: &mut impl Write, line: String) {
+pub(crate) fn say(progress: &mut impl Write, line: String) {
     // nobody reading the progress is no reason to stop encoding
     let _ = writeln!(progress, "{line}").and_then(|_| progress.flush());
 }
 
+/// One frame's rows from the input into `rgba`, or why there is none.
+pub(crate) fn read_frame(
+    input: &mut impl Read,
+    rgba: &mut ff::frame::Video,
+    i: u32,
+    frames: u32,
+) -> Result<(), Failure> {
+    let (stride, row) = (rgba.stride(0), rgba.width() as usize * 4);
+    let height = rgba.height() as usize;
+    let data = rgba.data_mut(0);
+    for y in 0..height {
+        if let Err(e) = input.read_exact(&mut data[y * stride..y * stride + row]) {
+            return Err(Failure {
+                message: if e.kind() == ErrorKind::UnexpectedEof {
+                    format!("the input ended after {i} of {frames} frames")
+                } else {
+                    format!("reading frame {i}: {e}")
+                },
+                early_end: e.kind() == ErrorKind::UnexpectedEof,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result<(), Failure> {
     ff::init()?;
+    if a.format == Format::Gif {
+        return gif::run(a, input, progress);
+    }
     // a GPU encoder that does not open says why at length; the fallback is the answer
     ff::log::set_level(ff::log::Level::Quiet);
-    let mut octx = format::output_as(&a.out, "mp4")?;
+    let mp4 = a.format == Format::Mp4;
+    let mut octx = format::output_as(&a.out, if mp4 { "mp4" } else { "webm" })?;
     let global_header = octx.format().flags().contains(format::Flags::GLOBAL_HEADER);
     let mut tried = Vec::new();
     let mut chosen = None;
@@ -123,14 +160,16 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
         let seconds = a.frames as f64 / a.fps as f64;
         let mixed =
             audio::mix(&a.audio, seconds, |t, from, plays| audio::decode(&t.path, from, plays)).map_err(failure)?;
-        let mut aenc = audio::encoder(global_header)?;
-        let mut ost = octx.add_stream(ff::encoder::find(codec::Id::AAC))?;
+        let mut aenc = audio::encoder(if mp4 { "aac" } else { "libopus" }, global_header)?;
+        let mut ost = octx.add_stream(aenc.codec())?;
         ost.set_parameters(&aenc);
         ost.set_time_base(Rational::new(1, audio::RATE as i32));
         sound = Some(audio::encode(&mut aenc, &mixed)?);
     }
     let mut header = Dictionary::new();
-    header.set("movflags", "+faststart");
+    if mp4 {
+        header.set("movflags", "+faststart");
+    }
     octx.write_header_with(header)?;
     let stream_tb = octx.stream(0).ok_or_else(|| failure("the stream is missing"))?.time_base();
     let sound_tb = octx.stream(1).map(|s| s.time_base());
@@ -147,11 +186,12 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
         Ok(())
     };
 
+    let yuv_format = if a.alpha { format::Pixel::YUVA420P } else { format::Pixel::YUV420P };
     let mut scaler = scaling::Context::get(
         format::Pixel::RGBA,
         a.width,
         a.height,
-        format::Pixel::YUV420P,
+        yuv_format,
         a.width,
         a.height,
         scaling::Flags::BILINEAR | scaling::Flags::ACCURATE_RND,
@@ -164,8 +204,7 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
     }
 
     let mut rgba = ff::frame::Video::new(format::Pixel::RGBA, a.width, a.height);
-    let mut yuv = ff::frame::Video::new(format::Pixel::YUV420P, a.width, a.height);
-    let row = a.width as usize * 4;
+    let mut yuv = ff::frame::Video::new(yuv_format, a.width, a.height);
     let mut packet = ff::Packet::empty();
     let mut drain = |encoder: &mut ff::encoder::Video, octx: &mut format::context::Output| -> Result<(), Failure> {
         while encoder.receive_packet(&mut packet).is_ok() {
@@ -177,20 +216,7 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
     };
 
     for i in 0..a.frames {
-        let stride = rgba.stride(0);
-        let data = rgba.data_mut(0);
-        for y in 0..a.height as usize {
-            if let Err(e) = input.read_exact(&mut data[y * stride..y * stride + row]) {
-                return Err(Failure {
-                    message: if e.kind() == ErrorKind::UnexpectedEof {
-                        format!("the input ended after {i} of {} frames", a.frames)
-                    } else {
-                        format!("reading frame {i}: {e}")
-                    },
-                    early_end: e.kind() == ErrorKind::UnexpectedEof,
-                });
-            }
-        }
+        read_frame(input, &mut rgba, i, a.frames)?;
         scaler.run(&rgba, &mut yuv)?;
         yuv.set_pts(Some(i as i64));
         encoder.send_frame(&yuv)?;
