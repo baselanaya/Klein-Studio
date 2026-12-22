@@ -2,7 +2,7 @@
 # The agent benchmark (v1-product §4.3): one brief, one run, headless Claude Code sealed to Klein's MCP tools.
 #
 #   bench/runone.sh <brief 1-7> <run>       one run; prints the run folder
-#   npm run bench                           all 7 briefs × 3 runs, then bench/score.ts on the lot
+#   npm run bench                           all 7 briefs × 3 runs, then bench/score.ts --boxes on the lot (needs Chrome)
 #   BRIEFS="1 3" RUNS="1" npm run bench     a subset
 #
 # A run costs real money (about $3 on Opus): the owner triggers it, and runs it on an idle machine. Build first

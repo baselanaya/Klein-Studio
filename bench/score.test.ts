@@ -465,6 +465,13 @@ describe("aggregate", () => {
   });
 });
 
+describe("npm run bench", () => {
+  it("scores brief 1's boxes, without which no run of it passes and neither can the benchmark", () => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+    expect(scripts.bench).toMatch(/node bench\/score\.ts \S+ --boxes/);
+  });
+});
+
 describe("runone.sh with a stub claude", () => {
   it("makes a sealed, fresh run folder outside the repository and scores it", async ({ skip }) => {
     skip(process.platform === "win32", "runone.sh and its stand-in claude are bash scripts");
