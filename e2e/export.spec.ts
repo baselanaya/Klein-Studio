@@ -2,7 +2,8 @@
 // paints the frames and klein-encode encodes them (NVENC here when present, libx264 on CI). FFmpeg decodes the
 // MP4 and each sampled frame is compared with the still the preview painter makes at the same t.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Klein, ready, startKlein } from "./harness.ts";
@@ -300,6 +301,38 @@ test("footage: each exported frame is the clip's frame on screen then, at 40 dB 
   const still = await agent.raw("klein_render_image", { doc, target: $scene, t: 0.5, max_px: 320 });
   const png = Buffer.from(still.content.find((c: { type: string }) => c.type === "image").data, "base64");
   expect(psnr(pngRgb(png), videoFrame(source, 30))).toBeGreaterThanOrEqual(40);
+});
+
+test("footage: a clip shown larger than the cap is not drawn, even one put beside the document without import", async () => {
+  const agent = await klein.agent();
+  // 320 x 180 pixels, each 16 times as wide as high: shown 5120 px wide, past the 4096 cap
+  const wide = join(klein.root, "wide.mp4");
+  execFileSync("ffmpeg", [
+    ...["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=1", "-vf", "setsar=16"],
+    ...["-c:v", "libx264", wide],
+  ]);
+  const refused = await agent.raw("klein_import_asset", { doc, path: "wide.mp4" });
+  expect(JSON.stringify(refused)).toContain("5120 x 180");
+  const bytes = readFileSync(wide);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  mkdirSync(join(klein.root, "hello.klein.assets"), { recursive: true });
+  writeFileSync(join(klein.root, "hello.klein.assets", `${hash}.mp4`), bytes);
+  const { $scene } = (
+    await agent.apply(doc, "Wide", [
+      {
+        op: "create",
+        ref: "$scene",
+        kind: "scene",
+        name: "Wide",
+        at: { parent: "doc" },
+        props: { w: 320, h: 180, duration: 1, fps: 30, background: "#000000" },
+      },
+      { op: "create", kind: "video", at: { parent: "$scene" }, props: { asset: hash, w: 320, h: 180 } },
+    ])
+  ).refs as { $scene: string };
+  const still = await agent.raw("klein_render_image", { doc, target: $scene, t: 0.5, max_px: 320 });
+  const png = Buffer.from(still.content.find((c: { type: string }) => c.type === "image").data, "base64");
+  expect(pngRgb(png).every((v) => v === 0)).toBe(true); // the background alone
 });
 
 test("a colour variable's new value is in the exported video's frames", async () => {

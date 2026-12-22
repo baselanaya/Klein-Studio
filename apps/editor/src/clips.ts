@@ -19,6 +19,8 @@ export interface Clip {
 }
 
 const KEPT = 3; // a 4K frame is 33 MB: enough for one export frame and a little scrubbing, per clip
+const MAX_SIDE = 4096; // klein-encode's cap on a clip at import
+const MAX_AREA = 3840 * 2160;
 const JUMP = 2; // seconds ahead past which seeking (from a keyframe) beats decoding every frame between
 
 /** Opens a video file; null if it holds no video this browser can decode. */
@@ -27,7 +29,12 @@ export async function openClip(bytes: ArrayBuffer): Promise<Clip | null> {
   const input = new mb.Input({ source: new mb.BufferSource(bytes), formats: mb.ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack().catch(() => null);
   if (!track || !(await track.canDecode())) return null;
-  const sink: CanvasSink = new mb.CanvasSink(track);
+  // the size a frame is drawn at, checked here where it is allocated: the daemon checked the coded size, and a pixel
+  // aspect ratio or a rotation can make the displayed one larger. The canvas is fixed at it, so a stream that
+  // changes size part way is drawn into the same box.
+  const [w, h] = [track.displayWidth, track.displayHeight];
+  if (!(w > 0 && h > 0) || w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_AREA) return null;
+  const sink: CanvasSink = new mb.CanvasSink(track, { width: w, height: h, fit: "fill" });
   const frames = new Map<number, Frame | null>();
   let queue: Promise<unknown> = Promise.resolve();
   /**
@@ -57,8 +64,8 @@ export async function openClip(bytes: ArrayBuffer): Promise<Clip | null> {
   };
   let copied: { from: WrappedCanvas; frame: Frame } | null = null;
   const clip: Clip = {
-    w: track.displayWidth,
-    h: track.displayHeight,
+    w,
+    h,
     last: null,
     decoded: (at) => frames.get(at) ?? undefined,
     frame(at) {

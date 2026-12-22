@@ -117,6 +117,25 @@ pub fn decode(path: &str, from: f64, max: f64) -> Result<[Vec<f32>; 2], String> 
     Ok(out.out)
 }
 
+/// The size a frame is shown at: its pixels widened (or heightened) by its sample aspect ratio, the frame's or the
+/// container's, whichever stretches more, as a player may take either.
+fn shown(frame: &ff::frame::Video, stream: Rational) -> (u32, u32) {
+    let (mut w, mut h) = (frame.width() as f64, frame.height() as f64);
+    let mut stretch = 1.0f64;
+    for r in [frame.aspect_ratio(), stream] {
+        if r.numerator() > 0 && r.denominator() > 0 {
+            let x = r.numerator() as f64 / r.denominator() as f64;
+            stretch = if (x.max(1.0 / x)) > stretch.max(1.0 / stretch) { x } else { stretch };
+        }
+    }
+    if stretch > 1.0 {
+        w *= stretch
+    } else {
+        h /= stretch
+    }
+    (w.round().min(u32::MAX as f64) as u32, h.round().min(u32::MAX as f64) as u32)
+}
+
 /// A clip's picture size, length in seconds, frame rate and codec, once one frame of it has decoded: what the daemon
 /// checks before it keeps a video file. Only codecs a browser decodes, since the editor draws the frames.
 pub fn video_info(path: &str) -> Result<(u32, u32, f64, f64, &'static str), String> {
@@ -140,6 +159,7 @@ pub fn video_info(path: &str) -> Result<(u32, u32, f64, f64, &'static str), Stri
     if seconds <= 0.0 {
         seconds = stream.duration() as f64 * f64::from(stream.time_base());
     }
+    let stream_aspect = Rational::from(unsafe { (*stream.as_ptr()).sample_aspect_ratio });
     let mut decoder =
         codec::context::Context::from_parameters(stream.parameters()).and_then(|c| c.decoder().video()).map_err(why)?;
     let mut frame = ff::frame::Video::empty();
@@ -148,12 +168,16 @@ pub fn video_info(path: &str) -> Result<(u32, u32, f64, f64, &'static str), Stri
             continue;
         }
         if decoder.receive_frame(&mut frame).is_ok() {
-            return Ok((frame.width(), frame.height(), seconds, fps, codec));
+            let (w, h) = shown(&frame, stream_aspect);
+            return Ok((w, h, seconds, fps, codec));
         }
     }
     let _ = decoder.send_eof();
     match decoder.receive_frame(&mut frame) {
-        Ok(()) => Ok((frame.width(), frame.height(), seconds, fps, codec)),
+        Ok(()) => {
+            let (w, h) = shown(&frame, stream_aspect);
+            Ok((w, h, seconds, fps, codec))
+        }
         Err(_) => Err(format!("{path}: no frame of it decodes")),
     }
 }
@@ -373,7 +397,13 @@ mod tests {
                 .status()
                 .is_ok_and(|s| s.success())
         };
-        if !(make("ok.mp4", "libx264") && make("old.mp4", "mpeg4")) {
+        let wide = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=1", "-vf", "setsar=16"])
+            .args(["-c:v", "libx264"])
+            .arg(dir.join("wide.mp4"))
+            .status()
+            .is_ok_and(|s| s.success());
+        if !(wide && make("ok.mp4", "libx264") && make("old.mp4", "mpeg4")) {
             eprintln!("skipped: no ffmpeg to make the files with");
             return;
         }
@@ -381,6 +411,8 @@ mod tests {
         assert_eq!((w, h, fps, codec), (64, 48, 25.0, "h264"));
         assert!((seconds - 2.0).abs() < 0.05, "{seconds} s");
         assert!(video_info(dir.join("old.mp4").to_str().unwrap()).unwrap_err().contains("MPEG4"));
+        // 320 x 180 pixels shown 16 times as wide: the size a browser draws it at, which is what is capped
+        assert_eq!(video_info(dir.join("wide.mp4").to_str().unwrap()).unwrap().0, 5120);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
