@@ -3,9 +3,9 @@ import { childrenOf, resolveDoc } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
-import { Check, ChevronDown, Command, Redo2, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Command, Play, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { actions, copy, keysOf, paste } from "../actions.ts";
+import { actions, copy, keysOf, paste, presentedFrame } from "../actions.ts";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
@@ -16,6 +16,7 @@ import { Inspector } from "./inspector.tsx";
 import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
+import { Present } from "./present.tsx";
 import { Timeline } from "./timeline.tsx";
 import { Tip, tip } from "./tip.tsx";
 import { Tools } from "./tools.tsx";
@@ -63,6 +64,7 @@ export function App(props: {
   const accepted = useUi(store, (s) => s.accepted);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvas, setCanvas] = useState<CanvasView | null>(null);
+  const [presenting, setPresenting] = useState<Id | null>(null);
   const [now, setNow] = useState(() => Date.now());
   /** Something the person asked for that could not be done, said once and then put away. */
   const [notice, setNotice] = useState("");
@@ -213,7 +215,9 @@ export function App(props: {
           ? "Opening"
           : `Saved to ${client.name}`;
   const zooms = [0.25, 0.5, 1, 2, 4];
-  const ctx = { client: props.client, store, canvas, travel, onError: setNotice };
+  const ctx = { client: props.client, store, canvas, travel, onError: setNotice, present: setPresenting };
+  const selected = useUi(store, (s) => s.selection);
+  const presented = doc ? presentedFrame(doc, selected[0] ?? null, page) : null;
 
   return (
     <div className={pageNode?.kind === "scene" ? "ed has-timeline" : "ed"}>
@@ -278,6 +282,17 @@ export function App(props: {
           <Tip id="tip-commands" keys="Ctrl K">
             Commands
           </Tip>
+          <button
+            type="button"
+            className="k-iconbtn"
+            aria-label="Present"
+            {...tip("tip-present")}
+            disabled={!presented}
+            onClick={() => presented && setPresenting(presented)}
+          >
+            <Play className="i" aria-hidden="true" />
+          </button>
+          <Tip id="tip-present">Present: click through the frame's links</Tip>
           <span className="vr" />
           <Menu.Root>
             <Menu.Trigger
@@ -408,6 +423,15 @@ export function App(props: {
 
       <Inspector client={client} store={store} canvas={canvas} actions={ctx} />
       <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(false)} />
+      {presenting && doc?.nodes.has(presenting) && (
+        <Present
+          doc={doc}
+          start={presenting}
+          renderer={props.renderer}
+          env={props.env}
+          onClose={() => setPresenting(null)}
+        />
+      )}
       <Lane client={client} store={store} renderer={props.renderer} env={props.env} onNotice={setNotice} />
       <Timeline
         client={client}

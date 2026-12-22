@@ -66,6 +66,7 @@ test("defaults cover exactly the schema and are valid", () => {
       "bind",
       // references and limits with no default: absent means none
       "inSlot",
+      "link", // absent: no prototype link
       "minW",
       "maxW",
       "minH",

@@ -1,4 +1,4 @@
-import { childrenOf, detachOps, type Id, type Op, type Place, staggerOps } from "@klein/core";
+import { childrenOf, type Doc, detachOps, type Id, type Op, type Place, staggerOps } from "@klein/core";
 import type { CanvasView } from "./canvas.ts";
 import { copyData, pasteOps } from "./clipboard.ts";
 import type { DocClient, Edit } from "./doc-client.ts";
@@ -29,6 +29,8 @@ export type ActionContext = {
   canvas: CanvasView | null;
   travel(way: "undo" | "redo"): void;
   onError(message: string): void;
+  /** Shows a frame in Present, its prototype links live. */
+  present(frame: Id): void;
 };
 
 const SHAPES: ReadonlySet<string> = new Set(["rect", "ellipse", "line", "path"]);
@@ -51,6 +53,14 @@ const ALIGN: readonly (readonly [Align, string, string])[] = [
   ["centerY", "Align vertical centres", "Alt+V"],
   ["bottom", "Align bottom", "Alt+S"],
 ];
+
+/** What Present starts on: the frame on a page that holds the selection, else the page's first frame. */
+export function presentedFrame(doc: Doc, selected: Id | null, page: Id | null): Id | null {
+  for (let n = selected ? doc.nodes.get(selected) : undefined; n; n = doc.nodes.get(n.parent as Id))
+    if (n.kind === "frame" && doc.nodes.get(n.parent as Id)?.kind === "page") return n.id;
+  if (!page || doc.nodes.get(page)?.kind !== "page") return null;
+  return childrenOf(doc, page).find((n) => n.kind === "frame")?.id ?? null;
+}
 
 /** The key a keydown means, in the form `Action.keys` uses. Letters by where they are on the keyboard, so Alt and Shift do not change them. */
 export function keysOf(e: {
@@ -144,6 +154,7 @@ export function actions(ctx: ActionContext): Action[] {
   const pushed = doc && only?.kind === "instance" ? pushOps(doc, only) : [];
   /** The selected rects, ellipses, lines and paths: what booleans, outline and flatten take. */
   const shapes = chosen.filter((id) => SHAPES.has(doc?.nodes.get(id)?.kind ?? "page"));
+  const presented = doc ? presentedFrame(doc, chosen[0] ?? null, state.page) : null;
   const shownOnPhone =
     only?.kind === "frame" && doc?.nodes.get(only.parent as Id)?.kind === "page" ? only : null;
   /** What "Stagger in" would bring in: a text's lines, one layer's children, or the selected layers. */
@@ -375,6 +386,13 @@ export function actions(ctx: ActionContext): Action[] {
         run: () => store.set({ tool }),
       }),
     ),
+    {
+      id: "present",
+      title: "Present",
+      group: "View",
+      enabled: !!presented,
+      run: () => presented && ctx.present(presented),
+    },
     {
       id: "zoom-fit",
       title: "Zoom to fit",

@@ -77,7 +77,7 @@ the first emergency cut (§12.7).
 
 ### Task 8: Prototypes
 
-- [ ] `link` with a transition, in Present and in the HTML export.
+- [x] `link` with a transition, in Present and in the HTML export.
 
 ### Task 9: Motion to code
 
@@ -179,3 +179,15 @@ the first emergency cut (§12.7).
   the drawn phone the test fails), and the screen turns from blue to red as a block animates the page. The
   laptop's crop of a tall frame was already written down in the motion skill (M13). Agents learn `asset` from the
   schema notes and the skill.
+- **Task 8:** `link: { to, on?, transition?, from?, duration?, bounce? }` is a prop of every positioned layer (on
+  `place`), checked when written (`to` is a frame; a `$ref` of the batch resolves). The timing is a spring by its
+  bounce, not a full `ease`: the spec asks for spring timing, and a whole ease union put the frame-and-text schema
+  answer 256 tokens over its budget (now 74 over 3,600, raised to 3,700 with the reason). Core's `linkMotion` gives
+  Web Animations keyframes and the spring as CSS `linear()`, sampled from the same `ease` blocks use; Present and
+  the exported `prototype.js` both play those, so preview equals export. Present paints each frame with
+  `framePixels` (as stills and video do) and lays a transparent button over each linked layer, named
+  "<layer>: go to <frame>", so links are reached by Tab and Enter and hover is the button's pointerenter. The html
+  export of a frame with links writes every frame they reach as `<section data-screen>`, stacked in one grid cell;
+  a frame without links exports as before. shortcut: link boxes are unrotated, and layers inside instances carry
+  no links in Present or the export. Smart animate is cut (§7). One-`set` apply at 49,898 nodes, alternating
+  runs of `scripts/bench-m10.ts`: before 88.5 and 91.2 ms p50, after 84.8 and 85.7 (p95 108.8 to 134 across all).

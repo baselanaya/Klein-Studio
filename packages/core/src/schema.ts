@@ -44,6 +44,16 @@ export type Paint = z.infer<typeof paint>;
 export type Shadow = z.infer<typeof shadow>;
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, "expected a node id");
+/** A prototype link: on click (or hover), show frame `to`, the new screen coming in as `transition` says. */
+const link = z.strictObject({
+  to: z.string().max(64), // a frame; checked when written (prototype.ts)
+  on: z.enum(["click", "hover"]).optional(),
+  transition: z.enum(["instant", "dissolve", "slide", "push"]).optional(),
+  from: z.enum(["left", "right", "top", "bottom"]).optional(), // the side a slide or push comes in from
+  duration: z.number().min(0).max(5).optional(), // seconds
+  bounce: z.number().min(0).max(0.8).optional(), // the spring's; 0 settles without passing the end
+});
+export type Link = z.infer<typeof link>;
 const place = {
   x: z.number(),
   y: z.number(),
@@ -56,6 +66,7 @@ const place = {
   constraints,
   // a child of an instance: the slot (a frame with slot: true in its component) it goes into; else the first slot
   inSlot: id,
+  link,
 };
 const box = { ...place, w: size, h: size, minW: gap, maxW: gap, minH: gap, maxH: gap };
 /** A property path a variable can be bound to: `radius`, `padding[1]`, `fills[0].color`. */

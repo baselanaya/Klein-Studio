@@ -100,3 +100,48 @@ test("every document string is escaped", () => {
   expect(html).toContain('&lt;/p&gt;&lt;script&gt;alert("x")&lt;/script&gt;&amp;amp;');
   expect(html).toContain("go &lt;there&gt;");
 });
+
+test("a frame with links: every frame they reach, one screen each, the first shown, and a script that plays them", () => {
+  const doc = docOf(
+    [
+      "frame",
+      "home",
+      { w: 200, h: 300, fills: solid("#FFFFFF") },
+      [
+        [
+          "rect",
+          "go",
+          { w: 100, h: 40, fills: solid("#2B50E0"), link: { to: "detail", transition: "push" } },
+        ],
+      ],
+    ],
+    [
+      "frame",
+      "detail",
+      { x: 300, w: 200, h: 300, fills: solid("#101114") },
+      [["rect", "back", { w: 100, h: 40, fills: solid("#E0402B"), link: { to: "home", on: "hover" } }]],
+    ],
+    ["frame", "elsewhere", { x: 600, w: 10, h: 10 }],
+  );
+  const text = byPath(generateHtml(doc, "home" as Id, fakeEnv));
+  expect(Object.keys(text).sort()).toEqual(["index.html", "prototype.js", "styles.css"]);
+  const html = text["index.html"] as string;
+  expect(html).toContain('<section data-screen="home">');
+  expect(html).toContain('<section data-screen="detail" hidden>');
+  expect(html).not.toContain("elsewhere");
+  expect(html).not.toContain("data-klein"); // the trace that placed the links is not left behind
+  expect(html).toContain('<script src="prototype.js"></script>');
+  const links = [...html.matchAll(/data-link="([^"]*)"/g)].map((m) =>
+    JSON.parse((m[1] as string).replaceAll("&quot;", '"')),
+  );
+  expect(links).toMatchObject([
+    { to: "detail", on: "click", duration: 300, out: [{}, { transform: "translateX(-100%)" }] },
+    { to: "home", on: "hover", in: [{ opacity: 0 }, { opacity: 1 }] },
+  ]);
+  expect(text["styles.css"]).toContain(".klein-screens > [data-screen] { grid-area: 1 / 1; }");
+  // a frame without links exports as it did
+  expect(Object.keys(byPath(generateHtml(doc, "elsewhere" as Id, fakeEnv))).sort()).toEqual([
+    "index.html",
+    "styles.css",
+  ]);
+});

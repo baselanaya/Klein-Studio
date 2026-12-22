@@ -1,4 +1,4 @@
-import type { Doc, Env, Id } from "@klein/core";
+import { type Doc, type Env, type Id, type Link, linkedFrames, linkMotion } from "@klein/core";
 import { cssRules } from "./css.ts";
 import { type CodeFile, generate, type Options } from "./index.ts";
 import { type MElement, type MNode, parseMarkup } from "./markup.ts";
@@ -24,6 +24,42 @@ button { font: inherit; color: inherit; letter-spacing: inherit; background-colo
 img, svg, video { display: block; vertical-align: middle; }
 img, video { max-width: 100%; height: auto; }`;
 
+/** The screens of a prototype, stacked in one grid cell so the box is the largest screen's; a move is clipped to it. */
+const SCREENS_CSS = `.klein-screens { display: grid; width: max-content; overflow: hidden; }
+.klein-screens > [data-screen] { grid-area: 1 / 1; }
+[data-link] { cursor: pointer; }`;
+/** Plays a link's keyframes (core's linkMotion, as the editor's Present mode does). */
+const PROTOTYPE_JS = `// Klein prototype: an element with data-link shows another screen, coming in as the design says.
+const screens = new Map([...document.querySelectorAll("[data-screen]")].map((s) => [s.dataset.screen, s]));
+let current = document.querySelector("[data-screen]:not([hidden])");
+let moving = false;
+function go(link) {
+  const next = screens.get(link.to);
+  if (!next || next === current || moving) return;
+  const from = current;
+  current = next;
+  next.hidden = false;
+  next.style.zIndex = "1";
+  from.style.zIndex = "0";
+  const done = () => {
+    from.hidden = true;
+    for (const s of [from, next]) for (const a of s.getAnimations()) a.cancel();
+    moving = false;
+  };
+  if (!link.duration) return done();
+  moving = true;
+  const timing = { duration: link.duration, easing: link.easing, fill: "both" };
+  if (link.out) from.animate(link.out, timing);
+  next.animate(link.in, timing).finished.then(done, done);
+}
+for (const el of document.querySelectorAll("[data-link]")) {
+  const link = JSON.parse(el.dataset.link);
+  el.addEventListener(link.on === "hover" ? "mouseenter" : "click", (e) => {
+    e.stopPropagation();
+    go(link);
+  });
+}
+`;
 const escapeText = (s: string) =>
   s.replace(/[&<>]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;"));
 const escapeAttr = (s: string) => escapeText(s).replace(/"/g, "&quot;");
@@ -36,20 +72,42 @@ const escapeAttr = (s: string) => escapeText(s).replace(/"/g, "&quot;");
  * React export copies it. Every document string is escaped.
  */
 export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {}): CodeFile[] {
-  const files = generate(doc, target, env, { ...opts, expand: true });
-  const screen = files.find((f) => f.path.endsWith(".tsx") && !f.path.includes("/")) as CodeFile;
-  const themeCss = files.find((f) => f.path === "theme.css")?.text ?? "";
-  const parsed = parseMarkup(screen.text, "jsx", () => {}, OWN);
-  if ("problem" in parsed) throw new Error(`html export: ${parsed.problem}`);
+  // a prototype: the frame and every frame its links reach, one screen each, stacked; the first shown
+  const screens = linkedFrames(doc, target);
+  const prototype = screens.length > 1;
   const classes: string[] = [];
   const lines: string[] = [];
-  const write = (node: MNode, depth: number) => {
+  const assets = new Map<string, CodeFile>(); // the font files of every screen
+  const themes = new Set<string>(); // each screen's theme holds the variables and fonts it uses
+  for (const [i, frame] of screens.entries()) {
+    const files = generate(doc, frame, env, { ...opts, expand: true, trace: opts.trace || prototype });
+    for (const f of files) if (f.asset !== undefined) assets.set(f.path, f);
+    themes.add(files.find((f) => f.path === "theme.css")?.text ?? "");
+    const screen = files.find((f) => f.path.endsWith(".tsx") && !f.path.includes("/")) as CodeFile;
+    const parsed = parseMarkup(screen.text, "jsx", () => {}, OWN);
+    if ("problem" in parsed) throw new Error(`html export: ${parsed.problem}`);
+    if (prototype) lines.push(`\n  <section data-screen="${frame}"${i ? " hidden" : ""}>`);
+    for (const root of parsed.roots) write(root, prototype ? 2 : 1);
+    if (prototype) lines.push("\n  </section>");
+  }
+  const themeCss = [...themes].join("\n");
+
+  function write(node: MNode, depth: number) {
     if (typeof node === "string") {
       lines.push(escapeText(node));
       return;
     }
-    const attrs = [...node.attrs]
-      .filter(([k]) => /^[A-Za-z][A-Za-z0-9-]*$/.test(k))
+    // an element of a linked node plays the link; the trace that found it stays only if it was asked for
+    const linked = prototype
+      ? (doc.nodes.get(node.attrs.get("data-klein") as Id)?.props.link as Link | undefined)
+      : undefined;
+    const attrs = [
+      ...node.attrs,
+      ...(linked && screens.includes(linked.to as Id)
+        ? [["data-link", JSON.stringify(linkMotion(linked))] as const]
+        : []),
+    ]
+      .filter(([k]) => /^[A-Za-z][A-Za-z0-9-]*$/.test(k) && (k !== "data-klein" || opts.trace))
       .map(([k, v]) => {
         if (k === "class") classes.push(...v.split(/\s+/).filter(Boolean));
         const name = HTML_NAMES[k] ?? k;
@@ -71,8 +129,7 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
       else lines.push(inline(c, classes));
     }
     lines.push(blocks ? `\n${pad}</${node.tag}>` : `</${node.tag}>`);
-  };
-  for (const root of parsed.roots) write(root, 1);
+  }
 
   const theme = new Set([...themeCss.matchAll(/--color-([a-z0-9-]+):/g)].map((m) => m[1] as string));
   const { css, unknown } = cssRules(classes, theme);
@@ -82,7 +139,7 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
     .split("\n")
     .filter((l) => !l.startsWith("@import"))
     .join("\n")
-    .replace("@theme {", ":root {")
+    .replaceAll("@theme {", ":root {")
     .trim();
   const title = escapeText(doc.nodes.get(target)?.name ?? "Klein");
   return [
@@ -96,14 +153,18 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
   <title>${title}</title>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>${lines.join("")}
+<body>${prototype ? `\n<main class="klein-screens">${lines.join("")}\n</main>\n<script src="prototype.js"></script>` : lines.join("")}
 </body>
 </html>
 `,
     },
-    { path: "styles.css", text: `${RESET}\n\n${variables}\n\n${css}\n` },
+    {
+      path: "styles.css",
+      text: `${RESET}\n\n${variables}\n\n${css}\n${prototype ? `\n${SCREENS_CSS}\n` : ""}`,
+    },
+    ...(prototype ? [{ path: "prototype.js", text: PROTOTYPE_JS }] : []),
     // the document's font files codegen may copy, named by the @font-face rules in styles.css
-    ...files.filter((f) => f.asset !== undefined),
+    ...assets.values(),
   ];
 }
 

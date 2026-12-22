@@ -10,6 +10,8 @@ export type { LintCode, LintIssue } from "./lint.ts";
 export { lint } from "./lint.ts";
 export type { Ease, Sampled, Span, Track } from "./motion.ts";
 export { blockName, ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
+export type { Keyframe, LinkMotion } from "./prototype.ts";
+export { easeCss, linkAt, linkedFrames, linkIssues, linkMotion, linksIn } from "./prototype.ts";
 export type { Replica, ReplicaMessage } from "./replica.ts";
 export { openReplica, snapshotOf, txOf } from "./replica.ts";
 export type { Orphan } from "./resolve.ts";
@@ -42,7 +44,7 @@ export type {
   TextRun,
   Vec3,
 } from "./scene.ts";
-export type { Paint, Shadow } from "./schema.ts";
+export type { Link, Paint, Shadow } from "./schema.ts";
 export {
   BIND_PATH,
   BLENDS,

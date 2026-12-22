@@ -190,7 +190,8 @@ describe("read tools", () => {
     expect(r.kinds[1].allowed_children).toEqual([]);
     expect(r.fonts[0]).toMatchObject({ family: "Hanken Grotesk" });
     expect(r.notes.join(" ")).toMatch(/hug/);
-    expect(tokens(JSON.stringify(r))).toBeLessThan(3600); // M12 added variants, properties, slots, styles and layout props
+    // M12 added variants, properties, slots, styles and layout props; M14 a prototype link on every node (74)
+    expect(tokens(JSON.stringify(r))).toBeLessThan(3700);
     expect(await codes("klein_get_schema", { kinds: ["frmae"] })).toEqual(["bad-value"]);
     // a topic: the guide's text, alone or beside kinds
     const ops = await ok("klein_get_schema", { topic: "ops" });

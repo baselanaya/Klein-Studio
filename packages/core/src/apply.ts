@@ -3,6 +3,7 @@ import { childrenOf } from "./index-derived.ts";
 import { componentCycle, limitProblem, MAX_DEPTH, MAX_NODES } from "./limits.ts";
 import { blockIssues, blockName } from "./motion.ts";
 import { orderBetween } from "./order.ts";
+import { linkIssues } from "./prototype.ts";
 import { resolveDoc, sourceOf } from "./resolve.ts";
 import {
   CHILD_KINDS,
@@ -416,6 +417,11 @@ export function applyBatch(
       for (const k of ["textStyle", "effectStyle"] as const)
         if (k in values) values = { ...values, [k]: nameOf(values[k], `props.${k}`, ["style"]) };
       if ("inSlot" in values) values = { ...values, inSlot: refOf(values.inSlot, "props.inSlot") };
+      if (typeof values.link === "object" && values.link !== null)
+        values = {
+          ...values,
+          link: { ...values.link, to: refOf((values.link as { to: unknown }).to, "props.link.to") },
+        };
       const aliased = (v: unknown, path: string) =>
         typeof v === "object" && v !== null && "alias" in v
           ? { ...v, alias: nameOf((v as { alias: unknown }).alias, `${path}.alias`, ["variable"]) }
@@ -509,7 +515,7 @@ export function applyBatch(
       if (op.ref !== undefined) refs.set(op.ref, id);
       if (op.op === "create") {
         const set = Object.entries(given).filter(([, value]) => value !== null);
-        if (checked(kind)) blocks.set(id, opIndex);
+        if (checked(kind) || given.link) blocks.set(id, opIndex);
         run({
           op: "create",
           id,
@@ -641,6 +647,7 @@ export function applyBatch(
         (node.kind !== "instance" || "component" in given || "variant" in given || "properties" in given)
       )
         blocks.set(node.id, opIndex);
+      if (given.link) blocks.set(node.id, opIndex);
       // anything that changes what an instance shows (a swap, in a value or a variant layer) is checked whole
       if ("component" in given || "properties" in given || "variants" in given || "inSlot" in given)
         structural = opIndex;
@@ -691,9 +698,11 @@ export function applyBatch(
         ? blockIssues(nodes, block, inInstance)
         : block?.kind === "instance"
           ? instanceIssues(nodes, block)
-          : block
+          : block?.kind === "device"
             ? screenIssues(nodes, block)
-            : [];
+            : block
+              ? linkIssues(nodes, block)
+              : [];
     for (const issue of issues)
       problems.push({
         opIndex,

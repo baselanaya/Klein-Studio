@@ -1965,3 +1965,37 @@ dialog.ex-dialog {
 .k-field > [aria-haspopup="menu"]:focus-visible {
   color: var(--k-text-primary);
 }
+
+/* Present: one frame on black, its prototype links live; screens stack while one comes in over another */
+.present {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+.present-stage {
+  display: grid;
+  overflow: hidden;
+}
+.present-stage > canvas {
+  grid-area: 1 / 1;
+}
+.present-close {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+}
+.present-frame {
+  position: relative;
+}
+.present-link {
+  position: absolute;
+  background: none;
+  cursor: pointer;
+}
+.present-link:focus-visible {
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: var(--k-focus-ring-offset);
+}
