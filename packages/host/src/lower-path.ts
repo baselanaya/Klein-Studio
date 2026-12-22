@@ -45,6 +45,7 @@ function outlineOf(doc: Doc, node: Node, ctx: LowerCtx): Outline {
   };
 }
 
+let unnamed = 0;
 /** A path node for `placed`, with `look`, after `where` among its siblings. */
 function pathCreate(
   op: Record<string, unknown>,
@@ -52,7 +53,7 @@ function pathCreate(
   placed: Placed,
   look: Record<string, unknown>,
 ): Op {
-  const ref = typeof op.ref === "string" ? op.ref : "$_path";
+  const ref = typeof op.ref === "string" ? op.ref : `$_path${++unnamed}`; // one batch may lower several
   return {
     op: "create",
     ref: ref as `$${string}`,

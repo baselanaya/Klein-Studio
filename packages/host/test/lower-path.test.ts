@@ -59,6 +59,24 @@ test("boolean: two shapes become one path in the top one's place, with the first
   expect(node(r.refs.$s1 as string)).toBeUndefined();
 });
 
+test("two booleans with no ref of their own in one call both apply", async () => {
+  const r = await apply([
+    ...board([
+      { x: 0, y: 0, w: 20, h: 20 },
+      { x: 10, y: 0, w: 20, h: 20 },
+      { x: 50, y: 0, w: 20, h: 20 },
+      { x: 60, y: 0, w: 20, h: 20 },
+    ]),
+    { op: "boolean", ids: ["$s0", "$s1"], operation: "union" },
+    { op: "boolean", ids: ["$s2", "$s3"], operation: "union" },
+  ]);
+  if ("problems" in r) throw new Error(JSON.stringify(r.problems));
+  const kids = [...ctx.workspace.use(join(root, doc)).session.doc.nodes.values()].filter(
+    (n) => n.parent === r.refs.$b,
+  );
+  expect(kids.map((n) => n.kind)).toEqual(["path", "path"]);
+});
+
 test("outline and flatten; problems name the op and leave nothing applied", async () => {
   const stroke = [{ kind: "solid", color: "#00FF00" }];
   const r = await apply([
