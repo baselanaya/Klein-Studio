@@ -221,13 +221,14 @@ async function daemon(): Promise<void> {
   };
   /** One headless Chrome per document whose 3D stills it paints; past three, the least recently used one not painting an export goes. */
   const browsers = new Map<string, Headless>();
+  const painting = new Set<string>(); // documents whose export frames a browser is painting now: one at a time
   const headless = (real: string) => {
     let b = browsers.get(real);
     browsers.delete(real);
     b ??= headlessChrome({ idleMs: 120_000, gpu: process.env.KLEIN_CHROME_GPU !== "0" });
     browsers.set(real, b);
     for (const [path, old] of browsers)
-      if (browsers.size > 3 && path !== real && !jobs.of(path)) {
+      if (browsers.size > 3 && path !== real && !painting.has(path)) {
         browsers.delete(path);
         void old.stop();
       }
@@ -270,13 +271,15 @@ async function daemon(): Promise<void> {
     ) {
       const s = await serve();
       const b = headless(real);
-      await b.ensure(() => s.link(real, { render: true }));
-      for (const end = Date.now() + 20_000; !s.rendering(real) && Date.now() < end; )
-        await new Promise((r) => setTimeout(r, 50));
+      painting.add(real);
       const awake = setInterval(() => b.touch(), 30_000); // a long export is not idle
       try {
+        await b.ensure(() => s.link(real, { render: true }));
+        for (const end = Date.now() + 20_000; !s.rendering(real) && Date.now() < end; )
+          await new Promise((r) => setTimeout(r, 50));
         await s.frames(real, spec, put, signal);
       } finally {
+        painting.delete(real);
         clearInterval(awake);
         b.touch();
       }
