@@ -93,7 +93,7 @@ the first emergency cut (§12.7).
 
 ### Task 12: Phase acceptance
 
-- [ ] `npm run check`, the full e2e, `scripts/bench-m10.ts`; brief 6 written; the benchmark once, with the owner's go.
+- [x] `npm run check`, the full e2e, `scripts/bench-m10.ts`; brief 6 written; the benchmark once, with the owner's go.
 
 ## Deviations
 
@@ -245,3 +245,47 @@ the first emergency cut (§12.7).
   `scripts/replay-run1.ts` rebuilds the eval's run 1 landing page as 228 transactions and exports its replay
   (114 steps, 3,420 frames at 1080 high) in 7.4 s, against the 60 s target. shortcut: a step shows the node at its
   t = 0; a scene's motion is not played in the film.
+- **Task 12:** `npm run check` failed on three editor type errors from Tasks 6 and 8 (`tsc -p .` does not cover
+  `apps/editor`): fixed (`7280c9d`: labels for audio and video, a null document, an `ImageData` view). It now
+  passes: 905 unit tests. The full e2e: 150 untimed tests with three workers, then the 6 timed ones alone, all pass.
+  `scripts/bench-m10.ts 49900` found a regression from Task 10: one set's p50 went from 86 to 101-107 ms, over
+  M13's 92. Bisected over the M14 commits to `2d74043`; the cause is loading `fontkit` at start (it was inlined into
+  the CLI bundle): stubbed out, 86-88 ms; preloaded alone, 103-104; loaded after the document is built, no change.
+  It patches no built-in and no V8 protector, and 20 MB more heap does not do it, so the mechanism is not known.
+  `sceneLottie` now imports it on use and the bundle gives it its own chunk. Six interleaved pairs after the fix:
+  HEAD median 90.7 ms, Task 9's commit 86.2 (HEAD faster in one of six); loading `lottie.ts` lazily too gives 89.4,
+  so the remaining ~4 ms is not that, and with this noise (±5 ms a run) it is not pinned down. Under the limit.
+  Brief 6 (`bench/briefs/brief6.txt`): the Tidewell page as brief 5, and a 20 s music track `runone.sh` makes with
+  ffmpeg (the same every run, owned by no one); 15 s launch video on a laptop with the real page, music faded
+  out, MP4 with sound. Criteria: the page itself animated on the device; the music imported and faded out; the MP4
+  has an audio stream (ffprobe); ≤ 3 `klein_job` calls. `npm run bench` runs all seven briefs; a pass's calls and
+  cost are judged on briefs 1 to 5, the ones those limits were set on.
+
+### The benchmark, once, at the end of M14
+
+At `214b6eb`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $42.41. Briefs 1, 2, 4 and 7 ran three at a time,
+briefs 3, 5 and 6 alone.
+
+| Brief | Runs passed | Cost per run | Calls per run | What failed | M13 |
+|---|---|---|---|---|---|
+| 1 Landing + export | 3 / 3 | $2.30, $2.71, $2.54 | 24, 36, 26 | | 0 / 3 (3 / 3 after fixes) |
+| 2 Five-screen flow | 1 / 3 | $2.36, $3.26, $2.91 | 35, 51, 28 | runs 1, 2: some cards hand-built beside 10 and 12 instances | 2 / 3 |
+| 3 18 s launch video | 2 / 3 | $2.15, $1.61, $1.55 | 44, 38, 36 | run 1: 44 calls, 6 `klein_job` calls | 0 / 3 (2 / 3 after fixes) |
+| 4 Design-system sheet | 1 / 3 | $2.65, $2.68, $2.57 | 32, 31, 29 | runs 1, 2: no `resolved` reads | 0 / 3 |
+| 5 Edit someone's file | 0 / 3 | $2.27, $2.16, $2.44 | 55, 56, 62 | dark theme through a mode, in 62 to 76 ops (≤ 20) | 0 / 3 |
+| 6 Launch video with music | 3 / 3 | $1.86, $1.31, $1.45 | 53, 34, 38 | | new |
+| 7 Import and HTML | 3 / 3 | $0.52, $0.56, $0.53 | 16, 20, 19 | | 3 / 3 |
+
+Per pass (briefs 1 to 5): 190, 212 and 181 calls, $11.74, $12.42 and $12.00: over 170 and $10, so the benchmark
+fails, as M13's did. 0 non-Klein tool calls in 21 runs.
+
+- **Brief 5:** the promo now animates the real page in every run (M13: a copy in every run; Task 3). What fails is
+  only the dark theme's op count: the agents make a mode and still re-bind layers one by one.
+- **Brief 6, all three runs:** `stagger` refused layers on the page the laptop shows, "a stagger needs layers inside a
+  scene", though single blocks take them, and the agents wrote 12 to 15 blocks by hand. Fixed after the run, test
+  first (`9f7e7f7`): a stagger of such layers goes in the scene of the device that shows them.
+- **For M15, from brief 6's friction:** 2D layers always draw over the stage, so a 2D backdrop hides the laptop, and
+  nothing says so; the default floor (-10) cuts through the laptop and draws a line across its screen (2 of 3
+  runs); `suggest_camera`'s hero-left crops the laptop; lint calls layers that start off screen on purpose
+  overflow; no waveform or beat markers to cut to the music; no way to look at frames of the exported MP4.
+
