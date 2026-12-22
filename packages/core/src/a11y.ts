@@ -4,6 +4,7 @@
  * a gradient, or over nothing, has no contrast issue, so every issue is a real one.
  */
 import { childrenOf } from "./index-derived.ts";
+import { sourceOf } from "./resolve.ts";
 import type { Clip, Rect, ResolvedLayer } from "./scene.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
@@ -188,8 +189,12 @@ function gridOf(layers: readonly ResolvedLayer[]): Grid {
   };
 }
 
-/** The checks on one frame's layers, in paint order. `doc` is resolved. */
+/**
+ * The checks on one frame's layers, in paint order. `doc` is resolved; `input` is the document before that, which
+ * still holds each instance's component and variant.
+ */
 export function a11y(
+  input: Doc,
   doc: Doc,
   target: Id,
   layers: readonly ResolvedLayer[],
@@ -208,7 +213,7 @@ export function a11y(
           message: `text at ${size}px is hard to read; use at least ${MIN_TEXT}px`,
           advisory: true,
         });
-      if (inactive(doc, l.addr as Id, memo)) return; // 1.4.3 exempts text of a disabled control
+      if (inactive(input, doc, l.addr as Id, memo)) return; // 1.4.3 exempts text of a disabled control
       const fill = l.style.fills[0];
       const under = fill?.kind === "solid" ? backdrop(layers, grid, i, background) : undefined;
       if (fill?.kind !== "solid" || !under) return;
@@ -232,7 +237,7 @@ export function a11y(
       return;
     }
     const node = doc.nodes.get(l.addr as Id);
-    if (!node || !interactive(doc, node)) return;
+    if (!node || !interactive(input, node)) return;
     const small = Math.min(l.size.w, l.size.h);
     if (small < MIN_TARGET)
       out.push({
@@ -255,24 +260,28 @@ export function a11y(
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
 /** Whether a layer is inside something disabled: by name, or an instance shown in its disabled state. */
-function inactive(doc: Doc, id: Id, memo: Map<Id, boolean>): boolean {
+function inactive(input: Doc, doc: Doc, id: Id, memo: Map<Id, boolean>): boolean {
   const known = memo.get(id);
   if (known !== undefined) return known;
   const n = doc.nodes.get(id);
+  // shortcut: a nested instance's variant set by an outer override (o:path:variant) is not seen, read the expanded
+  // variant if disabled controls inside components get reported
   const out =
     !!n &&
     (/\b(disabled|inactive)\b/i.test(n.name) ||
-      (n.props.variant as Record<string, unknown> | undefined)?.state === "disabled" ||
-      (n.parent !== null && inactive(doc, n.parent, memo)));
+      (input.nodes.get(sourceOf(id))?.props.variant as Record<string, unknown> | undefined)?.state ===
+        "disabled" ||
+      (n.parent !== null && inactive(input, doc, n.parent, memo)));
   memo.set(id, out);
   return out;
 }
 
 /** Whether a node is something to click: by its name or its component's, or a component with a state axis. */
-function interactive(doc: Doc, n: Node): boolean {
+function interactive(input: Doc, n: Node): boolean {
   if (n.kind !== "frame" && n.kind !== "instance" && n.kind !== "rect" && n.kind !== "ellipse") return false;
   if (clickable(n.name)) return true;
-  const comp = doc.nodes.get(n.id.split("/").at(-1) as Id) ?? n;
+  const src = input.nodes.get(sourceOf(n.id)) ?? n;
+  const comp = src.kind === "instance" ? (input.nodes.get(src.props.component as Id) ?? src) : src;
   const axes = (comp.props.axes ?? {}) as Record<string, unknown>;
   return Object.hasOwn(axes, "state") || clickable(comp.name);
 }

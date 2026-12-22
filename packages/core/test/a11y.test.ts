@@ -174,3 +174,36 @@ test("a layer clipped away from a text is not its background; one a clip may cut
     "text #000000 on #000000 is 1.00:1; text needs 4.5:1 (WCAG AA)",
   ]);
 });
+
+test("an instance is a control by its component's state axis, and disabled by its variant", () => {
+  // names that say nothing: only the component's state axis marks these as controls
+  const page = (w: number, h: number) =>
+    docOf([
+      "frame",
+      "page",
+      { w: 600, h: 600, fills: solid("#FFFFFF") },
+      [
+        [
+          "frame",
+          "Pill",
+          {
+            component: true,
+            w,
+            h,
+            x: 300,
+            fills: solid("#EEEEEE"),
+            axes: { state: ["default", "disabled"] },
+          },
+          [text("lbl", "#BBBBBB", { size: 12 })],
+        ],
+        ["instance", "Save", { component: "Pill", y: 100 }],
+        ["instance", "Saved", { component: "Pill", y: 200, variant: { state: "disabled" } }],
+      ],
+    ]);
+  const found = (w: number, h: number, code: string) =>
+    lint(page(w, h), "page" as Id, fakeEnv)
+      .filter((i) => i.code === code)
+      .map((i) => i.id);
+  expect(found(20, 20, "target-size")).toEqual(["Pill", "Save", "Saved"]);
+  expect(found(200, 60, "contrast")).toEqual(["lbl", "Save/lbl"]); // a disabled control's text is exempt
+});

@@ -209,7 +209,7 @@ export function lint(
   }
   const whole = { x: 0, y: 0, w: first.size.w, h: first.size.h };
   const checked = layers.length <= (opts.a11yUpTo ?? Number.POSITIVE_INFINITY);
-  for (const a of checked ? a11y(doc, target, layers, first.background) : []) {
+  for (const a of checked ? a11y(input, doc, target, layers, first.background) : []) {
     if (a.advisory && !opts.advisory) continue;
     const at = a.layer ?? layers.find((l) => l.addr === a.id);
     const key = `${at?.addr ?? a.id} ${a.code}`;
