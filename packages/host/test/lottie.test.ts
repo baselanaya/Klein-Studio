@@ -31,3 +31,22 @@ test("a layer whose shape changes during the scene stays drawn, as the warning s
   expect(warnings.some((w) => w.includes("a change of shape over time"))).toBe(true);
   expect(layer.ks.o).toMatchObject({ a: 0, k: 100 });
 });
+
+test("a styled run colours its own letters after accented letters and emoji", async () => {
+  const redContours = async (content: string) => {
+    const start = content.indexOf("A");
+    const { layer } = await layerOf("t", { w: 400, h: 200, duration: 0.2, fps: 10 }, [
+      "text",
+      "t",
+      { x: 10, y: 10, content, fills: solid("#000000"), runs: [{ start, end: start + 2, color: "#FF0000" }] },
+    ]);
+    const red = layer.shapes.find(
+      (g) => JSON.stringify(g.it.find((i) => i.ty === "fl")?.c.k) === "[1,0,0,1]",
+    );
+    return red?.it.filter((i) => i.ty === "sh").length;
+  };
+  const ab = await redContours("eeeeAB");
+  expect(ab).toBeGreaterThan(0);
+  expect(await redContours("ééééAB")).toBe(ab);
+  expect(await redContours("😀😀AB")).toBe(ab);
+});

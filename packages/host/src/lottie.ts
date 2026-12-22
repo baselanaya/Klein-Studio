@@ -211,11 +211,18 @@ function glyphs(d: Drawing, fontOf: ReturnType<typeof fontBook>, l: TextLayer, w
   const run = l.text;
   const p = d.renderer.paragraph(run, l.size.w);
   const groups = new Map<string, Shape[]>();
+  // Skia's offsets count UTF-8 bytes; runs and codePointAt count UTF-16 units
+  const unitAt: number[] = [];
+  let unit = 0;
+  for (const ch of run.content) {
+    unitAt.push(...Array(Buffer.byteLength(ch)).fill(unit));
+    unit += ch.length;
+  }
   try {
     for (const line of p.getShapedLines())
       for (const g of line.runs) {
         for (let k = 0; k < g.glyphs.length; k++) {
-          const at = g.offsets[k] as number;
+          const at = unitAt[g.offsets[k] as number] ?? run.content.length;
           const on = (run.runs ?? []).filter((r) => r.start <= at && r.end > at);
           const style = Object.assign({ font: run.font, weight: run.weight, italic: run.italic }, ...on);
           if (style.underline) warn("an underline is left out");
