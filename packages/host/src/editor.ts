@@ -87,7 +87,8 @@ const ADDRESS = "127.0.0.1";
 const APPROVAL_WAIT_MS = 25_000; // inside common MCP client tool timeouts (mcp.md §6)
 const APPROVAL_KEPT_MS = 5 * 60_000;
 const COOKIE = "klein_session";
-const MAX_MESSAGE = 64 * 1024;
+// a paste of 5,000 layers, the most the editor's clipboard allows, is one apply message of about 1 MB
+const MAX_MESSAGE = 4 * 2 ** 20;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",

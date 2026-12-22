@@ -398,6 +398,20 @@ describe("a tab may change the document, as the person", () => {
     expect(readFileSync(file, "utf8")).toContain('"x":40');
   });
 
+  test("a paste as large as the clipboard allows (5,000 layers) is one message, and it is applied", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const ops = Array.from({ length: 5000 }, (_, i) => ({
+      op: "create",
+      kind: "rect",
+      name: `Layer ${i} ${"x".repeat(150)}`,
+      at: { parent: "n_home" },
+      props: { x: i, y: 0, w: 10, h: 10 },
+    }));
+    expect(JSON.stringify(ops).length).toBeGreaterThan(1_000_000);
+    expect(await t.ask({ type: "apply", label: "Paste", ops })).toMatchObject({ ok: true, applied: true });
+  });
+
   test("a tab cannot name another actor, and bad ops change nothing", async () => {
     const { cookie, key } = await signIn();
     const t = await tab(cookie, key);
