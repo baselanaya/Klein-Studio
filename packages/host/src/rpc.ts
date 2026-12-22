@@ -26,13 +26,14 @@ export type Ask = { answer?: { token: string; allow: boolean } };
 export type Handler = (conn: Conn, method: string, params: unknown, ask?: Ask) => Promise<unknown>;
 
 const HANDSHAKE_MS = 5000;
-const MAX_REQUEST = 512_000; // a call is at most 256 kB (mcp.md §6); the rest is slack for JSON escaping
+export const MAX_REQUEST = 512_000; // a call is at most 256 kB (mcp.md §6); the rest is slack for JSON escaping
 const MAX_RESPONSE = 64 * 2 ** 20;
 
 const mac = (secret: string, who: "daemon" | "client", first: string, second: string) =>
   createHmac("sha256", secret).update(`${who} ${first} ${second}`).digest("hex");
+/** Whether `b` is the 64-hex-digit `a`, in constant time. */
 // the shape first: timingSafeEqual throws on buffers of different byte lengths, which "é".repeat(64) would be
-const same = (a: string, b: unknown) =>
+export const sameHex = (a: string, b: unknown) =>
   typeof b === "string" && /^[0-9a-f]{64}$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const isNonce = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
 const askOf = (v: unknown): Ask | undefined => {
@@ -100,7 +101,7 @@ export function accept(
       sameVersion = m.v === opts.version;
       send(socket, { v: opts.version, nonce, mac: mac(opts.secret, "daemon", clientNonce, nonce) });
     } else if (!conn) {
-      if (!same(mac(opts.secret, "client", nonce, clientNonce), m.mac)) return socket.destroy();
+      if (!sameHex(mac(opts.secret, "client", nonce, clientNonce), m.mac)) return socket.destroy();
       clearTimeout(timer);
       try {
         const roots = (Array.isArray(m.roots) ? m.roots : []).map((r) => checkRoot(String(r)));
@@ -183,7 +184,7 @@ export function dial(
     lines(socket, MAX_RESPONSE, (m) => {
       if (stage === "hello") {
         // check the daemon before saying anything derived from the secret
-        if (!isNonce(m.nonce) || !same(mac(opts.secret, "daemon", nonce, m.nonce), m.mac))
+        if (!isNonce(m.nonce) || !sameHex(mac(opts.secret, "daemon", nonce, m.nonce), m.mac))
           return giveUp(new Error("whatever answered on the daemon's port is not the daemon"));
         version = String(m.v);
         stage = "proof";

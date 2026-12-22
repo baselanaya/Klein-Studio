@@ -44,6 +44,7 @@ import {
   findEncoder,
   type Headless,
   headlessChrome,
+  httpToken,
   openWorkspace,
   PERSON,
   type Persona,
@@ -65,8 +66,10 @@ import {
   type Verdict,
 } from "@klein/host";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
+import { InMemoryTaskStore } from "@modelcontextprotocol/server/ext/tasks";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pkg from "../package.json" with { type: "json" };
+import { serveHttp } from "./http.ts";
 import { createServer, MODES, type Mode } from "./server.ts";
 import { installSkills, SKILLS_DIR } from "./skills.ts";
 
@@ -88,6 +91,11 @@ const USAGE = `usage:
                                            folder it runs in; --tools offers a subset (review: read, look, undo);
                                            --as works as a persona of klein.agents.json (reviewer, designer,
                                            exporter, full: the default)
+  klein serve --http [--root <dir>] [--tools <mode>] [--as <persona>] [--port <n>]
+              [--listen <addr> --cert <cert.pem> --key <key.pem>]
+                                           the same MCP server over Streamable HTTP, on 127.0.0.1; prints the URL
+                                           and the file that holds its bearer token (one per persona); --listen
+                                           serves another address, over TLS only, for the owner's own tunnel
   klein skill install [--dir <path>] [--force]
                                            copy the Klein skills into ~/.claude/skills (or --dir) for Claude Code
   klein daemon                             the background process that owns open documents (started by klein mcp)
@@ -494,10 +502,11 @@ async function exportCode(file: string, id: string, format: "react" | "html", ou
 }
 
 /**
- * The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. The
- * workspace root is `--root`, else the folder it was started in; MCP roots are not used (deprecated in 2026-07-28).
+ * A front end's workspace root and persona, and its calls to the daemon, connected on the first call (when the
+ * client has said who it is) and again after a failure. The workspace root is `--root`, else the folder it was
+ * started in; MCP roots are not used (deprecated in 2026-07-28).
  */
-async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<void> {
+function frontEnd(command: string, dir: string, as: string | undefined) {
   let root: string;
   let persona: Persona;
   try {
@@ -505,10 +514,9 @@ async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<voi
     // read here only to list the persona's tools: the daemon reads it again and enforces it
     persona = personaOf(root, as);
   } catch (e) {
-    throw new Failure(2, `klein mcp: ${(e as Error).message}`);
+    throw new Failure(2, `klein ${command}: ${(e as Error).message}`);
   }
   let client: Promise<DaemonClient> | undefined;
-  // connects on the first call, when the client has said who it is
   const call = async (tool: string, args: unknown, name: string, ask?: Ask) => {
     client ??= connectDaemon({
       runtimeDir: runtimeDir(),
@@ -523,6 +531,12 @@ async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<voi
     });
     return (await client).call(tool, args, ask);
   };
+  return { root, persona, call };
+}
+
+/** The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. */
+async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<void> {
+  const { persona, call } = frontEnd("mcp", dir, as);
   process.stdin.on("close", () => process.exit(0)); // the client has gone
   // one catalog for every connection; read once, at start
   const skills = await loadSkills(SKILLS_DIR, { strict: true });
@@ -530,6 +544,56 @@ async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<voi
   serveStdio(() => createServer(call, pkg.version, mode, skills, persona), {
     onerror: (e) => console.error(`klein mcp: ${e.message}`),
   });
+}
+
+/**
+ * `klein serve --http`: the same front end over Streamable HTTP. It is one daemon connection, so every client of
+ * one server is one actor to the daemon, with the persona its token names.
+ */
+async function serve(
+  dir: string,
+  mode: Mode,
+  as: string | undefined,
+  o: {
+    port?: string | undefined;
+    listen?: string | undefined;
+    cert?: string | undefined;
+    key?: string | undefined;
+  },
+): Promise<void> {
+  const port = Number(o.port ?? 0);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Failure(2, USAGE);
+  if (o.listen !== undefined && (o.cert === undefined || o.key === undefined))
+    throw new Failure(2, "klein serve: --listen needs TLS: give --cert and --key (PEM files)");
+  const { root, persona, call } = frontEnd("serve", dir, as);
+  let tls: { cert: Buffer; key: Buffer } | undefined;
+  let token: { token: string; file: string };
+  try {
+    if (o.cert !== undefined && o.key !== undefined)
+      tls = { cert: readFileSync(o.cert), key: readFileSync(o.key) };
+    token = httpToken(runtimeDir(), persona.name);
+  } catch (e) {
+    throw new Failure(2, `klein serve: ${(e as Error).message}`);
+  }
+  const skills = await loadSkills(SKILLS_DIR, { strict: true });
+  const store = new InMemoryTaskStore(); // a task outlives the request that started it
+  const served = await serveHttp({
+    factory: () => createServer(call, pkg.version, mode, skills, persona, store),
+    token: token.token,
+    port,
+    ...(o.listen === undefined ? {} : { listen: o.listen }),
+    ...(tls ? { tls } : {}),
+  }).catch((e) => {
+    throw new Failure(2, `klein serve: ${(e as Error).message}`);
+  });
+  // the token itself is never printed: terminals and their scrollback are logs
+  console.log(`Klein MCP over Streamable HTTP, as ${persona.name}, workspace ${root}
+url:   ${served.url}
+token: ${token.file} (send it as Authorization: Bearer <token>)
+For Claude Code:
+  claude mcp add --transport http klein ${served.url} --header "Authorization: Bearer $(cat ${token.file})"`);
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.on(signal, () => void served.close().then(() => process.exit(0)));
 }
 
 /**
@@ -576,6 +640,11 @@ async function main(argv: string[]): Promise<void> {
       as: { type: "string" },
       dir: { type: "string" },
       force: { type: "boolean" },
+      http: { type: "boolean" },
+      port: { type: "string" },
+      listen: { type: "string" },
+      cert: { type: "string" },
+      key: { type: "string" },
     },
   });
   const [command, file, txFile, ...rest] = positionals;
@@ -587,6 +656,7 @@ async function main(argv: string[]): Promise<void> {
     check: 2,
     open: 2,
     mcp: 1,
+    serve: 1,
     daemon: 1,
     doctor: 1,
     export: 3,
@@ -610,6 +680,11 @@ async function main(argv: string[]): Promise<void> {
     const mode = values.tools ?? "all";
     if (!Object.hasOwn(MODES, mode)) throw new Failure(2, USAGE);
     return mcp(values.root ?? process.cwd(), mode as Mode, values.as);
+  }
+  if (command === "serve") {
+    const mode = values.tools ?? "all";
+    if (!values.http || !Object.hasOwn(MODES, mode)) throw new Failure(2, USAGE);
+    return serve(values.root ?? process.cwd(), mode as Mode, values.as, values);
   }
   if (command === "doctor") {
     const { text, code } = report(await doctor(systemProbes(encoder)));

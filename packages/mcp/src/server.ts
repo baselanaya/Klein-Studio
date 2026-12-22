@@ -137,9 +137,10 @@ export function createServer(
   skills?: SkillsExtension,
   /** The persona of `klein mcp --as`: its tools narrow the mode's. The daemon enforces it; this only lists. */
   persona?: Persona,
+  /** Where tasks live: over HTTP each request gets a new server, so the tasks must outlive it. */
+  store = new InMemoryTaskStore(),
 ): McpServer {
   // an export started by a client that negotiates the Tasks extension is a task; klein_job stays the fallback
-  const store = new InMemoryTaskStore();
   const tasks = new TasksExtension(store, { defaultPollIntervalMs: 1000 });
   const server = new McpServer(
     { name: "klein-mcp-server", version },

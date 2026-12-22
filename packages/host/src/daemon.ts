@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type Ask, accept, type Conn, dial, type Handler, type Link, Rejected } from "./rpc.ts";
 import { openNoFollow } from "./sandbox.ts";
 
@@ -39,34 +39,73 @@ function ownDir(dir: string): void {
 }
 
 /**
- * The discovery file, or undefined if there is none. Whoever wrote it chose the secret, so a file that is not
- * provably ours would let another local user stand in as the daemon: it must be a regular file (never a link),
- * owned by this user, readable by nobody else, in a directory with the same properties. Anything else throws.
+ * A file of the runtime directory, or undefined if there is none. Whoever wrote it chose what it says, so a file
+ * that is not provably ours is refused: it must be a regular file (never a link), owned by this user, readable by
+ * nobody else, in a directory with the same properties. Anything else throws.
  */
-export function readDiscovery(dir: string, file = discoveryFile(dir)): Discovery | undefined {
+function readPrivate(dir: string, file: string, what: string): string | undefined {
   ownDir(dir);
   let fd: number;
   try {
     fd = openNoFollow(file);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw new Error(`${file} cannot be trusted as the daemon's discovery file (${(e as Error).message})`);
+    throw new Error(`${file} cannot be trusted as ${what} (${(e as Error).message})`);
   }
   try {
     const stat = fstatSync(fd);
     const uid = process.getuid?.();
     if (!stat.isFile() || (uid !== undefined && (stat.uid !== uid || stat.mode & 0o077)))
       throw new Error(
-        `${file} cannot be trusted as the daemon's discovery file: it must be a regular file of yours with mode 0600. Remove it and try again.`,
+        `${file} cannot be trusted as ${what}: it must be a regular file of yours with mode 0600. Remove it and try again.`,
       );
-    const d = JSON.parse(readFileSync(fd, "utf8")) as Discovery;
-    return typeof d.port === "number" && typeof d.secret === "string" ? d : undefined;
-  } catch (e) {
-    if (e instanceof SyntaxError) return; // ours but unreadable: treated as no daemon
-    throw e;
+    return readFileSync(fd, "utf8");
   } finally {
     closeSync(fd);
   }
+}
+
+/** Writes a whole file under a private name, then links it: readers never see half a file. Throws EEXIST. */
+function publish(dir: string, file: string, text: string): void {
+  const own = join(dir, `${basename(file)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  writeFileSync(own, text, { flag: "wx", mode: 0o600 });
+  try {
+    linkSync(own, file);
+  } finally {
+    rmSync(own, { force: true });
+  }
+}
+
+/** The discovery file, or undefined if there is none. Its secret proves the daemon, so it must be ours alone. */
+export function readDiscovery(dir: string, file = discoveryFile(dir)): Discovery | undefined {
+  const text = readPrivate(dir, file, "the daemon's discovery file");
+  if (text === undefined) return;
+  try {
+    const d = JSON.parse(text) as Discovery;
+    return typeof d.port === "number" && typeof d.secret === "string" ? d : undefined;
+  } catch {
+    return; // ours but unreadable: treated as no daemon
+  }
+}
+
+/**
+ * The bearer token of `klein serve --http` for one persona, made the first time: 32 random bytes as hex, in
+ * `http-<persona>.token` beside the discovery file and as private. It outlives the server, so a client's config
+ * keeps working across restarts; removing the file revokes it at the next start.
+ */
+export function httpToken(dir: string, persona: string): { token: string; file: string } {
+  const file = join(dir, `http-${persona}.token`);
+  const what = "an HTTP token";
+  if (readPrivate(dir, file, what) === undefined)
+    try {
+      publish(dir, file, randomBytes(32).toString("hex"));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; // another server made it first
+    }
+  const token = readPrivate(dir, file, what) ?? "";
+  if (!/^[0-9a-f]{64}$/.test(token))
+    throw new Error(`${file} is not a Klein token. Remove it and try again.`);
+  return { token, file };
 }
 
 export interface Daemon {
@@ -142,18 +181,13 @@ export async function startDaemon(opts: {
   });
   const port = (server.address() as { port: number }).port;
 
-  // written whole under a private name, then linked: readers never see half a file
-  const own = join(opts.runtimeDir, `daemon.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
   const info: Discovery = { port, pid: process.pid, version: opts.version, secret };
-  writeFileSync(own, JSON.stringify(info), { flag: "wx", mode: 0o600 });
   try {
-    linkSync(own, file);
+    publish(opts.runtimeDir, file, JSON.stringify(info));
   } catch (e) {
     await new Promise((done) => server.close(done));
     if ((e as NodeJS.ErrnoException).code === "EEXIST") return null;
     throw e;
-  } finally {
-    rmSync(own, { force: true });
   }
   arm();
   return {
