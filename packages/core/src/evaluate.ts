@@ -155,7 +155,13 @@ export function evaluate(
   const source = resolveDoc(input);
   let doc = source;
   let root = doc.nodes.get(target);
-  if (!root || root.kind === "document" || root.kind === "block" || root.kind === "variable")
+  if (
+    !root ||
+    root.kind === "document" ||
+    root.kind === "block" ||
+    root.kind === "audio" ||
+    root.kind === "variable"
+  )
     throw new Error(`cannot evaluate "${target}": it is not a page, a scene or a node on one`);
   let scene: Node | undefined = root;
   while (scene && scene.kind !== "scene") scene = scene.parent ? doc.nodes.get(scene.parent) : undefined;

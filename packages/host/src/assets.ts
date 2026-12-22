@@ -16,16 +16,28 @@ export const MAX_IMAGE_BYTES = 32 * 2 ** 20;
 
 export const MAX_SVG_BYTES = 4 * 2 ** 20;
 export const MAX_FONT_BYTES = 16 * 2 ** 20;
+/** No more than an image: `read` caps every asset at that. */
+export const MAX_AUDIO_BYTES = 32 * 2 ** 20;
 
 export type ImageInfo = { ext: "png" | "jpg" | "webp"; mime: string; w: number; h: number };
-/** An SVG or a font: kept as bytes; what is inside is checked by its own parser where it is used. */
-export type FileInfo = { ext: "svg" | "ttf" | "otf" | "woff2"; mime: string; w: 0; h: 0 };
+/**
+ * An SVG, a font or a sound: kept as bytes; what is inside is checked by its own parser where it is used (a sound
+ * by `klein-encode --audio-info`, in its own process, before it is kept).
+ */
+export type FileInfo = {
+  ext: "svg" | "ttf" | "otf" | "woff2" | "wav" | "mp3" | "flac" | "ogg" | "m4a";
+  mime: string;
+  w: 0;
+  h: 0;
+};
 export type AssetInfo = ImageInfo | FileInfo;
 export interface AssetStore {
   /** Stores an asset under the SHA-256 of its bytes and returns that hash. Throws on anything `read` would refuse. */
   add(bytes: Uint8Array): string;
   /** The asset with that hash, or null if there is no file for it that is safe to read. */
   read(hash: string): (AssetInfo & { bytes: Uint8Array }) | null;
+  /** The path of the asset's file once `read` has checked it, for a program that opens it itself. */
+  pathOf(hash: string): string | null;
 }
 
 const ascii = (b: Uint8Array, at: number, text: string) =>
@@ -71,6 +83,14 @@ export function sniffFile(b: Uint8Array): FileInfo | null {
     return file("ttf", "font/ttf");
   if (ascii(b, 0, "OTTO")) return file("otf", "font/otf");
   if (ascii(b, 0, "wOF2")) return file("woff2", "font/woff2");
+  if (b.length >= 12 && ascii(b, 0, "RIFF") && ascii(b, 8, "WAVE")) return file("wav", "audio/wav");
+  if (ascii(b, 0, "fLaC")) return file("flac", "audio/flac");
+  if (ascii(b, 0, "OggS")) return file("ogg", "audio/ogg");
+  if (ascii(b, 0, "ID3") || (b[0] === 0xff && ((b[1] as number) & 0xe0) === 0xe0))
+    return file("mp3", "audio/mpeg");
+  // an MP4 that says it is sound only; a video is not a sound asset
+  if (b.length >= 12 && ascii(b, 4, "ftyp") && (ascii(b, 8, "M4A ") || ascii(b, 8, "M4B ")))
+    return file("m4a", "audio/mp4");
   return isSvgHead(new TextDecoder().decode(b.subarray(0, 4096))) ? file("svg", "image/svg+xml") : null;
 }
 
@@ -104,18 +124,37 @@ function inspect(bytes: Uint8Array): AssetInfo | string {
   if (bytes.length > MAX_IMAGE_BYTES) return `larger than ${MAX_IMAGE_BYTES / 2 ** 20} MiB`;
   const other = sniff(bytes) ? null : sniffFile(bytes);
   if (other) {
-    const max = other.ext === "svg" ? MAX_SVG_BYTES : MAX_FONT_BYTES;
+    const max =
+      other.ext === "svg"
+        ? MAX_SVG_BYTES
+        : other.mime.startsWith("audio/")
+          ? MAX_AUDIO_BYTES
+          : MAX_FONT_BYTES;
     return bytes.length > max ? `larger than ${max / 2 ** 20} MiB` : other;
   }
   const info = sniff(bytes);
-  if (!info) return "not a PNG, JPEG, WebP or SVG image, nor a TTF, OTF or WOFF2 font";
+  if (!info)
+    return "not a PNG, JPEG, WebP or SVG image, a TTF, OTF or WOFF2 font, nor a WAV, MP3, FLAC, OGG or M4A sound";
   if (info.w < 1 || info.h < 1 || info.w > MAX_IMAGE_SIDE || info.h > MAX_IMAGE_SIDE)
     return `${info.w} x ${info.h}; an image may be at most ${MAX_IMAGE_SIDE} on a side`;
   return info;
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const EXTS = ["png", "jpg", "webp", "svg", "ttf", "otf", "woff2"] as const;
+const EXTS = [
+  "png",
+  "jpg",
+  "webp",
+  "svg",
+  "ttf",
+  "otf",
+  "woff2",
+  "wav",
+  "mp3",
+  "flac",
+  "ogg",
+  "m4a",
+] as const;
 
 /** The assets beside one document: files named `<sha256>.<ext>` in `dir` (`<file>.klein.assets`). */
 export function assetStore(dir: string): AssetStore {
@@ -131,6 +170,10 @@ export function assetStore(dir: string): AssetStore {
         renameSync(`${file}.tmp`, file);
       }
       return hash;
+    },
+    pathOf(hash) {
+      const found = this.read(hash);
+      return found ? join(dir, `${hash}.${found.ext}`) : null;
     },
     read(hash) {
       // the hash is the only thing a document can say about an asset; anything else never becomes a path

@@ -63,7 +63,7 @@ the first emergency cut (§12.7).
 
 ### Task 5: Audio
 
-- [ ] The kind, import with caps, the mix in `klein-encode`, the waveform; the 2.000 s click test.
+- [x] The kind, import with caps, the mix in `klein-encode`, the waveform; the 2.000 s click test.
 
 ### Task 6: Video clips
 
@@ -142,3 +142,10 @@ the first emergency cut (§12.7).
 - **Task 4:** through-points are spaced by segment, not by length: a short segment is crossed as slowly as a long
   one. The DoF presets were rendered once; with nothing in front of or behind the phone the blur barely shows, so the
   values are a starting point. The eval's run 3 is left for the benchmark at the end of M14.
+- **Task 5:** the encoder checks a sound at import (`klein-encode --audio-info`, in its own process, the file
+  protocol only, so a playlist cannot reach a URL) and mixes every `audio` of the scene into one AAC stream, all in
+  memory: 120 s of 48 kHz stereo is 46 MB. Fades are linear, gain is per sound, the sum is clipped, not limited.
+  Caps: 32 MiB and 10 minutes a file, 16 sounds a video. The editor draws the waveform from the browser's own decode,
+  not the encoder's peaks, so it costs no round trip; a format the browser cannot decode shows the span without one.
+  The filmstrip has no waveform: `klein_render_image` returns pictures, and the timeline already shows it to the
+  person. The click lands 0.4 ms after 2.000 s (one frame is 16.7 ms).

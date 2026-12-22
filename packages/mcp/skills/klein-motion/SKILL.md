@@ -93,5 +93,9 @@ edit to the page shows in the video.
 3. When `state` is `done`, report `path`, `bytes` and `duration`. On `failed`, read `error`.
    `klein_job { id: "<job id>", cancel: true }` stops it and leaves no file.
 
+Sound: import the file with `klein_import_asset` (WAV, MP3, FLAC, OGG or M4A, up to 10 minutes; it answers
+`seconds`), then create an `audio` in the scene: `{ asset, start: 2, in: 0.5, gain: -6, fadeOut: 1 }`. `start` is
+where it plays in the scene, `in` and `out` trim the file. Every audio in the scene is mixed into the MP4.
+
 One export per document at a time: a second is refused as `busy`, naming the running job; wait for it.
 Clients with MCP Tasks get the export as a task instead of a job id.

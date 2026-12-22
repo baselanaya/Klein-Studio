@@ -285,6 +285,18 @@ const table = {
     })
     .partial(),
   // `from` and `to` are checked against the target's own property when the block is written (motion.ts)
+  // a sound in a scene's video (seconds and dB): drawn nowhere, mixed by the encoder
+  audio: z
+    .strictObject({
+      asset,
+      start: z.number().min(0), // when it starts in the scene
+      in: z.number().min(0), // where in the file it starts
+      out: z.number().positive(), // where in the file it stops; absent, at the file's end
+      gain: z.number().min(-60).max(12),
+      fadeIn: z.number().min(0),
+      fadeOut: z.number().min(0),
+    })
+    .partial(),
   block: z
     .strictObject({
       target: z.string(),
@@ -338,6 +350,7 @@ export type Size = z.infer<typeof size>;
 type NotDesign =
   | "scene"
   | "block"
+  | "audio"
   | "stage"
   | "camera"
   | "device"
@@ -399,6 +412,7 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
   font: { weight: 400, italic: false, licence: "unknown" },
   scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
   block: { t0: 0, t1: 0.5, ease: "linear" },
+  audio: { start: 0, in: 0, gain: 0, fadeIn: 0, fadeOut: 0 },
   stage: { environment: "studio", floor: -10, shadow: 0.45, bloom: 0.2 },
   camera: { position: [0, 4, 60], lookAt: [0, 0, 0], fov: 30, focus: 0, aperture: 0, roll: 0 },
   device: { model: "phone", position: [0, 0, 0], rotation: [0, 0, 0], finish: "graphite" },
@@ -431,8 +445,9 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   path: [],
   image: [],
   text: [],
-  scene: [...DESIGN, "block", "stage"],
+  scene: [...DESIGN, "block", "audio", "stage"],
   block: [],
+  audio: [],
   stage: ["camera", "device"],
   camera: [],
   device: [],

@@ -20,6 +20,7 @@ export type Kind =
   | "font"
   | "scene"
   | "block"
+  | "audio"
   | "stage"
   | "camera"
   | "device";

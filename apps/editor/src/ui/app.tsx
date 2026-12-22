@@ -415,6 +415,7 @@ export function App(props: {
         canvas={canvas}
         renderer={props.renderer}
         env={props.env}
+        assets={props.assets}
         onError={setNotice}
       />
       <ApprovalPrompt client={client} agents={who} />

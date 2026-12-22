@@ -162,7 +162,7 @@ export type Row = {
 export function rows(doc: Doc, page: Id, expanded: ReadonlySet<Id>, touched: ReadonlyMap<Id, number>): Row[] {
   const out: Row[] = [];
   const walk = (parent: Id, level: number) => {
-    const kids = childrenOf(doc, parent).filter((n) => n.kind !== "block"); // blocks are on the timeline
+    const kids = childrenOf(doc, parent).filter((n) => n.kind !== "block" && n.kind !== "audio"); // on the timeline
     kids.forEach((n, i) => {
       const has = childrenOf(doc, n.id).length > 0;
       const agent = touched.get(n.id);

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   lstatSync,
@@ -10,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { promisify } from "node:util";
 import { generate, generateHtml } from "@klein/codegen";
 import {
   type Actor,
@@ -149,8 +151,10 @@ const HINTS: Record<string, string> = {
   exists: "Pick another file name, or work on the existing document.",
   "bad-path":
     "A document path ends in .klein; an export name is a file name with the format's extension, in klein-out/ or a sub-folder of it.",
-  "bad-asset": "Only PNG, JPEG and WebP images up to 32 MiB and 8192 px a side can be imported.",
+  "bad-asset":
+    "Images: PNG, JPEG, WebP up to 32 MiB and 8192 px a side. Sounds: WAV, MP3, FLAC, OGG, M4A up to 32 MiB and 10 minutes.",
   "too-large": "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
+  "missing-asset": "Import the file with klein_import_asset and use the hash it returns.",
   busy: "Wait for that job with klein_job (or cancel it there), then export again.",
   "approval-denied": "Do not retry. Tell the person what you wanted to do and why, and go on without it.",
   "approval-stale":
@@ -535,6 +539,22 @@ function exportScene(
     );
   if (!paint)
     throw new Refused("bad-value", "this Klein cannot paint video: it serves no editor to paint it in");
+  // the scene's sounds, by the files the store has checked: the encoder opens nothing a document names itself
+  const store = assetStore(o.assetsDir);
+  const audio: string[] = [];
+  for (const n of childrenOf(o.session.doc, scene.id)) {
+    if (n.kind !== "audio") continue;
+    const p: Record<string, unknown> = { ...DEFAULTS.audio, ...n.props };
+    const file = typeof p.asset === "string" ? store.pathOf(p.asset) : null;
+    if (!file)
+      throw new Refused("missing-asset", `the sound "${n.name}" has no imported file: ${String(p.asset)}`);
+    audio.push([p.start, p.in, p.out ?? "-", p.gain, p.fadeIn, p.fadeOut, file].join(","));
+  }
+  if (audio.length && !mp4)
+    throw new Refused("bad-value", "png-seq has no sound: export mp4 for the scene's audio");
+  // the encoder's limit (klein-encode MAX_TRACKS), said before a job starts
+  if (audio.length > 16)
+    throw new Refused("too-large", `a video mixes 16 sounds at most; this scene has ${audio.length}`);
   // frames 0 … ceil(duration × fps) - 1 at t = frame / fps (architecture §9)
   const frames = Math.max(1, Math.ceil(duration * fps - 1e-9));
   const spec = { target: scene.id, fps, frames, w: width, h: height };
@@ -568,6 +588,7 @@ function exportScene(
         return { encoder: "png" };
       }
       const encoding = encodeVideo({
+        audio,
         binary: binary as string,
         out: file,
         ...{ w: width, h: height, fps, frames },
@@ -622,7 +643,7 @@ export function schemaOf(
     notes: kindNames.length
       ? [
           ...NOTES,
-          ...(kindNames.some((k) => k === "scene" || k === "block") ? MOTION_NOTES : []),
+          ...(kindNames.some((k) => k === "scene" || k === "block" || k === "audio") ? MOTION_NOTES : []),
           ...(kindNames.some((k) => k === "frame" || k === "instance" || k === "variable")
             ? SYSTEM_NOTES
             : []),
@@ -1693,11 +1714,12 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_import_asset: {
     title: "Import asset",
     description:
-      'Add a workspace file to a document. PNG, JPEG, WebP: the hash is an image\'s "asset". SVG: place it with the markup op. TTF, OTF, WOFF2: a font, with its licence; text uses its family.',
+      "Add a workspace file to a document. PNG, JPEG, WebP: an image's \"asset\". SVG: for the markup op. TTF, OTF, WOFF2: a font (and licence) for text. WAV, MP3, FLAC, OGG, M4A: an audio's asset.",
     input: { doc, path: z.string().describe("A file in the workspace") },
     output: {
       hash: z.string(),
-      kind: z.enum(["image", "svg", "font"]),
+      kind: z.enum(["image", "svg", "font", "audio"]),
+      seconds: z.number().optional(),
       width: z.number(),
       height: z.number(),
       family: z.string().optional(),
@@ -1737,6 +1759,18 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
             },
           };
         }
+        if (file?.mime.startsWith("audio/")) {
+          const encoder = ctx.video?.encoder;
+          if (!encoder)
+            throw new Refused(
+              "bad-value",
+              "a sound is checked by the video encoder, which is not built here",
+            );
+          // decoded in the encoder's own process: what it cannot read, or what is too long, is never kept
+          const seconds = await soundLength(encoder, real);
+          const hash = assetStore(o.assetsDir).add(bytes);
+          return { structured: { hash, kind: "audio", width: 0, height: 0, seconds } };
+        }
         if (file) return { structured: importFont(ctx, o, bytes) };
         const hash = assetStore(o.assetsDir).add(bytes);
         const info = sniff(bytes);
@@ -1748,6 +1782,20 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
     },
   },
 };
+
+const run = promisify(execFile);
+/** A sound file's length in seconds, as `klein-encode` decodes it; refused if it cannot or the file is too long. */
+async function soundLength(encoder: string, file: string): Promise<number> {
+  try {
+    const { stdout } = await run(encoder, ["--audio-info", file], { timeout: 60_000, maxBuffer: 1 << 20 });
+    const seconds = (JSON.parse(stdout) as { seconds?: unknown }).seconds;
+    if (typeof seconds !== "number" || !(seconds > 0)) throw new Error("it has no sound");
+    return seconds;
+  } catch (e) {
+    const why = (e as { stderr?: string }).stderr?.trim().replace(/^klein-encode: .*?: /, "");
+    throw new Refused("bad-asset", `the sound cannot be read: ${why || (e as Error).message}`);
+  }
+}
 
 /** Runs one tool for one connection. Arguments are checked here, whoever checked them before. */
 export async function callTool(

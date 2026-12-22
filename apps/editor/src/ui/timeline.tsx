@@ -1,7 +1,8 @@
-import { blockName, type Env, type Id, type Node, snapTime } from "@klein/core";
+import { blockName, childrenOf, DEFAULTS, type Env, type Id, type Node, snapTime } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import { Circle, Clapperboard, Film, Pause, Play, Repeat, SkipBack } from "lucide-react";
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
+import { type Assets, PEAKS, type Sound } from "../assets.ts";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient } from "../doc-client.ts";
 import { blockOf, minorTicks, retime, sceneOf, timelineGroups, timelineRows } from "../motion.ts";
@@ -32,8 +33,10 @@ export function Timeline({
   canvas,
   renderer,
   env,
+  assets,
   onError,
 }: {
+  assets: Assets;
   client: DocClient;
   store: Store;
   canvas: CanvasView | null;
@@ -53,6 +56,7 @@ export function Timeline({
   const node = doc && page ? doc.nodes.get(page) : undefined;
   const scene = node?.kind === "scene" ? sceneOf(node) : null;
   const frames = scene ? Math.round(scene.duration * scene.fps) : 0;
+  const sounds = scene && page ? childrenOf(doc, page).filter((n) => n.kind === "audio") : [];
 
   const ruler = useRef<HTMLInputElement>(null);
   const head = useRef<HTMLDivElement>(null);
@@ -258,13 +262,16 @@ export function Timeline({
               />
             </div>
           </div>
-          {rows.length === 0 && (
+          {rows.length === 0 && sounds.length === 0 && (
             <p className="tl-empty c-2">
               Nothing moves yet. Turn on Record, move the playhead and change a layer; select layers and run
               Stagger in from the commands; or ask your agent to animate something.
             </p>
           )}
           <div ref={tracks} className="tl-rows">
+            {sounds.map((n) => (
+              <SoundRow key={n.id} node={n} duration={scene?.duration ?? 1} assets={assets} />
+            ))}
             {timelineGroups(rows).map((group) => (
               // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; this names a layer's tracks
               <div
@@ -410,5 +417,59 @@ export function Timeline({
         {said}
       </span>
     </section>
+  );
+}
+
+/** A sound: its span in the scene, from its start for its trimmed length, with the waveform of that part of the file. */
+function SoundRow({ node, duration, assets }: { node: Node; duration: number; assets: Assets }) {
+  const p = { ...DEFAULTS.audio, ...node.props } as {
+    asset?: string;
+    start: number;
+    in: number;
+    out?: number;
+  };
+  const [sound, setSound] = useState<Sound | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (p.asset) assets.sound(p.asset).then((s) => live && setSound(s));
+    return () => {
+      live = false;
+    };
+  }, [assets, p.asset]);
+  const end = Math.min(p.out ?? Number.POSITIVE_INFINITY, sound?.seconds ?? p.out ?? duration);
+  const length = Math.max(0, Math.min(end - p.in, duration - p.start));
+  const name = node.name || "Sound";
+  // the slices of the file the span shows, as bars a slice wide, drawn in the span's own 0…1 box
+  const bars: string[] = [];
+  if (sound && length > 0) {
+    const slice = sound.seconds / PEAKS;
+    const first = Math.floor(p.in / slice);
+    const last = Math.min(PEAKS, Math.ceil((p.in + length) / slice));
+    for (let k = first; k < last; k++) {
+      const h = Math.max(0.02, sound.peaks[k] as number);
+      bars.push(`M${((k * slice - p.in) / length).toFixed(4)} ${0.5 - h / 2}v${h}`);
+    }
+  }
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; this names a sound's row
+    <div className="tl-group" role="group" aria-label={name}>
+      <div className="tl-row">
+        <span className="tl-label">
+          <span className="trunc">{name}</span>
+        </span>
+        <div className="tl-track">
+          <div
+            className="tl-sound"
+            data-sound={node.id}
+            title={`${name}: ${timecode(p.start)} to ${timecode(p.start + length)}`}
+            style={{ left: `${(p.start / duration) * 100}%`, width: `${(length / duration) * 100}%` }}
+          >
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+              <path d={bars.join("")} vectorEffect="non-scaling-stroke" />
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

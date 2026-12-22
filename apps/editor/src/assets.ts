@@ -12,11 +12,32 @@ export interface Assets {
   upload(file: Blob): Promise<{ hash: string; w: number; h: number }>;
   /** Called when an image that was asked for has arrived, so what uses it can be drawn again. */
   onLoad: () => void;
+  /** A sound's length and its loudest sample in each of `PEAKS` equal slices; null if it cannot be decoded. */
+  sound(hash: string): Promise<Sound | null>;
+}
+
+export type Sound = { seconds: number; peaks: Float32Array };
+export const PEAKS = 400;
+
+/** Decoded by the browser, which reads the formats the daemon takes; only the loudest sample of each slice is kept. */
+async function peaksOf(bytes: ArrayBuffer): Promise<Sound> {
+  const audio = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes);
+  const peaks = new Float32Array(PEAKS);
+  const per = audio.length / PEAKS;
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const data = audio.getChannelData(c);
+    for (let k = 0; k < data.length; k++) {
+      const slice = Math.min(PEAKS - 1, Math.floor(k / per));
+      peaks[slice] = Math.max(peaks[slice] as number, Math.abs(data[k] as number));
+    }
+  }
+  return { seconds: audio.duration, peaks };
 }
 
 export function createAssets(ck: CanvasKit, key: string): Assets {
   const url = `/asset/${encodeURIComponent(key)}`;
   const have = new Map<string, { bytes: Uint8Array; w: number; h: number } | null>(); // null: asked for
+  const sounds = new Map<string, Promise<Sound | null>>();
   const keep = (hash: string, bytes: Uint8Array) => {
     const image = ck.MakeImageFromEncoded(bytes);
     if (!image) return null;
@@ -54,6 +75,17 @@ export function createAssets(ck: CanvasKit, key: string): Assets {
       return { hash, w: kept.w, h: kept.h };
     },
     onLoad: () => {},
+    sound(hash) {
+      let wait = sounds.get(hash);
+      if (!wait) {
+        wait = fetch(`${url}/${hash}`)
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+          .then(peaksOf)
+          .catch(() => null); // not there or not readable: the row shows its span without a waveform
+        sounds.set(hash, wait);
+      }
+      return wait;
+    },
   };
   return assets;
 }

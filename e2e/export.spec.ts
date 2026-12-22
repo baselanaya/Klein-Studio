@@ -2,7 +2,7 @@
 // paints the frames and klein-encode encodes them (NVENC here when present, libx264 on CI). FFmpeg decodes the
 // MP4 and each sampled frame is compared with the still the preview painter makes at the same t.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Klein, ready, startKlein } from "./harness.ts";
@@ -125,6 +125,121 @@ test("golden frames: the MP4 has every frame, the exact duration, and each frame
   }
   console.log(JSON.stringify({ encoder: job.encoder, seconds: job.seconds, psnr: scores }));
   for (const [n, db] of Object.entries(scores)) expect(db, `frame ${n}`).toBeGreaterThanOrEqual(40);
+});
+
+/** A mono 44.1 kHz WAV, one second, silent but for a 20-sample click starting at `at` seconds. */
+function clickWav(at: number): Buffer {
+  const rate = 44_100;
+  const pcm = Buffer.alloc(rate * 2);
+  for (let k = 0; k < 20; k++) pcm.writeInt16LE(k % 2 ? -30_000 : 30_000, (Math.round(at * rate) + k) * 2);
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + pcm.length, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); // PCM
+  head.writeUInt16LE(1, 22); // mono
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([head, pcm]);
+}
+
+test("sound: a click placed at 2.000 s is within one frame of it in the MP4, whose sound lasts the scene", async () => {
+  test.setTimeout(120_000);
+  const agent = await klein.agent();
+  const refs = await filmScene(agent, 3);
+  writeFileSync(join(klein.root, "click.wav"), clickWav(0.1));
+  const sound = await agent.call("klein_import_asset", { doc, path: "click.wav" });
+  expect(sound).toMatchObject({ kind: "audio", seconds: 1 });
+  // the file is trimmed to start at its click, so the click is where the sound starts
+  await agent.apply(doc, "A click at 2 s", [
+    {
+      op: "create",
+      kind: "audio",
+      at: { parent: refs.$scene },
+      props: { asset: sound.hash, start: 2, in: 0.1 },
+    },
+  ]);
+  const started = await agent.call("klein_export", {
+    doc,
+    target: refs.$scene,
+    format: "mp4",
+    save_as: "click.mp4",
+    scale: 0.25,
+  });
+  const job = await finished(agent, started.job);
+  expect(job.state, job.error).toBe("done");
+  const file = join(klein.root, "klein-out", "click.mp4");
+  const audio = (entries: string) =>
+    execFileSync(
+      "ffprobe",
+      ["-v", "error", "-select_streams", "a", "-of", "csv=p=0", "-show_entries", entries, file],
+      {
+        encoding: "utf8",
+      },
+    ).trim();
+  expect(audio("stream=codec_name,sample_rate,channels")).toBe("aac,48000,2");
+  expect(Number(audio("stream=duration"))).toBeCloseTo(3, 2);
+  const raw = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    file,
+    "-map",
+    "0:a",
+    "-ac",
+    "1",
+    "-ar",
+    "48000",
+    "-f",
+    "f32le",
+    "-",
+  ]);
+  const pcm = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+  // cross-correlation with the click, at 48 kHz about 22 samples of alternating sign
+  const click = Array.from({ length: 22 }, (_, k) => (k % 2 ? -1 : 1));
+  let best = { at: 0, score: 0 };
+  for (let i = 0; i + click.length < pcm.length; i++) {
+    let score = 0;
+    for (let k = 0; k < click.length; k++) score += (pcm[i + k] as number) * (click[k] as number);
+    if (Math.abs(score) > best.score) best = { at: i, score: Math.abs(score) };
+  }
+  expect(Math.abs(best.at / 48_000 - 2)).toBeLessThan(1 / 60);
+});
+
+test("sound: the timeline shows where the sound plays and its waveform, the click loudest at its start", async ({
+  page,
+}) => {
+  const agent = await klein.agent();
+  const refs = await filmScene(agent, 3);
+  writeFileSync(join(klein.root, "click.wav"), clickWav(0.1));
+  const sound = await agent.call("klein_import_asset", { doc, path: "click.wav" });
+  await agent.apply(doc, "A click at 2 s", [
+    {
+      op: "create",
+      kind: "audio",
+      name: "Click",
+      at: { parent: refs.$scene },
+      props: { asset: sound.hash, start: 2, in: 0.1 },
+    },
+  ]);
+  await showScene(page, agent);
+  const row = page.getByRole("group", { name: "Click" });
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: /Click/ })).toHaveCount(0); // a sound is not a layer
+  const span = row.locator(".tl-sound");
+  // 2 s into 3, for the 0.9 s of the file after its trim
+  await expect(span).toHaveAttribute("style", /left: 66\.6\d*%; width: 30(\.0+\d*)?%/);
+  await expect.poll(() => span.locator("path").getAttribute("d")).toMatch(/^M/);
+  const heights =
+    (await span.locator("path").getAttribute("d"))?.match(/v[\d.]+/g)?.map((v) => Number(v.slice(1))) ?? [];
+  expect(heights.length).toBeGreaterThan(300);
+  expect(heights[0]).toBeGreaterThan(0.5); // the click
+  expect(Math.max(...heights.slice(5))).toBeLessThan(0.05); // silence after it
 });
 
 test("a colour variable's new value is in the exported video's frames", async () => {

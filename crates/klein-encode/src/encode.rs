@@ -1,5 +1,5 @@
 //! FFmpeg's libraries: RGBA → BT.709 YUV 4:2:0 with swscale, the first encoder that opens, an MP4.
-use crate::{Args, Codec, Mode, encoders};
+use crate::{Args, Codec, Mode, audio, encoders};
 use ffmpeg_next::{self as ff, Dictionary, Rational, codec, color, format, software::scaling};
 use std::io::{ErrorKind, Read, Write};
 
@@ -73,6 +73,7 @@ pub fn probe() -> Vec<&'static str> {
         codec: Codec::H264,
         mode: Mode::Auto,
         quality: 18,
+        audio: vec![],
     };
     [Codec::H264, Codec::Hevc, Codec::Av1]
         .into_iter()
@@ -116,10 +117,38 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
         ost.set_avg_frame_rate(Rational::new(a.fps as i32, 1));
         ost.set_rate(Rational::new(a.fps as i32, 1));
     }
+    // the sound, all of it, before the first frame: a file that will not decode fails the export before it starts
+    let mut sound = None;
+    if !a.audio.is_empty() {
+        let seconds = a.frames as f64 / a.fps as f64;
+        let mut tracks = Vec::new();
+        for t in &a.audio {
+            let longest = t.trim_out.unwrap_or(t.trim_in + seconds);
+            tracks.push((t.clone(), audio::decode(&t.path, longest).map_err(failure)?));
+        }
+        let mut aenc = audio::encoder(global_header)?;
+        let mut ost = octx.add_stream(ff::encoder::find(codec::Id::AAC))?;
+        ost.set_parameters(&aenc);
+        ost.set_time_base(Rational::new(1, audio::RATE as i32));
+        sound = Some(audio::encode(&mut aenc, &audio::mix(&tracks, seconds))?);
+    }
     let mut header = Dictionary::new();
     header.set("movflags", "+faststart");
     octx.write_header_with(header)?;
     let stream_tb = octx.stream(0).ok_or_else(|| failure("the stream is missing"))?.time_base();
+    let sound_tb = octx.stream(1).map(|s| s.time_base());
+    let sample_tb = Rational::new(1, audio::RATE as i32);
+    let mut sound = sound.unwrap_or_default().into_iter().peekable();
+    // the sound packets that start before `samples`, written beside the frames so the file interleaves
+    let mut sound_until = |octx: &mut format::context::Output, samples: i64| -> Result<(), Failure> {
+        while let Some(p) = sound.next_if(|p| p.pts().unwrap_or(0) < samples) {
+            let mut p = p;
+            p.set_stream(1);
+            p.rescale_ts(sample_tb, sound_tb.unwrap_or(sample_tb));
+            p.write_interleaved(octx)?;
+        }
+        Ok(())
+    };
 
     let mut scaler = scaling::Context::get(
         format::Pixel::RGBA,
@@ -169,10 +198,12 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
         yuv.set_pts(Some(i as i64));
         encoder.send_frame(&yuv)?;
         drain(&mut encoder, &mut octx)?;
+        sound_until(&mut octx, (i as i64 + 1) * audio::RATE as i64 / a.fps as i64)?;
         say(progress, format!("{{\"frame\":{}}}", i + 1));
     }
     encoder.send_eof()?;
     drain(&mut encoder, &mut octx)?;
+    sound_until(&mut octx, i64::MAX)?;
     octx.write_trailer()?;
     say(progress, format!("{{\"done\":{}}}", a.frames));
     Ok(())

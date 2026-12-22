@@ -1098,6 +1098,70 @@ exit ${o.encoderExit ?? 0}
       throw new Error("the job did not end");
     };
 
+    test("sound: imported only if the encoder decodes it; an export passes each audio to it, trimmed, by the kept file", async () => {
+      const id = await scene();
+      const { c } = exporting();
+      const said = join(outside, "said");
+      // a stand-in that decodes a file only if it says "good", and writes down what an export asked of it
+      writeFileSync(
+        c.video?.encoder as string,
+        `#!/bin/sh
+if [ "$1" = --audio-info ]; then
+  grep -q good "$2" && echo '{"seconds":1.5,"peaks":[]}' && exit 0
+  echo "klein-encode: $2: Invalid data found when processing input" >&2; exit 4
+fi
+echo "$@" > ${said}
+for a in "$@"; do [ "$prev" = --out ] && out=$a; prev=$a; done
+cat > /dev/null
+printf video > "$out"; echo '{"done":1}'
+`,
+        { mode: 0o700 },
+      );
+      const wav = (body: string) => Buffer.concat([Buffer.from("RIFF\0\0\0\0WAVEfmt "), Buffer.from(body)]);
+      writeFileSync(join(root, "bad.wav"), wav("noise"));
+      const refused = await callTool(c, "klein_import_asset", { doc, path: "bad.wav" });
+      expect("problems" in refused && refused.problems.map((p) => [p.code, p.message])).toEqual([
+        ["bad-asset", expect.stringContaining("Invalid data found")],
+      ]);
+      expect(existsSync(join(root, "hello.klein.assets"))).toBe(false);
+      writeFileSync(join(root, "good.wav"), wav("good"));
+      const sound = await ok("klein_import_asset", { doc, path: "good.wav" }, c);
+      expect(sound).toMatchObject({ kind: "audio", seconds: 1.5 });
+      expect(await codes("klein_import_asset", { doc, path: "good.wav" })).toEqual(["bad-value"]); // no encoder
+
+      const audio = (props: object) => ({
+        op: "create",
+        kind: "audio",
+        name: "Music",
+        at: { parent: id },
+        props,
+      });
+      await ok(
+        "klein_apply",
+        { doc, label: "music", ops: [audio({ asset: sound.hash, start: 0.5, out: 1, gain: -6 })] },
+        c,
+      );
+      const r = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "a.mp4" }, c);
+      expect((await until(c, r.job, ["done", "failed"])).state).toBe("done");
+      expect(readFileSync(said, "utf8")).toContain(
+        `--audio 0.5,0,1,-6,0,0,${join(root, "hello.klein.assets", `${sound.hash}.wav`)}`,
+      );
+      expect(await codes("klein_export", { doc, target: id, format: "png-seq", save_as: "f" }, c)).toEqual([
+        "bad-value",
+      ]);
+      const many = Array.from({ length: 16 }, (_, i) => ({ ...audio({ asset: sound.hash }), ref: `$m${i}` }));
+      const made = await ok("klein_apply", { doc, label: "more", ops: many }, c);
+      expect(await codes("klein_export", { doc, target: id, format: "mp4", save_as: "b.mp4" }, c)).toEqual([
+        "too-large",
+      ]);
+      const missing = "0".repeat(64);
+      const drop = Object.values(made.refs as Record<string, string>).map((m) => ({ op: "delete", id: m }));
+      await ok("klein_apply", { doc, label: "less", ops: [...drop, audio({ asset: missing })] }, c);
+      expect(await codes("klein_export", { doc, target: id, format: "mp4", save_as: "c.mp4" }, c)).toEqual([
+        "missing-asset",
+      ]);
+    });
+
     test("export mp4 starts a job of the scene's frames at an even size; klein_job follows it to the file", async () => {
       const id = await scene();
       const { c, asked } = exporting();

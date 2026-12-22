@@ -19,6 +19,7 @@ export const MOTION_NOTES = [
   "In an auto-layout frame a child's x and y are ignored at rest, and a block on them moves the child by its value minus the rest value: from 24 to 0 on y slides it up into place.",
   'An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger does the same for each item, 0.06 s apart: {"op":"stagger","children_of":"<frame>"} or "targets":[ids]; optional start, step, length, ease, and prop with from and to for another property (without to, each ends at its own value). children_of a text splits it into its lines, or its letters with by: "character".',
   "Look at motion with klein_render_image frames (a filmstrip) or t.",
+  "Sound: klein_import_asset a WAV, MP3, FLAC, OGG or M4A (10 minutes at most), then an audio child of the scene: { asset, start, in?, out?, gain?, fadeIn?, fadeOut? }, seconds and dB (-60 to 12). It plays from start, the file from in to out. Up to 16 are mixed into an mp4 export; png-seq has no sound.",
 ];
 
 export const SYSTEM_NOTES = [

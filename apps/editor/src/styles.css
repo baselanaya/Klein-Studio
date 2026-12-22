@@ -1699,6 +1699,25 @@ dialog.k-cmd::backdrop {
   background: var(--k-canvas-playhead);
   pointer-events: none;
 }
+/* a sound: where it plays, and how loud, drawn under the blocks' colours so it reads as context, not a control */
+.tl-sound {
+  position: absolute;
+  top: 4px;
+  height: 20px;
+  min-width: 2px;
+  border-radius: var(--k-radius-sm);
+  background: var(--k-surface-panel);
+  box-shadow: inset 0 0 0 1px var(--k-border-subtle);
+}
+.tl-sound svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tl-sound path {
+  stroke: var(--k-text-secondary);
+  stroke-width: 1px;
+}
 .tl-block {
   position: absolute;
   top: 4px;

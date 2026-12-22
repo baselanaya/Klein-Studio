@@ -60,6 +60,8 @@ export interface Encoding {
 
 export function encodeVideo(o: {
   binary: string;
+  /** Sounds to mix in, as `klein-encode --audio` takes them. */
+  audio?: readonly string[];
   /** The export's final path; it must already be confined (sandbox `exportPath`). */
   out: string;
   w: number;
@@ -75,6 +77,7 @@ export function encodeVideo(o: {
   // KLEIN_ENCODER=cpu or gpu pins the encoder (to measure x264 on a machine with NVENC); default: the GPU's, else software
   const mode = process.env.KLEIN_ENCODER;
   if (mode === "cpu" || mode === "gpu") args.push("--encoder", mode);
+  for (const track of o.audio ?? []) args.push("--audio", track);
   const child = spawn(o.binary, [...args.map(String), "--out", temp], { stdio: ["pipe", "pipe", "pipe"] });
   live.add(child);
   let encoder = "";
