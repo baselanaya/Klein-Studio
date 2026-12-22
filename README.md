@@ -157,6 +157,20 @@ args = ["/absolute/path/to/Klein-Studio/packages/mcp/dist/cli.mjs", "mcp"]
 
 Once the package is published, the command becomes `npx -y klein-studio@0.1 mcp` in each of these.
 
+**Over HTTP**, for clients that take a URL: `klein serve --http` in the project folder serves the same tools
+(and `--as`, `--tools`, `--root` as `klein mcp` takes them) as MCP Streamable HTTP on `127.0.0.1`, at an
+OS-chosen port or `--port <n>`. It prints the URL and the path of a private file that holds the bearer token, never
+the token itself, and the line to add it to Claude Code:
+
+```bash
+claude mcp add --transport http klein http://127.0.0.1:<port>/mcp --header "Authorization: Bearer $(cat <token file>)"
+```
+
+Other clients take the same URL and an `Authorization: Bearer <token>` header in their config. Each persona has its
+own token (`http-<persona>.token` beside the daemon's discovery file); it stays the same across restarts, and
+deleting the file revokes it at the next start. `--listen <addr> --cert <cert.pem> --key <key.pem>` serves another
+address, over TLS only, for a remote agent reaching your machine through your own tunnel; it still needs the token.
+
 Then ask for something: *"Create design/settings.klein and design a mobile settings screen in it. Check your work
 and show me a still."*
 
@@ -195,6 +209,11 @@ All sixteen definitions together are under 5,000 tokens, and no answer exceeds 2
   included.
 - The daemon listens on loopback only. Its discovery file is private to your user (mode `0600` in a `0700`
   directory); a front end and the daemon prove to each other that they know its secret without sending it.
+- `klein serve --http` answers only on `127.0.0.1` unless `--listen` names an address, which needs TLS. Every
+  request needs the token (compared in constant time), must name `127.0.0.1` or `localhost` as its host (so a DNS
+  name that resolves to your machine is refused), and must not come from a web page of another origin; a body over
+  256 kB is refused. The token names the persona: whoever holds the reviewer's token is a reviewer. Every client
+  of one server is one agent to the daemon, so they share its leases and undo history.
 - The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (60 seconds,
   one use) that it trades for an `HttpOnly`, `SameSite=Strict` session cookie; the agent never sees the code or
   the port. Every request and WebSocket upgrade must name the daemon's own host (so a DNS name that resolves to

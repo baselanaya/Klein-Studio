@@ -71,7 +71,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 5: Streamable HTTP and remote mode
 
-- [ ] `klein serve --http` on loopback with a bearer token from the daemon; no OAuth advertised. `--listen <addr>`
+- [x] `klein serve --http` on loopback with a bearer token from the daemon; no OAuth advertised. `--listen <addr>`
   needs TLS and a token, and takes the persona from the token. The contract suite passes over HTTP; no token, a
   wrong `Origin`, and a non-loopback address without `--listen` are refused, each tested.
 
@@ -193,3 +193,30 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   editor or `deny` is. The editor path is unchanged: with a tab, only the tab answers, and the client is not
   asked. `tools/list` is unchanged (no description or schema bytes): all 4,999 tokens. Nothing is on the apply's
   hot path (the question is reached only from a delete of a page or scene or a `to_rev` restore).
+- **Task 5:** `klein serve --http` is a second front end in the CLI, not a listener inside the daemon: it makes one
+  daemon connection with the persona of `--as` (the same rpc handshake as `klein mcp`, which shares the code), so
+  persona, op rules, leases and approvals are the daemon's unchanged, and the tool logic is not forked. Over it,
+  the SDK's `createMcpHandler` (stateless, legacy handshake accepted) at `/mcp`, through `node:http` or, with TLS,
+  `node:https`; no new dependency. **The token** is made by the front end, not the daemon: 32 random bytes as hex
+  in `http-<persona>.token` in the daemon's runtime directory, written whole and linked as the discovery file is,
+  mode 0600 in the private 0700 directory, and read back under the same checks (a link, a file of another user or
+  a readable one is refused). It is kept across restarts so a client's config keeps working; deleting the file
+  revokes it at the next start. One token per persona: a server accepts only its own persona's token, so the
+  persona comes from the token, never from a request. The server prints the URL and the token file, never the
+  token, and the `claude mcp add --transport http ... --header "Authorization: Bearer $(cat <file>)"` line.
+  **Checks**, in order: `Host` (421, loopback mode only: behind `--listen` the tunnel picks the name and TLS stops
+  rebinding), `Origin` if present must be the server's own (403), the bearer token through rpc.ts `sameHex` (shape
+  first, then constant time; 401 with no OAuth metadata), the path (404), the body at most `MAX_REQUEST` (512,000
+  bytes, the daemon's own call cap; 413 by content-length or while reading). Timeouts: 10 s for headers, 30 s for
+  the request; answers are not timed (approvals, SSE). `--listen` refuses to start without `--cert` and `--key`;
+  without it the bind is 127.0.0.1 (tested by connecting on a non-loopback address of the machine, skipped where
+  there is none). TLS is tested with an openssl self-signed certificate (skipped without openssl: node:crypto
+  cannot make one). **Found:** `createMcpHandler` makes a server per request, so the Tasks store had to be shared
+  (`createServer` takes it): without that, `tasks/get` answers "Task not found" (tested). A server costs 1.2 ms
+  to build. **Shortcuts:** every client of one server is one actor (shared leases and undo; run one server per
+  agent); a token is per persona name, not per workspace; resource-updated notifications are not pushed over HTTP
+  (no listen stream is wired to them); a 2025-era HTTP client is never asked through elicitation (each request is
+  a fresh server that never saw its capabilities), so `ask` goes ahead as for any client that cannot ask. The
+  contract subset over HTTP: tools/list (16, under 5,000 tokens), apply, render, a png export, the reviewer's
+  `not-allowed`, and an export task and `klein_job` against a fake daemon. `tools/list` is unchanged; set_p50
+  88.9 ms (one run; the apply path is untouched).

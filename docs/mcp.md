@@ -18,7 +18,7 @@ what they document cannot drift apart.
 | Transport | When | Auth |
 |---|---|---|
 | **stdio** (launch) | Claude Code, Codex CLI, Cursor and any local client | none needed; the process runs as the user [R-T3] |
-| **Streamable HTTP on loopback** (not built: M15, with an opt-in remote `--listen` behind TLS and a token) | clients that prefer a URL | bearer token issued by the daemon; no OAuth advertised (a Claude Code bug ignores static headers when OAuth is advertised [R-T4]); stateless; accepts the legacy initialize handshake, because some clients fail against servers that accept only the 2026-07-28 revision [R-T2] |
+| **Streamable HTTP on loopback** (`klein serve --http`, M15; opt-in remote `--listen` behind TLS and a token) | clients that prefer a URL | bearer token per persona, in a private file; no OAuth advertised (a Claude Code bug ignores static headers when OAuth is advertised [R-T4]); stateless; accepts the legacy initialize handshake, because some clients fail against servers that accept only the 2026-07-28 revision [R-T2] |
 | Remote hosted endpoint | not planned (decisions 11: no hosted service, no accounts) | would be an OAuth 2.1 resource server [R-C15] |
 
 Setup, with `klein-studio` standing for the published package name. The unscoped npm name `klein` belongs to an
@@ -35,6 +35,21 @@ codex mcp add klein -- npx -y klein-studio@0.1 mcp       # Codex CLI [R-T5]
 (the JSON form is Cursor's `mcp.json` [R-T6])
 
 stdio rules: logs go to stderr only; stdout carries protocol messages only.
+
+HTTP (M15): `klein serve --http [--root] [--tools] [--as] [--port] [--listen <addr> --cert --key]` is a second
+front end, like `klein mcp`: one daemon connection (with the persona of `--as`, resolved and enforced by the
+daemon as for any connection) behind the SDK's `createMcpHandler` at `/mcp`, a fresh server per request and one
+task store for all of them, so an export task outlives the request that started it. It prints the URL and the
+token file, never the token:
+
+```bash
+claude mcp add --transport http klein http://127.0.0.1:<port>/mcp --header "Authorization: Bearer $(cat <token file>)"
+```
+```json
+{ "mcpServers": { "klein": { "type": "http", "url": "http://127.0.0.1:<port>/mcp",
+    "headers": { "Authorization": "Bearer <token>" } } } }
+```
+A client's config then holds the token in plain text, as it holds any static header; that is the client's file.
 
 ## 3. How an agent attaches to the live document
 
@@ -403,6 +418,26 @@ persona set up in code, as the tests do. Fields: `tools`, `only_kinds`, `no_dele
 The file is parsed strictly: a bad file or an unknown name stops `klein mcp` with the reason (exit 2), and the
 daemon refuses the connection. No Klein tool writes `klein.agents.json`; an agent with a shell can edit any file
 the person can, so personas bound what an agent does through Klein, not on the machine.
+
+**HTTP** (M15, `klein serve --http`). The token is 32 random bytes as hex in `http-<persona>.token`, mode 0600, in
+the daemon's runtime directory (0700, refused if it is not the user's own), made on the first start for that
+persona and kept, so a client's config survives restarts; deleting the file revokes it at the next start. The
+server only reads the persona from its own `--as`, so the token names the persona and nothing in a request can.
+Each request is checked in this order, before any MCP is parsed:
+
+| Check | Refusal |
+|---|---|
+| `Host` is `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding); not checked behind `--listen`, where the tunnel names the host and TLS stops rebinding, since a rebound page cannot complete a handshake for its own name | 421 |
+| `Origin`, if there is one, is the server's own (`http://127.0.0.1:<port>`, `http://localhost:<port>`, or the `--listen` address over https). A page on any other origin, `null` included, is refused; clients that are not browsers send none | 403 |
+| `Authorization: Bearer <64 hex digits>`, its shape checked before a constant-time compare | 401, with no OAuth metadata |
+| the path is `/mcp` | 404 |
+| the body is at most 512,000 bytes, the daemon's own cap on a call | 413 |
+
+The server takes 10 s for a request's headers and 30 s for the whole request; answers are not timed (an approval
+waits up to 25 s, an SSE stream lasts while it is open). `--listen <addr>` binds that address, needs `--cert` and
+`--key` (PEM) and refuses to start without them; without it the server binds `127.0.0.1` only. Persona, op rules,
+leases and approvals are the daemon's, exactly as for `klein mcp`. Every client of one server is one connection,
+so one actor: they share leases and `klein_revert steps` (run one server per agent for separate actors).
 
 ## 7. Resources and prompts
 
