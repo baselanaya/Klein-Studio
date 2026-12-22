@@ -23,8 +23,9 @@ const MAX_RESPONSE = 64 * 2 ** 20;
 
 const mac = (secret: string, who: "daemon" | "client", first: string, second: string) =>
   createHmac("sha256", secret).update(`${who} ${first} ${second}`).digest("hex");
+// the shape first: timingSafeEqual throws on buffers of different byte lengths, which "é".repeat(64) would be
 const same = (a: string, b: unknown) =>
-  typeof b === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  typeof b === "string" && /^[0-9a-f]{64}$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const isNonce = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
 
 /** Calls `onLine` with each parsed line; destroys the socket on a line that is too long or not a JSON object. */

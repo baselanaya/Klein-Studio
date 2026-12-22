@@ -189,6 +189,20 @@ test("a client that does not know the secret runs nothing", async () => {
   expect([skip.isClosed(), ran]).toEqual([true, 0]);
 });
 
+test("a MAC of the right length in characters but not in bytes closes the connection, and the daemon stays up", async () => {
+  const d = await start();
+  const c = raw(d?.port as number);
+  c.send({ v: "1", nonce: "ab".repeat(16) });
+  await sleep(50);
+  c.send({ mac: "\u00e9".repeat(64), name: "x", roots: [root] });
+  await sleep(50);
+  expect(c.isClosed()).toBe(true);
+  const again = raw(d?.port as number);
+  again.send({ v: "1", nonce: "cd".repeat(16) });
+  await sleep(50);
+  expect(again.got).toHaveLength(1);
+});
+
 test("a line over 512 kB closes the connection", async () => {
   const d = await start();
   const c = raw(d?.port as number);
