@@ -1210,10 +1210,15 @@ export function createCanvas(
     // in a scene a layer is taken hold of as it is shown: with its animated properties at their values now
     const d = doc && page && sceneNow() ? sampleScene(doc, page, time).doc : doc;
     if (!d) return [];
-    return (outer ? outermost(d, ids) : ids).flatMap((id) => {
+    return (outer ? outermost(d, ids) : ids).flatMap((id): Item | Item[] => {
       const own = layerById.get(id);
       // a layer inside an instance is read as the instance shows it; moving it writes an override
-      if (own) return itemOf(id.includes("/") ? resolveDoc(d) : d, own) ?? [];
+      if (own) {
+        const from = id.includes("/") ? resolveDoc(d) : d;
+        const it = itemOf(from, own);
+        const path = it?.kind === "path" ? String(from.nodes.get(id)?.props.d ?? "") : null;
+        return !it ? [] : path === null ? it : { ...it, contours: contoursOf(path) };
+      }
       const node = d.nodes.get(id);
       const rect = rectOf(id);
       if (!node || !rect) return [];

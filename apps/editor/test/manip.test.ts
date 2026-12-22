@@ -77,7 +77,7 @@ const item = (
 };
 const props = (ops: Op[], id = "a") => {
   const op = ops.find((o) => o.op === "set" && o.id === id);
-  return (op && "props" in op ? op.props : {}) as Record<string, number>;
+  return (op && "props" in op ? op.props : {}) as Record<string, number | string>;
 };
 /** The item as the ops leave it, in the same parent. */
 const after = (it: Item, ops: Op[], parent?: Mat2D): Item => {
@@ -162,6 +162,23 @@ test("several layers resize as one box, each keeping its place in it", () => {
   const ops = resizeOps([item("a", 0, 0, 40, 40), item("b", 60, 0, 40, 40)], "e", 100, 0, false);
   expect(props(ops, "a")).toEqual({ x: 0, y: 0, w: 80 });
   expect(props(ops, "b")).toEqual({ x: 120, y: 0, w: 80 });
+});
+
+test("a path's drawing stretches with its box, alone or in a selection", () => {
+  const tri = [
+    {
+      points: [
+        { x: 0, y: 40 },
+        { x: 20, y: 0 },
+        { x: 40, y: 40 },
+      ],
+      closed: true,
+    },
+  ];
+  const path = { ...item("a", 10, 10, 40, 40, 0, undefined, "path"), contours: tri };
+  expect(props(resizeOps([path], "se", 100, 100, false)).d).toBe("M0 140L70 0L140 140Z");
+  const other = item("b", 50, 10, 40, 40);
+  expect(props(resizeOps([path, other], "e", 80, 0, false)).d).toBe("M0 40L40 0L80 40Z");
 });
 
 test("one layer turns in place; several orbit the centre of the selection", () => {

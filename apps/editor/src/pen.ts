@@ -91,6 +91,15 @@ export function toD(contours: readonly Contour[]): string {
   return d;
 }
 
+/** The contours stretched about their origin, the corner of a path's box. */
+export function scaled(contours: readonly Contour[], sx: number, sy: number): Contour[] {
+  const s = (p: Point): Point => ({ x: p.x * sx, y: p.y * sy });
+  return contours.map(({ points, closed }) => ({
+    closed,
+    points: points.map((a) => ({ ...s(a), ...(a.in && { in: s(a.in) }), ...(a.out && { out: s(a.out) }) })),
+  }));
+}
+
 /** The segments of the contours as cubics (a line is one whose handles are its ends). */
 function* cubics(contours: readonly Contour[]) {
   for (const { points, closed } of contours) {

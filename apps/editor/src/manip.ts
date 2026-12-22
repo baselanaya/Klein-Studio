@@ -17,6 +17,7 @@ import {
   type TempRef,
 } from "@klein/core";
 import { canvasMetrics as M } from "@klein/tokens";
+import { type Contour, scaled, toD } from "./pen.ts";
 import { apply, invert, union } from "./view.ts";
 
 export type Point = { x: number; y: number };
@@ -32,6 +33,8 @@ export type Item = {
   rotation: number;
   transform: Mat2D;
   rect: Rect;
+  /** A path's drawing, which a resize stretches with the box. */
+  contours?: readonly Contour[];
 };
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 /** The corners of a box on the page: nw, ne, se, sw. */
@@ -60,7 +63,10 @@ const linear = (m: Mat2D): Mat2D => [m[0], m[1], m[2], m[3], 0, 0];
 const inParent = (item: Item, d: Point): Point =>
   turn(apply(invert(linear(item.transform)), d), item.rotation);
 const centre = (item: Item): Point => apply(item.transform, { x: item.w / 2, y: item.h / 2 });
-const set = (id: Id, props: Record<string, number>): Op => ({ op: "set", id, props });
+const set = (id: Id, props: Record<string, number | string>): Op => ({ op: "set", id, props });
+/** A path's `d` for its box at w by h: it is in the box's own space, so it does not follow w and h by itself. */
+const stretched = (it: Item, w: number, h: number) =>
+  it.contours ? { d: toD(scaled(it.contours, it.w > 0 ? w / it.w : 1, it.h > 0 ? h / it.h : 1)) } : {};
 
 export function itemOf(doc: Doc, layer: ResolvedLayer): Item | undefined {
   const node = doc.nodes.get(layer.addr as Id); // a NodeAddr when the doc is resolved
@@ -208,6 +214,7 @@ export function resizeOps(
         y: round(c1.y - h / 2),
         ...(grown ? { w: round(w) } : {}),
         ...(tall ? { h: round(h) } : {}),
+        ...stretched(it, w, h),
       }),
     ];
   }
@@ -230,6 +237,7 @@ export function resizeOps(
         y: round(it.y + d.y + (it.h - h) / 2),
         ...(sx !== 1 ? { w: round(w) } : {}),
         ...(sy !== 1 ? { h: round(h) } : {}),
+        ...stretched(it, w, h),
       }),
     ];
   });
