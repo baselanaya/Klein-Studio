@@ -3,14 +3,17 @@ import {
   type Actor,
   childrenOf,
   type Doc,
+  emptyDoc,
   type HistoryEntry,
   type Id,
   type Mat2D,
   openSession,
   parse,
+  resolveDoc,
 } from "@klein/core";
 import {
   agents,
+  bindWithout,
   chips,
   collapsed,
   diffTarget,
@@ -357,4 +360,64 @@ test("a chip's comparison shows the screen it changed: the node on the page, or 
   // a node deleted by the change is found in the document before it
   const without = { ...doc, nodes: new Map([...doc.nodes].filter(([id]) => id !== "n_card")) };
   expect(diffTarget(doc, without, ids("n_card"))).toBe("n_home");
+});
+
+test("removing a paint drops its bindings and moves the ones above it down, so each colour keeps its variable", () => {
+  const bind = { "fills[0].color": "v0", "fills[2].color": "v2", "strokes[0].color": "s0", content: "t" };
+  expect(bindWithout(bind, "fills", 0)).toEqual({
+    "fills[1].color": "v2",
+    "strokes[0].color": "s0",
+    content: "t",
+  });
+  expect(bindWithout({ "fills[1].color": "v" }, "fills", 1)).toBeNull();
+
+  // the op the Remove button sends: a rect whose first fill is bound to red, its second green
+  const s = openSession(emptyDoc("d"));
+  const actor = { kind: "user" as const, id: "u" };
+  const made = s.apply({
+    actor,
+    label: "make",
+    ops: [
+      {
+        op: "create",
+        ref: "$v",
+        kind: "variable",
+        name: "Brand",
+        at: { parent: s.doc.root },
+        props: { value: "#FF0000" },
+      },
+      {
+        op: "create",
+        ref: "$r",
+        kind: "rect",
+        at: { parent: "p1" as Id },
+        props: {
+          fills: [
+            { kind: "solid", color: "#111111" },
+            { kind: "solid", color: "#00FF00" },
+          ],
+          bind: { "fills[0].color": "$v" },
+        },
+      },
+    ],
+  });
+  if (!made.ok) throw new Error(JSON.stringify(made.problems));
+  const id = made.refs.$r as Id;
+  const node = s.doc.nodes.get(id);
+  const r = s.apply({
+    actor,
+    label: "Remove fill",
+    ops: [
+      {
+        op: "set",
+        id,
+        props: {
+          fills: [{ kind: "solid", color: "#00FF00" }],
+          bind: bindWithout((node?.props.bind ?? {}) as Record<string, string>, "fills", 0),
+        },
+      },
+    ],
+  });
+  expect(r.ok).toBe(true);
+  expect(resolveDoc(s.doc).nodes.get(id)?.props.fills).toEqual([{ kind: "solid", color: "#00FF00" }]);
 });

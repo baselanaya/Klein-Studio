@@ -40,6 +40,7 @@ import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useSta
 import { type ActionContext, actions as actionsOf } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import type { ClientGesture, DocClient, Edit } from "../doc-client.ts";
+import { bindWithout } from "../model.ts";
 import { blockOf, sceneOf, trackLabel } from "../motion.ts";
 import { axisOf, withAxis } from "../padding.ts";
 import { type Run, setRun } from "../runs.ts";
@@ -626,7 +627,15 @@ export function Inspector({
                 className="k-iconbtn k-iconbtn--sm"
                 aria-label={`Remove ${lower}${nth}`}
                 {...tip(`tip-remove-${lower}-${i}`)}
-                onClick={() => write(`Remove ${lower}`).onCommit(list.filter((_, j) => j !== i))}
+                onClick={() =>
+                  edit(`Remove ${lower}`, (next: Paint[]) =>
+                    nodes.map((node): Op => {
+                      // bindings name a paint by its place: they move with the paints, in the same change
+                      const bind = node.props.bind ? { bind: bindWithout(bindOf(node), name, i) } : {};
+                      return { op: "set", id: node.id, props: { [name]: next, ...bind } };
+                    }),
+                  ).onCommit(list.filter((_, j) => j !== i))
+                }
               >
                 <Minus className="i" aria-hidden="true" />
               </button>

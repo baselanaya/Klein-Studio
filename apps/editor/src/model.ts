@@ -325,3 +325,22 @@ export function moveTo(
     return [move, { op: "set", id, props: { x: Math.round(p.x), y: Math.round(p.y) } }];
   });
 }
+
+/**
+ * A layer's bindings once paint `i` of its `list` (fills, strokes) is removed. Bindings name a paint by its
+ * place, so the removed one's go and the ones above it move down one. Null when none are left.
+ */
+export function bindWithout(
+  bind: Readonly<Record<string, string | null>>,
+  list: string,
+  i: number,
+): Record<string, string | null> | null {
+  const out: Record<string, string | null> = {};
+  for (const [path, to] of Object.entries(bind)) {
+    const m = /^(\w+)\[(\d+)\](.*)$/.exec(path);
+    const j = m?.[1] === list ? Number(m[2]) : -1;
+    if (j < 0) out[path] = to;
+    else if (j !== i) out[`${list}[${j > i ? j - 1 : j}]${m?.[3] ?? ""}`] = to;
+  }
+  return Object.keys(out).length ? out : null;
+}
