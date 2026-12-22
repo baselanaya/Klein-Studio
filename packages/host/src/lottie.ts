@@ -493,9 +493,9 @@ function merge(frames: (Tree | undefined)[], warn: (m: string) => void): Tree {
     if (!t) return undefined;
     if (plan(t) === shape) return leavesOf(t);
     warn(
-      "a change of shape over time, such as fills added or text that changes size (drawn as at its first frame)",
+      "a change of shape over time, such as fills added or text that changes size (held as it was before the change)",
     );
-    return undefined;
+    return null; // drawn, so held: only a frame without the layer is `absent`
   });
   const own = leavesOf(base);
   const first = lists.find(Boolean) as Leaf[];
@@ -503,7 +503,7 @@ function merge(frames: (Tree | undefined)[], warn: (m: string) => void): Tree {
     let held = (first[j] as Leaf).__a;
     const values = lists.map((list) => {
       if (list) held = (list[j] as Leaf).__a;
-      return !list && leaf.absent !== undefined ? leaf.absent : held;
+      return list === undefined && leaf.absent !== undefined ? leaf.absent : held;
     });
     Object.assign(leaf, encode(values, leaf.eps));
     delete (leaf as Partial<Leaf>).__a;
