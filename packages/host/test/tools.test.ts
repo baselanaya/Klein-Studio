@@ -1365,6 +1365,10 @@ printf video > "$out"; echo '{"done":1}'
       expect(await bad({}, { ...c, video: { jobs: createJobs(), encoder: undefined } })).toEqual([
         "bad-value",
       ]);
+      // the captions' name, too, is never a link out of the root
+      mkdirSync(join(root, "klein-out"), { recursive: true });
+      symlinkSync(join(root, "elsewhere.vtt"), join(root, "klein-out", "l.vtt"));
+      expect(await bad({ save_as: "l.mp4" })).toEqual(["outside-root"]);
       const r = await ok("klein_export", { doc, target: id, format: "replay", save_as: "r.mp4" }, c);
       expect(r.files).toEqual(["klein-out/r.mp4", "klein-out/r.vtt"]);
       await ok("klein_job", { id: r.job, cancel: true }, c);

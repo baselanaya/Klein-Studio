@@ -54,6 +54,7 @@ import "./lower-stagger.ts";
 import { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
 import { MAX_STEP, MIN_STEP, REPLAY_FPS, replayFrame, replayPlan, replayVtt } from "./replay.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
+import { saveFile } from "./save.ts";
 import {
   drawing,
   MAX_FILMSTRIP_FRAMES,
@@ -535,7 +536,7 @@ async function exportLottie(
       `the scene is ${Math.round(duration * fps)} frames; Lottie takes ${MAX_LOTTIE_FRAMES}`,
     );
   const made = sceneLottie(d, scene.id, await drawing(o.assetsDir, d));
-  writeFileSync(file, JSON.stringify(made.json));
+  saveFile(file, JSON.stringify(made.json));
   return {
     structured: {
       path: posix(relative(o.root, file)),
@@ -586,7 +587,7 @@ function exportReplay(
       `this document already has an export job: "${running.id}" (${running.state}, ${running.path})`,
     );
   const file = exportPath(o.root, args.save_as);
-  const vtt = file.replace(/\.mp4$/, ".vtt");
+  const vtt = exportPath(o.root, args.save_as.replace(/\.mp4$/, ".vtt"));
   // the size is a placeholder: how many steps and frames does not depend on it
   const frames = replayPlan(entries, from, to, seconds, { w: 1, h: 1 }).starts.at(-1) as number;
   if (!frames) throw new Refused("bad-value", `no transactions between rev ${from} and rev ${to}`);
@@ -622,7 +623,7 @@ function exportReplay(
         throw e;
       }
       const done = await encoding.done;
-      writeFileSync(vtt, replayVtt(plan));
+      saveFile(vtt, replayVtt(plan)); // renamed into place: never written through a link made there since
       return done;
     },
   );
