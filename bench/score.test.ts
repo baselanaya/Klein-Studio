@@ -315,6 +315,64 @@ describe("brief 5: edit someone's file", () => {
   });
 });
 
+describe("brief 6: a launch video with music on the real page", () => {
+  const file = (fadeOut: number) =>
+    klein([
+      { id: "p1", kind: "page", parent: "doc" },
+      { id: "page", kind: "frame", parent: "p1", props: { w: 1440, h: 900 } },
+      { id: "head", kind: "text", parent: "page", props: { content: "Calm" } },
+      { id: "s1", kind: "scene", parent: "doc" },
+      { id: "st", kind: "stage", parent: "s1" },
+      { id: "dv", kind: "device", parent: "st", props: { model: "laptop", screen: "page" } },
+      { id: "b1", kind: "block", parent: "s1", props: { target: "dv/head", prop: "opacity", to: 1 } },
+      { id: "au", kind: "audio", parent: "s1", props: { asset: "a".repeat(64), fadeOut } },
+    ]);
+  const uses: Use[] = [
+    { name: k("klein_import_asset"), input: { path: "music.wav" }, result: { hash: "a".repeat(64) } },
+    {
+      name: k("klein_export"),
+      input: { target: "s1", format: "mp4", save_as: "promo.mp4" },
+      result: { job: "j1", path: "klein-out/promo.mp4" },
+    },
+    { name: k("klein_job"), input: { id: "j1", wait_seconds: 25 }, result: { state: "done" } },
+  ];
+  const mp4 = (dir: string, sound: boolean) => {
+    mkdirSync(join(dir, "klein-out"), { recursive: true });
+    const audio = sound ? ["-f", "lavfi", "-i", "sine=d=1"] : [];
+    execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=s=64x64:d=1",
+      ...audio,
+      "-shortest",
+      join(dir, "klein-out", "promo.mp4"),
+    ]);
+  };
+
+  it("passes the real page on a device, the music faded out, and an MP4 with sound", async () => {
+    const dir = run(6, uses, ["landing.klein", file(2)]);
+    mp4(dir, true);
+    const r = await scoreRun(dir);
+    expect(r.criteria.slice(2).map((c) => [c.name, c.pass])).toEqual([
+      ["the video animates the real page", true],
+      ["the music imported and faded out", true],
+      ["an MP4 with sound", true],
+      ["klein_job calls ≤ 3", true],
+    ]);
+  });
+
+  it("fails music with no fade-out and an MP4 with no sound", async () => {
+    const dir = run(6, uses, ["landing.klein", file(0)]);
+    mp4(dir, false);
+    const r = await scoreRun(dir);
+    expect(crit(r, "the music")).toMatchObject({ pass: false, detail: "0 audio with a fade-out" });
+    expect(crit(r, "an MP4")).toMatchObject({ pass: false, detail: "video" });
+  });
+});
+
 describe("brief 7: SVG logo and JSX hero, then HTML", () => {
   const site = klein([
     { id: "p1", kind: "page", parent: "doc" },
@@ -366,6 +424,14 @@ describe("aggregate", () => {
       { run: 3, briefs: 5, calls: 200, cost: 12.5, pass: false },
     ]);
     expect(a.pass).toBe(false);
+  });
+  it("briefs 6 and 7 count as briefs but not toward a pass's calls and cost", () => {
+    const runs = [1, 2, 3, 4, 5, 6, 7].map((b) => score(b, 1, true, b > 5 ? 100 : 30));
+    const a = aggregate(runs);
+    expect(a.passes).toEqual([{ run: 1, briefs: 5, calls: 150, cost: 10, pass: true }]);
+    expect(a.briefs).toHaveLength(7);
+    expect(a.pass).toBe(true);
+    expect(aggregate(runs.filter((r) => r.brief !== 3)).pass).toBe(false);
   });
 });
 

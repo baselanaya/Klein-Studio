@@ -9,6 +9,7 @@
 // that criterion is "not measured" and the run can pass only provisionally (shown as "pass?").
 //
 // A criterion is true, false or null (not measured). Any call to a tool other than mcp__klein__* fails the run.
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
@@ -53,6 +54,7 @@ const DOC_FILE: Record<number, string> = {
   3: "launch.klein",
   4: "system.klein",
   5: "landing.klein",
+  6: "landing.klein",
   7: "site.klein",
 };
 
@@ -313,8 +315,12 @@ function brief5(x: Ctx): Criterion[] {
   out.push(
     has(moded && ops <= 20, "dark theme through a mode in ≤ 20 ops", `mode set: ${moded}; ${ops} ops`),
   );
-  if (!x.doc) return [...out, has(false, "the promo animates the real page", "no landing.klein")];
-  const doc = x.doc;
+  return [...out, realPage(x.doc, "the promo animates the real page")];
+}
+
+/** A device shows a frame that is not inside a scene (the page itself, not a copy), and blocks animate it. */
+function realPage(doc: Doc | null, name: string): Criterion {
+  if (!doc) return has(false, name, "no landing.klein");
   const { ancestors, subtree } = tree(doc);
   const nodes = [...doc.nodes.values()];
   const screens = nodes.filter((n) => n.kind === "device" && typeof n.props.screen === "string");
@@ -330,18 +336,56 @@ function brief5(x: Ctx): Criterion[] {
         .split("/")
         .some((s) => shown.has(s)),
   );
-  out.push(
-    has(
-      real.length > 0 && animated.length > 0,
-      "the promo animates the real page",
-      !screens.length
-        ? "no device shows a frame"
-        : !real.length
-          ? "the device shows a copy inside the scene"
-          : `${animated.length} blocks animate the page on the device`,
-    ),
+  return has(
+    real.length > 0 && animated.length > 0,
+    name,
+    !screens.length
+      ? "no device shows a frame"
+      : !real.length
+        ? "the device shows a copy inside the scene"
+        : `${animated.length} blocks animate the page on the device`,
   );
-  return out;
+}
+
+function brief6(x: Ctx): Criterion[] {
+  const jobs = x.calls.filter((c) => c.name === `${KLEIN}klein_job`).length;
+  const imported = kleinCalls(x.calls, "klein_import_asset").some((c) =>
+    /music\.wav$/i.test(String(c.input.path)),
+  );
+  const music = [...(x.doc?.nodes.values() ?? [])].filter(
+    (n) => n.kind === "audio" && typeof n.props.asset === "string" && Number(n.props.fadeOut) > 0,
+  );
+  const mp4 = kleinCalls(x.calls, "klein_export")
+    .filter((c) => c.input.format === "mp4")
+    .at(-1);
+  const file = mp4 && exportDir(x.dir, mp4);
+  let streams = "";
+  try {
+    streams =
+      file && existsSync(file)
+        ? execFileSync(
+            "ffprobe",
+            ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file],
+            {
+              encoding: "utf8",
+            },
+          )
+        : "";
+  } catch {}
+  return [
+    realPage(x.doc, "the video animates the real page"),
+    has(
+      imported && music.length > 0,
+      "the music imported and faded out",
+      `${music.length} audio with a fade-out`,
+    ),
+    has(
+      /video/.test(streams) && /audio/.test(streams),
+      "an MP4 with sound",
+      file ? streams.trim().replace(/\n/g, ", ") || "no file" : "no mp4 export",
+    ),
+    has(jobs <= 3, "klein_job calls ≤ 3", `${jobs}`),
+  ];
 }
 
 function brief7(x: Ctx): Criterion[] {
@@ -374,6 +418,7 @@ const CHECKS: Record<number, (x: Ctx) => Criterion[] | Promise<Criterion[]>> = {
   3: brief3,
   4: brief4,
   5: brief5,
+  6: brief6,
   7: brief7,
 };
 
@@ -440,7 +485,10 @@ export async function scoreRun(dir: string, opts: { boxes?: boolean } = {}): Pro
   };
 }
 
-/** Per brief (2 of 3 runs pass) and per pass (run K of every brief: calls ≤ 170, cost ≤ $10). */
+/**
+ * Per brief (2 of 3 runs pass) and per pass (run K of the eval's five briefs, 1 to 5: calls ≤ 170, cost ≤ $10;
+ * the limits were set on those five, so briefs 6 and 7 are judged as briefs only).
+ */
 export function aggregate(runs: RunScore[]) {
   const briefs = [...new Set(runs.map((r) => r.brief))].sort().map((brief) => {
     const rs = runs.filter((r) => r.brief === brief);
@@ -448,7 +496,7 @@ export function aggregate(runs: RunScore[]) {
     return { brief, runs: rs.length, passed, pass: passed * 3 >= rs.length * 2 };
   });
   const passes = [...new Set(runs.map((r) => r.run))].sort().map((run) => {
-    const rs = runs.filter((r) => r.run === run);
+    const rs = runs.filter((r) => r.run === run && r.brief <= 5);
     const calls = rs.reduce((a, r) => a + r.calls, 0);
     const cost = +rs.reduce((a, r) => a + (r.cost ?? 0), 0).toFixed(2);
     const whole = rs.length === 5;
@@ -457,7 +505,10 @@ export function aggregate(runs: RunScore[]) {
   return {
     briefs,
     passes,
-    pass: briefs.length === 5 && briefs.every((b) => b.pass) && passes.every((p) => p.pass),
+    pass:
+      [1, 2, 3, 4, 5].every((b) => briefs.some((x) => x.brief === b)) &&
+      briefs.every((b) => b.pass) &&
+      passes.every((p) => p.pass),
   };
 }
 
@@ -503,7 +554,7 @@ if (import.meta.main) {
   );
   for (const p of agg.passes)
     console.log(
-      `pass ${p.run}: ${p.briefs} briefs, ${p.calls} calls, $${p.cost} ${p.pass === null ? "(not judged: needs all 5 briefs)" : mark(p.pass)}`,
+      `pass ${p.run}: ${p.briefs} briefs, ${p.calls} calls, $${p.cost} ${p.pass === null ? "(not judged: needs briefs 1 to 5)" : mark(p.pass)}`,
     );
   console.log(`benchmark: ${agg.pass ? "pass" : "FAIL"}`);
   writeFileSync(join(roots[0] as string, "score.json"), JSON.stringify({ runs, ...agg }, null, 2));

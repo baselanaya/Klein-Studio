@@ -1,0 +1,8 @@
+landing.klein in this folder is the product page of a fictional app, "Tidewell", made earlier by someone else, and music.wav is a 20 second music track for its launch. Make a 15 second launch video for Tidewell in landing.klein:
+1. Show the real product page (the "Tidewell Landing" frame itself, not a copy) on a 3D laptop, the camera moving and the page scrolling on its screen so the hero, the features and the pricing are each seen.
+2. Animate parts of the page on the device in time with that: the hero headline and buttons, then the three pricing cards (staggered).
+3. End on a title card with the app's name and a call to action.
+4. Import music.wav and use it as the soundtrack, faded out at the end.
+5. Check it with filmstrips and stills, then export it to MP4 at 1080p 30 fps with its sound (klein_export, format mp4) and wait for the job to finish.
+
+Work only through the Klein Studio MCP tools (no shell or file tools exist). Keep all content fictional: no real people, brands or companies. Check your work by rendering stills and looking at them, and fix what looks wrong; aim for a result a professional designer would accept. Save final stills into the export directory with save_as. When finished, end your last message with two sections: OUTPUT (files and node ids you made) and FRICTION (every refused call and its error, every confusing error message, every tool or capability you wished existed, every workaround you invented, anything you gave up on or could not do, and what in the result you are still unhappy with). Be specific and honest.

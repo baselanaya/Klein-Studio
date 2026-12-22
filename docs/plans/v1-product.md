@@ -196,6 +196,7 @@ Rules:
 | 3 18 s launch video | 95 calls, 52 polls, filmstrip blank | ≤ 40 calls; ≤ 3 `klein_job` calls; at least one filmstrip showing the stage |
 | 4 Design-system sheet | bind-map bug; change-render-revert checks | A variant set with ≥ 2 axes; checks done with `resolved` |
 | 5 Edit someone's file | 302 re-bind `set`s; page copied into the scene | Dark theme through a mode in ≤ 20 ops; the promo animates the real page, not a copy; 0 non-Klein tool calls |
+| 6 Launch video with music | new (M14) | The video animates the real page on a device; the music imported and faded out; the MP4 has sound; ≤ 3 `klein_job` calls |
 | All | 254 calls, $13.87, 12 refusals | All pass; total calls ≤ 170; cost ≤ $10 per pass; no phase worse than the previous by more than 15 % |
 
 ## 5. M12: Design system and layout

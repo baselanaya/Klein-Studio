@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The agent benchmark (v1-product §4.3): one brief, one run, headless Claude Code sealed to Klein's MCP tools.
 #
-#   bench/runone.sh <brief 1-5|7> <run>     one run; prints the run folder
-#   npm run bench                           all 5 briefs × 3 runs, then bench/score.ts on the lot
+#   bench/runone.sh <brief 1-7> <run>       one run; prints the run folder
+#   npm run bench                           all 7 briefs × 3 runs, then bench/score.ts on the lot
 #   BRIEFS="1 3" RUNS="1" npm run bench     a subset
 #
 # A run costs real money (about $3 on Opus): the owner triggers it, and runs it on an idle machine. Build first
@@ -10,8 +10,8 @@
 #
 # Each run gets a fresh, empty git folder OUTSIDE the repository, so the agent sees no project files:
 #   $KLEIN_BENCH_DIR/brief<N>-run<K>     KLEIN_BENCH_DIR defaults to ${TMPDIR:-/tmp}/klein-bench/<stamp>
-# holding the brief's fixtures (brief 5 edits samples/run1-landing.klein as landing.klein; brief 7 imports
-# bench/fixtures/logo.svg), mcp.json, brief.txt,
+# holding the brief's fixtures (briefs 5 and 6 edit samples/run1-landing.klein as landing.klein; brief 6 has a
+# 20 s music.wav made here by ffmpeg; brief 7 imports bench/fixtures/logo.svg), mcp.json, brief.txt,
 # and after the run stream.jsonl, stderr.txt and meta.json (brief, run, exit, wall seconds).
 #
 # Sealing: `--tools ""` removes every built-in tool and --disallowedTools denies them by name as well (in the eval,
@@ -20,8 +20,8 @@
 # (default opus), KLEIN_BENCH_DIR.
 set -euo pipefail
 
-brief=${1:?usage: runone.sh <brief 1-5|7> <run>}
-run=${2:?usage: runone.sh <brief 1-5|7> <run>}
+brief=${1:?usage: runone.sh <brief 1-7> <run>}
+run=${2:?usage: runone.sh <brief 1-7> <run>}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(dirname "$here")
 cli=${KLEIN_CLI:-$repo/packages/mcp/dist/cli.mjs}
@@ -36,7 +36,11 @@ mkdir -p "$dir"
 git -C "$dir" init -q
 
 cp "$here/briefs/brief$brief.txt" "$dir/brief.txt"
-if [ "$brief" = 5 ]; then cp "$repo/docs/evaluation/samples/run1-landing.klein" "$dir/landing.klein"; fi
+case $brief in 5 | 6) cp "$repo/docs/evaluation/samples/run1-landing.klein" "$dir/landing.klein" ;; esac
+# synthesized, so the track is the same every run and has no owner: a bass line and an arpeggio, 20 s
+if [ "$brief" = 6 ]; then
+  ffmpeg -v error -f lavfi -i "aevalsrc='0.25*sin(2*PI*110*pow(2,floor(mod(t/2,4))*5/12)*t)*exp(-3*mod(t,0.5))+0.12*sin(2*PI*330*pow(2,floor(mod(t*4,8))*2/12)*t)*exp(-8*mod(t,0.25))':s=44100:d=20" -ac 2 "$dir/music.wav"
+fi
 if [ "$brief" = 7 ]; then cp "$here/fixtures/logo.svg" "$dir/logo.svg"; fi
 # The run's own daemon, and a stand-in browser that records the editor URL: a run never shares the person's
 # daemon or opens tabs in their browser (brief 5 calls klein_open_in_editor).
