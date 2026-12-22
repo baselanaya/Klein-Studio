@@ -643,12 +643,13 @@ describe("approval of a destructive transaction", () => {
     a.ws.close();
     await new Promise((r) => setTimeout(r, 50));
     expect(await ask("k", 60)).toBe("denied");
+    expect(await ask("k-with-other-ops", 60)).toBe("denied"); // other ops from the same agent are not let through
 
     const b = await tab(cookie, key);
     expect(await ask("open", 60)).toBe("pending");
     b.ws.close();
     await new Promise((r) => setTimeout(r, 50));
-    expect(await ask("open", 60)).toBe("pending");
+    expect(await ask("open-with-other-ops", 60)).toBe("pending");
   });
 
   test("an approval shows every effect, or says how many more, and the agent's words as one plain line", async () => {
