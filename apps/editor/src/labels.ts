@@ -51,3 +51,26 @@ export function fitLabels<T extends Box & { max: number }>(wanted: readonly T[])
   }
   return placed;
 }
+
+/**
+ * Laid-out labels kept from paint to paint. A paint collects labels before it draws them, so none is freed while
+ * one may be held: past `limit` they are all freed by `trim`, which a paint calls before it asks for any.
+ */
+export function labelCache<P extends { delete(): void }>(limit: number) {
+  const kept = new Map<string, P>();
+  return {
+    get(key: string, make: () => P): P {
+      let p = kept.get(key);
+      if (!p) {
+        p = make();
+        kept.set(key, p);
+      }
+      return p;
+    },
+    trim(keep = limit) {
+      if (kept.size <= keep) return;
+      for (const p of kept.values()) p.delete();
+      kept.clear();
+    },
+  };
+}

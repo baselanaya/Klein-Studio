@@ -30,7 +30,7 @@ import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "ca
 import type { Assets } from "./assets.ts";
 import { orbit, type Pose } from "./camera.ts";
 import type { ClientGesture, DocClient } from "./doc-client.ts";
-import { fitLabels } from "./labels.ts";
+import { fitLabels, labelCache } from "./labels.ts";
 import {
   type CreateKind,
   createOp,
@@ -440,20 +440,11 @@ export function createCanvas(
   stroke?.setAntiAlias(true);
   fill.setAntiAlias(true);
   // labels are laid out once per text and colour
-  const labels = new Map<string, Paragraph>();
-  const label = (text: string, hex: string, weight = 500, font = "Hanken Grotesk"): Paragraph => {
-    const key = `${font}|${weight}|${hex}|${text}`;
-    let p = labels.get(key);
-    if (!p) {
-      if (labels.size > 400) {
-        for (const old of labels.values()) old.delete();
-        labels.clear();
-      }
-      p = renderer.label({ content: text, font, size: 11, weight, align: "left", lineHeight: 16 / 11 }, hex);
-      labels.set(key, p);
-    }
-    return p;
-  };
+  const labels = labelCache<Paragraph>(400);
+  const label = (text: string, hex: string, weight = 500, font = "Hanken Grotesk"): Paragraph =>
+    labels.get(`${font}|${weight}|${hex}|${text}`, () =>
+      renderer.label({ content: text, font, size: 11, weight, align: "left", lineHeight: 16 / 11 }, hex),
+    );
 
   // --- time: a scene is shown at one instant, and playing is showing the next ones ---------------------
   let time = 0;
@@ -606,6 +597,8 @@ export function createCanvas(
     const t = colors;
     const c = t.canvas;
     const canvas: Canvas = surface.getCanvas();
+    canvas.restoreToCount(1); // a paint that threw must not leave its clip and scale on every later one
+    labels.trim();
     const state = store.get();
     // a page may pick its own background (M12); else the pasteboard's
     const own = page ? doc?.nodes.get(page)?.props.background : undefined;
@@ -2232,7 +2225,7 @@ export function createCanvas(
         dropImage(t);
         t.picture.delete();
       }
-      for (const p of labels.values()) p.delete();
+      labels.trim(0);
       stroke?.delete();
       fill.delete();
       surface?.delete();
