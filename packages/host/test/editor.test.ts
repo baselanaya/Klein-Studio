@@ -723,6 +723,17 @@ describe("stills painted in a tab", () => {
       expect((await postFrame(id, 2, { cookie, origin })).status).toBe(404); // the job is over
     });
 
+    test("frames sent at once, last first, reach the encoder in order", async () => {
+      const { cookie, got, done, id } = await asked();
+      const late = [postFrame(id, 2, { cookie, origin }), postFrame(id, 1, { cookie, origin })];
+      await new Promise((r) => setTimeout(r, 50)); // both arrived, waiting for frame 0
+      expect(got).toEqual([]);
+      expect((await postFrame(id, 0, { cookie, origin })).status).toBe(204);
+      expect((await Promise.all(late)).map((r) => r.status)).toEqual([204, 204]);
+      await done;
+      expect(got.map(([i]) => i)).toEqual([0, 1, 2]);
+    });
+
     test("a frame without the cookie, from elsewhere, from the person's tab, out of order or the wrong size is refused", async () => {
       const { cookie, got, done, id } = await asked();
       const person = (await signIn()).cookie;
@@ -731,7 +742,8 @@ describe("stills painted in a tab", () => {
       expect((await postFrame(id, 0, { cookie, origin: "http://evil.example" })).status).toBe(403);
       expect((await postFrame(id, 0, { cookie: person, origin })).status).toBe(403);
       expect((await postFrame("f".repeat(32), 0, { cookie, origin })).status).toBe(404);
-      expect((await postFrame(id, 1, { cookie, origin })).status).toBe(409);
+      expect((await postFrame(id, 3, { cookie, origin })).status).toBe(409); // past the last frame
+      expect((await postFrame(id, "00" as unknown as number, { cookie, origin })).status).toBe(409);
       expect((await postFrame(id, 0, { cookie, origin }, new Uint8Array(5))).status).toBe(400);
       expect(got).toEqual([]);
       for (const i of [0, 1, 2]) expect((await postFrame(id, i, { cookie, origin })).status).toBe(204);

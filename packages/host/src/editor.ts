@@ -186,10 +186,14 @@ export async function startEditorServer(opts: {
     key: string;
     spec: FrameSpec;
     next: number;
+    /** Frames being received or waiting for their turn, by index: each taken when the one before it has been. */
+    early: Map<number, () => void>;
     put: (rgba: Uint8Array, i: number) => Promise<void>;
     end: (e?: Error) => void;
   };
   const filming = new Map<string, Frames>();
+  /** How many frames a render tab may send before the first of them is taken. */
+  const FRAMES_AHEAD = 4;
   const docs = new Map<string, string>(); // key → real path
   type Tab = { ws: WebSocket; state?: EditorState; render: boolean };
   const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
@@ -321,19 +325,27 @@ export async function startEditorServer(opts: {
     });
   };
   /**
-   * One video frame from a render tab: only the daemon's own browser, only for a job it was asked for, only the
-   * frame expected next and only exactly its size. Answered once the encoder has taken it: the tab waits.
+   * One video frame from a render tab: only the daemon's own browser, only for a job it was asked for, only exactly
+   * its size, and only one of the next few: a tab sends several at once, as one upload alone spends most of its
+   * time waiting in the browser. Each is given to the encoder in order and answered once the encoder has taken it.
    */
   const frame = (req: IncomingMessage, res: ServerResponse, [id = "", index = "", ...more]: string[]) => {
     if (req.method !== "POST") return refuse(res, 405);
     if (req.headers.origin === undefined || sessionOf(req)?.render !== true) return refuse(res, 403);
     const job = filming.get(id);
     if (!job || more.length) return refuse(res, 404);
-    if (index !== String(job.next)) return refuse(res, 409);
+    const i = /^(0|[1-9]\d{0,8})$/.test(index) ? Number(index) : -1;
+    if (i < job.next || i >= job.next + FRAMES_AHEAD || i >= job.spec.frames || job.early.has(i))
+      return refuse(res, 409);
     const size = job.spec.w * job.spec.h * 4;
     if (Number(req.headers["content-length"]) > size)
       return res.writeHead(413, { ...HEADERS, Connection: "close" }).end("Refused: larger than a frame.\n");
     const bytes = Buffer.allocUnsafe(size);
+    const hold = () => {}; // the index is this request's until it has arrived, or failed to
+    job.early.set(i, hold);
+    req.on("close", () => {
+      if (job.early.get(i) === hold) job.early.delete(i);
+    });
     let got = 0;
     req.on("data", (chunk: Buffer) => {
       if (got + chunk.length > size) {
@@ -341,11 +353,10 @@ export async function startEditorServer(opts: {
         req.destroy();
       } else got += chunk.copy(bytes, got);
     });
-    req.on("end", () => {
-      if (res.headersSent) return;
-      if (got !== size || filming.get(id) !== job || index !== String(job.next))
-        return answer(res, 400, {}, "Refused: not a whole frame.\n");
-      const i = job.next++;
+    const take = () => {
+      job.early.delete(i);
+      if (filming.get(id) !== job) return answer(res, 410, {}, "The export has stopped.\n");
+      job.next++;
       job
         .put(new Uint8Array(bytes.buffer, bytes.byteOffset, size), i)
         .then(() => {
@@ -356,6 +367,14 @@ export async function startEditorServer(opts: {
           answer(res, 410, {}, "The export has stopped.\n");
           job.end(e);
         });
+      job.early.get(job.next)?.();
+    };
+    req.on("end", () => {
+      if (res.headersSent) return;
+      if (got !== size || filming.get(id) !== job)
+        return answer(res, 400, {}, "Refused: not a whole frame.\n");
+      if (i === job.next) take();
+      else job.early.set(i, take);
     });
   };
   /** Bought device models (docs/devices.md): files directly in the devices folder, read-only. */
@@ -704,6 +723,7 @@ export async function startEditorServer(opts: {
         const end = (e?: Error) => {
           if (filming.get(id) !== job) return;
           filming.delete(id);
+          for (const take of [...job.early.values()]) take(); // frames waiting their turn are refused
           clearTimeout(stall);
           signal.removeEventListener("abort", aborted);
           if (e) fail(e);
@@ -718,6 +738,7 @@ export async function startEditorServer(opts: {
           key,
           spec,
           next: 0,
+          early: new Map(),
           put: async (rgba, i) => {
             wait();
             await put(rgba, i);

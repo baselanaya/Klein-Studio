@@ -40,9 +40,9 @@ the first emergency cut (§12.7).
 ### Task 2: Render speed
 
 - [ ] Profile a 1080p60 and a 4K60 export; then the cheapest of: pipelined readback, batched frames, cached device
-  screens, several pages on stride. Golden frames unchanged. Now: 15.2 s and 49.8 s for 600 frames (40 and 12 fps).
-  Next: only the 3D picture on the tab's main thread; the 2D layers and the upload in workers, which hold no GL
-  context; then the readback through a pixel buffer. Repeat the odd-frame check below on whatever is built.
+  screens, several pages on stride. Golden frames unchanged. Was: 16.4 s and 48.6 s for 600 frames. Now, with frames
+  uploaded three at a time from a worker: 10.4 s and 32.1 s. Next: the readback through a pixel buffer (5.5 ms in
+  place of 9.2, measured; the rows still to turn), then the 2D layers in a worker. Repeat the odd-frame check.
 
 ### Task 3: Animate inside instances and device pages
 
@@ -106,3 +106,11 @@ the first emergency cut (§12.7).
   tab while the others started; with no helper, 0 of 72. Tabs in one Chrome were worse: wrong pictures in all 24
   runs, and slower. So one GL context at a time (NVIDIA RTX 4070, ANGLE on desktop GL; the cause below that is not
   known). It follows, untested, that another GPU program starting during an export may do the same today.
+- **Task 2, uploads in parallel: kept.** Measured inside the tab (the daemon serves its own copy of the editor,
+  `packages/mcp/editor`, which only `npm run build` refreshes), a 1080p frame was 17 ms of painting and 8 more of
+  waiting: the tab sent one frame at a time, and an 8 MB POST spends about 15 ms in Chrome before its first byte
+  reaches the daemon. A worker now posts up to three frames at once and the daemon takes them in order (up to
+  `FRAMES_AHEAD`). 600 frames at 1080p: 16.0 s to 10.4; 300 at 4K: 24.6 s to 16.3. Every frame bit for bit the
+  same as before in 26 of 27 videos; one 1080p video of 22 had 153 frames differ, against 0 of 10 for the old code,
+  too few to say whether the change is the cause. Not kept: reading the stage back in workers, through
+  `createImageBitmap` and a CPU 2D canvas: 0.5 s faster, but every frame lost the phone's side buttons.

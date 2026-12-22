@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { createAssets } from "./assets.ts";
 import { type FramesHook, type RenderHook, recording, remoteDoc } from "./doc-client.ts";
 import { createDocFonts } from "./fonts.ts";
+import type { Told } from "./frame-poster.ts";
 import { framePixels, stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
 import { App, Stopped } from "./ui/app.tsx";
@@ -57,24 +58,31 @@ async function start(doc: string) {
         if (!r.ok) fail(`the picture was refused (${r.status})`);
       })
       .catch((e: unknown) => fail(e instanceof Error ? e.message : "the still could not be painted"));
-  // a video's frames, for the daemon's encoder: each posted in order, the next painted while one uploads
+  // a video's frames, for the daemon's encoder: painted here and posted by a worker while the next are painted
   const onFrames: FramesHook = async (ask, d, fail) => {
-    const paint = (i: number) =>
-      framePixels({ renderer, env }, d, ask.target as Id, i / ask.fps, ask.w, ask.h);
+    const poster = new Worker(new URL("./frame-poster.ts", import.meta.url), { type: "module" });
+    const told = new Map<number, (r: Told) => void>();
+    poster.onmessage = (e: MessageEvent<Told>) => told.get(e.data.i)?.(e.data);
+    const sent: Promise<Told>[] = [];
+    // whether the daemon took frame i; no more than three are on their way, as a 4K frame is 33 MB
+    const taken = async (i: number) => {
+      const r = await sent[i];
+      if (r?.error) throw new Error(r.error);
+      return r?.ok ?? true;
+    };
     try {
       await docFonts.load(d); // every frame in the document's own fonts, the first one too
-      let next = paint(0);
       for (let i = 0; i < ask.frames; i++) {
-        const sent = fetch(`/frames/${ask.id}/${i}`, {
-          method: "POST",
-          body: (await next) as BufferSource,
-          headers: { "Content-Type": "application/octet-stream" },
-        });
-        if (i + 1 < ask.frames) next = paint(i + 1);
-        if (!(await sent).ok) return void next.catch(() => {}); // cancelled: the daemon knows
+        const body = await framePixels({ renderer, env }, d, ask.target as Id, i / ask.fps, ask.w, ask.h);
+        if (!(await taken(i - 3))) return; // cancelled: the daemon knows
+        sent.push(new Promise((resolve) => told.set(i, resolve)));
+        poster.postMessage({ url: `/frames/${ask.id}/${i}`, i, body }, [body.buffer]);
       }
+      for (const r of await Promise.all(sent)) if (r.error) throw new Error(r.error);
     } catch (e) {
       fail(e instanceof Error ? e.message : "the frames could not be painted");
+    } finally {
+      poster.terminate();
     }
   };
   const remote = remoteDoc(
