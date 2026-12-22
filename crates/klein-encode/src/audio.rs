@@ -6,8 +6,35 @@ use ffmpeg_next::{self as ff, ChannelLayout, Rational, codec, format};
 pub const RATE: u32 = 48_000;
 const PLANAR: format::Sample = format::Sample::F32(format::sample::Type::Planar);
 
-/// A track's samples, left and right, from its start, at most `max` seconds of them.
-pub fn decode(path: &str, max: f64) -> Result<[Vec<f32>; 2], String> {
+/// Samples, left and right, kept from a decoded file: none before `skip`, none past `limit` after that.
+struct Kept {
+    out: [Vec<f32>; 2],
+    skip: usize,
+    limit: usize,
+}
+
+impl Kept {
+    fn push(&mut self, frame: &ff::frame::Audio) {
+        let n = frame.samples();
+        let from = self.skip.min(n);
+        self.skip -= from;
+        let to = n.min(from + self.limit - self.out[0].len());
+        for (c, side) in self.out.iter_mut().enumerate() {
+            side.extend_from_slice(&frame.plane::<f32>(c)[from..to]);
+        }
+    }
+
+    fn full(&self) -> bool {
+        self.out[0].len() >= self.limit
+    }
+}
+
+/// The rates a file may have: a made-up 1 Hz would ask for 48,000 output samples for each one it holds.
+const RATES: std::ops::RangeInclusive<u32> = 8_000..=384_000;
+
+/// A file's samples, left and right, from `from` seconds into it, at most `max` seconds of them: only what is kept
+/// is held, so a long file costs only the part that is played.
+pub fn decode(path: &str, from: f64, max: f64) -> Result<[Vec<f32>; 2], String> {
     let why = |e: ff::Error| format!("{path}: {e}");
     // the file alone, read as one of the sound formats the daemon takes: never a playlist (HLS, DASH, concat) that
     // names another file or a URL
@@ -19,42 +46,56 @@ pub fn decode(path: &str, max: f64) -> Result<[Vec<f32>; 2], String> {
     let index = stream.index();
     let mut decoder =
         codec::context::Context::from_parameters(stream.parameters()).and_then(|c| c.decoder().audio()).map_err(why)?;
-    let mut layout = decoder.channel_layout();
-    if layout.is_empty() {
-        layout = ChannelLayout::default(layout.channels().max(1) as i32);
-    }
-    let mut resampler = ff::software::resampling::Context::get(
-        decoder.format(),
-        layout,
-        decoder.rate(),
-        PLANAR,
-        ChannelLayout::STEREO,
-        RATE,
-    )
-    .map_err(why)?;
-    let limit = (max * RATE as f64).ceil() as usize;
-    let mut out = [Vec::new(), Vec::new()];
-    let keep = |frame: &ff::frame::Audio, out: &mut [Vec<f32>; 2]| {
-        let n = frame.samples();
-        for (c, side) in out.iter_mut().enumerate() {
-            side.extend_from_slice(&frame.plane::<f32>(c)[..n]);
+    let skip = (from.max(0.0) * RATE as f64).round() as usize;
+    let mut out = Kept { out: [Vec::new(), Vec::new()], skip, limit: (max.max(0.0) * RATE as f64).ceil() as usize };
+    let flush = |r: &mut ff::software::resampling::Context, out: &mut Kept| -> Result<(), ff::Error> {
+        loop {
+            let mut rest = ff::frame::Audio::new(PLANAR, 4096, ChannelLayout::STEREO);
+            r.flush(&mut rest)?;
+            if rest.samples() == 0 {
+                return Ok(());
+            }
+            out.push(&rest);
         }
     };
     // room for what one input frame becomes: the resampler keeps what does not fit for later, and the end is lost
     let room = |samples: usize, rate: u32| samples * (RATE as usize).div_ceil(rate.max(1) as usize) + 256;
-    let rate = decoder.rate();
+    // a resampler for what each frame really is: a file may change its channels, format or rate part way (chained
+    // Ogg, joined MP3), and a layout that claims more channels than the frame holds reads past its planes
+    let mut resampler: Option<(ff::software::resampling::Context, (format::Sample, u32, ChannelLayout))> = None;
     let mut decoded = ff::frame::Audio::empty();
-    let mut take = |decoder: &mut ff::decoder::Audio, out: &mut [Vec<f32>; 2]| -> Result<(), ff::Error> {
-        while decoder.receive_frame(&mut decoded).is_ok() {
-            decoded.set_channel_layout(layout); // a file that names no layout gets the usual one for its count
-            let mut resampled = ff::frame::Audio::new(PLANAR, room(decoded.samples(), rate), ChannelLayout::STEREO);
-            resampler.run(&decoded, &mut resampled)?;
-            keep(&resampled, out);
+    let mut take = |decoder: &mut ff::decoder::Audio, out: &mut Kept| -> Result<(), ff::Error> {
+        while !out.full() && decoder.receive_frame(&mut decoded).is_ok() {
+            let mut layout = decoded.channel_layout();
+            if layout.is_empty() {
+                // a file that names no layout gets the usual one for the channels the frame has
+                layout = ChannelLayout::default(decoded.channels() as i32);
+                decoded.set_channel_layout(layout);
+            }
+            if decoded.channels() == 0
+                || layout.channels() != decoded.channels() as i32
+                || !RATES.contains(&decoded.rate())
+            {
+                return Err(ff::Error::InvalidData);
+            }
+            let now = (decoded.format(), decoded.rate(), layout);
+            if resampler.as_ref().is_none_or(|(_, was)| *was != now) {
+                if let Some((mut old, _)) = resampler.take() {
+                    flush(&mut old, out)?;
+                }
+                let r =
+                    ff::software::resampling::Context::get(now.0, now.2, now.1, PLANAR, ChannelLayout::STEREO, RATE)?;
+                resampler = Some((r, now));
+            }
+            let (r, _) = resampler.as_mut().expect("made above");
+            let mut resampled = ff::frame::Audio::new(PLANAR, room(decoded.samples(), now.1), ChannelLayout::STEREO);
+            r.run(&decoded, &mut resampled)?;
+            out.push(&resampled);
         }
         Ok(())
     };
     for (s, packet) in input.packets() {
-        if out[0].len() >= limit {
+        if out.full() {
             break;
         }
         if s.index() == index {
@@ -66,33 +107,30 @@ pub fn decode(path: &str, max: f64) -> Result<[Vec<f32>; 2], String> {
     }
     let _ = decoder.send_eof();
     take(&mut decoder, &mut out).map_err(why)?;
-    loop {
-        let mut rest = ff::frame::Audio::new(PLANAR, 4096, ChannelLayout::STEREO);
-        resampler.flush(&mut rest).map_err(why)?;
-        if rest.samples() == 0 {
-            break;
-        }
-        keep(&rest, &mut out);
+    if let Some((mut r, _)) = resampler {
+        flush(&mut r, &mut out).map_err(why)?;
     }
-    for side in &mut out {
-        side.truncate(limit);
-    }
-    Ok(out)
+    Ok(out.out)
 }
 
 /// The tracks laid over `seconds` of silence: each from `start`, its file from `trim_in` to `trim_out`, at its
-/// gain, faded in and out over its own span. What sums past full scale is clipped.
-pub fn mix(tracks: &[(Track, [Vec<f32>; 2])], seconds: f64) -> [Vec<f32>; 2] {
+/// gain, faded in and out over its own span. What sums past full scale is clipped. `read(track, from, seconds)`
+/// gives a track's samples, read one track at a time so only one is held besides the mix.
+pub fn mix<E>(
+    tracks: &[Track],
+    seconds: f64,
+    mut read: impl FnMut(&Track, f64, f64) -> Result<[Vec<f32>; 2], E>,
+) -> Result<[Vec<f32>; 2], E> {
     let len = (seconds * RATE as f64).round() as usize;
     let mut out = [vec![0f32; len], vec![0f32; len]];
-    for (t, samples) in tracks {
-        let first = (t.trim_in * RATE as f64).round() as usize;
-        let mut last = samples[0].len();
-        if let Some(end) = t.trim_out {
-            last = last.min((end * RATE as f64).round() as usize);
+    for t in tracks {
+        let plays = (seconds - t.start).min(t.trim_out.map_or(f64::INFINITY, |o| o - t.trim_in));
+        if plays <= 0.0 {
+            continue;
         }
+        let samples = read(t, t.trim_in, plays)?;
         let at = (t.start * RATE as f64).round() as usize;
-        let span = last.saturating_sub(first).min(len.saturating_sub(at));
+        let span = samples[0].len().min(len.saturating_sub(at));
         let gain = 10f32.powf(t.gain_db as f32 / 20.0);
         let (fade_in, fade_out) = ((t.fade_in * RATE as f64) as usize, (t.fade_out * RATE as f64) as usize);
         for k in 0..span {
@@ -104,7 +142,7 @@ pub fn mix(tracks: &[(Track, [Vec<f32>; 2])], seconds: f64) -> [Vec<f32>; 2] {
                 g *= (span - k) as f32 / fade_out as f32;
             }
             for c in 0..2 {
-                out[c][at + k] += samples[c][first + k] * g;
+                out[c][at + k] += samples[c][k] * g;
             }
         }
     }
@@ -113,7 +151,7 @@ pub fn mix(tracks: &[(Track, [Vec<f32>; 2])], seconds: f64) -> [Vec<f32>; 2] {
             *v = v.clamp(-1.0, 1.0);
         }
     }
-    out
+    Ok(out)
 }
 
 /// An AAC encoder for 48 kHz stereo, opened.
@@ -161,6 +199,15 @@ pub fn encode(enc: &mut ff::encoder::Audio, mix: &[Vec<f32>; 2]) -> Result<Vec<f
 mod tests {
     use super::*;
 
+    /// What `decode` gives for samples held in memory.
+    fn from_memory(samples: [Vec<f32>; 2]) -> impl FnMut(&Track, f64, f64) -> Result<[Vec<f32>; 2], ()> {
+        move |_, from, seconds| {
+            let first = ((from * RATE as f64).round() as usize).min(samples[0].len());
+            let last = (first + (seconds * RATE as f64).ceil() as usize).min(samples[0].len());
+            Ok([samples[0][first..last].to_vec(), samples[1][first..last].to_vec()])
+        }
+    }
+
     fn track(start: f64, trim_in: f64, trim_out: Option<f64>, gain_db: f64, fade_in: f64, fade_out: f64) -> Track {
         Track { path: String::new(), start, trim_in, trim_out, gain_db, fade_in, fade_out }
     }
@@ -168,7 +215,7 @@ mod tests {
     #[test]
     fn a_track_lands_at_its_start_trimmed_and_at_its_gain() {
         let ones = [vec![1f32; RATE as usize], vec![0.5f32; RATE as usize]];
-        let out = mix(&[(track(0.5, 0.25, Some(0.75), -6.0, 0.0, 0.0), ones)], 2.0);
+        let out = mix(&[track(0.5, 0.25, Some(0.75), -6.0, 0.0, 0.0)], 2.0, from_memory(ones)).unwrap();
         let at = |s: f64| out[0][(s * RATE as f64) as usize];
         assert_eq!((at(0.49), at(1.01)), (0.0, 0.0));
         assert!((at(0.5) - 0.501).abs() < 0.01 && (at(0.99) - 0.501).abs() < 0.01);
@@ -178,11 +225,15 @@ mod tests {
     #[test]
     fn fades_ramp_from_and_to_silence_and_the_sum_is_clipped() {
         let ones = || [vec![1f32; RATE as usize], vec![1f32; RATE as usize]];
-        let out = mix(&[(track(0.0, 0.0, None, 0.0, 0.5, 0.5), ones())], 1.0);
+        let out = mix(&[track(0.0, 0.0, None, 0.0, 0.5, 0.5)], 1.0, from_memory(ones())).unwrap();
         assert!(out[0][0] < 0.01 && (out[0][RATE as usize / 4] - 0.5).abs() < 0.01);
         assert!(out[0][RATE as usize - 1] < 0.01);
-        let loud =
-            mix(&[(track(0.0, 0.0, None, 6.0, 0.0, 0.0), ones()), (track(0.0, 0.0, None, 0.0, 0.0, 0.0), ones())], 1.0);
+        let loud = mix(
+            &[track(0.0, 0.0, None, 6.0, 0.0, 0.0), track(0.0, 0.0, None, 0.0, 0.0, 0.0)],
+            1.0,
+            from_memory(ones()),
+        )
+        .unwrap();
         assert_eq!(loud[0][100], 1.0);
     }
 
@@ -200,16 +251,76 @@ mod tests {
             ("d.txt", "ffconcat version 1.0\nfile other.wav\n"),
         ] {
             std::fs::write(dir.join(name), body).unwrap();
-            assert!(decode(dir.join(name).to_str().unwrap(), 1.0).is_err(), "{name} was read");
+            assert!(decode(dir.join(name).to_str().unwrap(), 0.0, 1.0).is_err(), "{name} was read");
         }
-        assert!(decode(dir.join("other.wav").to_str().unwrap(), 1.0).is_ok());
+        assert!(decode(dir.join("other.wav").to_str().unwrap(), 0.0, 1.0).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_changes_channels_and_rate_part_way_is_read_to_its_end() {
+        let dir = std::env::temp_dir().join(format!("klein-joined-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, rate: u32, channels: u32| {
+            std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("sine=f=440:r={rate}:d=1")])
+                .args(["-ac", &channels.to_string(), dir.join(name).to_str().unwrap()])
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if !(make("a.mp3", 44_100, 1) && make("b.mp3", 48_000, 2)) {
+            eprintln!("skipped: no ffmpeg to make the files with");
+            return;
+        }
+        let joined = [std::fs::read(dir.join("a.mp3")).unwrap(), std::fs::read(dir.join("b.mp3")).unwrap()].concat();
+        std::fs::write(dir.join("joined.mp3"), joined).unwrap();
+        let s = decode(dir.join("joined.mp3").to_str().unwrap(), 0.0, 10.0).unwrap();
+        let seconds = s[0].len() as f64 / RATE as f64;
+        assert!((1.95..2.2).contains(&seconds), "{seconds} s");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_rate_no_sound_has_is_refused_before_anything_is_made_for_it() {
+        let path = std::env::temp_dir().join(format!("klein-rate-{}.wav", std::process::id()));
+        let wav = |rate: u32| {
+            let mut b = b"RIFF\x24\x10\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00".to_vec();
+            b.extend(rate.to_le_bytes());
+            b.extend((rate * 2).to_le_bytes());
+            b.extend(b"\x02\x00\x10\x00data\x00\x10\x00\x00");
+            b.extend(std::iter::repeat_n(0u8, 4096));
+            b
+        };
+        std::fs::write(&path, wav(1)).unwrap();
+        assert!(decode(path.to_str().unwrap(), 0.0, 1.0).is_err());
+        std::fs::write(&path, wav(8_000)).unwrap();
+        assert!(decode(path.to_str().unwrap(), 0.0, 1.0).is_ok());
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_read_from_where_it_is_trimmed_for_as_long_as_it_plays() {
+        let path = std::env::temp_dir().join(format!("klein-trim-{}.wav", std::process::id()));
+        // 1 s of 48 kHz mono, 16-bit: silent for the first half, 0.5 after
+        let mut b = b"RIFF\x24\x77\x01\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00data\x00\x77\x01\x00".to_vec();
+        for k in 0..48_000 {
+            b.extend((if k < 24_000 { 0i16 } else { 16_384 }).to_le_bytes());
+        }
+        std::fs::write(&path, b).unwrap();
+        let s = decode(path.to_str().unwrap(), 0.5, 0.25).unwrap();
+        assert_eq!(s[0].len(), 12_000);
+        // mono reaches each side at -3 dB, as FFmpeg spreads it
+        assert!(
+            s[0][100..].iter().all(|v| (v - 0.5 * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01),
+            "starts at 0.5 s"
+        );
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
     fn a_track_past_the_end_is_cut_at_the_end() {
         let ones = [vec![1f32; RATE as usize], vec![1f32; RATE as usize]];
-        let out = mix(&[(track(1.5, 0.0, None, 0.0, 0.0, 0.0), ones)], 2.0);
+        let out = mix(&[track(1.5, 0.0, None, 0.0, 0.0, 0.0)], 2.0, from_memory(ones)).unwrap();
         assert_eq!(out[0].len(), 2 * RATE as usize);
         assert_eq!(out[0][2 * RATE as usize - 1], 1.0);
     }

@@ -215,7 +215,7 @@ fn audio_info(path: Option<&String>) -> ExitCode {
     let _ = ffmpeg_next::init();
     ffmpeg_next::log::set_level(ffmpeg_next::log::Level::Quiet);
     // a little past the cap, to tell a file at the cap from a longer one
-    match audio::decode(path, MAX_AUDIO_SECONDS + 1.0) {
+    match audio::decode(path, 0.0, MAX_AUDIO_SECONDS + 1.0) {
         Ok(s) if s[0].is_empty() => {
             eprintln!("klein-encode: {path}: no sound in it");
             ExitCode::from(4)

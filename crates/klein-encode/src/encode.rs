@@ -121,16 +121,13 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
     let mut sound = None;
     if !a.audio.is_empty() {
         let seconds = a.frames as f64 / a.fps as f64;
-        let mut tracks = Vec::new();
-        for t in &a.audio {
-            let longest = t.trim_out.unwrap_or(t.trim_in + seconds);
-            tracks.push((t.clone(), audio::decode(&t.path, longest).map_err(failure)?));
-        }
+        let mixed =
+            audio::mix(&a.audio, seconds, |t, from, plays| audio::decode(&t.path, from, plays)).map_err(failure)?;
         let mut aenc = audio::encoder(global_header)?;
         let mut ost = octx.add_stream(ff::encoder::find(codec::Id::AAC))?;
         ost.set_parameters(&aenc);
         ost.set_time_base(Rational::new(1, audio::RATE as i32));
-        sound = Some(audio::encode(&mut aenc, &audio::mix(&tracks, seconds))?);
+        sound = Some(audio::encode(&mut aenc, &mixed)?);
     }
     let mut header = Dictionary::new();
     header.set("movflags", "+faststart");
