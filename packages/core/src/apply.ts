@@ -530,9 +530,7 @@ export function applyBatch(
       const twins = new Map<Id, Id>([[(source as Node).id, id]]);
       const todo = inside.list;
       const { name, props } = source as Node;
-      if (checked(kind)) blocks.set(id, opIndex);
-      run({ op: "create", id, kind, name, parent: parent.id, order, props: { ...props } });
-      // every twin has its id before any is made: a copied block points at the copy of its target
+      // every twin has its id before any is made: what a copied node names inside the copy, it names in the copy
       const taken = new Set<Id>([id]);
       for (const n of todo) {
         let twin = mint();
@@ -540,13 +538,11 @@ export function applyBatch(
         taken.add(twin);
         twins.set(n.id, twin);
       }
+      if (checked(kind)) blocks.set(id, opIndex);
+      run({ op: "create", id, kind, name, parent: parent.id, order, props: rewire(props, twins) });
       for (const n of todo) {
         const twin = twins.get(n.id) as Id;
         if (checked(n.kind)) blocks.set(twin, opIndex);
-        // an address inside a copied instance points into the copy
-        const [head = "", ...rest] = n.kind === "block" ? String(n.props.target).split("/") : [];
-        const copied = twins.get(head as Id);
-        const target = copied && [copied, ...rest].join("/");
         run({
           op: "create",
           id: twin,
@@ -554,7 +550,7 @@ export function applyBatch(
           name: n.name,
           parent: twins.get(n.parent as Id) as Id,
           order: n.order,
-          props: { ...n.props, ...(target ? { target } : {}) },
+          props: rewire(n.props, twins),
         });
       }
     } else if (op.op === "set" && op.id.includes("@")) {
@@ -789,5 +785,42 @@ function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: s
         message: `${name} swaps an instance: give the id of a component`,
       });
   }
+  return out;
+}
+
+/**
+ * A copied node's props, with every id that names a node of the copied subtree naming its twin: a block's target,
+ * a slot, a link, a device's screen, an instance's component and its override paths, a component's property
+ * nodes and the paths in its variants. An id outside the copy is kept.
+ */
+function rewire(props: Readonly<Record<string, unknown>>, twins: ReadonlyMap<Id, Id>): Record<string, unknown> {
+  const path = (p: string) => {
+    const [head = "", ...rest] = p.split("/");
+    const twin = twins.get(head as Id);
+    return twin ? [twin, ...rest].join("/") : p;
+  };
+  const keys = (o: Readonly<Record<string, unknown>>) =>
+    Object.fromEntries(
+      Object.entries(o).map(([k, v]) => {
+        const m = OVERRIDE.exec(k);
+        return [m ? `o:${path(m[1] as string)}:${m[2]}` : k, v];
+      }),
+    );
+  const out = keys(props);
+  for (const k of ["target", "inSlot", "screen", "component"])
+    if (typeof out[k] === "string") out[k] = path(out[k] as string);
+  const link = out.link as { to?: unknown } | undefined;
+  if (typeof link?.to === "string") out.link = { ...link, to: path(link.to) };
+  const variants = out.variants as Record<string, Record<string, unknown>> | undefined;
+  if (variants && typeof variants === "object")
+    out.variants = Object.fromEntries(Object.entries(variants).map(([k, layer]) => [k, keys(layer)]));
+  const defs = out.properties as Record<string, { node?: unknown }> | undefined;
+  if (defs && typeof defs === "object")
+    out.properties = Object.fromEntries(
+      Object.entries(defs).map(([k, d]) =>
+        // a component's definition names a node; an instance's value is text, a switch or a component id
+        typeof d === "object" && d && typeof d.node === "string" ? [k, { ...d, node: path(d.node) }] : [k, d],
+      ),
+    );
   return out;
 }

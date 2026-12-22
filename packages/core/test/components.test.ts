@@ -1,6 +1,7 @@
 import { applyBatch, type Op } from "../src/apply.ts";
 import { detachOps } from "../src/components.ts";
 import { evaluate } from "../src/evaluate.ts";
+import { resolveDoc } from "../src/resolve.ts";
 import type { Doc, Id } from "../src/types.ts";
 import { docOf, fakeEnv } from "./env.ts";
 
@@ -155,6 +156,31 @@ describe("components", () => {
       ]),
     ).toEqual([[2, "cycle"]]);
     expect(problems([{ op: "move", id: "i1", at: { parent: "card" } }])).toEqual([[0, "cycle"]]);
+  });
+  test("a copied component's property and variant act on the copy's own layers", () => {
+    const made = ok([
+      {
+        op: "set",
+        id: "card",
+        props: { axes: { size: ["md", "sm"] }, properties: { label: { type: "text", node: "title" } } },
+      },
+      { op: "set", id: "card@size=sm/title", props: { size: 12 } },
+      { op: "copy", id: "card", ref: "$copy", at: { parent: "p1" } },
+    ]);
+    const r = ok(
+      [
+        {
+          op: "create",
+          ref: "$i",
+          kind: "instance",
+          at: { parent: "p1" },
+          props: { component: made.refs.$copy, variant: { size: "sm" }, properties: { label: "Save" } },
+        },
+      ],
+      made.doc,
+    );
+    const shown = [...resolveDoc(r.doc).nodes.values()].filter((n) => n.parent === r.refs.$i);
+    expect(shown.map((n) => [n.props.content, n.props.size])).toEqual([["Save", 12]]);
   });
   test("detach leaves a frame tree in the instance's place that draws the same", () => {
     const doc = ok([{ op: "set", id: "i1/title", props: { content: "Bye" } }]).doc;
