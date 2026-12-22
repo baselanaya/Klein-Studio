@@ -399,16 +399,19 @@ export function duplicateOps(of: readonly { id: Id; parent: Id }[]): { ops: Op[]
 /**
  * Wraps layers in a frame that lays them out: a row if they stand side by side, a column if they are stacked, in
  * the order they stand, with the smallest gap they had. The frame hugs them, so nothing moves on the page.
- * The layers must share a parent that is not turned; `x` and `y` are theirs, in that parent.
+ * The layers must share a parent that is not turned. How they stand is read from where they are laid out, as
+ * an auto-layout parent ignores their `x` and `y`; those place the new frame in a parent without one.
  */
 export function wrapOps(items: readonly Item[], at: Place, name: string): Op[] {
   if (!items.length) return [];
   const spread = (lo: "x" | "y") =>
-    Math.max(...items.map((i) => i[lo])) - Math.min(...items.map((i) => i[lo]));
+    Math.max(...items.map((i) => i.rect[lo])) - Math.min(...items.map((i) => i.rect[lo]));
   const row = spread("x") >= spread("y");
   const [lo, len] = row ? (["x", "w"] as const) : (["y", "h"] as const);
-  const sorted = [...items].sort((a, b) => a[lo] - b[lo]);
-  const gaps = sorted.slice(1).map((it, i) => it[lo] - (sorted[i] as Item)[lo] - (sorted[i] as Item)[len]);
+  const sorted = [...items].sort((a, b) => a.rect[lo] - b.rect[lo]);
+  const gaps = sorted
+    .slice(1)
+    .map((it, i) => it.rect[lo] - (sorted[i] as Item).rect[lo] - (sorted[i] as Item).rect[len]);
   return [
     {
       op: "create",

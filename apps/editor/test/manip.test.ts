@@ -337,6 +337,17 @@ describe("align, distribute, duplicate, wrap", () => {
   });
 });
 
+test("wrap inside an auto-layout frame reads where the layers are laid out, not their unused x and y", () => {
+  // a column lays A, B and C out 8 apart; their x and y are 0, as layout ignores them
+  const laid = (id: string, y: number): Item => ({
+    ...item(id, 0, 0, 50, 20),
+    rect: { x: 100, y, w: 50, h: 20 },
+  });
+  const ops = wrapOps([laid("b", 128), laid("a", 100)], { parent: "p" as Id, before: "a" as Id }, "Frame 1");
+  expect((ops[0] as { props: unknown }).props).toMatchObject({ layout: "column", gap: 8 });
+  expect(ops.slice(1).map((o) => (o as { id: string }).id)).toEqual(["a", "b"]);
+});
+
 test("new text reads on what it is put on: light on the dark pasteboard and dark frames, dark on light ones", () => {
   const node = (id: string, kind: "page" | "frame", parent: string | null, props = {}) =>
     [id as Id, { id: id as Id, kind, name: id, parent: parent as Id | null, order: "a0", props }] as const;
