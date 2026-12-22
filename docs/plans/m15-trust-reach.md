@@ -164,3 +164,9 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   agent with a shell can edit any file the person can. `tools/list` is unchanged (no description or schema bytes
   added): full and designer 16 tools, 4,999 tokens; reviewer 11, 3,668; exporter 11, 2,998 (each tested under
   5,000).
+  **After review:** the security review found that the workspace file could widen a built-in persona or set
+  `auto`, and a cloned repository can carry one. A file now only narrows: tools and kinds intersect, `no_delete`
+  adds, and the stricter approval wins, so no file grants `auto` (a shortcut: a user-level config could, if wanted).
+  A persona with op rules (`designer`, `reviewer`, or any with `only_kinds` or `no_delete`) may not restore a whole
+  revision, since one from before a page or a component was made deletes it (a shortcut until a restore is checked
+  node by node).
