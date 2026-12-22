@@ -184,6 +184,12 @@ All sixteen definitions together are under 5,000 tokens, and no answer exceeds 2
 - Nothing is read or written through a name that starts with a dot (`.git`, `.claude`, `.env`, …).
 - Tools write three things only: `.klein` documents, the `.assets` folder beside a document, and files in
   `klein-out/`. Imported assets must be real PNG, JPEG or WebP images, checked by their bytes.
+- A connection works as a persona, fixed when it connects: `klein mcp --as reviewer` (read, render, comment),
+  `designer` (everything but deleting pages and components), `exporter` (read and export) or `full` (the
+  default). `klein.agents.json` in the workspace may redefine them or add others, each with its tools, what it may
+  change, and whether a deleted page or a restored revision goes ahead, asks you, or is refused
+  ([docs/mcp.md](docs/mcp.md) §6). Nothing an agent sends can change its persona, and no Klein tool writes that
+  file. Out of scope: an agent with a shell can edit any file you can, that one included.
 - The daemon listens on loopback only. Its discovery file is private to your user (mode `0600` in a `0700`
   directory); a front end and the daemon prove to each other that they know its secret without sending it.
 - The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (60 seconds,

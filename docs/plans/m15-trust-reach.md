@@ -55,7 +55,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 3: Personas
 
-- [ ] `klein.agents.json` with `reviewer`, `designer`, `exporter` and `full` built in (the file may redefine or
+- [x] `klein.agents.json` with `reviewer`, `designer`, `exporter` and `full` built in (the file may redefine or
   add); each persona has tools, op rules (designer: no deleting pages or components) and an approval policy per
   destructive class (`auto`, `ask`, `deny`). `klein mcp --as <name>` fixes it per connection; the daemon enforces
   it. A `reviewer` connection lists only review tools. Contract test per persona's refusals. Klein tools cannot
@@ -137,3 +137,30 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   always override an agent. The CLI's daemon connection is bound like any other connection, since its name is
   chosen by the client. `locked` is a host problem code, not a core one; the ops topic documents both ops, and
   `tools/list` is unchanged at 4,999 tokens.
+- **Task 3:** the persona travels in the rpc handshake (`{ mac, name, roots, as }`), as the name and roots do,
+  and the daemon resolves it there from `klein.agents.json` in the connection's first root (`klein mcp`'s
+  `--root`, else its folder): the workspace, not each document's folder, so one file governs every document the
+  connection can reach. It is kept on the connection, so a later `set_roots`, a tool argument or the client's name
+  cannot change it (each tested). The front end reads the file too, only to list the persona's tools and to stop
+  at launch (exit 2, with the file's path and the first problem) on a bad file or an unknown name; the daemon
+  refuses such a connection the same way. A file entry for a built-in replaces only the fields it gives; a new
+  persona starts from `full`. Fields: `tools`, `only_kinds`, `no_delete` (kinds, or `component`: a frame with
+  `component: true`) and `approvals` (`delete`: deleting a page or a scene; `restore`: `klein_revert to_rev`).
+  **Reviewer:** the `review` mode's tools plus `klein_apply`, which may only touch `comment` nodes (create, set,
+  resolve, delete) and may not claim frames; `klein_revert` stays, because `steps` undoes only the reviewer's own
+  transactions (its comments), while `to_rev` reaches everyone's work and is `deny`. So a reviewer's tools/list is
+  the review tools and `klein_apply` (11 tools), not the `review` mode exactly. **Designer:** all tools; may not
+  delete a page or a component, and unmarking a component (`component: false`) or deleting what holds one counts
+  as deleting it. Undoing its own steps may still remove a page it made. **Exporter:** the reads, `klein_export`,
+  `klein_job`; both approval classes `deny`. **Full:** today's behaviour. Policies: `ask` is today's (the editor
+  asks where one is attached, and with none the change goes ahead until Task 4), `auto` never asks, `deny` refuses.
+  **Modes:** a persona offers its tools and `--tools` narrows them (both may narrow; the list is the
+  intersection). Every refusal is the new host code `not-allowed` (documented in the ops topic); tools the front
+  end does not list stay `bad-value` "not offered" there, and the daemon checks the persona's tools in `callTool`
+  for any front end. Op rules are read from a dry run of the transaction before any approval is asked and again
+  right before the apply (as leases are), so `full`, which has none, pays one property test: set_p50 85.0, 85.1,
+  88.3 ms at 49,898 nodes. Only exports name a file, and `exportPath` refuses `klein.agents.json` as a name;
+  documents end in `.klein` and assets are named by hash. Out of scope and documented (README, mcp.md §6): an
+  agent with a shell can edit any file the person can. `tools/list` is unchanged (no description or schema bytes
+  added): full and designer 16 tools, 4,999 tokens; reviewer 11, 3,668; exporter 11, 2,998 (each tested under
+  5,000).

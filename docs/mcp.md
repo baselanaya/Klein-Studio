@@ -357,6 +357,35 @@ deleting a page, a scene or a component that has instances; and `klein_revert` w
 Everything else, including ordinary deletes, is applied at once and is revertible. Not built: M15, where the client supports MCP
 elicitation [R-C15] (MRTR in 2026-07-28), approval can also be asked through the client.
 
+**Personas** (M15). `klein mcp --as <name>`, in the client's MCP config, fixes what that connection may do. The
+front end sends the name in the daemon handshake; the daemon reads `klein.agents.json` from the connection's
+workspace root (`--root`, else the folder `klein mcp` runs in), resolves the persona there and keeps it for the
+connection's life. No tool argument, client name or later root names it. A tool the persona lacks is not listed and
+is refused `not-allowed` by the daemon; `--tools <mode>` narrows the list further.
+
+| Persona | Tools | Op rules | Approvals (`delete` a page or scene, `restore` with `to_rev`) |
+|---|---|---|---|
+| `full` (default) | all | none | `ask`, `ask` |
+| `designer` | all | never deletes a page or a component (a frame with `component: true`), nor unmarks one | `ask`, `ask` |
+| `reviewer` | the `review` mode's tools and `klein_apply` | every node it creates, sets, moves or deletes is a `comment`; no claims | `deny`, `deny` |
+| `exporter` | the reads, `klein_export`, `klein_job` | (no writes) | `deny`, `deny` |
+
+`ask` asks the person at the editor where one is attached (§6 above); `auto` never asks; `deny` refuses
+`not-allowed`. A reviewer's `klein_revert` with `steps` undoes only its own transactions, so only its comments.
+Op rules are checked on a dry run of the transaction, so no way of writing the ops hides a deleted page.
+
+```json
+{ "personas": {
+    "copywriter": { "tools": ["klein_get_outline", "klein_find_nodes", "klein_apply"], "only_kinds": ["text"] },
+    "designer": { "approvals": { "delete": "deny" } } } }
+```
+
+A field the file gives replaces the built-in's, and a new persona starts from `full`. Fields: `tools`,
+`only_kinds`, `no_delete` (kinds, or `component`), `approvals` (`delete`, `restore`: `auto`, `ask` or `deny`).
+The file is parsed strictly: a bad file or an unknown name stops `klein mcp` with the reason (exit 2), and the
+daemon refuses the connection. No Klein tool writes `klein.agents.json`; an agent with a shell can edit any file
+the person can, so personas bound what an agent does through Klein, not on the machine.
+
 ## 7. Resources and prompts
 
 Built in M11 (§18). Every fact is also reachable through a tool, for clients that do not surface resources.
