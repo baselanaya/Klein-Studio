@@ -200,9 +200,11 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   `node:https`; no new dependency. **The token** is made by the front end, not the daemon: 32 random bytes as hex
   in `http-<persona>.token` in the daemon's runtime directory, written whole and linked as the discovery file is,
   mode 0600 in the private 0700 directory, and read back under the same checks (a link, a file of another user or
-  a readable one is refused). It is kept across restarts so a client's config keeps working; deleting the file
-  revokes it at the next start. One token per persona: a server accepts only its own persona's token, so the
-  persona comes from the token, never from a request. The server prints the URL and the token file, never the
+  a readable one is refused). (After review: it was first kept per persona across restarts, but a token
+  outliving its server could open another root or mode of the same persona, and a client sending it to a port
+  whose server had stopped could hand it to whoever took the port. It is now new per server, in
+  `http-<port>.token`, and removed when the server stops; the cost is re-adding the client after a restart.) A
+  token lives as long as its server, so the persona comes from the token, never from a request. The server prints the URL and the token file, never the
   token, and the `claude mcp add --transport http ... --header "Authorization: Bearer $(cat <file>)"` line.
   **Checks**, in order: `Host` (421, loopback mode only: behind `--listen` the tunnel picks the name and TLS stops
   rebinding), `Origin` if present must be the server's own (403), the bearer token through rpc.ts `sameHex` (shape

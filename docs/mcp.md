@@ -419,10 +419,11 @@ The file is parsed strictly: a bad file or an unknown name stops `klein mcp` wit
 daemon refuses the connection. No Klein tool writes `klein.agents.json`; an agent with a shell can edit any file
 the person can, so personas bound what an agent does through Klein, not on the machine.
 
-**HTTP** (M15, `klein serve --http`). The token is 32 random bytes as hex in `http-<persona>.token`, mode 0600, in
-the daemon's runtime directory (0700, refused if it is not the user's own), made on the first start for that
-persona and kept, so a client's config survives restarts; deleting the file revokes it at the next start. The
-server only reads the persona from its own `--as`, so the token names the persona and nothing in a request can.
+**HTTP** (M15, `klein serve --http`). The token is 32 random bytes as hex in `http-<port>.token`, mode 0600, in
+the daemon's runtime directory (0700, refused if it is not the user's own), new for each server and removed when
+it stops. A token lives exactly as long as one server, so it names that server's root, mode and persona (`--as`)
+and nothing in a request can; and one sent after the server stopped, to whatever took the port, opens nothing. The
+cost is that a client's config needs the new token after each restart.
 Each request is checked in this order, before any MCP is parsed:
 
 | Check | Refusal |

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -44,11 +45,11 @@ import {
   findEncoder,
   type Headless,
   headlessChrome,
-  httpToken,
   openWorkspace,
   PERSON,
   type Persona,
   personaOf,
+  publishHttpToken,
   type RenderRequest,
   readDiscovery,
   renderDiff,
@@ -567,33 +568,46 @@ async function serve(
     throw new Failure(2, "klein serve: --listen needs TLS: give --cert and --key (PEM files)");
   const { root, persona, call } = frontEnd("serve", dir, as);
   let tls: { cert: Buffer; key: Buffer } | undefined;
-  let token: { token: string; file: string };
   try {
     if (o.cert !== undefined && o.key !== undefined)
       tls = { cert: readFileSync(o.cert), key: readFileSync(o.key) };
-    token = httpToken(runtimeDir(), persona.name);
   } catch (e) {
     throw new Failure(2, `klein serve: ${(e as Error).message}`);
   }
+  const token = randomBytes(32).toString("hex");
   const skills = await loadSkills(SKILLS_DIR, { strict: true });
   const store = new InMemoryTaskStore(); // a task outlives the request that started it
   const served = await serveHttp({
     factory: () => createServer(call, pkg.version, mode, skills, persona, store),
-    token: token.token,
+    token,
     port,
     ...(o.listen === undefined ? {} : { listen: o.listen }),
     ...(tls ? { tls } : {}),
   }).catch((e) => {
     throw new Failure(2, `klein serve: ${(e as Error).message}`);
   });
+  let file: string;
+  try {
+    file = publishHttpToken(runtimeDir(), Number(new URL(served.url).port), token);
+  } catch (e) {
+    await served.close();
+    throw new Failure(2, `klein serve: ${(e as Error).message}`);
+  }
   // the token itself is never printed: terminals and their scrollback are logs
   console.log(`Klein MCP over Streamable HTTP, as ${persona.name}, workspace ${root}
 url:   ${served.url}
-token: ${token.file} (send it as Authorization: Bearer <token>)
+token: ${file} (send it as Authorization: Bearer <token>; a new one each time this server starts)
 For Claude Code:
-  claude mcp add --transport http klein ${served.url} --header "Authorization: Bearer $(cat ${token.file})"`);
+  claude mcp add --transport http klein ${served.url} --header "Authorization: Bearer $(cat ${file})"`);
   for (const signal of ["SIGTERM", "SIGINT"] as const)
-    process.on(signal, () => void served.close().then(() => process.exit(0)));
+    process.on(
+      signal,
+      () =>
+        void served.close().then(() => {
+          rmSync(file, { force: true });
+          process.exit(0);
+        }),
+    );
 }
 
 /**

@@ -1,7 +1,7 @@
 export type { AssetStore, ImageInfo } from "./assets.ts";
 export { assetStore, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, sniff } from "./assets.ts";
 export type { Daemon, DaemonClient } from "./daemon.ts";
-export { connectDaemon, httpToken, readDiscovery, runtimeDir, startDaemon } from "./daemon.ts";
+export { connectDaemon, publishHttpToken, readDiscovery, runtimeDir, startDaemon } from "./daemon.ts";
 export { TOPICS, type Topic } from "./docs.ts";
 export { type Check, type DoctorProbes, doctor, report, systemProbes } from "./doctor.ts";
 export type { Approval, EditorServer, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";

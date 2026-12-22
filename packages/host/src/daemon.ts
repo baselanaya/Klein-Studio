@@ -89,23 +89,17 @@ export function readDiscovery(dir: string, file = discoveryFile(dir)): Discovery
 }
 
 /**
- * The bearer token of `klein serve --http` for one persona, made the first time: 32 random bytes as hex, in
- * `http-<persona>.token` beside the discovery file and as private. It outlives the server, so a client's config
- * keeps working across restarts; removing the file revokes it at the next start.
+ * Publishes the bearer token of the `klein serve --http` listening on `port`: a fresh one per server, in
+ * `http-<port>.token` beside the discovery file and as private. A token lives as long as its server, so it names
+ * that server's root, mode and persona, and one sent to a port after the server stopped (to whoever took the port)
+ * is worth nothing. Returns the file, which the server removes when it closes.
  */
-export function httpToken(dir: string, persona: string): { token: string; file: string } {
-  const file = join(dir, `http-${persona}.token`);
-  const what = "an HTTP token";
-  if (readPrivate(dir, file, what) === undefined)
-    try {
-      publish(dir, file, randomBytes(32).toString("hex"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; // another server made it first
-    }
-  const token = readPrivate(dir, file, what) ?? "";
-  if (!/^[0-9a-f]{64}$/.test(token))
-    throw new Error(`${file} is not a Klein token. Remove it and try again.`);
-  return { token, file };
+export function publishHttpToken(dir: string, port: number, token: string): string {
+  const file = join(dir, `http-${port}.token`);
+  ownDir(dir); // the same ownership and mode checks as the discovery file
+  rmSync(file, { force: true }); // left by a server on this port that did not close
+  publish(dir, file, token);
+  return file;
 }
 
 export interface Daemon {

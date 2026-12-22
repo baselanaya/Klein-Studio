@@ -166,9 +166,9 @@ the token itself, and the line to add it to Claude Code:
 claude mcp add --transport http klein http://127.0.0.1:<port>/mcp --header "Authorization: Bearer $(cat <token file>)"
 ```
 
-Other clients take the same URL and an `Authorization: Bearer <token>` header in their config. Each persona has its
-own token (`http-<persona>.token` beside the daemon's discovery file); it stays the same across restarts, and
-deleting the file revokes it at the next start. `--listen <addr> --cert <cert.pem> --key <key.pem>` serves another
+Other clients take the same URL and an `Authorization: Bearer <token>` header in their config. Each server makes a
+fresh token when it starts (`http-<port>.token` beside the daemon's discovery file) and removes it when it stops,
+so add the client again after a restart. `--listen <addr> --cert <cert.pem> --key <key.pem>` serves another
 address, over TLS only, for a remote agent reaching your machine through your own tunnel; it still needs the token.
 
 Then ask for something: *"Create design/settings.klein and design a mobile settings screen in it. Check your work

@@ -2,7 +2,7 @@
 // daemon (refusals, limits, TLS, a task across requests); then the CLI against a real daemon (the contract subset).
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -247,7 +247,7 @@ describe("klein serve --http, against the daemon", () => {
     for (const dir of [run, root]) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
   });
 
-  test("the token is in a private file, never printed, and each persona has its own", async () => {
+  test("the token is in a private file, never printed, new for each server and gone with it", async () => {
     const full = await serve();
     const token = readFileSync(full.file, "utf8");
     expect(token).toMatch(/^[0-9a-f]{64}$/);
@@ -255,13 +255,18 @@ describe("klein serve --http, against the daemon", () => {
     expect(statSync(dirname(full.file)).mode & 0o777).toBe(0o700);
     expect(full.out).not.toContain(token);
     expect(full.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
-    // a second server of the same persona uses the same token, so a client's config keeps working
+    // each server has its own token, so one never opens another's root, mode or persona
     const again = await serve();
-    expect(readFileSync(again.file, "utf8")).toBe(token);
+    expect(readFileSync(again.file, "utf8")).not.toBe(token);
+    expect((await post(again.url, bearer(token))).status).toBe(401);
     const reviewer = await serve("--as", "reviewer");
     expect(reviewer.file).not.toBe(full.file);
-    // a token names its persona: full's token does not open the reviewer's server
     expect((await post(reviewer.url, bearer(token))).status).toBe(401);
+    // a server that stops takes its token with it
+    const gone = servers.at(-1);
+    gone?.kill("SIGTERM");
+    await new Promise((r) => gone?.once("exit", r));
+    expect(existsSync(reviewer.file)).toBe(false);
   });
 
   test("the contract over HTTP: tools/list, apply, render, export, and a persona's refusal", async () => {
