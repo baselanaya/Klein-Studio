@@ -15,6 +15,12 @@ import { type Id, parse } from "@klein/core";
 import { stillEnv } from "@klein/host";
 import { aggregate, type RunScore, readStream, scoreRun, spacers } from "./score.ts";
 
+// a spy that still runs: which assets folder the scorer reads leaves no other mark on its answer
+vi.mock("@klein/host", async (importOriginal) => {
+  const host = await importOriginal<typeof import("@klein/host")>();
+  return { ...host, stillEnv: vi.fn(host.stillEnv) };
+});
+
 const samples = resolve("docs/evaluation/samples");
 let tmp: string;
 beforeEach(() => {
@@ -165,6 +171,14 @@ describe("brief 1: landing page + export", () => {
     );
     expect(crit(withIcon, "icons from the icon op")).toMatchObject({ pass: true });
     expect(crit(withIcon, "icons from the icon op")?.detail).toMatch(/^2 icon ops/);
+  });
+
+  it("reads fonts and images from the folder the daemon keeps them in, <file>.assets", async () => {
+    const r = await exported();
+    expect(stillEnv).toHaveBeenLastCalledWith(
+      join(r.dir, "landing.klein.assets"),
+      expect.objectContaining({ root: "doc" }),
+    );
   });
 
   it("names a component used on the page that has no file in the export", async () => {

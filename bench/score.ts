@@ -201,7 +201,9 @@ async function brief1(x: Ctx): Promise<Criterion[]> {
   };
   visit(node);
   // codegen run again with trace marks each component file with its component's id
-  const files = generate(x.doc, node, await stillEnv(join(x.dir, "landing.assets")), { trace: true });
+  const files = generate(x.doc, node, await stillEnv(`${join(x.dir, DOC_FILE[1] as string)}.assets`, x.doc), {
+    trace: true,
+  });
   const filed = new Map(
     files.flatMap((f) => {
       const m = /klein = "([^"]+)"/.exec(f.text);

@@ -11,7 +11,7 @@ export async function measureBoxes(file: string, node: Id) {
   const parsed = parse(JSON.parse(readFileSync(file, "utf8")));
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems).slice(0, 500));
   const doc = parsed.doc;
-  const env = await stillEnv(file.replace(/\.klein$/, ".assets"));
+  const env = await stillEnv(`${file}.assets`, doc);
   const files = generate(doc, node, env, { trace: true });
   const root = files.find((f) => f.path === "index.ts")?.text ?? "";
   const exported = /export \{ ([A-Za-z0-9_]+) \} from "\.\/(?!components)/.exec(root)?.[1] ?? "Settings";
