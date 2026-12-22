@@ -219,7 +219,7 @@ async function daemon(): Promise<void> {
     serving = await server;
     return serving;
   };
-  /** One headless Chrome per document whose 3D stills it paints; the least recently used goes past three. */
+  /** One headless Chrome per document whose 3D stills it paints; past three, the least recently used one not painting an export goes. */
   const browsers = new Map<string, Headless>();
   const headless = (real: string) => {
     let b = browsers.get(real);
@@ -227,7 +227,7 @@ async function daemon(): Promise<void> {
     b ??= headlessChrome({ idleMs: 120_000, gpu: process.env.KLEIN_CHROME_GPU !== "0" });
     browsers.set(real, b);
     for (const [path, old] of browsers)
-      if (browsers.size > 3 && path !== real) {
+      if (browsers.size > 3 && path !== real && !jobs.of(path)) {
         browsers.delete(path);
         void old.stop();
       }
