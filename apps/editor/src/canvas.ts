@@ -1284,6 +1284,9 @@ export function createCanvas(
   };
 
   const onDown = (e: PointerEvent) => {
+    // a panel field commits on blur; it must do that before this press changes the selection it was typed for
+    const typing = document.activeElement;
+    if (typing instanceof HTMLElement && !el.parentElement?.contains(typing)) typing.blur();
     if (e.button !== 0 && e.button !== 1) return;
     el.setPointerCapture(e.pointerId);
     animation = null; // a moving canvas is caught where it is

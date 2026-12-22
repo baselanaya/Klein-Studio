@@ -382,6 +382,33 @@ test("text is typed in the panel: the canvas follows each key, and leaving the f
   await expect(content).toHaveValue("Daily tide");
 });
 
+test("a value typed but not entered is written to the layer it was typed for when the canvas is clicked", async ({
+  page,
+}) => {
+  await open(page, "blank.klein");
+  await tool(page, "r");
+  await drag(page, [300, 200], [400, 260]);
+  await expect(page.getByRole("treeitem", { name: "Rectangle 1" })).toHaveAttribute("aria-selected", "true");
+  await tool(page, "r");
+  await drag(page, [600, 200], [700, 260]);
+  await expect(page.getByRole("treeitem", { name: "Rectangle 2" })).toHaveAttribute("aria-selected", "true");
+  const panel = page.getByRole("complementary", { name: "Properties" });
+  await panel.getByLabel("X", { exact: true }).fill("50");
+  const one = await on(page, 350, 230);
+  await page.mouse.click(one.x, one.y);
+  await expect(page.getByRole("treeitem", { name: "Rectangle 1" })).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => named("blank.klein", "Rectangle 2").props.x).toBe(50);
+  expect(named("blank.klein", "Rectangle 1").props.x).toBe(300);
+
+  // a text's words typed in the panel are kept when the canvas is clicked
+  await tool(page, "t");
+  await drag(page, [300, 400], [301, 401]);
+  await panel.getByLabel("Content").fill("Daily tide");
+  const empty = await on(page, 500, 330);
+  await page.mouse.click(empty.x, empty.y);
+  await expect.poll(() => named("blank.klein", "Text 1").props.content).toBe("Daily tide");
+});
+
 test("layers: rename, reorder, reparent and delete, by keyboard and by dragging", async ({ page }) => {
   await open(page, "blank.klein");
   await drawCard(page);
