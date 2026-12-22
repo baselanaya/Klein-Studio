@@ -252,6 +252,15 @@ const table = {
       licence: z.string().max(200),
     })
     .partial(),
+  // a note on a node (`on`), for whoever reads the file next: drawn nowhere. `author` is written by Klein (apply.ts)
+  comment: z
+    .strictObject({
+      text: z.string().max(10_000),
+      on: id,
+      resolved: z.boolean(),
+      author: z.string().max(200),
+    })
+    .partial(),
   // a text style (font, size, weight, lineHeight, letterSpacing) and/or an effect style (shadows, blur)
   style: z.strictObject({ ...textProps, shadows: z.array(shadow), blur: gap, bind }).partial(),
   rect: z.strictObject({ ...box, ...look, radius: gap, mask }).partial(),
@@ -382,7 +391,8 @@ type NotDesign =
   | "variable"
   | "collection"
   | "style"
-  | "font";
+  | "font"
+  | "comment";
 /** Every property of every kind with its type, for reading a node's props over its defaults. A kind that lacks a property reads undefined. */
 type Set<T> = { [P in keyof T]-?: Exclude<T[P], undefined> };
 export type AnyProps = {
@@ -435,6 +445,7 @@ export const DEFAULTS: { readonly [K in Kind]: Readonly<Record<string, unknown>>
   collection: { modes: ["Default"] },
   style: {},
   font: { weight: 400, italic: false, licence: "unknown" },
+  comment: { text: "", resolved: false },
   scene: { w: 1920, h: 1080, duration: 5, fps: 60, background: "#FFFFFF" },
   block: { t0: 0, t1: 0.5, ease: "linear" },
   audio: { start: 0, in: 0, gain: 0, fadeIn: 0, fadeOut: 0 },
@@ -455,7 +466,7 @@ const DESIGN: readonly Kind[] = [
   "instance",
 ];
 export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
-  document: ["page", "scene", "variable", "collection", "style", "font"],
+  document: ["page", "scene", "variable", "collection", "style", "font", "comment"],
   page: DESIGN,
   frame: DESIGN,
   group: DESIGN,
@@ -464,6 +475,7 @@ export const CHILD_KINDS: Readonly<Record<Kind, readonly Kind[]>> = {
   collection: ["variable"],
   style: [],
   font: [],
+  comment: [],
   rect: [],
   ellipse: [],
   line: [],

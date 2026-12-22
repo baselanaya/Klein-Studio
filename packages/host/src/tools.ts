@@ -43,7 +43,7 @@ import {
 import { FONTS } from "@klein/render";
 import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff, sniffFile } from "./assets.ts";
-import { MOTION_NOTES, NOTES, SYSTEM_NOTES, TOPICS, type Topic } from "./docs.ts";
+import { COMMENT_NOTE, MOTION_NOTES, NOTES, SYSTEM_NOTES, TOPICS, type Topic } from "./docs.ts";
 import type { Approval, EditorState, FrameSpec, RenderRequest, Verdict } from "./editor.ts";
 import { importFont } from "./import-font.ts";
 import { checkSvg } from "./import-svg.ts";
@@ -827,6 +827,7 @@ export function schemaOf(
           ...(kindNames.some((k) => k === "frame" || k === "instance" || k === "variable")
             ? SYSTEM_NOTES
             : []),
+          ...(kindNames.includes("comment") ? [COMMENT_NOTE] : []),
         ]
       : [],
     ...(o.fonts ? { fonts: FONTS } : {}),
@@ -974,13 +975,21 @@ export const TOOLS: Record<string, Tool> = {
           text: z.string().optional().describe("First 60 characters"),
         }),
       ),
+      comments: z
+        .number()
+        .optional()
+        .describe("Open comments in the document: klein_find_nodes kind comment"),
       ...pageOut,
     },
     annotations: READ,
     async run(ctx, args: { doc: string; root?: string; depth?: number; limit?: number; cursor?: string }) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
-      const all = subtree(d, nodeIn(d, args.root ?? d.root, "root"), args.depth ?? 2);
+      // comments are counted, not listed: there may be many, and klein_find_nodes finds them
+      const all = subtree(d, nodeIn(d, args.root ?? d.root, "root"), args.depth ?? 2).filter(
+        (n) => n.kind !== "comment",
+      );
+      const comments = childrenOf(d, d.root).filter((n) => n.kind === "comment" && !n.props.resolved).length;
       const { items, page } = paged(all, args);
       const env = await stillEnv(o.assetsDir, d);
       const nodes = items.map((n) => {
@@ -991,12 +1000,12 @@ export const TOOLS: Record<string, Tool> = {
           name: cut(n.name, 80),
           kind: n.kind,
           parent: n.parent,
-          children: childrenOf(d, n.id).length,
+          children: childrenOf(d, n.id).filter((k) => k.kind !== "comment").length,
           ...(b ? { box: b } : {}),
           ...(typeof text === "string" ? { text: cut(text, 60) } : {}),
         };
       });
-      return { structured: { rev: o.session.rev, nodes, ...page } };
+      return { structured: { rev: o.session.rev, nodes, ...(comments ? { comments } : {}), ...page } };
     },
   },
 
@@ -1135,7 +1144,7 @@ export const TOOLS: Record<string, Tool> = {
         if (n === from && w.within !== undefined) return false;
         if (kinds && !kinds.includes(n.kind)) return false;
         if (w.name !== undefined && !has(n.name, w.name)) return false;
-        if (w.text !== undefined && !has(n.props.content, w.text)) return false;
+        if (w.text !== undefined && !has(n.props.content ?? n.props.text, w.text)) return false;
         if (!w.prop) return true;
         if (!("equals" in w.prop)) return Object.hasOwn(n.props, w.prop.name);
         const value = Object.hasOwn(n.props, w.prop.name)

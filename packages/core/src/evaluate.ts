@@ -178,7 +178,8 @@ export function evaluate(
     root.kind === "document" ||
     root.kind === "block" ||
     root.kind === "audio" ||
-    root.kind === "variable"
+    root.kind === "variable" ||
+    root.kind === "comment"
   )
     throw new Error(`cannot evaluate "${target}": it is not a page, a scene or a node on one`);
   let scene: Node | undefined = root;

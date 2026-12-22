@@ -60,7 +60,7 @@ export function Layers(props: {
   const [focus, setFocus] = useState<Id | null>(null);
   const tree = useRef<HTMLDivElement>(null);
   const list = doc && page ? rows(doc, page, expanded, props.touched) : [];
-  const pages = doc ? childrenOf(doc, doc.root).filter((p) => p.kind !== "variable") : [];
+  const pages = doc ? childrenOf(doc, doc.root).filter((p) => p.kind === "page" || p.kind === "scene") : [];
   // the row that takes Tab: the focused one, else the first selected one, else the first
   const stop =
     list.find((r) => r.id === focus)?.id ?? list.find((r) => selection.includes(r.id))?.id ?? list[0]?.id;

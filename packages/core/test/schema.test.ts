@@ -86,6 +86,7 @@ test("defaults cover exactly the schema and are valid", () => {
       ...(kind === "device" ? ["screen", "scroll"] : []),
       ...(kind === "audio" || kind === "video" ? ["out"] : []),
       ...(kind === "font" ? ["family"] : []),
+      ...(kind === "comment" ? ["on", "author"] : []),
     ];
     const named = Object.keys(PROPS[kind].shape).filter((k) => !none.includes(k));
     expect(Object.keys(DEFAULTS[kind]).sort()).toEqual(named.sort());
@@ -94,7 +95,15 @@ test("defaults cover exactly the schema and are valid", () => {
 });
 
 test("child kinds", () => {
-  expect(CHILD_KINDS.document).toEqual(["page", "scene", "variable", "collection", "style", "font"]);
+  expect(CHILD_KINDS.document).toEqual([
+    "page",
+    "scene",
+    "variable",
+    "collection",
+    "style",
+    "font",
+    "comment",
+  ]);
   expect(CHILD_KINDS.scene).toEqual([...CHILD_KINDS.page, "block", "audio", "video", "stage"]);
   expect(CHILD_KINDS.audio).toEqual([]);
   expect(CHILD_KINDS.stage).toEqual(["camera", "device"]);

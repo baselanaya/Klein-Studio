@@ -462,7 +462,7 @@ export function openSession(
         const message = `the document is at revision ${rev}, not ${tx.baseRev}`;
         return { ok: false, problems: [{ opIndex: -1, code: "stale-rev", path: "baseRev", message }] };
       }
-      const r = applyBatch(doc, tx.ops, mint, lower);
+      const r = applyBatch(doc, tx.ops, mint, lower, tx.actor.name ?? tx.actor.id);
       if (!r.ok) return r;
       if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes, preview: r.doc };
       // a transaction that changes nothing is a revision all the same, as it has been since M0

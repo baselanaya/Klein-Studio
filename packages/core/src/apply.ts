@@ -226,7 +226,8 @@ export function applyResolved(doc: Doc, ops: readonly ResolvedOp[]): Doc {
  * applied. `mint` must return a new id on each call.
  */
 /** Kinds whose references are checked once the whole batch has run. */
-const checked = (kind: Kind) => kind === "block" || kind === "device" || kind === "instance";
+const checked = (kind: Kind) =>
+  kind === "block" || kind === "device" || kind === "instance" || kind === "comment";
 
 /**
  * Turns an op core does not know (`icon`, `markup`, `boolean` …) into core ops, which run in its place under its
@@ -247,6 +248,8 @@ export function applyBatch(
   ops: readonly Op[],
   mint: () => Id,
   lower?: Lower,
+  /** Who is writing, as a comment's `author`: from the caller's connection, never from an op. */
+  author?: string,
 ):
   | {
       ok: true;
@@ -334,6 +337,10 @@ export function applyBatch(
       for (const [key, value] of Object.entries(values)) {
         if (value === null && Object.hasOwn(PROPS[kind].shape, key)) continue; // reset to default
         if (value === null && kind === "instance" && OVERRIDE.test(key)) continue; // an override taken away
+        if (kind === "comment" && key === "author") {
+          bad("protected", "props.author", "Klein writes a comment's author: whoever makes it");
+          continue;
+        }
         const r = validateProps(kind, Object.fromEntries([[key, value]]));
         if (!r.ok) for (const issue of r.issues) bad(issue.code, `props.${issue.path}`, issue.message);
         else {
@@ -465,7 +472,9 @@ export function applyBatch(
             ? "screen"
             : kind === "instance"
               ? "component"
-              : undefined;
+              : kind === "comment"
+                ? "on"
+                : undefined;
       const name = key && values[key];
       if (!key || typeof name !== "string" || !name.startsWith("$")) return values;
       // a block may target a layer inside an instance made in the batch: "$card/title"
@@ -523,7 +532,7 @@ export function applyBatch(
           name: op.name ?? (kind === "block" ? blockName(given) : kind),
           parent: parent.id,
           order,
-          props: Object.fromEntries(set),
+          props: Object.fromEntries(kind === "comment" && author ? [...set, ["author", author]] : set),
         });
         continue;
       }
@@ -539,7 +548,10 @@ export function applyBatch(
         twins.set(n.id, twin);
       }
       if (checked(kind)) blocks.set(id, opIndex);
-      run({ op: "create", id, kind, name, parent: parent.id, order, props: rewire(props, twins) });
+      const copied = rewire(props, twins);
+      if (kind === "comment") delete copied.author;
+      if (kind === "comment" && author) copied.author = author;
+      run({ op: "create", id, kind, name, parent: parent.id, order, props: copied });
       for (const n of todo) {
         const twin = twins.get(n.id) as Id;
         if (checked(n.kind)) blocks.set(twin, opIndex);
@@ -670,11 +682,15 @@ export function applyBatch(
       const why = protectedReason(nodes, node);
       if (why) bad("protected", "id", why);
       else {
-        // the blocks that animate what is going go with it, in this transaction, so undo brings them back together
+        // the blocks that animate what is going, and the comments on it, go with it, in this transaction, so undo
+        // brings them back together
         const going = new Set([node.id, ...below(nodes, node.id).list.map((n) => n.id)]);
         const orphans: Id[] = [];
         for (const b of nodes.values())
-          if (b.kind === "block" && !going.has(b.id) && aimsAt(going, String(b.props.target)))
+          if (
+            (b.kind === "block" && !going.has(b.id) && aimsAt(going, String(b.props.target))) ||
+            (b.kind === "comment" && going.has(b.props.on as Id))
+          )
             orphans.push(b.id);
         for (const id of orphans) run({ op: "delete", id });
         run({ op: "delete", id: node.id });
@@ -696,9 +712,11 @@ export function applyBatch(
           ? instanceIssues(nodes, block)
           : block?.kind === "device"
             ? screenIssues(nodes, block)
-            : block
-              ? linkIssues(nodes, block)
-              : [];
+            : block?.kind === "comment"
+              ? onIssues(nodes, block)
+              : block
+                ? linkIssues(nodes, block)
+                : [];
     for (const issue of issues)
       problems.push({
         opIndex,
@@ -746,6 +764,14 @@ export function oddValue(value: unknown, path = ""): { path: string; message: st
       if (why) return why;
     }
   return;
+}
+
+/** What is wrong with the node a comment is on, if anything. */
+function onIssues(nodes: ReadonlyMap<Id, Node>, comment: Node): { path: string; message: string }[] {
+  const on = nodes.get(comment.props.on as Id);
+  if (!on || on.kind === "document" || on.kind === "comment")
+    return [{ path: "on", message: "a comment is on a node: give the id of one in this document" }];
+  return [];
 }
 
 /** What is wrong with an instance's component, if anything. */

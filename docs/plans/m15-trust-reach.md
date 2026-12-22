@@ -43,7 +43,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 1: Comments
 
-- [ ] A `comment` kind (`text`, `on` a node id, `resolved`, `author` set by the daemon from the actor); it draws
+- [x] A `comment` kind (`text`, `on` a node id, `resolved`, `author` set by the daemon from the actor); it draws
   nothing and is ignored by lint, export and codegen. `klein_find_nodes` finds open comments; `klein_get_outline`
   counts them. Scripted acceptance: an agent finds an open comment, fixes its node and resolves it.
 
@@ -105,3 +105,19 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 - [ ] Every check above, the benchmark once (paid), the plan's Deviations, tag `milestone-m15`.
 
 ## Deviations
+
+- **Task 1:** a comment is a child of the document, as a variable is, not of the node it is on: `on` names the
+  node, so nothing that walks pages, scenes or frames (drawing, layout, lint, every export, codegen) meets one, and
+  none of them needed a skip. `author` is written by the session from the transaction's actor (its name, else its
+  id), so it holds for the editor's writes as well as the daemon's; an op that sets it is refused `protected`, and
+  a copied comment is the copier's. `on` takes an id or a `$ref` from the same call and must name a node that is
+  there; deleting the node deletes its comments in the same transaction, as it does the blocks that animate it, so
+  undo brings both back. `klein_get_outline` leaves comments out of its list and returns `comments`, the number of
+  open ones (absent at 0); `klein_find_nodes` lists them with `kind` and `prop: resolved = false`, and its `text`
+  also matches a comment's text. Both are in the schema note for `comment` and the ops topic; `tools/list` is
+  unchanged at 4,999 tokens, since only klein_apply, klein_export and klein_job carry an output schema there.
+- **Found by Task 1:** the editor took every child of the document but variables for a page, so a style, a font, a
+  collection and now a comment showed in the page list. It now takes
+  pages and scenes only. Comments are not shown in the editor (optional in the plan): their writes are chips in the
+  lane like any other. One-`set` apply at 49,898 nodes, six runs each, alternating with the previous commit:
+  set_p50 median 86.9 ms against 85.5, inside one run's spread.

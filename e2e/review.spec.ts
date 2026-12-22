@@ -195,3 +195,24 @@ test("with the setting on auto a destructive transaction applies without asking"
     page.getByRole("menuitemcheckbox", { name: "Ask before destructive changes" }),
   ).not.toBeChecked();
 });
+
+test("an agent's comment is a chip in the lane, and neither a page nor a layer", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const agent = await klein.agent("claude-code");
+  await show(page, agent);
+  const open = { kind: "comment", prop: { name: "resolved", equals: false } };
+  await agent.apply(doc, "Ask for a red card", [
+    { op: "create", kind: "comment", at: { parent: "doc" }, props: { text: "Make it red", on: "n_card" } },
+  ]);
+  const chip = page.getByLabel("Agent lane").getByRole("button", { name: /Ask for a red card/ });
+  await expect(chip).toHaveAccessibleName(/applied/);
+  await expect(page.getByRole("navigation", { name: "Pages" })).toBeHidden(); // still one page
+  await expect(page.getByRole("treeitem", { name: /comment/i })).toHaveCount(0);
+
+  await chip.click();
+  await page.getByRole("menuitem", { name: /^Revert/ }).click();
+  await expect(chip).toHaveAccessibleName(/reverted/);
+  expect((await agent.call("klein_find_nodes", { doc, where: open })).matches).toEqual([]);
+  expect(errors).toEqual([]);
+});

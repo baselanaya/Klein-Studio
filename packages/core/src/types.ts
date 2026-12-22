@@ -18,6 +18,7 @@ export type Kind =
   | "collection"
   | "style"
   | "font"
+  | "comment"
   | "scene"
   | "block"
   | "audio"

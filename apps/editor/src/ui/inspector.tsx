@@ -70,6 +70,7 @@ const KINDS: Record<Kind, string> = {
   collection: "Collection",
   style: "Style",
   font: "Font",
+  comment: "Comment",
   scene: "Scene",
   block: "Block",
   stage: "Stage",

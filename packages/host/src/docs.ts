@@ -23,6 +23,9 @@ export const MOTION_NOTES = [
   "Footage: klein_import_asset an MP4, MOV or WebM (H.264, VP8, VP9 or AV1; 3840 x 2160 and 10 minutes at most), then a video child of the scene: { asset, x, y, w, h, fit, start, in?, out? }. From start it shows the file from in, frame by frame, until out; past the file's end it holds the last frame. Its sound plays when an audio of the scene has the same asset (with the same start, in and out to stay in sync).",
 ];
 
+export const COMMENT_NOTE =
+  'A comment is a child of the document: { text, on: <node id or $ref>, resolved }. Klein sets its author to whoever creates it. It draws nothing and no export or check reads it; deleting its node deletes it. klein_get_outline counts the open ones; klein_find_nodes { kind: "comment", prop: { name: "resolved", equals: false } } lists them. Fix the node, then set resolved: true.';
+
 export const SYSTEM_NOTES = [
   "A component is a frame with component: true. An instance (kind instance, component: <frame id>) shows it; a frame property set on the instance itself wins over the component's.",
   'Inside an instance a node is addressed "<instance id>/<node id>" ("<instance id>/<nested instance id>/<node id>" deeper). A set with that id overrides those properties in that instance only; null takes an override away. A change to the component reaches every instance, and overrides survive it.',
@@ -67,6 +70,7 @@ export const TOPICS = {
     '- markup: {"op":"markup","at":{...},"jsx":"<div className=\\"flex gap-4\\">...</div>"} (or "html" with inline CSS) builds auto-layout frames and texts; code is never run, and unknown classes come back in warnings. "svg": "<hash>" (from klein_import_asset) imports an SVG as paths.',
     '- boolean: {"op":"boolean","ids":["<a>","<b>"],"operation":"union" | "subtract" | "intersect" | "exclude"} joins shapes of one parent into one path named after the first. outline: {"op":"outline","id":"<id>"} turns a stroke into a filled path. flatten: {"op":"flatten","id":"<shape or group>"} makes one path. The result is a plain path, not a live boolean.',
     '"at" places a node last by default; "after": null is first; "before" or "after" names a sibling. A $ref names a node created earlier in the same call, and refs maps each to its id in the answer.',
+    `- ${COMMENT_NOTE}`,
     "Build a screen in one call or a few: a frame on a page, nested auto-layout frames inside. render: true returns a picture of what changed. Read the issues each apply returns and fix them.",
     "",
     ...NOTES.map((n) => `- ${n}`),
