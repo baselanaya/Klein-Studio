@@ -186,8 +186,9 @@ All sixteen definitions together are under 5,000 tokens, and no answer exceeds 2
   `klein-out/`. Imported assets must be real PNG, JPEG or WebP images, checked by their bytes.
 - A connection works as a persona, fixed when it connects: `klein mcp --as reviewer` (read, render, comment),
   `designer` (everything but deleting pages and components), `exporter` (read and export) or `full` (the
-  default). `klein.agents.json` in the workspace may redefine them or add others, each with its tools, what it may
-  change, and whether a deleted page or a restored revision goes ahead, asks you, or is refused
+  default). `klein.agents.json` in the workspace may narrow them or add others, each with its tools, what it may
+  change, and whether a deleted page or a restored revision asks you or is refused (a file there never widens a
+  persona or relaxes an approval, since a cloned repository can carry one)
   ([docs/mcp.md](docs/mcp.md) §6). Nothing an agent sends can change its persona, and no Klein tool writes that
   file. Out of scope: an agent with a shell can edit any file you can, that one included.
 - The daemon listens on loopback only. Its discovery file is private to your user (mode `0600` in a `0700`

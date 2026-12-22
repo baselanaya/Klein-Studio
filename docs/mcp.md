@@ -370,7 +370,7 @@ is refused `not-allowed` by the daemon; `--tools <mode>` narrows the list furthe
 | `reviewer` | the `review` mode's tools and `klein_apply` | every node it creates, sets, moves or deletes is a `comment`; no claims | `deny`, `deny` |
 | `exporter` | the reads, `klein_export`, `klein_job` | (no writes) | `deny`, `deny` |
 
-`ask` asks the person at the editor where one is attached (§6 above); `auto` never asks; `deny` refuses
+`ask` asks the person at the editor where one is attached (§6 above); `deny` refuses
 `not-allowed`. A reviewer's `klein_revert` with `steps` undoes only its own transactions, so only its comments.
 Op rules are checked on a dry run of the transaction, so no way of writing the ops hides a deleted page.
 
@@ -380,8 +380,11 @@ Op rules are checked on a dry run of the transaction, so no way of writing the o
     "designer": { "approvals": { "delete": "deny" } } } }
 ```
 
-A field the file gives replaces the built-in's, and a new persona starts from `full`. Fields: `tools`,
-`only_kinds`, `no_delete` (kinds, or `component`), `approvals` (`delete`, `restore`: `auto`, `ask` or `deny`).
+The file is in the workspace, where a cloned repository can put one, so it only narrows: a field it gives for a
+built-in takes fewer tools and kinds, adds to what may not be deleted, and keeps the stricter approval. A new
+persona starts from `full`. No file can grant `auto` (it only ever makes an approval stricter); `auto` is for a
+persona set up in code, as the tests do. Fields: `tools`, `only_kinds`, `no_delete` (kinds, or `component`),
+`approvals` (`delete`, `restore`: `ask` or `deny`).
 The file is parsed strictly: a bad file or an unknown name stops `klein mcp` with the reason (exit 2), and the
 daemon refuses the connection. No Klein tool writes `klein.agents.json`; an agent with a shell can edit any file
 the person can, so personas bound what an agent does through Klein, not on the machine.

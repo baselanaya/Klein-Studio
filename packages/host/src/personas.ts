@@ -59,8 +59,8 @@ export const PERSONAS: Readonly<Record<string, Persona>> = {
 
 /**
  * The persona `name` (default `full`) as the workspace at `root` defines it: the built-ins, with
- * `klein.agents.json` there redefining or adding. A field the file gives replaces the built-in's; a new persona
- * starts from `full`. Throws Refused `bad-persona` for a file that is not valid or a name it does not know.
+ * `klein.agents.json` there narrowing or adding. A field the file gives narrows the built-in's (fewer tools and
+ * kinds, more it may not delete, stricter approvals); a new persona starts from `full`. Throws Refused `bad-persona` for a file that is not valid or a name it does not know.
  */
 export function personaOf(root: string | undefined, name = "full"): Persona {
   const path = root === undefined ? undefined : join(root, PERSONAS_FILE);
@@ -97,14 +97,24 @@ export function personaOf(root: string | undefined, name = "full"): Persona {
       "bad-persona",
       `there is no persona named ${name}; the built-in ones are ${Object.keys(PERSONAS).join(", ")}${path ? `, and ${path} may add others` : ""}`,
     );
+  // the file sits in the workspace, where a cloned repository can put one: it only narrows what the person chose,
+  // and never relaxes an approval. shortcut: no file can grant `auto`; read it from a user-level config if wanted
+  const kinds = own?.only_kinds;
   return {
     name,
-    tools: own?.tools ?? base.tools,
-    only_kinds: own?.only_kinds ?? base.only_kinds,
-    no_delete: own?.no_delete ?? base.no_delete,
+    tools: own?.tools ? base.tools.filter((t) => own.tools?.includes(t)) : base.tools,
+    only_kinds:
+      kinds && base.only_kinds
+        ? base.only_kinds.filter((k) => kinds.includes(k))
+        : (kinds ?? base.only_kinds),
+    no_delete: [...new Set([...base.no_delete, ...(own?.no_delete ?? [])])],
     approvals: {
-      delete: own?.approvals?.delete ?? base.approvals.delete,
-      restore: own?.approvals?.restore ?? base.approvals.restore,
+      delete: stricter(base.approvals.delete, own?.approvals?.delete),
+      restore: stricter(base.approvals.restore, own?.approvals?.restore),
     },
   };
 }
+
+const RANK = { auto: 0, ask: 1, deny: 2 } as const;
+type Policy = z.infer<typeof policy>;
+const stricter = (a: Policy, b: Policy | undefined): Policy => (b !== undefined && RANK[b] > RANK[a] ? b : a);
