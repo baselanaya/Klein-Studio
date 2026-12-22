@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 import {
   childrenOf,
   type Doc,
@@ -12,7 +13,7 @@ import {
   type ResolvedLayer,
   type ResolvedScene,
 } from "@klein/core";
-import { createRenderer, FONT_FILES, fontUrl, type Renderer, SHEET, toSvg } from "@klein/render";
+import { createRenderer, FONT_FILES, fontInfo, fontUrl, type Renderer, SHEET, toSvg } from "@klein/render";
 import CanvasKitInit from "canvaskit-wasm";
 import { type AssetStore, assetStore } from "./assets.ts";
 
@@ -193,7 +194,15 @@ export async function drawing(assetsDir: string, doc: Doc) {
   const { ck, fonts } = await loaded;
   const own = facesOf(doc).flatMap(([family, asset]) => {
     const file = read(asset);
-    return file && ["ttf", "otf", "woff2"].includes(file.ext) ? [{ family, data: file.bytes }] : [];
+    if (!file || !["ttf", "otf", "woff2"].includes(file.ext)) return [];
+    // a file put in the assets folder by hand never met klein_import_asset's checks: the same bounded read
+    // here, so a WOFF2 whose Brotli stream would grow past its own table sizes never reaches fontkit
+    try {
+      fontInfo(file.bytes, brotliDecompressSync);
+    } catch {
+      return [];
+    }
+    return [{ family, data: file.bytes }];
   });
   return {
     ck,

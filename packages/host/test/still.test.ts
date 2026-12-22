@@ -1,8 +1,16 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Doc, Id, Kind, Node } from "@klein/core";
-import { assetStore, check, MAX_FILMSTRIP_FRAMES, renderFilmstrip, renderStill } from "../src/index.ts";
+import {
+  assetStore,
+  check,
+  drawing,
+  MAX_FILMSTRIP_FRAMES,
+  renderFilmstrip,
+  renderStill,
+} from "../src/index.ts";
 
 type T = [kind: Kind, id: string, props?: Record<string, unknown>, children?: T[]];
 /** A document with one page `p1` holding the given trees. */
@@ -159,4 +167,30 @@ test("a document's font draws its text and sizes its box; without the font node 
       await draw({ ...sans, nodes: new Map([...sans.nodes, ["f" as Id, nodes.get("f" as Id) as Node]]) }),
     ).equals(Buffer.from(alone)),
   ).toBe(true);
+});
+
+test("a font file put in the assets folder by hand is read only if the bounded font check passes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "klein-fonts-"));
+  try {
+    // a WOFF2 signature over junk: what a decompression bomb looks like before its stream is read
+    const junk = new Uint8Array(64).fill(7);
+    junk.set([0x77, 0x4f, 0x46, 0x32]);
+    const hash = createHash("sha256").update(junk).digest("hex");
+    writeFileSync(join(dir, `${hash}.woff2`), junk);
+    const doc = docOf();
+    const nodes = new Map(doc.nodes);
+    nodes.set("f1" as Id, {
+      id: "f1" as Id,
+      kind: "font",
+      name: "Junk",
+      parent: doc.root,
+      order: "z",
+      props: { family: "Junk", asset: hash },
+    });
+    const d = await drawing(dir, { ...doc, nodes });
+    expect(d.fonts.map((f) => f.family)).not.toContain("Junk");
+    expect(d.fonts.length).toBeGreaterThan(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
