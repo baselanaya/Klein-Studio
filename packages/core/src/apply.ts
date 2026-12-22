@@ -335,12 +335,13 @@ export function applyBatch(
     };
     const checkProps = (kind: Kind, values: Record<string, unknown>) => {
       for (const [key, value] of Object.entries(values)) {
-        if (value === null && Object.hasOwn(PROPS[kind].shape, key)) continue; // reset to default
-        if (value === null && kind === "instance" && OVERRIDE.test(key)) continue; // an override taken away
+        // first: a null would otherwise reset the author, which is no more anyone's to change than to set
         if (kind === "comment" && key === "author") {
           bad("protected", "props.author", "Klein writes a comment's author: whoever makes it");
           continue;
         }
+        if (value === null && Object.hasOwn(PROPS[kind].shape, key)) continue; // reset to default
+        if (value === null && kind === "instance" && OVERRIDE.test(key)) continue; // an override taken away
         const r = validateProps(kind, Object.fromEntries([[key, value]]));
         if (!r.ok) for (const issue of r.issues) bad(issue.code, `props.${issue.path}`, issue.message);
         else {

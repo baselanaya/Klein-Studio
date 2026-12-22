@@ -33,6 +33,8 @@ test("the author is whoever wrote the comment, never what the op says", () => {
   expect(forged).toMatchObject({ ok: false, problems: [{ code: "protected", path: "props.author" }] });
   const changed = s.apply(tx(me, [{ op: "set", id, props: { author: "ana" } }]));
   expect(changed).toMatchObject({ ok: false, problems: [{ code: "protected", path: "props.author" }] });
+  const erased = s.apply(tx(me, [{ op: "set", id, props: { author: null } }]));
+  expect(erased).toMatchObject({ ok: false, problems: [{ code: "protected", path: "props.author" }] });
   // someone else resolving it leaves its author alone
   expect(s.apply(tx(me, [{ op: "set", id, props: { resolved: true } }])).ok).toBe(true);
   expect(s.doc.nodes.get(id)?.props.author).toBe("ana");
