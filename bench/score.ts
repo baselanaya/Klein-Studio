@@ -164,7 +164,8 @@ async function brief1(x: Ctx): Promise<Criterion[]> {
   const overrides = sets.filter(
     (o) =>
       Object.keys(o.props ?? {}).some((k) => k.startsWith("o:")) ||
-      x.doc?.nodes.get(o.id as Id)?.kind === "instance",
+      // an id <instance>/<node> addresses a node inside that instance
+      x.doc?.nodes.get(String(o.id).split("/")[0] as Id)?.kind === "instance",
   ).length;
   out.push(has(overrides <= 30, "override sets ≤ 30", `${overrides} of ${sets.length} sets`));
   // v1-product §6: the rerun draws icons with the set, not ellipses

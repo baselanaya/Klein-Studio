@@ -179,6 +179,22 @@ describe("brief 1: landing page + export", () => {
     );
     expect(crit(r, "every component")).toMatchObject({ pass: false, detail: "no code export" });
   });
+
+  it("counts a set addressed <instance>/<node> as an override", async () => {
+    const ops = Array.from({ length: 31 }, (_, i) => ({
+      op: "set",
+      id: `n_wnexs7/n_child${i}`,
+      props: { content: "x" },
+    }));
+    const r = await scoreRun(
+      run(
+        1,
+        [{ name: k("klein_apply"), input: { ops } }],
+        ["landing.klein", readFileSync(join(samples, "run1-landing.klein"), "utf8")],
+      ),
+    );
+    expect(crit(r, "override sets")).toMatchObject({ pass: false, detail: "31 of 31 sets" });
+  });
 });
 
 describe("brief 2: five-screen flow", () => {
