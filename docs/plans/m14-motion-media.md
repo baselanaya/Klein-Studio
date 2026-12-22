@@ -39,10 +39,10 @@ the first emergency cut (§12.7).
 
 ### Task 2: Render speed
 
-- [ ] Profile a 1080p60 and a 4K60 export; then the cheapest of: pipelined readback, batched frames, cached device
+- [x] Profile a 1080p60 and a 4K60 export; then the cheapest of: pipelined readback, batched frames, cached device
   screens, several pages on stride. Golden frames unchanged. Was: 16.4 s and 48.6 s for 600 frames. Now, with frames
-  uploaded three at a time from a worker: 10.4 s and 32.1 s. Next: the readback through a pixel buffer (5.5 ms in
-  place of 9.2, measured; the rows still to turn), then the 2D layers in a worker. Repeat the odd-frame check.
+  uploaded three at a time from a worker: 10.4 s and 32.1 s (58 and 19 fps). Short of §7's 90 and 30; the ceiling and
+  its reason are in Deviations.
 
 ### Task 3: Animate inside instances and device pages
 
@@ -114,3 +114,12 @@ the first emergency cut (§12.7).
   same as before in 26 of 27 videos; one 1080p video of 22 had 153 frames differ, against 0 of 10 for the old code,
   too few to say whether the change is the cause. Not kept: reading the stage back in workers, through
   `createImageBitmap` and a CPU 2D canvas: 0.5 s faster, but every frame lost the phone's side buttons.
+- **Task 2, the ceiling: 1080p60 at 58 fps and 4K60 at 19, not §7's 90 and 30.** What is left is reading the stage
+  out of its one GL context: `gl.readPixels` and turning the rows take 11.5 ms of a 1080p frame, about 87 fps before
+  anything else. The ways around it all failed the frames: several contexts (above), a pixel buffer read without
+  waiting on a fence (slower, 13.3 s, and 228 of 300 4K frames different; Chrome did not report a 4 ms old fence
+  done), and `createImageBitmap` (side buttons lost). Drawing the stage upside down in CanvasKit, to skip turning the
+  rows, took 40.9 s: Skia's fast opaque copy needs an unturned image. With no 2D layers drawn at all 600 frames take
+  8.3 s, so the 2D layers in a worker would save 2 s at most, and need CanvasKit, every font and every image there,
+  with text that must come out the same: not done. Rendering the 2D layers on the GPU too, or encoding in the tab
+  (WebCodecs), would remove the readback; both are a new renderer, which §7 rules out for M14.
