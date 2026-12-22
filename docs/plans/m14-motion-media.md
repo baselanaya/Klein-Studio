@@ -71,7 +71,7 @@ the first emergency cut (§12.7).
 
 ### Task 7: Formats and glTF devices
 
-- [ ] `gif`, `webm` with alpha; glTF devices with a named screen mesh.
+- [x] `gif`, `webm` with alpha; glTF devices with a named screen mesh.
 
 ## M14b
 
@@ -164,3 +164,18 @@ the first emergency cut (§12.7).
   frames takes 0.23 s, with the copy out of the canvas 2.5 s. Footage that names no colour matrix is read as
   BT.709 by Chrome and as BT.601 by FFmpeg: a clip so made looks the same in the editor and the export, not in
   other players.
+- **Task 7, formats:** `klein-encode --format mp4|webm|gif`. WebM is VP9 (libvpx, no GPU encodes it) or AV1,
+  with Opus sound; transparency is not an export option but follows the scene: a background that is not opaque
+  gives VP9 an alpha channel (`--alpha on`), an opaque one does not pay for it. AV1 in WebM is opaque (SVT-AV1
+  has no alpha). A GIF is one palette for the scene (palettegen over every frame, then paletteuse, so the graph
+  holds every frame: capped at 100 M pixels in all), no sound, transparency under half clear; it is painted at
+  the scene's fps halved until at most 50, because browsers play a delay under 2/100 s as 10/100. Measured on a
+  transparent scene: the WebM decodes (libvpx) with alpha 0 off the box and 255 on it, the GIF likewise; a
+  run with the alpha turned off fails the test. The codec's description left `tools/list` (the enum is
+  enough, and a wrong pairing is refused naming the right ones) to stay under 5,000 tokens.
+- **Task 7, glTF devices:** the loader, manifest and served folder were M8's (docs/devices.md); what was missing
+  was the proof. The test model is one we wrote (a green plate and a `Screen` quad), as the repository holds no
+  bought model and fetches none: a still shows the plate where the drawn phone shows the background (checked: with
+  the drawn phone the test fails), and the screen turns from blue to red as a block animates the page. The
+  laptop's crop of a tall frame was already written down in the motion skill (M13). Agents learn `asset` from the
+  schema notes and the skill.

@@ -54,6 +54,12 @@ The editor reads the manifest when it first shows a stage; reload the tab after 
   redistributing the model "in an application"; the editor's server sends the file to the browser, which counts.
   `licence` must say where the terms are written down; Klein checks only that it is there.
 
+## Tested
+
+`e2e/stage-render.spec.ts` ("a glTF device") writes a model of its own (a plate and a `Screen` quad, as
+`.gltf` with its `.bin`), points `KLEIN_DEVICES_DIR` at it, and checks that a still shows the plate and that the
+screen shows the page as a block animates it.
+
 ## Checks
 
 `checkManifest` (`packages/render/src/stage/gltf.ts`) refuses a manifest whose ids are not slugs (a-z, 0-9, -),

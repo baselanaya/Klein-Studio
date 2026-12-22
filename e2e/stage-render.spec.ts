@@ -1,8 +1,11 @@
 // M10 fixes 1 and 2: the filmstrip and apply's render show the 3D stage, as klein_render_image does.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { SHEET } from "../packages/render/src/index.ts";
 import { type Klein, pixelAt, startKlein } from "./harness.ts";
-import { solid, stageScene } from "./stage-fixture.ts";
+import { solid, stageScene, writeTestPhone } from "./stage-fixture.ts";
 
 let klein: Klein;
 test.beforeEach(async () => {
@@ -180,4 +183,40 @@ test("M14: roll turns the picture about its middle", async () => {
   expect((await pixelAt(level, ...corner)).slice(0, 3)).not.toEqual(
     (await pixelAt(tilted, ...corner)).slice(0, 3),
   );
+});
+
+test("M14: a glTF device: the model is drawn, and its named screen mesh shows the page live", async () => {
+  const models = mkdtempSync(join(tmpdir(), "klein-e2e-devices-"));
+  writeTestPhone(models);
+  klein.stop();
+  process.env.KLEIN_DEVICES_DIR = models;
+  try {
+    klein = await startKlein("fixtures/hello.klein");
+  } finally {
+    delete process.env.KLEIN_DEVICES_DIR;
+  }
+  try {
+    const agent = await klein.agent("claude-code");
+    const ids = await stageScene(agent);
+    await agent.apply(doc, "The test phone, its button turning red", [
+      { op: "set", id: ids.$phone, props: { asset: "test-phone" } },
+      {
+        op: "create",
+        kind: "block",
+        at: { parent: ids.$scene },
+        props: { target: ids.$button, prop: "fills", to: solid("#E0402B"), t0: 0, t1: 1, ease: "linear" },
+      },
+    ]);
+    expect(blueish(await middle(agent, ids.$scene, 0))).toBe(true);
+    const red = await middle(agent, ids.$scene, 1);
+    expect(red[0]).toBeGreaterThan((red[2] as number) + 60);
+    // 33.6 px a centimetre at the phone: the 7 cm screen ends 118 px right of the middle, the green plate 13 px on
+    const still = imageOf(
+      await agent.raw("klein_render_image", { doc, target: ids.$scene, t: 1, max_px: 1280 }),
+    );
+    const [r = 0, g = 0, b = 0] = (await pixelAt(still, 640 + 124, 360)).slice(0, 3);
+    expect(g, `rgb ${r} ${g} ${b}`).toBeGreaterThan(Math.max(r, b) + 40);
+  } finally {
+    rmSync(models, { recursive: true, force: true });
+  }
 });

@@ -19,7 +19,7 @@ export const MOTION_NOTES = [
   "In an auto-layout frame a child's x and y are ignored at rest, and a block on them moves the child by its value minus the rest value: from 24 to 0 on y slides it up into place.",
   'An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger does the same for each item, 0.06 s apart: {"op":"stagger","children_of":"<frame>"} or "targets":[ids]; optional start, step, length, ease, and prop with from and to for another property (without to, each ends at its own value). children_of a text splits it into its lines, or its letters with by: "character".',
   "Look at motion with klein_render_image frames (a filmstrip) or t.",
-  "Sound: klein_import_asset a WAV, MP3, FLAC, OGG or M4A (10 minutes at most), then an audio child of the scene: { asset, start, in?, out?, gain?, fadeIn?, fadeOut? }, seconds and dB (-60 to 12). It plays from start, the file from in to out. Up to 16 are mixed into an mp4 export; png-seq has no sound.",
+  "Sound: klein_import_asset a WAV, MP3, FLAC, OGG or M4A (10 minutes at most), then an audio child of the scene: { asset, start, in?, out?, gain?, fadeIn?, fadeOut? }, seconds and dB (-60 to 12). It plays from start, the file from in to out. Up to 16 are mixed into an mp4 or webm export; gif and png-seq have no sound.",
   "Footage: klein_import_asset an MP4, MOV or WebM (H.264, VP8, VP9 or AV1; 3840 x 2160 and 10 minutes at most), then a video child of the scene: { asset, x, y, w, h, fit, start, in?, out? }. From start it shows the file from in, frame by frame, until out; past the file's end it holds the last frame. Its sound plays when an audio of the scene has the same asset (with the same start, in and out to stay in sync).",
 ];
 
@@ -91,7 +91,7 @@ export const TOPICS = {
     "- html: a frame as index.html and styles.css, no build step: variables as CSS variables with a [data-mode] block per mode, states as :hover/:active/:focus-visible, breakpoints as media queries. On the command line: klein export code <file> --node <id> --format react|html -o <dir>.",
     "- klein_import_asset takes images, .svg (checked, never fetched: use it with the markup op) and fonts (.ttf, .otf, .woff2; the licence is recorded, and exports copy the file only where it allows).",
     "- react: a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components. The folder save_as is replaced whole.",
-    "- mp4: a scene as H.264 (codec: hevc or av1 where the encoder has them), as a job. png-seq: a folder of frame-00000.png ..., as a job, needs no encoder.",
+    "- mp4: a scene as H.264 (codec: hevc or av1 where the encoder has them), as a job. webm: VP9 (or av1) with Opus sound; a scene whose background is not opaque keeps its transparency (VP9 only). gif: one palette for the whole scene, at most 50 fps (60 plays as 30) and 100 M pixels in all frames, no sound; transparency under half is clear. png-seq: a folder of frame-00000.png ..., as a job, needs no encoder.",
     "- A job: klein_job { id, wait_seconds: 25 } answers when it ends; cancel: true stops it and leaves no file. Clients with MCP Tasks get the export as a task.",
     "- klein_render_image only looks: it writes nothing.",
   ),
@@ -105,7 +105,7 @@ export const TOPICS = {
   ),
   devices: lines(
     "# Devices",
-    'A device is a child of a scene\'s stage: model "phone", "tablet" or "laptop"; screen, the id of a frame it shows (live, animated with the scene); position and rotation ([x, y, z], degrees); finish "graphite", "silver" or "sand".',
+    'A device is a child of a scene\'s stage: model "phone", "tablet" or "laptop"; screen, the id of a frame it shows (live, animated with the scene); position and rotation ([x, y, z], degrees); finish "graphite", "silver" or "sand"; asset, the id of a glTF model the person installed (docs/devices.md), drawn in place of the model where it loads.',
     "- The device is built around its screen: the screen keeps the frame's aspect, within what the model allows.",
     "- asset names a bought model from assets/devices where the workspace has one; the procedural model stands in where it is missing.",
     "- Animate rotation and position with blocks, as any property. Frame the device with suggest_camera (klein://docs/camera).",

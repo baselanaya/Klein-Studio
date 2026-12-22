@@ -17,7 +17,8 @@ resources). Times are seconds; 3D units are centimetres and degrees.
   `{ target, prop, from?, to, t0, t1, ease }`. Without `from` it starts from the value at `t0`; after `t1` it
   holds `to`. A later block on the same property takes over at its `t0`; blocks never blend.
 - A **stage** holds one **camera** and the **devices**. A device is
-  `{ model: "phone" | "tablet" | "laptop", screen: "<frame id>", position, rotation, finish }`.
+  `{ model: "phone" | "tablet" | "laptop", screen: "<frame id>", position, rotation, finish }`. `asset: "<id>"`
+  draws a glTF model the person installed (docs/devices.md) instead; the drawn model stands in if it is missing.
 
 Build the whole skeleton (scene, stage, camera, device, title layers, blocks) in one `klein_apply` with
 `$ref`s; blocks can name `$ref`s as `target`.
@@ -87,7 +88,9 @@ edit to the page shows in the video.
 
 1. `klein_export { doc, format: "mp4", target: "<scene id>", save_as: "launch.mp4" }` starts a job and returns
    its `job` id. `codec: "hevc"` or `"av1"` where the encoder has them (default h264); `scale: 0.5` for a quick
-   draft. `format: "png-seq"` writes a folder of frames for a compositor and needs no encoder.
+   draft. `format: "webm"` keeps a transparent background (VP9) for overlays; `format: "gif"` makes one palette for
+   the whole scene, at most 50 fps, no sound. `format: "png-seq"` writes a folder of frames for a compositor and
+   needs no encoder.
 2. Wait with `klein_job { id: "<job id>", wait_seconds: 25 }`: it answers when the job ends or after 25 s. Call
    it again while `state` is `queued` or `running`. Never poll without `wait_seconds` and never sleep in a shell.
 3. When `state` is `done`, report `path`, `bytes` and `duration`. On `failed`, read `error`.
