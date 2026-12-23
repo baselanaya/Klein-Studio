@@ -102,7 +102,26 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 10: Phase acceptance
 
-- [ ] Every check above, the benchmark once (paid), the plan's Deviations, tag `milestone-m15`.
+- [x] Every check above, the benchmark once (paid), the plan's Deviations, tag `milestone-m15`.
+
+### The benchmark, once, at the end of M15
+
+At `5b0df3a`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $36.32 (M14: $42.41).
+
+| Brief | Runs passed | Cost per run | Calls per run | What failed | M14 |
+|---|---|---|---|---|---|
+| 1 Landing + export | 3 / 3 | $2.61, $2.48, $2.37 | 41, 28, 28 | | 3 / 3 |
+| 2 Five-screen flow | 3 / 3 | $2.14, $2.04, $2.36 | 17, 20, 34 | | 1 / 3 |
+| 3 18 s launch video | 2 / 3 | $2.06, $1.52, $1.41 | 39, 39, 34 | run 1: 7 `klein_job` calls (≤ 3) | 2 / 3 |
+| 4 Design-system sheet | 1 / 3 | $1.56, $1.76, $1.60 | 26, 35, 25 | runs 2, 3: no `resolved` reads | 1 / 3 |
+| 5 Edit someone's file | 0 / 3 | $2.65, $2.64, $2.13 | 57, 64, 51 | dark theme through a mode, in 49 to 55 ops (≤ 20) | 0 / 3 |
+| 6 Launch video with music | 3 / 3 | $1.08, $1.21, $1.23 | 31, 36, 37 | | 3 / 3 |
+| 7 Import and HTML | 3 / 3 | $0.47, $0.54, $0.46 | 13, 14, 13 | | 3 / 3 |
+
+Per pass (briefs 1 to 5): 180, 186 and 172 calls, $11.03, $10.44 and $9.86: still over 170 calls and, in two
+passes, $10, so the benchmark fails, as M14's did, by less. 0 non-Klein tool calls in 21 runs. M15 added trust and
+reach, not new help for these briefs; brief 5's op count (the agents make the mode, then re-bind layers one by one)
+and brief 4's missing `resolved` reads are carried to M16, whose brand kits and brand guard touch both.
 
 ## Deviations
 
@@ -400,4 +419,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   branches stay. e2e (`branches.spec.ts`): three branches side by side, each picture holding its branch's colour,
   axe clean; merging one shows its conflict and the notice above the pictures; one Undo takes the merge back.
   **Bench:** set_p50 at 49,898 nodes, six runs each alternating with the previous commit (Task 8): median 88.4 ms (85.0 to 91.7) against 88.2 (83.0 to 93.8); main's apply gained one `lastIndexOf` in `openDoc` and one pass over the ops for a branch or merge op.
-
+- **Task 10:** every check ran at `5b0df3a`: `npm run check` (1,028 tests; one full run had a single failure that
+  three reruns did not repeat, so one test is timing-sensitive and was not identified), untimed e2e 156, timed e2e 6,
+  the encoder's 15 unit and 5 end-to-end tests, set_p50 89.3 ms at 49,898 nodes (limit 92). The paid benchmark is
+  above.
