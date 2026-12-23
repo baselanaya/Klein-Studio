@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { applyBatch, type Op } from "../src/apply.ts";
+import { parse } from "../src/codec.ts";
 import { detachOps } from "../src/components.ts";
 import { evaluate } from "../src/evaluate.ts";
 import { resolveDoc } from "../src/resolve.ts";
@@ -156,6 +158,31 @@ describe("components", () => {
       ]),
     ).toEqual([[2, "cycle"]]);
     expect(problems([{ op: "move", id: "i1", at: { parent: "card" } }])).toEqual([[0, "cycle"]]);
+    // a set through an instance after the cycle is made: a problem, not a throw (audit C5)
+    expect(
+      problems([
+        { op: "create", kind: "instance", at: { parent: "card" }, props: { component: "card" } },
+        { op: "set", id: "i1/title", props: { content: "Bye" } },
+      ]),
+    ).toEqual([[0, "cycle"]]);
+  });
+  test("sets through instances see what the ops before them in the batch made, moved and took away", () => {
+    expect(
+      problems([
+        { op: "set", id: "i1/title", props: { content: "a" } },
+        { op: "create", kind: "text", at: { parent: "card" }, props: { content: "b" } },
+        { op: "set", id: "i1/t1", props: { content: "c" } }, // t1: the id the test mints first
+        { op: "delete", id: "title" },
+        { op: "set", id: "i1/title", props: { content: "d" } },
+      ]),
+    ).toEqual([[4, "unknown-node"]]);
+    expect(
+      problems([
+        { op: "set", id: "i1/title", props: { content: "a" } },
+        { op: "set", id: "card", props: { component: false } },
+        { op: "set", id: "i1/title", props: { content: "b" } },
+      ]).map(([i]) => i),
+    ).toContain(2);
   });
   test("a copied component's property and variant act on the copy's own layers", () => {
     const made = ok([
@@ -191,4 +218,27 @@ describe("components", () => {
     expect(drawn.map((l) => [l.rect, l.text?.content])).toEqual(before.map((l) => [l.rect, l.text?.content]));
     expect(drawn.every((l) => !l.addr.includes("/"))).toBe(true);
   });
+});
+
+test("200 sets through an instance on 5,000 nodes resolve the document once, not 200 times (audit P1)", () => {
+  const r = parse(JSON.parse(readFileSync("fixtures/grid-5000.klein", "utf8")));
+  if (!r.ok) throw new Error("the fixture does not parse");
+  const made = ok(
+    [
+      { op: "set", id: "n_lyk6wg", props: { component: true } },
+      { op: "create", kind: "instance", ref: "$i", at: { parent: "p1" }, props: { component: "n_lyk6wg" } },
+    ],
+    r.doc,
+  );
+  const inst = made.refs.$i as Id;
+  const sets = Array.from({ length: 200 }, (_, n) => ({
+    op: "set",
+    id: `${inst}/n_iwcqiu`,
+    props: { content: `Item ${n}` },
+  }));
+  ok(sets, made.doc); // warm
+  const start = performance.now();
+  ok(sets, made.doc);
+  // 452 ms before the fix, about 2 ms for 200 plain sets; the margin is for a loaded CI machine
+  expect(performance.now() - start).toBeLessThan(150);
 });

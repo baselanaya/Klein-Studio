@@ -156,3 +156,14 @@ test("a device's scroll moves down its frame over time; a block on it must say w
   expect([scroll(0), scroll(0.5), scroll(1)]).toEqual([0, 200, 400]);
   expect(evaluate(doc, scene, 0, fakeEnv).stage?.devices[0]).not.toHaveProperty("scroll");
 });
+
+test("a block into an instance in a batch that makes a component hold itself is a problem, not a throw", () => {
+  const { doc, scene, card, square } = withInstance();
+  const comp = doc.nodes.get(card)?.props.component as Id;
+  const ops: Op[] = [
+    { op: "create", kind: "instance", at: { parent: comp }, props: { component: comp } },
+    block(scene, { target: `${card}/${square}`, prop: "y", from: 0, to: 5 }),
+    { op: "set", id: "nothing", props: { x: 1 } }, // another problem: the end check for a cycle is skipped
+  ];
+  expect(codes(ops, doc)).toContainEqual(["unknown-node", "id"]);
+});

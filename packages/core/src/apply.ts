@@ -271,6 +271,19 @@ export function applyBatch(
 
   /** The last op that could have made a component hold itself: checked once every op has run. */
   let structural = -1;
+  /**
+   * The nodes with instances expanded, kept until an op changes which nodes an instance shows: only the address
+   * and the kind of an expanded node are read from it, and a set of any other prop changes neither. A string says
+   * why the nodes cannot be expanded (a component that holds itself, or a table over the limits).
+   */
+  let shown: Doc | undefined;
+  const expand = (): Doc | string => {
+    if (shown) return shown;
+    const why = limitProblem(nodes);
+    if (why) return why;
+    shown = resolveDoc({ ...doc, nodes });
+    return shown;
+  };
   const work = ops.map((op, i) => ({ i, op, lowered: false }));
   let loweredCount = 0;
   for (let k = 0; k < work.length; k++) {
@@ -486,6 +499,9 @@ export function applyBatch(
     const run = (resolved: ResolvedOp) => {
       const done = step(nodes, resolved);
       if (!done) return;
+      if (resolved.op !== "set" && resolved.op !== "rename") shown = undefined;
+      else if (resolved.op === "set" && SHAPE.has(resolved.prop.slice(resolved.prop.lastIndexOf(":") + 1)))
+        shown = undefined;
       forward.push(resolved);
       steps.push(done);
     };
@@ -623,7 +639,18 @@ export function applyBatch(
         continue;
       }
       const addr = [instance.id, ...rest].join("/");
-      const target = resolveDoc({ ...doc, nodes }).nodes.get(addr as Id);
+      const expanded = expand();
+      if (typeof expanded === "string") {
+        // made by an op before this one, which is the one to blame: the problem the batch's end check would give
+        problems.push({
+          opIndex: structural >= 0 ? structural : opIndex,
+          code: componentCycle(nodes) ? "cycle" : "limit",
+          path: "op",
+          message: expanded,
+        });
+        continue;
+      }
+      const target = expanded.nodes.get(addr as Id);
       const kind = nodes.get(sourceOf(addr))?.kind;
       if (!target || !kind) {
         bad("unknown-node", "id", `instance "${head}" shows nothing at "${rest.join("/")}"`);
@@ -702,10 +729,10 @@ export function applyBatch(
     }
   }
 
-  let expanded: Doc | undefined; // instances expanded once, for the blocks that animate inside one
+  // the blocks that animate inside an instance; with no expansion the cycle or limit problem below says why
   const inInstance = (addr: Id) => {
-    expanded ??= resolveDoc({ ...doc, nodes });
-    return expanded.nodes.get(addr);
+    const expanded = expand();
+    return typeof expanded === "string" ? undefined : expanded.nodes.get(addr);
   };
   for (const [id, opIndex] of blocks) {
     const block = nodes.get(id);
@@ -732,6 +759,9 @@ export function applyBatch(
     inverse: steps.toReversed().flatMap((s) => s.inverse),
   };
 }
+
+/** The props that change which nodes an instance shows, also as the last part of an override key. */
+const SHAPE = new Set(["component", "slot", "inSlot", "properties", "variants", "variant", "axes"]);
 
 /** An axis's values by its name: "constructor" and "toString" name no axis, though every object answers to them. */
 const valuesOf = (axes: Record<string, string[]>, axis: string): string[] | undefined =>
