@@ -984,6 +984,31 @@ describe("a session is for what it was opened for, and ends (audit S2)", () => {
     expect(await closed).toBe(4401);
   });
 
+  test("a tab that only listens is closed once its session ends, and the check does not keep it alive", async () => {
+    await server.close();
+    server = await startEditorServer({
+      workspace,
+      staticDir: join(dir, "static"),
+      codeTtlMs: 300,
+      pollMs: 40,
+      configDir: join(dir, "config"),
+      sessionIdleMs: 300,
+      sessionMaxMs: 60_000,
+    });
+    origin = `http://127.0.0.1:${server.port}`;
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const closed = new Promise<number>((done) => t.ws.on("close", (code) => done(code)));
+    const session = workspace.use(file).session;
+    // the tab says nothing; the document keeps changing, which the sweep sees every 40 ms
+    for (let x = 0; x < 8; x++) {
+      session.apply(setX(x));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(await closed).toBe(4401);
+    expect((await get("/", { cookie })).status).toBe(401);
+  });
+
   test("a render session may read and paint, and may not write, answer an approval or change a setting", async () => {
     const person = await signIn();
     const mine = await tab(person.cookie, person.key);

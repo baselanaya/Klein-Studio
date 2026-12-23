@@ -219,13 +219,15 @@ export async function startEditorServer(opts: {
     const s = sessions.get(id);
     if (!s) return;
     const now = Date.now();
-    if (now - s.seen > idleMs || (!s.render && now - s.created > maxMs)) {
+    if (ended(s, now)) {
       sessions.delete(id);
       return;
     }
     s.seen = now;
     return s;
   };
+  /** Past its limits; looking does not count as use, so a sweep never keeps an idle session alive. */
+  const ended = (s: Signed, now: number) => now - s.seen > idleMs || (!s.render && now - s.created > maxMs);
   /** Stills asked of tabs and not yet posted back: by a random id, used once. */
   const pictures = new Map<string, { key: string; done: (r: Uint8Array | Error | null) => void }>();
   /** Video frames asked of render tabs: by a random id, while the export runs. */
@@ -242,7 +244,8 @@ export async function startEditorServer(opts: {
   /** How many frames a render tab may send before the first of them is taken. */
   const FRAMES_AHEAD = 4;
   const docs = new Map<string, string>(); // key → real path
-  type Tab = { ws: WebSocket; state?: EditorState; render: boolean };
+  /** `session`: the id it connected with, so that a tab which only listens is closed when that session ends. */
+  type Tab = { ws: WebSocket; state?: EditorState; render: boolean; session: string };
   const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
   const gone = new Set<string>(); // keys whose tabs have been told the document is gone
   let port = 0;
@@ -584,6 +587,10 @@ export async function startEditorServer(opts: {
   });
   // shortcut: looks at each attached file on a timer; watch the file system if a second is ever too slow.
   const poll = setInterval(() => {
+    const now = Date.now();
+    for (const [id, signed] of sessions) if (ended(signed, now)) sessions.delete(id);
+    for (const list of tabs.values())
+      for (const t of list) if (!sessions.has(t.session)) t.ws.close(4401, "signed out");
     for (const [key, list] of tabs)
       if (list.length)
         try {
@@ -735,7 +742,7 @@ export async function startEditorServer(opts: {
       return socket.end(`HTTP/1.1 ${no || 401} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const tab: Tab = { ws, render };
+      const tab: Tab = { ws, render, session: id };
       // what booleans from the editor need, loaded while the person looks: write() is synchronous
       if (!render) lowerFor(`${docs.get(key)}.assets`).catch(() => {});
       snapshot(key, ws);
