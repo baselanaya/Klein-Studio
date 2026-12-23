@@ -234,3 +234,24 @@ Filled in as each task is built.
   - Not done: anything public. No `mcpb` package entry in `server.json`: it needs the release asset's URL and
     hash, so it is left for after the release. Not tried against real GitHub: the push with the checkout's
     credentials, the image URLs, `upload-artifact` inside a composite, and the Marketplace metadata check.
+- **Task 3, the encoder licence:** the owner chose LGPL on 2026-12-23 (decisions.md row 21), so the encoder
+  packages are now `LGPL-2.1-or-later` with no x264, as risks.md and ADR 0004 planned. `ffmpeg-sys-next` 9.1.1 has
+  a VideoToolbox switch but none for Media Foundation, and it passes `--disable-autodetect`, so it cannot build the
+  Windows encoder. `build-encode.sh` now builds FFmpeg itself from the pinned commit, fetched by commit and checked
+  as before, with a configure line it names in full, and the `static` feature links it through pkg-config. The
+  redirected clone of `release/9.1` (the mirror) is gone with the cargo-run build it served; the pin and its
+  check stay. The script fails if FFmpeg's headers show a GPL, version 3 or nonfree build, x264 or x265, or lack
+  the platform's H.264 and HEVC encoders. `encoders()` tries NVENC, then VideoToolbox or Media Foundation, then
+  `libx264` (local builds only). The system encoders get a bit rate for the quality setting (0.1 bit a pixel at
+  18, doubling every 6 lower), because VideoToolbox's constant quality works only on Apple silicon, and
+  VideoToolbox may use Apple's software encoder. A codec with no encoder that opens exits 5; the CLI, the tools and
+  `klein doctor` (a warning now, not a failure) say to export in the editor with WebCodecs. Built and run here on
+  Linux: `--probe` gives `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`; 60 frames through NVENC made an H.264 High MP4
+  that ffprobe reads as 60 frames at BT.709; with `CUDA_VISIBLE_DEVICES=` nothing opens and the encode exits 5. The
+  binary still links only `libc`, `libm` and `libgcc_s`. Tarball: 14.0 MB (33.7 MB unpacked, 6 files), and the
+  clean install passed with it. `release.yml` now also runs on pull requests that touch the encoder or its
+  scripts, never publishing; it prints `--probe` and the configure line on each platform and fails on GPL or x264,
+  and encodes a test clip with VideoToolbox on macOS (must pass) and Media Foundation on Windows (a warning if the
+  runner has no H.264 Media Foundation encoder). Not run here: the macOS and Windows builds, which only CI can do.
+  Shortcut: no VAAPI on Linux; FFmpeg's VAAPI encoders take frames uploaded to GPU surfaces, which the frame loop
+  does not do, so Linux without NVIDIA exports MP4 through WebCodecs.

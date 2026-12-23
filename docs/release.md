@@ -14,7 +14,7 @@ lock that lacks them), and `@klein/core` is published under another name.
 |---|---|---|---|
 | `klein-studio` | `dist/` (the CLI bundle and `THIRD_PARTY_NOTICES.md`), `editor/`, `fonts/` with their licences, `icons/LICENSE`, `skills/`, `templates/`, `README.md`, `LICENSE`. `optionalDependencies` on the four encoder packages, at the same version | MIT | 4.8 MB (14.6 MB), 48 files |
 | `@klein-studio/core` | `dist/index.js` and `dist/index.d.ts` (built by tsdown from `packages/core`), `README.md`, `LICENSE` | MIT | 74 kB (233 kB), 5 files |
-| `@klein-studio/encode-linux-x64`, `-darwin-arm64`, `-darwin-x64`, `-win32-x64` | `bin/klein-encode` (`.exe` on Windows), `SOURCES.md`, `LICENSE`, `COPYING.GPLv2`, `COPYING.x264`. `os` and `cpu` set, and `libc: glibc` on Linux, so npm installs only the one for the machine | GPL-2.0-or-later | linux-x64: 16.3 MB (38.7 MB), 7 files. The others are built only in CI |
+| `@klein-studio/encode-linux-x64`, `-darwin-arm64`, `-darwin-x64`, `-win32-x64` | `bin/klein-encode` (`.exe` on Windows), `SOURCES.md`, `LICENSE`, `COPYING.LGPLv2.1`. `os` and `cpu` set, and `libc: glibc` on Linux, so npm installs only the one for the machine | LGPL-2.1-or-later | linux-x64: 14.0 MB (33.7 MB), 6 files. The others are built only in CI |
 
 The CLI finds the encoder in this order: `KLEIN_ENCODE`, the installed encoder package, the repository's
 `target/release` build (only when it runs from a clone, never from `node_modules`), then `PATH`. With none of
@@ -23,36 +23,41 @@ package is built for musl Linux, Linux arm64 or Windows arm64: those get the Web
 
 ## The encoder packages: how FFmpeg is linked, and the licence
 
-`scripts/release/build-encode.sh` builds x264 (branch `stable`) and nv-codec-headers (`n12.2.72.0`) into a private
-prefix. Then the `static` and `nvenc` features of `crates/klein-encode` make `ffmpeg-sys-next` clone FFmpeg's
-`release/9.1` branch and build it as static libraries, and link them into the binary. The binary needs no FFmpeg
-on the machine. On Linux it links only `libc`, `libm` and `libgcc_s`. NVENC is loaded from the NVIDIA driver at
-run time when a driver is there. The workflow fails a platform's build if the binary needs any library outside the
-system. No package bundles shared FFmpeg libraries.
+`scripts/release/build-encode.sh` fetches FFmpeg's `release/9.1` branch by its pinned commit, and on Linux and
+Windows nv-codec-headers (`n12.2.72.0`, MIT), and builds FFmpeg as static libraries into a private prefix with a
+configure line it names in full. Then the `static` feature of `crates/klein-encode` links those libraries into the
+binary, found through their pkg-config files. The binary needs no FFmpeg on the machine. On Linux it links only
+`libc`, `libm` and `libgcc_s`. NVENC is loaded from the NVIDIA driver at run time when a driver is there. The
+workflow fails a platform's build if the binary needs any library outside the system. No package bundles shared
+FFmpeg libraries.
 
-**GPL, not LGPL.** x264 is GPL, so a build with it is GPL-2.0-or-later as a whole. Each encoder package says so in
-its `license` field and in `SOURCES.md`, ships the GPL text and x264's notice, and gives the exact commit of
-klein-encode, FFmpeg, x264 and nv-codec-headers it was built from. `klein-studio` stays MIT: it runs the encoder as
-a separate program and does not link it.
+**LGPL, with no x264.** The owner chose this on 2026-12-23, as [risks.md](risks.md) (R7) and
+[adr/0004](adr/0004-encode-sidecar-links-ffmpeg.md) planned. Each encoder package is `LGPL-2.1-or-later` in its
+`license` field and in `SOURCES.md`, ships FFmpeg's `COPYING.LGPLv2.1`, and gives the exact commit of klein-encode,
+FFmpeg and nv-codec-headers it was built from and FFmpeg's configure line. `klein-studio` stays MIT: it runs the
+encoder as a separate program and does not link it. The script fails if FFmpeg's `config.h` shows a GPL, version 3
+or nonfree build, or x264 or x265; the workflow fails if the binary's `--probe` opens `libx264`.
 
-This differs from what [risks.md](risks.md) and [adr/0004](adr/0004-encode-sidecar-links-ffmpeg.md) planned: "an
-LGPL build without x264". An LGPL build has no software H.264 encoder. On a Mac, or on a PC without an NVIDIA GPU,
-it would open no H.264 encoder at all, so it would add nothing over WebCodecs. Making LGPL work needs VideoToolbox
-(macOS) and Media Foundation (Windows) added to `encoders()` in `crates/klein-encode/src/main.rs`, and tested on
-those systems. The owner chooses before the first publish:
+H.264 and HEVC come only from encoders whose vendor carries the patent licence:
 
-- **GPL, as built.** The obligation is to give the complete source to anyone who gets the binary. `SOURCES.md`
-  names upstream commits. To be safe, also attach the FFmpeg and x264 source archives at those commits to the
-  GitHub release of the same version (step 4).
-- **LGPL.** Remove `build-license-gpl` and `build-lib-x264` from the `static` feature, then do the
-  `encoders()` work above.
+| Platform | H.264 and HEVC | FFmpeg configure, beside the common flags |
+| --- | --- | --- |
+| macOS | VideoToolbox (`h264_videotoolbox`, `hevc_videotoolbox`); Apple's software encoder where the hardware one is missing | `--enable-pthreads --enable-videotoolbox` |
+| Windows | NVENC with an NVIDIA GPU, else Media Foundation (`h264_mf`, `hevc_mf`) | `--enable-w32threads --enable-ffnvcodec --enable-nvenc --enable-mediafoundation` |
+| Linux | NVENC with an NVIDIA GPU | `--enable-pthreads --enable-ffnvcodec --enable-nvenc` |
 
-Patents are a separate question from the licence: x264 encodes H.264 and HEVC is patent-pooled. risks.md says
-Klein offers AV1 as the royalty-free option. That is the owner's call, not a build setting.
+The common flags are `--enable-static --disable-shared --enable-pic --disable-autodetect --disable-programs
+--disable-doc --disable-debug --disable-avdevice`. VideoToolbox and Media Foundation are given a bit rate that
+stands in for the quality setting (0.1 bit a pixel at quality 18), since VideoToolbox's constant quality works
+only on Apple silicon. Where none of these encoders opens (Linux without an NVIDIA GPU, a Windows machine with no
+H.264 Media Foundation encoder), `klein-encode` exits 5, the CLI and the agents' tools say to export in the editor
+with This browser (WebCodecs), and `klein doctor` warns the same. AV1 is the royalty-free preset where NVENC
+encodes it. A local build against the system's FFmpeg (`cargo build --release -p klein-encode`) still uses the
+system's x264 after those: it is not distributed.
 
-Not in the packaged encoder: x265, SVT-AV1 and libvpx. With the packaged encoder, HEVC and AV1 are encoded only by
-NVENC, and VP9 (WebM) not at all. Add those libraries to `build-encode.sh` when someone needs them from the npm
-package.
+Not in the packaged encoder: x264, x265, SVT-AV1, libvpx and VAAPI. With the packaged encoder, AV1 is encoded only
+by NVENC, and VP9 (WebM) not at all. SVT-AV1 and libvpx are BSD and could be added to `build-encode.sh` when
+someone needs them from the npm package; x264 and x265 are GPL and cannot.
 
 ## Checks, before any publish
 
@@ -127,9 +132,10 @@ order.
    ```
 
 4. Tag and release: `git tag v1.0.0 && git push origin v1.0.0`, then
-   `gh release create v1.0.0 --notes-file CHANGELOG.md`. With the GPL encoder, also attach the source archives of
-   the commits in `SOURCES.md`: `git -C <ffmpeg checkout> archive --format=tar.gz -o ffmpeg-<commit>.tar.gz <commit>`,
-   the same for x264, then `gh release upload v1.0.0 ffmpeg-*.tar.gz x264-*.tar.gz`.
+   `gh release create v1.0.0 --notes-file CHANGELOG.md`. Also attach FFmpeg's source archive at the commit
+   in `SOURCES.md`, which the LGPL asks for beside the binary:
+   `git -C <ffmpeg checkout> archive --format=tar.gz -o ffmpeg-<commit>.tar.gz <commit>`, then
+   `gh release upload v1.0.0 ffmpeg-*.tar.gz`.
 
 **Publishing from your own machine instead** gives no provenance, because npm creates provenance only in CI. Use
 the tarballs of a release run that passed (`gh run download <run-id> -D tarballs`). The packages carry
@@ -230,7 +236,8 @@ then updated), the pushed images, names with shell and markdown characters, and 
 
 - [ ] CI green on `main`, including `clean-install` on all three systems
 - [ ] A `release.yml` run with `publish=false` green on all four platforms, including `verify`
-- [ ] GPL or LGPL encoder chosen (above), and H.264 patents considered
+- [x] GPL or LGPL encoder chosen (above), and H.264 patents considered: LGPL with no x264, H.264 and HEVC from the
+      system's and NVIDIA's licensed encoders (owner, 2026-12-23)
 - [ ] The repository is public (its own public step, approved)
 - [ ] The npm org `klein-studio` exists, 2FA is on, the `npm` environment and `NPM_TOKEN` (first release) or the
       trusted publishers are set up

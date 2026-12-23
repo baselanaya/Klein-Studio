@@ -349,9 +349,11 @@ sudo apt-get install -y ffmpeg libavcodec-dev libavformat-dev libavutil-dev libs
 cargo build --release          # target/release/klein-encode, which the CLI finds by itself in a clone
 ```
 
-Or set `KLEIN_ENCODE` to a binary you built elsewhere. It uses the GPU encoder (NVENC) when there is one and
-software encoders when there is not. CI builds it on Linux. The release workflow builds a self-contained one
-for each platform, published as `@klein-studio/encode-<platform>` ([docs/release.md](docs/release.md)).
+Or set `KLEIN_ENCODE` to a binary you built elsewhere. It uses the GPU encoder (NVENC) when there is one, then
+the system's (VideoToolbox, Media Foundation), then software encoders such as the system FFmpeg's x264. CI builds
+it on Linux. The release workflow builds a self-contained one for each platform, published as
+`@klein-studio/encode-<platform>`: LGPL, with no x264, so where no NVENC, VideoToolbox or Media Foundation encoder
+opens, MP4 export uses WebCodecs in the editor ([docs/release.md](docs/release.md)).
 
 House rules for code: comments say why, not what. A known limit is marked `// shortcut: <the limit>, <when to
 upgrade>`. Biome forbids `any` and non-null assertions outside tests.

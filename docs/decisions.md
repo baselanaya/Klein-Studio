@@ -32,6 +32,7 @@ answer the plan's open questions 1 to 9, row 19 question 10, and row 20 is new.
 | 18 | Agent benchmark spend | **One full benchmark (about $45) at the end of each phase from M11, not nightly** | The deterministic scripted part still runs nightly with no model. |
 | 19 | Name and visibility | **Trademark search before the preview; the repository goes public with the preview** | The search result is recorded here before any public step. |
 | 20 | Originality | **Five signature features join the plan** | Explorations (M15), session replay film and motion to code (M14), brand guard (M16), one-file story and `klein pack` (M17). They extend the phases' scope; see the plan's Originality section. |
+| 21 | Encoder licence | **LGPL, no x264** | Chosen by the owner on 2026-12-23, as risks.md R7 and ADR 0004 planned. The npm encoder packages link FFmpeg statically, configured LGPL-2.1 with no GPL, version 3 or nonfree part. H.264 and HEVC come only from encoders whose vendor carries the patent licence: NVENC, VideoToolbox (macOS) and Media Foundation (Windows). Without one, video export falls back to WebCodecs in the editor. A local build against the system's FFmpeg may still use its x264. See release.md, "The encoder packages". |
 
 ## S0 verification spike — results (2026-12-17, RTX 4070 Laptop, Chrome stable, Linux)
 
