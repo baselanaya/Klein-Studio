@@ -88,7 +88,7 @@ from brief 6, and the budgets table last, measured on the finished build.
 
 ### Task 7: Budgets and acceptance
 
-- [ ] Every architecture §11 budget measured on the finished build and reported in Deviations, met or not;
+- [x] Every architecture §11 budget measured on the finished build and reported in Deviations, met or not;
   `docs/release.md` lists each public step with its command, for the owner; the benchmark once (paid); tag
   `milestone-m17`.
 
@@ -395,3 +395,22 @@ Filled in as each task is built.
   `too-large` hint now names what tools take (a narrower target, fewer ids or props, a smaller limit or depth).
   `klein_get_schema` keeps its content: architecture §11 now holds reference reads (it and `klein://docs`) to the
   20,000 cap, not the 2,000 default. The MCP read tools budget is met.
+- **Task 7, the benchmark.** At `cf58103`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $34.29 (M16: $35.52).
+
+  | Brief | Runs passed | Cost per run | Calls per run | What failed | M16 |
+  |---|---|---|---|---|---|
+  | 1 Landing + export | 2 / 3 | $2.23, $2.33, $2.29 | 42, 31, 31 | run 3: 77.3 % of 348 boxes within 1 px (≥ 95 %) | 2 / 3 |
+  | 2 Five-screen flow | 3 / 3 | $2.22, $1.99, $2.07 | 26, 25, 25 | | 3 / 3 |
+  | 3 18 s launch video | 0 / 3 | $1.99, $1.37, $1.49 | 45, 28, 32 | 4 `klein_job` calls in each run (≤ 3); run 1 also 45 calls (≤ 40) | 1 / 3 |
+  | 4 Design-system sheet | 0 / 3 | $1.37, $1.72, $1.41 | 22, 30, 26 | no `resolved` reads | 1 / 3 |
+  | 5 Edit someone's file | 0 / 3 | $2.29, $2.08, $2.13 | 50, 45, 52 | dark theme through a mode, in 28 to 51 ops (≤ 20) | 0 / 3 |
+  | 6 Launch video with music | 3 / 3 | $1.27, $1.24, $1.47 | 37, 46, 47 | | 3 / 3 |
+  | 7 Import and HTML | 3 / 3 | $0.46, $0.43, $0.44 | 12, 11, 11 | | 3 / 3 |
+
+  Per pass (briefs 1 to 5): 185, 159 and 166 calls, $10.10, $9.49 and $9.38. Passes 2 and 3 meet both limits
+  (170 calls, $10); M16 met them on pass 3 only. The benchmark still fails, on the same three briefs as M16.
+  0 non-Klein tool calls in 21 runs. Brief 3's extra `klein_job` call is the export's time, not the agent: each
+  run waits on one 18 s 1080p60 export with 25 s waits, and it took 91 s in run 1 (M16: 54 to 100 s), so a
+  fourth wait comes whenever the export starts after the stills rather than before them. Brief 4's `resolved`
+  reads and brief 5's op count are unchanged since M15, as M16 found. Brief 1 run 3's boxes (77.3 %, from M16's
+  46.1 % after Task 2b) are not yet explained; they go to the next fix list with briefs 3 to 5.
