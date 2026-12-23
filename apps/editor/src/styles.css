@@ -753,6 +753,10 @@ body {
   border-top: 1px solid var(--k-border-subtle);
   background: var(--k-surface-panel);
 }
+/* the demo's note (demo.tsx): its sample links */
+.ed-lane a {
+  color: var(--k-user-text);
+}
 .ed-lane .lane-who {
   flex: none;
   align-self: stretch;

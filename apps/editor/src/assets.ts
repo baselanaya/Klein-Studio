@@ -53,8 +53,25 @@ export const fromDaemon =
       r.ok ? r.arrayBuffer() : Promise.reject(),
     );
 
-export function createAssets(ck: CanvasKit, key: string, read: ReadAsset = fromDaemon(key)): Assets {
-  const url = `/asset/${encodeURIComponent(key)}`;
+/** Stores an image file with the document; answers its hash or rejects with a sentence for the person. */
+export type PutAsset = (bytes: Uint8Array<ArrayBuffer>) => Promise<string>;
+/** The daemon checks the file and keeps it beside the document (`POST /asset/<doc key>`). */
+export const toDaemon =
+  (key: string): PutAsset =>
+  async (bytes) => {
+    const r = await fetch(`/asset/${encodeURIComponent(key)}`, { method: "POST", body: bytes });
+    if (r.status === 413)
+      throw new Error("That image is larger than 32 MiB. Export a smaller one and try again");
+    if (!r.ok) throw new Error("That file is not a PNG, JPEG or WebP image Klein can use");
+    return ((await r.json()) as { hash: string }).hash;
+  };
+
+export function createAssets(
+  ck: CanvasKit,
+  key: string,
+  read: ReadAsset = fromDaemon(key),
+  put: PutAsset = toDaemon(key),
+): Assets {
   type Entry =
     { bytes: Uint8Array; w: number; h: number; clip?: undefined } | { clip: Clip; w: number; h: number };
   const have = new Map<string, Entry | null>(); // null: asked for, or nothing usable
@@ -141,11 +158,7 @@ export function createAssets(ck: CanvasKit, key: string, read: ReadAsset = fromD
     },
     async upload(file) {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const r = await fetch(url, { method: "POST", body: bytes });
-      if (r.status === 413)
-        throw new Error("That image is larger than 32 MiB. Export a smaller one and try again");
-      if (!r.ok) throw new Error("That file is not a PNG, JPEG or WebP image Klein can use");
-      const { hash } = (await r.json()) as { hash: string };
+      const hash = await put(bytes);
       const kept = keep(hash, bytes);
       if (!kept) throw new Error("This browser could not read that image");
       return { hash, w: kept.w, h: kept.h };

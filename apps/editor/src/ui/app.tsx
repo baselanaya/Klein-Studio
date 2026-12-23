@@ -5,7 +5,7 @@ import { fit, type Layout, type Panel, presets } from "@klein/tokens";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
 import { Check, ChevronDown, Command, Play, Redo2, Undo2 } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actions, copy, paste, presentedFrame } from "../actions.ts";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
@@ -62,6 +62,11 @@ export function App(props: {
   settings: Settings;
   /** Said once on opening: the settings file held something that could not be used. */
   notice?: string | undefined;
+  /**
+   * Set where there is no daemon (the hosted demo): the document lives in this tab only. Shown in the agent lane,
+   * and nothing is saved: neither the document nor the settings.
+   */
+  inTab?: ReactNode;
 }) {
   const { store } = props;
   const client = useClient(props.client);
@@ -124,13 +129,15 @@ export function App(props: {
   const [palette, setPalette] = useState(0);
   const [settings, setSettings] = useState(props.settings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const save = (change: Partial<Settings>) =>
+    props.inTab ? undefined : void saveSettings(change).then((problem) => problem && setNotice(problem));
   const changeSettings = (change: Partial<Settings>) => {
     const next = { ...settings, ...change };
     setSettings(next);
     applyLook(next);
     setKeys(next.keys);
     canvas?.invalidate();
-    void saveSettings(change).then((problem) => problem && setNotice(problem));
+    save(change);
   };
   /** The window's size: the panels give way to keep the canvas, and get their sizes back when it grows. */
   const [win, setWin] = useState(() => ({ w: innerWidth, h: innerHeight }));
@@ -147,10 +154,7 @@ export function App(props: {
   const changeLayout = (next: Layout) => {
     setSettings((s) => ({ ...s, layout: next }));
     clearTimeout(saveLayout.current);
-    saveLayout.current = window.setTimeout(
-      () => void saveSettings({ layout: next }).then((problem) => problem && setNotice(problem)),
-      300,
-    );
+    saveLayout.current = window.setTimeout(() => save({ layout: next }), 300);
   };
   /** A drag in progress, drawn straight onto the grid: React would redraw every panel for every pixel. */
   const liveLayout = (next: Layout) => {
@@ -269,7 +273,9 @@ export function App(props: {
         ? "Connection lost. Reconnecting"
         : client.status === "connecting"
           ? "Opening"
-          : `Saved to ${client.name}`;
+          : props.inTab
+            ? "Kept in this tab only, not saved"
+            : `Saved to ${client.name}`;
   const zooms = [0.25, 0.5, 1, 2, 4];
   const ctx = {
     client: props.client,
@@ -397,6 +403,7 @@ export function App(props: {
                 <Menu.CheckboxItem
                   className="k-menu-item"
                   checked={client.approvals === "ask"}
+                  disabled={!!props.inTab}
                   onCheckedChange={(on) => props.client.setApprovals(on ? "ask" : "auto")}
                 >
                   Ask before destructive changes
@@ -522,7 +529,14 @@ export function App(props: {
           onClose={() => setPresenting(null)}
         />
       )}
-      <Lane client={client} store={store} renderer={props.renderer} env={props.env} onNotice={setNotice} />
+      <Lane
+        client={client}
+        store={store}
+        renderer={props.renderer}
+        env={props.env}
+        onNotice={setNotice}
+        note={props.inTab}
+      />
       <Timeline
         client={client}
         store={store}

@@ -4,7 +4,7 @@ import { agentTint, springs } from "@klein/tokens";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, Undo2 } from "lucide-react";
 import { AnimatePresence, type MotionStyle, motion, useReducedMotion } from "motion/react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { DocClient } from "../doc-client.ts";
 import { propLabel } from "../labels.ts";
 import { agents, type Chip, chips, collapsed, diffTarget } from "../model.ts";
@@ -86,6 +86,8 @@ export function Lane(props: {
   renderer: Renderer;
   env: Env;
   onNotice(message: string): void;
+  /** Said in place of the empty lane where agents cannot reach this document (the hosted demo). */
+  note?: ReactNode;
 }) {
   const { client, store } = props;
   const still = useReducedMotion();
@@ -150,7 +152,9 @@ export function Lane(props: {
       onBlur={() => requestAnimationFrame(settle)} // after focus has landed somewhere
     >
       {who.length === 0 ? (
-        <span className="c-3">No agent has changed this document. Changes appear here, one chip each.</span>
+        (props.note ?? (
+          <span className="c-3">No agent has changed this document. Changes appear here, one chip each.</span>
+        ))
       ) : (
         <>
           <span className="k-agent lane-who" style={tintStyle(who.at(-1)?.index ?? 0)}>
