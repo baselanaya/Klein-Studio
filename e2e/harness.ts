@@ -38,6 +38,7 @@ export async function startKlein(...fixtures: string[]) {
   const env = {
     ...(process.env as Record<string, string>),
     KLEIN_RUNTIME_DIR: run,
+    KLEIN_STATE_DIR: join(run, "state"), // the journal, history and branches: never the person's own
     KLEIN_BROWSER: join(run, "browser.sh"),
     KLEIN_IDLE_MS: "120000",
     KLEIN_CONFIG_DIR: join(run, "config"), // the person's editor.json: the defaults, unless a test picks something

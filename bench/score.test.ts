@@ -508,6 +508,7 @@ describe("runone.sh with a stub claude", () => {
           args: [cli, "mcp"],
           env: {
             KLEIN_RUNTIME_DIR: join(dir, ".klein-run"),
+            KLEIN_STATE_DIR: join(dir, ".klein-run", "state"),
             KLEIN_BROWSER: join(dir, ".klein-run", "browser.sh"),
           },
         },

@@ -35,7 +35,12 @@ afterEach(async () => {
     rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 // never the user's own runtime directory: a daemon of theirs must not be found
-const env = () => ({ ...process.env, KLEIN_RUNTIME_DIR: runtime, KLEIN_IDLE_MS: "60000" });
+const env = () => ({
+  ...process.env,
+  KLEIN_RUNTIME_DIR: runtime,
+  KLEIN_STATE_DIR: join(runtime, "state"),
+  KLEIN_IDLE_MS: "60000",
+});
 const run = (args: string[]) =>
   spawnSync(process.execPath, [cliPath, ...args], { cwd: dir, encoding: "utf8", env: env() });
 const read = (name: string) => readFileSync(join(dir, name), "utf8");

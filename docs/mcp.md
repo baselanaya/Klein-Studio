@@ -264,8 +264,9 @@ under the chip, and the history log keeps them across a restart. The security re
 **Branches** (M15 Explorations). Any `doc` may be `<path>.klein#<name>`: branch `name` of that document. Every
 read, `klein_apply`, `klein_render_image`, `klein_export` (not the scene video formats, which a browser paints
 from main) and `klein_revert` then works on the branch alone, with its own revisions, history and undo; the
-`.klein` file and main are untouched until a merge. Branches live in the daemon's private journal folder, one
-file each (a fork revision and one line per transaction), not in the `.klein` file. `{op:"branch", name}` forks
+`.klein` file and main are untouched until a merge. Branches live in the daemon's private journal folder, in the
+state directory that outlives a logout, one file each (a fork revision and one line per transaction), not in the
+`.klein` file. `{op:"branch", name}` forks
 main at its current revision (names: `a-z0-9`, then up to 31 of `a-z0-9-`; 16 per document; `exists`, `limit`);
 `{op:"branch", name, remove: true}` deletes a branch and its work. `{op:"merge", branch, pick?, prefer?}` brings
 what the branch changed since its fork into the doc the call names (main, or another branch) as one transaction,

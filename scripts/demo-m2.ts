@@ -150,7 +150,11 @@ await client.connect(
     command: process.execPath,
     args: [resolve("packages/mcp/src/cli.ts"), "mcp"],
     cwd: work,
-    env: { ...(process.env as Record<string, string>), KLEIN_RUNTIME_DIR: run },
+    env: {
+      ...(process.env as Record<string, string>),
+      KLEIN_RUNTIME_DIR: run,
+      KLEIN_STATE_DIR: join(run, "state"),
+    },
   }),
 );
 // biome-ignore lint/suspicious/noExplicitAny: a transcript script reads answers freely

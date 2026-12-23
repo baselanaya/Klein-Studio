@@ -204,6 +204,7 @@ describe("klein serve --http, against the daemon", () => {
   const env = () => ({
     ...(process.env as Record<string, string>),
     KLEIN_RUNTIME_DIR: run,
+    KLEIN_STATE_DIR: join(run, "state"),
     KLEIN_IDLE_MS: "60000",
   });
   /** Starts `klein serve --http` and reads the URL and the token file from what it prints. */

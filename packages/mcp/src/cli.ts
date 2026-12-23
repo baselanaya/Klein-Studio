@@ -45,6 +45,7 @@ import {
   findEncoder,
   type Headless,
   headlessChrome,
+  journalDir,
   openWorkspace,
   PERSON,
   type Persona,
@@ -59,6 +60,7 @@ import {
   saveFile,
   startDaemon,
   startEditorServer,
+  stateDir,
   stillEnv,
   stopEncoders,
   systemProbes,
@@ -209,7 +211,7 @@ const actorOf = (conn: Conn): Actor => {
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {
   const dir = runtimeDir();
-  const workspace = openWorkspace({ journalDir: join(dir, "journal") });
+  const workspace = openWorkspace({ journalDir: journalDir(stateDir(), dir) });
   // the editor is served from the first time someone asks to see a document
   let server: Promise<EditorServer> | undefined;
   let serving: EditorServer | undefined;

@@ -1,25 +1,31 @@
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
+  cpSync,
+  existsSync,
   fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, isAbsolute, join } from "node:path";
 import { type Ask, accept, type Conn, dial, type Handler, type Link, Rejected } from "./rpc.ts";
 import { openNoFollow } from "./sandbox.ts";
 
 type Discovery = { port: number; pid: number; version: string; secret: string };
 const discoveryFile = (dir: string) => join(dir, "daemon.json");
 
-/** Where the discovery file and the journals live: a directory only this user can enter. */
+/**
+ * Where the discovery file and the tokens live: a directory only this user can enter. On Linux it is memory only
+ * and goes at logout, which suits them: each lives as long as its daemon or server.
+ */
 export function runtimeDir(): string {
   const { KLEIN_RUNTIME_DIR, XDG_RUNTIME_DIR } = process.env;
   return (
@@ -29,13 +35,77 @@ export function runtimeDir(): string {
       : join(tmpdir(), `klein-studio-${process.getuid?.() ?? "user"}`))
   );
 }
-/** Makes the runtime directory if needed and refuses one that someone else made or can enter. */
+/**
+ * Where the journals, the undo history and the branches live: KLEIN_STATE_DIR, else each system's place for a
+ * user's state. Unlike the runtime directory it outlives a logout and a reboot.
+ */
+export function stateDir(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home = homedir(),
+): string {
+  if (env.KLEIN_STATE_DIR) return env.KLEIN_STATE_DIR;
+  if (platform === "win32") return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "klein-studio");
+  if (platform === "darwin") return join(home, "Library", "Application Support", "klein-studio");
+  // the XDG spec: a relative value is ignored
+  const xdg = env.XDG_STATE_HOME;
+  return join(xdg && isAbsolute(xdg) ? xdg : join(home, ".local", "state"), "klein-studio");
+}
+
+/**
+ * The journal directory in the state directory, made private. Klein up to M16 kept it in the runtime directory,
+ * which a logout empties: one found there is moved over once, unless the state directory already has its own.
+ * Across file systems it is copied under a name of this process's own, renamed into place, and only then removed
+ * from the runtime directory, so a start that dies halfway loses nothing and the next start does it again.
+ */
+export function journalDir(state = stateDir(), runtime = runtimeDir()): string {
+  ownDir(state);
+  const dir = join(state, "journal");
+  for (const name of readdirSync(state)) {
+    const pid = /^journal\.(\d+)\.part$/.exec(name)?.[1];
+    if (pid && !alive(Number(pid))) rmSync(join(state, name), { recursive: true, force: true });
+  }
+  const old = join(runtime, "journal");
+  if (existsSync(dir) || !existsSync(old)) return dir;
+  ownDir(runtime); // what is moved must be ours, as the discovery file must
+  try {
+    renameSync(old, dir);
+    return dir;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || existsSync(dir)) return dir; // another daemon starting at once moved it first
+    if (code !== "EXDEV") throw e;
+  }
+  const part = join(state, `journal.${process.pid}.part`);
+  try {
+    cpSync(old, part, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+    renameSync(part, dir);
+  } catch (e) {
+    rmSync(part, { recursive: true, force: true });
+    if (!existsSync(dir)) throw e; // the old journal stays where it was, whole
+    return dir;
+  }
+  rmSync(old, { recursive: true, force: true });
+  return dir;
+}
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/** Makes a private directory if needed and refuses one that someone else made or can enter. */
 function ownDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = lstatSync(dir);
   const uid = process.getuid?.();
   if (!stat.isDirectory() || (uid !== undefined && (stat.uid !== uid || stat.mode & 0o077)))
-    throw new Error(`${dir} must be a private directory of yours (mode 0700); it holds the daemon's secret`);
+    throw new Error(
+      `${dir} must be a private directory of yours (mode 0700); it holds the daemon's secret or your edits`,
+    );
 }
 
 /**

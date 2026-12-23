@@ -30,6 +30,7 @@ const clients: Client[] = [];
 const env = () => ({
   ...(process.env as Record<string, string>),
   KLEIN_RUNTIME_DIR: run,
+  KLEIN_STATE_DIR: join(run, "state"),
   KLEIN_BROWSER: join(run, "browser.sh"), // records the URL; never the person's real browser
   KLEIN_IDLE_MS: "60000",
 });

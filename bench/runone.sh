@@ -50,7 +50,7 @@ chmod 700 "$dir/.klein-run/browser.sh"
 q() { node -p 'JSON.stringify(process.argv[1])' "$1"; }
 cat >"$dir/mcp.json" <<EOF
 { "mcpServers": { "klein": { "command": "node", "args": [$(q "$cli"), "mcp"],
-  "env": { "KLEIN_RUNTIME_DIR": $(q "$dir/.klein-run"), "KLEIN_BROWSER": $(q "$dir/.klein-run/browser.sh") } } } }
+  "env": { "KLEIN_RUNTIME_DIR": $(q "$dir/.klein-run"), "KLEIN_STATE_DIR": $(q "$dir/.klein-run/state"), "KLEIN_BROWSER": $(q "$dir/.klein-run/browser.sh") } } } }
 EOF
 
 # Every built-in tool Claude Code 2.1 has, denied by name on top of --tools "".

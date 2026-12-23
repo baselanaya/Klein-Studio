@@ -3,7 +3,9 @@ import { createHmac } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -13,8 +15,15 @@ import {
 } from "node:fs";
 import { createServer, connect as netConnect, type Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { connectDaemon, type Daemon, readDiscovery, startDaemon } from "../src/daemon.ts";
+import { dirname, join, resolve } from "node:path";
+import {
+  connectDaemon,
+  type Daemon,
+  journalDir,
+  readDiscovery,
+  startDaemon,
+  stateDir,
+} from "../src/daemon.ts";
 import type { Handler } from "../src/rpc.ts";
 
 const windows = process.platform === "win32";
@@ -312,7 +321,7 @@ test("a client reconnects when its daemon has gone", async () => {
 
 test("klein daemon started twice at once leaves one process", async () => {
   const cli = resolve("packages/mcp/src/cli.ts");
-  const env = { ...process.env, KLEIN_RUNTIME_DIR: dir, KLEIN_IDLE_MS: "60000" };
+  const env = { ...process.env, KLEIN_RUNTIME_DIR: dir, KLEIN_STATE_DIR: root, KLEIN_IDLE_MS: "60000" };
   const procs = [0, 1].map(() => spawn(process.execPath, [cli, "daemon"], { env, stdio: "ignore" }));
   closers.push(() => {
     for (const p of procs) p.kill();
@@ -328,4 +337,76 @@ test("klein daemon started twice at once leaves one process", async () => {
   await Promise.all(exits);
   // removed on SIGTERM; Windows has no SIGTERM to catch, and the next client moves the stale file away
   if (!windows) expect(existsSync(file())).toBe(false);
+});
+
+describe("the journal lives in a state directory that outlives a logout (audit C2)", () => {
+  test("each system's place for a user's state, or KLEIN_STATE_DIR", () => {
+    const home = "/home/sam";
+    expect(stateDir({ KLEIN_STATE_DIR: "/s" }, "linux", home)).toBe("/s");
+    expect(stateDir({}, "linux", home)).toBe("/home/sam/.local/state/klein-studio");
+    expect(stateDir({ XDG_STATE_HOME: "/x/state" }, "linux", home)).toBe("/x/state/klein-studio");
+    expect(stateDir({ XDG_STATE_HOME: "relative" }, "linux", home)).toBe(
+      "/home/sam/.local/state/klein-studio",
+    );
+    expect(stateDir({}, "darwin", home)).toBe("/home/sam/Library/Application Support/klein-studio");
+    expect(stateDir({ LOCALAPPDATA: "C:\\Users\\sam\\AppData\\Local" }, "win32", home)).toBe(
+      join("C:\\Users\\sam\\AppData\\Local", "klein-studio"),
+    );
+  });
+
+  /** A journal as an earlier version left it in the runtime directory: a branch, a history log, a write-ahead entry. */
+  const oldJournal = (runtime: string) => {
+    const old = join(runtime, "journal");
+    mkdirSync(join(old, "branches", "abc"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(old, "history"), { mode: 0o700 });
+    writeFileSync(join(old, "branches", "abc", "b1.json"), "branch", { mode: 0o600 });
+    writeFileSync(join(old, "history", "abc.jsonl"), "history", { mode: 0o600 });
+    writeFileSync(join(old, "abc.jsonl"), "wal", { mode: 0o600 });
+    return old;
+  };
+  const moved = (journal: string) => {
+    expect(readFileSync(join(journal, "branches", "abc", "b1.json"), "utf8")).toBe("branch");
+    expect(readFileSync(join(journal, "history", "abc.jsonl"), "utf8")).toBe("history");
+    expect(readFileSync(join(journal, "abc.jsonl"), "utf8")).toBe("wal");
+    if (!windows) {
+      expect(statSync(dirname(journal)).mode & 0o777).toBe(0o700);
+      expect(statSync(join(journal, "branches", "abc")).mode & 0o777).toBe(0o700);
+      expect(statSync(join(journal, "branches", "abc", "b1.json")).mode & 0o777).toBe(0o600);
+    }
+  };
+
+  test("an old journal in the runtime directory is moved once, and a second start changes nothing", () => {
+    const state = join(root, "state");
+    const old = oldJournal(dir);
+    const journal = journalDir(state, dir);
+    expect(journal).toBe(join(state, "journal"));
+    moved(journal);
+    expect(existsSync(old)).toBe(false);
+    // a journal left in the runtime directory again (an older Klein ran meanwhile) does not replace the new one
+    oldJournal(dir);
+    writeFileSync(join(journal, "abc.jsonl"), "newer", { mode: 0o600 });
+    expect(journalDir(state, dir)).toBe(journal);
+    expect(readFileSync(join(journal, "abc.jsonl"), "utf8")).toBe("newer");
+    expect(existsSync(old)).toBe(true);
+  });
+
+  test("across file systems it is copied, then the old one removed; a copy cut short is redone", () => {
+    const shm = "/dev/shm";
+    if (windows || !existsSync(shm) || statSync(shm).dev === statSync(tmpdir()).dev) return;
+    const state = mkdtempSync(join(shm, "klein-state-"));
+    closers.push(() => rmSync(state, { recursive: true, force: true }));
+    const old = oldJournal(dir);
+    mkdirSync(join(state, "journal.999999999.part")); // left by a start that died while copying
+    moved(journalDir(state, dir));
+    expect(existsSync(old)).toBe(false);
+    expect(readdirSync(state)).toEqual(["journal"]);
+  });
+
+  test("a state directory someone else can enter is refused", () => {
+    if (windows) return;
+    const state = join(root, "open");
+    mkdirSync(state, { mode: 0o755 });
+    chmodSync(state, 0o755);
+    expect(() => journalDir(state, dir)).toThrow(/private directory/);
+  });
 });

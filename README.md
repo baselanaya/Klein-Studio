@@ -257,7 +257,13 @@ These environment variables change where Klein Studio looks for things:
 | `KLEIN_BROWSER` | The command that opens a URL, for `klein open` |
 | `KLEIN_DEVICES_DIR` | A folder of bought 3D device models ([docs/devices.md](docs/devices.md)) |
 | `KLEIN_CONFIG_DIR` | Where `editor.json` is |
-| `KLEIN_RUNTIME_DIR` | Where the daemon keeps its discovery file, tokens and journal |
+| `KLEIN_RUNTIME_DIR` | Where the daemon keeps its discovery file and tokens, which last as long as it runs |
+| `KLEIN_STATE_DIR` | Where the daemon keeps the crash journal, the undo history and the branches |
+
+The state directory outlives a logout and a reboot. By default it is `$XDG_STATE_HOME/klein-studio` (else
+`~/.local/state/klein-studio`) on Linux, `~/Library/Application Support/klein-studio` on macOS and
+`%LOCALAPPDATA%\klein-studio` on Windows. Klein up to M16 kept the journal in the runtime directory; the daemon
+moves it over once, the first time it starts.
 
 ## Architecture in brief
 
