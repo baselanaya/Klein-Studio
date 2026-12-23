@@ -115,6 +115,7 @@ export type Probe = {
   paints: number[];
   latencies: number[];
   pictures: { total: number; drawn: number };
+  recorded: number;
   layers: number;
   highlighted: string[];
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];

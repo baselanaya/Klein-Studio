@@ -101,6 +101,8 @@ export type Probe = {
   /** Milliseconds from a transaction's commit in the daemon to its frame being painted here. */
   latencies: number[];
   pictures: { total: number; drawn: number };
+  /** How many top-level pictures have been recorded since the canvas was made. */
+  recorded: number;
   layers: number;
   /** The layers drawn with an agent's highlight in the last frame. */
   highlighted: string[];
@@ -217,6 +219,7 @@ export function createCanvas(
     paints: [],
     latencies: [],
     pictures: { total: 0, drawn: 0 },
+    recorded: 0,
     layers: 0,
     highlighted: [],
     labels: [],
@@ -391,6 +394,7 @@ export function createCanvas(
     const rect = union(layers.map((l) => l.rect));
     const bounds = { x: rect.x - spill, y: rect.y - spill, w: rect.w + 2 * spill, h: rect.h + 2 * spill };
     const own = layers.find((l) => l.addr === id)?.rect ?? rect;
+    probe.recorded++;
     return {
       id,
       name: node.name,

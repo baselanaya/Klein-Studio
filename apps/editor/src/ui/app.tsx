@@ -205,6 +205,7 @@ export function App(props: {
     view.onError = (message) => setNotice(message);
     let shown: Id | null = null;
     let peeked: unknown;
+    let drawn: unknown;
     const sync = (change: DocChange) => {
       // looking back at an earlier revision replaces the live document on the canvas, and nothing else
       const peek = store.get().peek?.doc;
@@ -217,12 +218,16 @@ export function App(props: {
         store.set({ page: current, selection: [] });
       }
       if (!current) return;
+      // a message about something else (a branch, an approval, the settings): the pictures are still right
+      const same = shown === current && peeked === peek;
+      if (same && d === drawn && !change.tx && !change.ids) return;
       // an agent working on another page takes the view there only if nothing is shown yet
       const touched =
         change.tx || change.ids ? [...(change.tx?.ids ?? []), ...(change.ids ?? [])] : undefined;
-      view.setDoc(d, current, shown === current && peeked === peek ? touched : undefined);
+      view.setDoc(d, current, same ? touched : undefined);
       shown = current;
       peeked = peek;
+      drawn = d;
       // a layer inside an instance (a NodeAddr) lives as long as the instance still shows it
       const live = store.get().selection.filter((id) => (id.includes("/") ? resolveDoc(d) : d).nodes.has(id));
       if (live.length !== store.get().selection.length) store.set({ selection: live });

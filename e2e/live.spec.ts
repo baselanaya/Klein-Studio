@@ -184,3 +184,21 @@ test("when the file goes away the editor says so and keeps the last picture", as
   await expect(page.getByRole("alert")).toContainText("the file does not exist any more");
   expect(await page.evaluate(() => window.__klein.pictures.total)).toBeGreaterThan(0);
 });
+
+test("a message that changes nothing on the page records no picture again", async ({ page }) => {
+  const agent = await klein.agent();
+  await show(page, agent);
+  const recorded = () => page.evaluate(() => window.__klein.recorded);
+  const before = await recorded();
+  expect(before).toBeGreaterThan(0);
+  // a fork and a commit on that branch: the main tab hears of both and its page is the same
+  await agent.apply("hello.klein", "Fork a", [{ op: "branch", name: "a" }]);
+  await agent.apply("hello.klein#a", "Move the card", [{ op: "set", id: "n_card", props: { w: 120 } }]);
+  await agent.apply("hello.klein", "Fork b", [{ op: "branch", name: "b" }]);
+  // the messages arrive in order: once the second fork is shown, the ones before it have been handled
+  await expect(page.getByRole("button", { name: /^Branches/ })).toHaveText("2");
+  expect(await recorded()).toBe(before);
+  // an edit on the page records only what it reached
+  await agent.apply("hello.klein", "Add badge", [rect("Badge", 24, 300)]);
+  await expect.poll(recorded).toBe(before + 1);
+});
