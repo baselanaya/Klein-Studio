@@ -1,0 +1,66 @@
+# Security: what an agent can and cannot touch
+
+Klein Studio runs on your computer and takes instructions from agents. This page lists every limit the code holds an
+agent, a browser tab and a network client to. The design behind the limits is in [mcp.md](../mcp.md) §6 and
+[architecture.md](../architecture.md) §10. The review of the `script` op is in [script-op.md](script-op.md). Open
+items from the last audit are in [audit-2026-12.md](../audit-2026-12.md).
+
+## The limits
+
+- Paths are resolved to real paths and must be inside the folder `klein mcp` was started in. A symlink that leaves
+  it is refused. The home directory and `/` are refused as workspaces.
+- Nothing is read or written through a name that starts with a dot (`.git`, `.claude`, `.env`, …).
+- Tools write three things only: `.klein` documents, the `.assets` folder beside a document, and files in
+  `klein-out/`. An imported asset must be a kind Klein knows, checked by its bytes and not by its name: a PNG, JPEG
+  or WebP image, an SVG, a TTF, OTF or WOFF2 font, a sound (WAV, FLAC, Ogg, MP3, M4A) or a clip (MP4, MOV, WebM).
+- A connection works as a persona, fixed when it connects: `klein mcp --as reviewer` (read, render, comment),
+  `designer` (everything but deleting pages and components), `exporter` (read and export) or `full` (the
+  default). `klein.agents.json` in the workspace may narrow them or add others, each with its tools, what it may
+  change, and whether a deleted page or a restored revision asks you or is refused (a file there never widens a
+  persona or relaxes an approval, since a cloned repository can carry one)
+  ([mcp.md](../mcp.md) §6). "Asks you" asks in the editor, or with no editor open, in your MCP client if it
+  can ask (elicitation); a client that cannot ask lets it go ahead. Nothing an agent sends can change its persona,
+  and no Klein tool writes that file. Out of scope: an agent with a shell can edit any file you can, that one
+  included.
+- The `script` op runs an agent's JavaScript in QuickJS (WebAssembly) in a worker thread, with no access to
+  Node, files, the network or the clock: it reads the frame it was given and returns ops, at most 2,000, within
+  2 s and 64 MB. Those ops are checked and applied like any others, change only that frame, and are one
+  transaction you can revert; the lane shows the source. `reviewer` and `exporter` cannot run scripts, and
+  `"script": false` in `klein.agents.json` takes them from any persona
+  ([script-op.md](script-op.md)).
+- The daemon listens on loopback only. Its discovery file is private to your user (mode `0600` in a `0700`
+  directory); a front end and the daemon prove to each other that they know its secret without sending it.
+- `klein serve --http` answers only on `127.0.0.1` unless `--listen` names an address, which needs TLS. Every
+  request needs the token (compared in constant time), must name `127.0.0.1` or `localhost` as its host (so a DNS
+  name that resolves to your machine is refused), and must not come from a web page of another origin; a body over
+  256 kB is refused. The token names the persona: whoever holds the reviewer's token is a reviewer. Every client
+  of one server is one agent to the daemon, so they share its leases and undo history.
+- The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (60 seconds,
+  one use) that it trades for an `HttpOnly`, `SameSite=Strict` session cookie; the agent never sees the code or
+  the port. Every request and WebSocket upgrade must name the daemon's own host (so a DNS name that resolves to
+  your machine is refused) and come from the editor's own origin (so a page on another site, or on another local
+  port, cannot connect even though your browser holds the cookie). The page runs under a Content-Security-Policy
+  with no inline script, no `eval` and no other origin, and cannot be framed. A signed-in tab works as you on the
+  document it shows: it can edit, undo, redo and revert it, answer the agent's requests for approval on it, and run
+  its exports. It cannot act as an agent or call any other tool. The session is not tied to one document: it also
+  reaches any other document you have opened in the editor since the daemon started
+  ([audit-2026-12.md](../audit-2026-12.md), S2).
+- A file changed by something else (a `git checkout`, another editor) is never overwritten: the daemon reloads
+  it, and if it had an unsaved edit it writes that beside the file as `<name>.conflict.klein`.
+
+## The server over HTTP
+
+`klein serve --http` in the project folder serves the same tools
+(and `--as`, `--tools`, `--root` as `klein mcp` takes them) as MCP Streamable HTTP on `127.0.0.1`, at an
+OS-chosen port or `--port <n>`. It prints the URL and the path of a private file that holds the bearer token, never
+the token itself, and the line to add it to Claude Code:
+
+```bash
+export KLEIN_TOKEN="$(cat <token file>)"   # a builtin: the token is in no process's arguments
+claude mcp add --transport http klein http://127.0.0.1:<port>/mcp --header 'Authorization: Bearer ${KLEIN_TOKEN}'
+```
+
+Other clients take the same URL and an `Authorization: Bearer <token>` header in their config. Each server makes a
+fresh token when it starts (`http-<port>.token` beside the daemon's discovery file) and removes it when it stops,
+so add the client again after a restart. `--listen <addr> --cert <cert.pem> --key <key.pem>` serves another
+address, over TLS only, for a remote agent reaching your machine through your own tunnel; it still needs the token.

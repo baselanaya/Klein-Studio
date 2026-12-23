@@ -37,12 +37,12 @@ It is measured by a repeatable agent benchmark (§4.10), not by a feature count.
 - An HTML canvas. Markup is an import and export format, not the storage model (landscape §7.3).
 - A light-themed app. The editor stays dark (decision 9).
 
-## 2. Coverage of the original concept (PLAN.md)
+## 2. Coverage of the original concept (docs/research/first-study.md)
 
 Status comes from the eval's Part 3 unless marked. **Works**: an agent used it or Part 2 measured it.
 **Partial**: it exists with a limit an agent hit. **Missing**: not built.
 
-| PLAN.md item | Today | Delivered in |
+| First-study item | Today | Delivered in |
 |---|---|---|
 | Canvas: screens, text, shapes as layers; snapping, guides, grouping | works | M10: blank-canvas detection |
 | Shapes, background colour or gradient | works (no page background) | M12 (page background) |

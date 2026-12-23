@@ -46,7 +46,7 @@ and the code as of commit `bfb1f21`.
 
 ## 1. Raylight today (the original concept)
 
-PLAN.md studied Raylight on 2026-12-16. Since then the most important fact is a change of direction that PLAN.md did
+The [first study](first-study.md) looked at Raylight on 2026-12-16. Since then the most important fact is a change of direction that the first study did
 not capture: **Raylight 3.0, announced 2026-12-07, is "a free design canvas for agents"** that stores real HTML and
 CSS, with motion and video as the paid part [Sulat, 2026-12-08].
 

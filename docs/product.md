@@ -60,7 +60,7 @@ FigJam, the ecosystem. Klein does not compete there.
 |---|---|
 | Cloud project; MCP is remote HTTP with OAuth and every edit runs through a live editor tab [R-C1] | Local file; agent works headless on the file or attaches to the open editor |
 | Cloud export from MCP needs a paid plan; the free tier's exports carry a badge; AI audio is credit-priced [R-C2] | Local render, no credits, no badge |
-| Capture app is Mac-only (PLAN.md §1) | Linux first-class |
+| Capture app is Mac-only (docs/research/first-study.md §1) | Linux first-class |
 | Screens are HTML/CSS [R-C1] | Screens are design nodes with auto-layout, components and code export |
 
 What Raylight keeps at launch: more polished devices and motion presets (Klein's devices are generic procedural
