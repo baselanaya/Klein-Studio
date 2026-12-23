@@ -16,3 +16,7 @@ playwright-report/
 assets/devices/
 target/
 plugins/figma/dist/
+# local agent and editor state: worktrees, a client's own MCP config, code indexes
+.claude/
+.mcp.json
+.codegraph/
