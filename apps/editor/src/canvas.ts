@@ -547,6 +547,9 @@ export function createCanvas(
   // --- the 3D stage: three.js draws it on its own canvas, which is drawn here under the scene's layers -----
   let painter: Awaited<ReturnType<typeof stagePainter>> | null = null;
   let painterLoading = false;
+  /** How long a stage that failed to load waits before the next try: each try is a request for a large chunk. */
+  const STAGE_RETRY_MS = 3000;
+  let stageRetry = 0;
   let stageImage: Image | null = null;
   let stageDrawn: { doc: Doc; t: number; w: number; h: number } | null = null;
   const stagePaint = new ck.Paint();
@@ -563,12 +566,21 @@ export function createCanvas(
     if (!painter) {
       if (!painterLoading) {
         painterLoading = true;
-        stagePainter(renderer).then((p) => {
-          painter = p;
-          // drawn again, with a new painter, if the browser takes the context away
-          p.canvas.addEventListener("webglcontextlost", () => invalidate());
-          invalidate();
-        });
+        stagePainter(renderer).then(
+          (p) => {
+            painter = p;
+            // drawn again, with a new painter, if the browser takes the context away
+            p.canvas.addEventListener("webglcontextlost", () => invalidate());
+            invalidate();
+          },
+          () => {
+            api.onError("The 3D stage could not load. Klein tries again in a few seconds.");
+            stageRetry = window.setTimeout(() => {
+              painterLoading = false;
+              invalidate();
+            }, STAGE_RETRY_MS);
+          },
+        );
       }
       return null;
     }
@@ -2237,6 +2249,7 @@ export function createCanvas(
     destroy() {
       cancelAnimationFrame(frame);
       clearTimeout(settleTimer);
+      clearTimeout(stageRetry);
       observer.disconnect();
       unsubscribe();
       el.removeEventListener("wheel", onWheel);

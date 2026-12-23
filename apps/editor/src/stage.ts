@@ -65,7 +65,12 @@ export async function stagePainter(renderer: Renderer): Promise<StagePainter> {
       models: await models(m),
     }),
   );
-  return loading;
+  const made = loading;
+  // a load that failed (the network, a server restarted with new chunks) is tried again on the next ask
+  made.catch(() => {
+    if (loading === made) loading = undefined;
+  });
+  return made;
 }
 
 /**

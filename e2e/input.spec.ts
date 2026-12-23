@@ -1,9 +1,10 @@
-// The canvas's keys and pointers when the window goes away and when a second pointer comes down: nothing stays
-// held, and nothing is left half done.
+// The canvas's keys and pointers when the window goes away, when a second pointer comes down, and when a part of
+// the editor cannot load at first: nothing stays held, nothing is left half done, and what failed is tried again.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type Klein, painted, startKlein } from "./harness.ts";
+import { type Klein, painted, ready, startKlein } from "./harness.ts";
+import { stageScene } from "./stage-fixture.ts";
 
 let klein: Klein;
 let agent: Awaited<ReturnType<Klein["agent"]>>;
@@ -110,4 +111,18 @@ test("a second pointer during a drag is ignored: the first drag goes on and ends
   await page.mouse.up();
   const zoom = await page.evaluate(() => window.__klein.view.zoom);
   await expect.poll(homeX).toBe(Math.round(50 / zoom));
+});
+
+test("the 3D stage is loaded again when its first load fails", async ({ page }) => {
+  await stageScene(agent);
+  let failed = 0;
+  await page.route("**/assets/painter-*.js", (route) => (failed++ ? route.continue() : route.abort()));
+  await page.goto(await agent.open("hello.klein"));
+  await page.waitForFunction(ready);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Stage/ }).click();
+  await expect(page.getByRole("alert")).toContainText("The 3D stage could not load");
+  await page.waitForFunction(() => window.__klein.stage.renders > 0, undefined, { timeout: 30_000 });
+  expect(failed).toBeGreaterThanOrEqual(2);
+  // the failure asked for above, and the optional devices folder, which is not installed here (docs/devices.md)
+  problems = problems.filter((p) => !p.includes("net::ERR_FAILED") && !p.includes("status of 404"));
 });
