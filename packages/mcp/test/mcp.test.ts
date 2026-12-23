@@ -665,6 +665,64 @@ test("leases: a claimed frame refuses other clients' writes inside it until its 
   expect((await apply(c, "Move in", moveIn)).applied).toBe(true);
 });
 
+test("branches: three clients apply in parallel, one branch each; each reads only its own; main waits for a merge", async () => {
+  cpSync("fixtures/hello.klein", join(root, "explore.klein"));
+  const file = readFileSync(join(root, "explore.klein"), "utf8");
+  const clients = await Promise.all(["a", "b", "c"].map((who) => connect(`agent-${who}`)));
+  const names = ["a", "b", "c"];
+  await Promise.all(
+    clients.map((client, i) =>
+      call(client, "klein_apply", {
+        doc: "explore.klein",
+        label: "Fork",
+        ops: [{ op: "branch", name: `v-${names[i]}` }],
+      }),
+    ),
+  );
+  const add = (client: Client, who: string, k: number) =>
+    call(client, "klein_apply", {
+      doc: `explore.klein#v-${who}`,
+      label: `${who} ${k}`,
+      ops: [{ op: "create", kind: "rect", name: `${who} ${k}`, at: { parent: "n_home" } }],
+    });
+  const results = await Promise.all(
+    Array.from({ length: 10 }, (_, k) =>
+      clients.map((client, i) => add(client, names[i] as string, k)),
+    ).flat(),
+  );
+  expect(results.every((r) => r.applied)).toBe(true);
+  const rects = async (client: Client, doc: string) =>
+    (await call(client, "klein_find_nodes", { doc, where: { kind: "rect" }, limit: 200 })).matches.map(
+      (n: Answer) => n.name,
+    );
+  for (const [i, client] of clients.entries()) {
+    const seen = await rects(client, `explore.klein#v-${names[i]}`);
+    expect(seen.filter((n: string) => n !== "Card").sort()).toEqual(
+      Array.from({ length: 10 }, (_, k) => `${names[i]} ${k}`).sort(),
+    );
+    const history = await call(client, "klein_get_history", { doc: `explore.klein#v-${names[i]}` });
+    expect(history.entries.every((e: Answer) => e.mine)).toBe(true);
+  }
+  expect(await rects(clients[0] as Client, "explore.klein")).toEqual(["Card"]);
+  expect(readFileSync(join(root, "explore.klein"), "utf8")).toBe(file);
+  const listed = await call(clients[0] as Client, "klein_list_documents", {});
+  expect(listed.documents.find((d: Answer) => d.doc === "explore.klein").branches).toEqual([
+    "v-a",
+    "v-b",
+    "v-c",
+  ]);
+
+  const merged = await call(clients[1] as Client, "klein_apply", {
+    doc: "explore.klein",
+    label: "Take b",
+    ops: [{ op: "merge", branch: "v-b" }],
+  });
+  expect(merged).toMatchObject({ applied: true, conflicts: [], summary: { created: 10 } });
+  expect((await rects(clients[0] as Client, "explore.klein")).length).toBe(11);
+  expect(readFileSync(join(root, "explore.klein"), "utf8")).toContain('"b 9"');
+  expect((await rects(clients[2] as Client, "explore.klein#v-c")).length).toBe(11); // the others' branches stay
+});
+
 test("git checkout of an open file is never overwritten; the next apply works on what was checked out", async () => {
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {

@@ -12,7 +12,7 @@ import {
 import { type IncomingHttpHeaders, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Id, openReplica, type Replica, serialize } from "@klein/core";
+import { type Id, openReplica, parse, type Replica, serialize } from "@klein/core";
 import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { actors, arbIntent, toOps, tx } from "../../core/test/intents.ts";
@@ -575,6 +575,34 @@ describe("a tab reviews agent work", () => {
     expect(await t.ask({ type: "at", rev: 0 })).toEqual({ doc: before });
     expect(await t.ask({ type: "at", rev: 7 })).toBeNull();
     expect(session.rev).toBe(1);
+  });
+
+  test("branches: the tab hears of each change, reads a branch's document, merges it and undoes the merge", async () => {
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    await t.until(() => t.notes.some((m) => m.type === "branches"));
+    expect(t.notes.find((m) => m.type === "branches").list).toEqual([]);
+    const branches = workspace.branches(file);
+    branches.create("v2");
+    branches.session("v2").apply(setX(40));
+    await t.until(() => t.notes.some((m) => m.type === "branches" && m.list[0]?.rev === 1));
+    const read = await t.ask({ type: "branch", name: "v2" });
+    expect(parse(JSON.parse(read.doc)).ok && read.rev).toBe(1);
+    expect(read.doc).toContain('"x":40');
+    expect(await t.ask({ type: "branch", name: "nope" })).toMatchObject({ ok: false });
+    const { session } = workspace.use(file);
+    session.apply(setX(9));
+    const merged = await t.ask({ type: "merge", name: "v2" });
+    // the only cell it changed is in conflict and kept as main has it: nothing to commit
+    expect(merged).toMatchObject({
+      ok: true,
+      applied: false,
+      conflicts: [{ id: "n_card", cell: "p/x", ours: 9, theirs: 40, kept: "ours" }],
+    });
+    expect(await t.ask({ type: "merge", name: "v2", prefer: "theirs" })).toMatchObject({ ok: true });
+    expect(session.doc.nodes.get("n_card" as Id)?.props.x).toBe(40);
+    expect(await t.ask({ type: "undo" })).toMatchObject({ ok: true });
+    expect(session.doc.nodes.get("n_card" as Id)?.props.x).toBe(9);
   });
 });
 

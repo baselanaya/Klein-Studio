@@ -40,7 +40,7 @@ export interface Branches {
     opts?: { into?: string; pick?: readonly number[]; prefer?: Prefer; dryRun?: boolean },
   ): MergeResult;
   remove(name: string): void;
-  /** Runs a branch op from a call on line `on` (main if absent): a merge goes into that line. */
+  /** Runs a branch op from a call on line `on` (main if absent): a merge goes into that line. A removal answers what it removed. */
   run(op: BranchOp, actor: Actor, on?: string): BranchInfo | MergeResult;
 }
 
@@ -55,8 +55,12 @@ export const branchesDir = (journalDir: string, real: string) => join(journalDir
 type Header = { fork: number; hash: string };
 type Open = { session: Session; header: Header; lines: Logged[]; saved: boolean };
 
-/** `main` is the document's live session, as the workspace has it now. */
-export function openBranches(dir: string, main: () => Session): Branches {
+/** `main` is the document's live session, as the workspace has it now; `changed` hears of every commit, making and removal. */
+export function openBranches(
+  dir: string,
+  main: () => Session,
+  changed: (name: string) => void = () => {},
+): Branches {
   const open = new Map<string, Open>();
   const fileOf = (name: string) => {
     if (typeof name !== "string" || !BRANCH_NAME.test(name))
@@ -118,6 +122,7 @@ export function openBranches(dir: string, main: () => Session): Branches {
         // a full disk: the commit stands in memory, and the next one writes the whole file
         entry.saved = false;
       }
+      changed(name);
     });
     return entry;
   };
@@ -160,6 +165,7 @@ export function openBranches(dir: string, main: () => Session): Branches {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       writeFileSync(file, `${JSON.stringify(header)}\n`, { flag: "wx", mode: 0o600 });
       attach(name, header, m.doc, []);
+      changed(name);
       return { name, fork: header.fork, rev: header.fork };
     },
     session: (name) => entryOf(name).session,
@@ -184,12 +190,16 @@ export function openBranches(dir: string, main: () => Session): Branches {
       if (!read(name)) throw new Refused("not-found", `there is no branch "${name}"`);
       open.delete(name);
       rmSync(file, { force: true });
+      changed(name);
     },
     run(op, actor, on) {
       if (op.op === "branch") {
         if (on !== undefined)
-          throw new Refused("bad-value", "a branch forks from main: make it from a call on main");
-        return branches.create(op.name);
+          throw new Refused("bad-value", "a branch forks from main: make or remove it from a call on main");
+        if (!op.remove) return branches.create(op.name);
+        const gone = branches.list().find((b) => b.name === op.name);
+        branches.remove(op.name);
+        return gone as BranchInfo;
       }
       return branches.merge(op.branch, actor, {
         ...(on === undefined ? {} : { into: on }),

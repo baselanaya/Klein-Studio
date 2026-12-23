@@ -45,12 +45,16 @@ export interface Workspace {
   dropLeases(actorId: string): void;
   /**
    * Tells `fn` what happens to documents, in order: a committed transaction (`event`), a document opened or
-   * replaced by what is on disk (`doc`), or a path that can no longer be opened (`gone`).
+   * replaced by what is on disk (`doc`), a path that can no longer be opened (`gone`), or a branch of it committed,
+   * made or removed (`branch`; main never sees a branch's commits until a merge).
    */
   watch(fn: (e: WatchEvent) => void): () => void;
 }
 export type WatchEvent =
-  { path: string; event: SessionEvent } | { path: string; doc: OpenDoc } | { path: string; gone: string };
+  | { path: string; event: SessionEvent }
+  | { path: string; doc: OpenDoc }
+  | { path: string; gone: string }
+  | { path: string; branch: string };
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 export const journalPath = (journalDir: string, real: string) => join(journalDir, `${sha(real)}.jsonl`);
@@ -317,7 +321,11 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     branches(real) {
       let b = branches.get(real);
       if (!b) {
-        b = openBranches(branchesDir(opts.journalDir, real), () => this.use(real).session);
+        b = openBranches(
+          branchesDir(opts.journalDir, real),
+          () => this.use(real).session,
+          (branch) => tell({ path: real, branch }),
+        );
         branches.set(real, b);
       }
       return b;

@@ -466,11 +466,22 @@ export async function startEditorServer(opts: {
       send(ws, { type: "gone", message: "the file cannot be opened" });
     }
   };
+  /** The document's branches, for its tabs: each refetches the ones it shows when their rev moves. */
+  const branchList = (key: string) => {
+    try {
+      return { type: "branches", list: workspace.branches(docs.get(key) as string).list() };
+    } catch {
+      return { type: "branches", list: [] };
+    }
+  };
   const unwatch = workspace.watch((e) => {
     const key = keyOf(e.path);
     const listeners = tabs.get(key) ?? [];
     if (!listeners.length) return;
-    if ("event" in e) {
+    if ("branch" in e) {
+      const message = JSON.stringify(branchList(key));
+      for (const t of listeners) if (!t.render) t.ws.send(message);
+    } else if ("event" in e) {
       const message = JSON.stringify(txOf(e.event));
       for (const t of listeners) t.ws.send(message);
     } else if ("doc" in e) {
@@ -515,6 +526,21 @@ export async function startEditorServer(opts: {
     if (m.type === "at") {
       const then = Number.isInteger(m.rev) ? session.at(m.rev as number) : null;
       return then && { doc: serialize(then) };
+    }
+    if (m.type === "branch" || m.type === "merge") {
+      if (typeof m.name !== "string") return problem("name the branch");
+      const branches = workspace.branches(docs.get(key) as string);
+      try {
+        if (m.type === "branch") {
+          const s = branches.session(m.name);
+          return { doc: serialize(s.doc), rev: s.rev };
+        }
+        // the person merges into main, as themselves: one transaction their undo takes back
+        const prefer = m.prefer === "theirs" ? "theirs" : "ours";
+        return brief(branches.merge(m.name, PERSON, { prefer }));
+      } catch (e) {
+        return problem((e as Error).message);
+      }
     }
     if (m.type === "undo") return brief(session.undo(PERSON));
     if (m.type === "redo") return brief(session.redo(PERSON));
@@ -621,6 +647,7 @@ export async function startEditorServer(opts: {
       if (!render) lowerFor(`${docs.get(key)}.assets`).catch(() => {});
       snapshot(key, ws);
       send(ws, { type: "settings", approvals });
+      if (!render) send(ws, branchList(key));
       for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
       ws.on("error", () => {});
@@ -640,7 +667,10 @@ export async function startEditorServer(opts: {
           return;
         }
         if (m?.type === "resync") snapshot(key, ws);
-        if (Number.isInteger(m?.n) && ["apply", "undo", "redo", "revert", "at"].includes(m.type as string))
+        if (
+          Number.isInteger(m?.n) &&
+          ["apply", "undo", "redo", "revert", "at", "branch", "merge"].includes(m.type as string)
+        )
           return send(ws, { type: "result", n: m.n, result: write(key, m) });
         if (m?.type === "approve") return decide(key, m);
         if (m?.type === "tool" && Number.isInteger(m.n) && !render) {

@@ -1,0 +1,165 @@
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Actor } from "@klein/core";
+import { z } from "zod";
+import { PERSONAS, type Persona } from "../src/personas.ts";
+import { type Ctx, callTool, TOOLS } from "../src/tools.ts";
+import { openWorkspace, type WatchEvent } from "../src/workspace.ts";
+
+let root: string;
+let a: Ctx;
+let b: Ctx;
+const actor = (name: string): Actor => ({ kind: "agent", id: `agent:${name}:1`, name });
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "klein-branch-tools-")));
+  cpSync("fixtures/hello.klein", join(root, "hello.klein"));
+  mkdirSync(join(root, ".git"));
+  const workspace = openWorkspace({ journalDir: join(root, ".git/j") });
+  a = { actor: actor("a"), roots: [root], workspace };
+  b = { actor: actor("b"), roots: [root], workspace };
+});
+afterEach(() => rmSync(root, { recursive: true }));
+
+// biome-ignore lint/suspicious/noExplicitAny: tests read the answers freely
+type Answer = any;
+/** The answer, held to the tool's output schema; or the problem codes. */
+async function call(as: Ctx, name: string, args: Record<string, unknown>): Promise<Answer> {
+  const r = await callTool(as, name, args);
+  if ("problems" in r) return r.problems.map((p) => p.code);
+  const checked = z.strictObject((TOOLS[name] as (typeof TOOLS)[string]).output).safeParse(r.structured);
+  if (!checked.success) throw new Error(`${name} output: ${checked.error.message}`);
+  return { ...r.structured, image: r.image };
+}
+const apply = (as: Ctx, doc: string, ops: unknown[], extra = {}) =>
+  call(as, "klein_apply", { doc, label: "x", ops, ...extra });
+const set = (id: string, props: Record<string, unknown>) => ({ op: "set", id, props });
+const disk = () => readFileSync(join(root, "hello.klein"), "utf8");
+const nodes = async (as: Ctx, doc: string) =>
+  (await call(as, "klein_get_nodes", { doc, ids: ["n_card"] })).nodes[0].props;
+
+test("doc#name reads, applies, renders and reverts a branch; main and its file stay as they were", async () => {
+  const file = disk();
+  expect(await apply(a, "hello.klein", [{ op: "branch", name: "dark" }])).toMatchObject({
+    applied: true,
+    changes: [{ id: "dark", change: "branched" }],
+  });
+  const made = await apply(a, "hello.klein#dark", [
+    set("n_card", { w: 77, h: 20, fills: [{ kind: "solid", color: "#FF0000" }] }),
+  ]);
+  expect(made).toMatchObject({ applied: true });
+  expect(await nodes(a, "hello.klein#dark")).toMatchObject({ w: 77 });
+  expect((await nodes(a, "hello.klein")).w).toBeUndefined();
+  expect(disk()).toBe(file);
+  const history = await call(a, "klein_get_history", { doc: "hello.klein#dark" });
+  expect(history.entries.map((e: Answer) => e.label)).toEqual(["x"]);
+  expect((await call(a, "klein_get_history", { doc: "hello.klein" })).entries).toEqual([]);
+  // the branch's picture against main's: the card changed
+  const seen = await call(a, "klein_render_image", {
+    doc: "hello.klein#dark",
+    target: "n_home",
+    compare_to: "hello.klein",
+  });
+  expect(seen.changed.length).toBeGreaterThan(0);
+  const back = await call(a, "klein_render_image", {
+    doc: "hello.klein",
+    target: "n_home",
+    compare_to: "branch:dark",
+  });
+  expect(back.changed).toEqual(seen.changed);
+  expect(
+    await call(a, "klein_render_image", { doc: "hello.klein", target: "n_home", compare_to: "branch:nope" }),
+  ).toEqual(["not-found"]);
+  expect(await call(a, "klein_revert", { doc: "hello.klein#dark", steps: 1 })).toMatchObject({
+    reverted: [{ label: "Undo: x" }],
+  });
+  expect((await nodes(a, "hello.klein#dark")).w).toBeUndefined();
+  expect(disk()).toBe(file);
+  // listed with its document
+  const listed = await call(a, "klein_list_documents", {});
+  expect(listed.documents[0]).toMatchObject({ doc: "hello.klein", branches: ["dark"] });
+});
+
+test("names and placement: unknown and bad names, a branch from a branch, a branch op among others", async () => {
+  expect(await call(a, "klein_get_outline", { doc: "hello.klein#nope" })).toEqual(["not-found"]);
+  expect(await call(a, "klein_get_outline", { doc: "hello.klein#Bad" })).toEqual(["bad-value"]);
+  expect(await apply(a, "hello.klein", [{ op: "branch", name: "a" }])).toMatchObject({ applied: true });
+  expect(await apply(a, "hello.klein", [{ op: "branch", name: "a" }])).toEqual(["exists"]);
+  expect(await apply(a, "hello.klein#a", [{ op: "branch", name: "b" }])).toEqual(["bad-value"]);
+  expect(await apply(a, "hello.klein", [{ op: "branch", name: "b" }, set("n_card", { w: 1 })])).toEqual([
+    "bad-value",
+  ]);
+  expect(await apply(a, "hello.klein", [{ op: "merge", branch: "a", prefer: "mine" }])).toEqual([
+    "bad-value",
+  ]);
+  expect(await apply(a, "hello.klein", [{ op: "branch", name: "a", remove: true }])).toMatchObject({
+    changes: [{ id: "a", change: "removed" }],
+  });
+  expect(await call(a, "klein_get_outline", { doc: "hello.klein#a" })).toEqual(["not-found"]);
+});
+
+test("merge: conflicts come back in the result, prefer settles them, and the merge is one revert", async () => {
+  await apply(a, "hello.klein", [{ op: "branch", name: "v2" }]);
+  await apply(a, "hello.klein#v2", [set("n_card", { w: 120, h: 40 })]);
+  await apply(b, "hello.klein", [set("n_card", { w: 90 })]);
+  const merged = await apply(b, "hello.klein", [{ op: "merge", branch: "v2" }]);
+  expect(merged).toMatchObject({
+    applied: true,
+    conflicts: [{ id: "n_card", cell: "p/w", ours: 90, theirs: 120, kept: "ours" }],
+  });
+  expect(await nodes(b, "hello.klein")).toMatchObject({ w: 90, h: 40 });
+  expect(JSON.parse(disk()).nodes.find((n: Answer) => n.id === "n_card").props).toMatchObject({ h: 40 });
+  expect(await call(b, "klein_revert", { doc: "hello.klein", steps: 1 })).toMatchObject({
+    reverted: [{ label: "Undo: Merge v2" }],
+  });
+  expect(await nodes(b, "hello.klein")).toEqual({ w: 90 });
+  const dry = await apply(b, "hello.klein", [{ op: "merge", branch: "v2", prefer: "theirs" }], {
+    dry_run: true,
+  });
+  expect(dry).toMatchObject({ applied: false, conflicts: [{ kept: "theirs" }] });
+  expect(await nodes(b, "hello.klein")).toEqual({ w: 90 });
+  // cherry-picking a revision the branch does not have
+  expect(await apply(b, "hello.klein", [{ op: "merge", branch: "v2", pick: [99] }])).toEqual(["bad-value"]);
+});
+
+test("personas, leases and scripts apply on a branch as on main", async () => {
+  const reviewer = { ...a, persona: PERSONAS.reviewer as Persona };
+  await apply(a, "hello.klein", [{ op: "branch", name: "r" }]);
+  expect(await apply(reviewer, "hello.klein#r", [set("n_card", { w: 5 })])).toEqual(["not-allowed"]);
+  await apply(a, "hello.klein#r", [set("n_card", { w: 5 })]);
+  // a reviewer's merge would change a rect
+  expect(await apply(reviewer, "hello.klein", [{ op: "merge", branch: "r" }])).toEqual(["not-allowed"]);
+  expect(await apply(reviewer, "hello.klein", [{ op: "branch", name: "r", remove: true }])).toEqual([
+    "not-allowed",
+  ]);
+  // leases are per document and branch: a frame held on main does not hold the branch's
+  expect(await apply(b, "hello.klein", [{ op: "claim", id: "n_home" }])).toMatchObject({ applied: true });
+  expect(await apply(a, "hello.klein#r", [set("n_card", { w: 6 })])).toMatchObject({ applied: true });
+  expect(await apply(a, "hello.klein", [set("n_card", { w: 6 })])).toEqual(["locked"]);
+  expect(await apply(a, "hello.klein", [{ op: "merge", branch: "r" }])).toEqual(["locked"]);
+  expect(await apply(b, "hello.klein#r", [{ op: "claim", id: "n_home" }])).toMatchObject({ applied: true });
+  expect(await apply(a, "hello.klein#r", [set("n_card", { w: 7 })])).toEqual(["locked"]);
+  expect(await call(a, "klein_revert", { doc: "hello.klein#r", steps: 1 })).toEqual(["locked"]);
+  // a script runs on the branch's document
+  const src = 'emit({ op: "create", kind: "rect", name: "S", at: { parent: snapshot.id } })';
+  expect(await apply(b, "hello.klein#r", [{ op: "script", id: "n_home", src }])).toMatchObject({
+    summary: { created: 1 },
+  });
+  const outline = async (doc: string) =>
+    (await call(b, "klein_get_outline", { doc, depth: 3 })).nodes.map((n: Answer) => n.name);
+  expect(await outline("hello.klein#r")).toContain("S");
+  expect(await outline("hello.klein")).not.toContain("S");
+});
+
+test("a branch's commits, its making and its removal are told to the workspace's watchers", async () => {
+  const told: WatchEvent[] = [];
+  a.workspace.watch((e) => told.push(e));
+  await apply(a, "hello.klein", [{ op: "branch", name: "w" }]);
+  await apply(a, "hello.klein#w", [set("n_card", { w: 3 })]);
+  await apply(a, "hello.klein", [{ op: "branch", name: "w", remove: true }]);
+  expect(told.filter((e) => "branch" in e)).toEqual([
+    { path: join(root, "hello.klein"), branch: "w" },
+    { path: join(root, "hello.klein"), branch: "w" },
+    { path: join(root, "hello.klein"), branch: "w" },
+  ]);
+});

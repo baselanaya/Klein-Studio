@@ -205,7 +205,9 @@ test("the branch and merge ops are read strictly", () => {
     op: { op: "branch", name: "dark-mode" },
   });
   expect(readBranchOp({ op: "merge", branch: "a", pick: [2], prefer: "theirs" }).ok).toBe(true);
+  expect(readBranchOp({ op: "branch", name: "a", remove: true }).ok).toBe(true);
   for (const bad of [
+    { op: "branch", name: "a", remove: false },
     { op: "branch", name: "Dark" },
     { op: "branch", name: "-a" },
     { op: "branch", name: "a".repeat(33) },

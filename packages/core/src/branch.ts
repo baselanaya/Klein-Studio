@@ -289,7 +289,7 @@ export function mergeBranch(
 
 const name = z.string().regex(BRANCH_NAME, "a branch name is a-z or 0-9, then up to 31 of a-z, 0-9 and -");
 const BranchOpShape = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("branch"), name }),
+  z.strictObject({ op: z.literal("branch"), name, remove: z.literal(true).optional() }),
   z.strictObject({
     op: z.literal("merge"),
     branch: name,
@@ -297,7 +297,10 @@ const BranchOpShape = z.discriminatedUnion("op", [
     prefer: z.enum(["ours", "theirs"]).optional(),
   }),
 ]);
-/** `{op:"branch", name}` forks main; `{op:"merge", branch, pick?, prefer?}` merges into the line the call is on. */
+/**
+ * `{op:"branch", name}` forks main, and with `remove: true` deletes the branch; `{op:"merge", branch, pick?,
+ * prefer?}` merges into the line the call is on.
+ */
 export type BranchOp = z.infer<typeof BranchOpShape>;
 export function readBranchOp(op: unknown): { ok: true; op: BranchOp } | { ok: false; problems: Problem[] } {
   const r = BranchOpShape.safeParse(op);

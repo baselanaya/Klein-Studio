@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { generate, generateHtml, type MotionTarget } from "@klein/codegen";
 import {
   type Actor,
+  type BranchOp,
   CHILD_KINDS,
   type Change,
   childrenOf,
@@ -29,15 +30,18 @@ import {
   type LintIssue,
   layout,
   lint,
+  type MergeResult,
   type Node,
   type Op,
   PROPS,
   type Problem,
   parse,
   type Rect,
+  readBranchOp,
   resolveDoc,
   stageAt,
   suggestCamera,
+  type TxResult,
   withoutInternal,
 } from "@klein/core";
 import { FONTS } from "@klein/render";
@@ -237,12 +241,21 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
 const round = (n: number) => Math.round(n * 100) / 100;
 const posix = (path: string) => path.split(sep).join("/");
 
-/** The live document a tool call names. */
-function openDoc(ctx: Ctx, doc: string): OpenDoc & { root: string } {
-  const { real, root } = resolveInside(ctx.roots, doc, { mustExist: true });
+/** A document a call opened: `branch` is set when `session` is that branch's, not main's. */
+type Opened = OpenDoc & { root: string; branch?: string };
+/** The live document a tool call names; `<path>.klein#<name>` names branch `name` of it (M15 Explorations). */
+function openDoc(ctx: Ctx, doc: string): Opened {
+  const hash = doc.lastIndexOf("#");
+  const branch = hash > 0 && doc.slice(0, hash).endsWith(".klein") ? doc.slice(hash + 1) : undefined;
+  const file = branch === undefined ? doc : doc.slice(0, hash);
+  const { real, root } = resolveInside(ctx.roots, file, { mustExist: true });
   if (!real.endsWith(".klein")) throw new Refused("bad-path", `${doc} is not a .klein document`);
-  return { ...ctx.workspace.use(real), root };
+  const main = ctx.workspace.use(real);
+  if (branch === undefined) return { ...main, root };
+  return { ...main, root, branch, session: ctx.workspace.branches(real).session(branch) };
 }
+/** Leases are held per document and branch: a branch is its own copy, so main's claims do not reach it. */
+const leasesKey = (o: Opened) => (o.branch === undefined ? o.path : `${o.path}#${o.branch}`);
 /** Questions put to the person through a client, by token: the approval key each is about, and until when. */
 const questions = new Map<string, { key: string; until: number }>();
 const QUESTION_KEPT_MS = 5 * 60_000; // as long as the editor keeps an answer
@@ -433,7 +446,7 @@ function lease(
 ): ToolResult {
   const o = openDoc(ctx, args.doc);
   const { doc } = o.session;
-  const held = ctx.workspace.leases.get(o.path) ?? new Map<Id, Actor>();
+  const held = ctx.workspace.leases.get(leasesKey(o)) ?? new Map<Id, Actor>();
   const problems: ToolProblem[] = [];
   ops.forEach(({ op, id }, i) => {
     const node = typeof id === "string" ? doc.nodes.get(id as Id) : undefined;
@@ -458,8 +471,8 @@ function lease(
     for (const { op, id } of ops)
       if (op === "claim") held.set(id as Id, ctx.actor);
       else held.delete(id as Id);
-    if (held.size) ctx.workspace.leases.set(o.path, held);
-    else ctx.workspace.leases.delete(o.path);
+    if (held.size) ctx.workspace.leases.set(leasesKey(o), held);
+    else ctx.workspace.leases.delete(leasesKey(o));
   }
   return {
     structured: {
@@ -472,6 +485,39 @@ function lease(
         name: cut(doc.nodes.get(id as Id)?.name ?? "", 80),
         change: op === "claim" ? "claimed" : "released",
       })),
+      changes_truncated: false,
+      issues: [],
+    },
+  };
+}
+/**
+ * A call's branch or merge op (M15 Explorations), read strictly; it goes alone, as a claim does. A merge is
+ * returned to go through klein_apply's checks; making or removing a branch is answered here: it adds no revision.
+ */
+function branchOp(
+  ctx: Ctx,
+  args: { doc: string; dry_run?: boolean },
+  ops: Record<string, unknown>[],
+): Extract<BranchOp, { op: "merge" }> | ToolResult {
+  if (ops.length !== 1)
+    throw new Problems([problem("bad-value", "a branch or merge op goes in a call of its own", "op")]);
+  const read = readBranchOp(ops[0]);
+  if (!read.ok) throw new Problems(read.problems.map(fromCore));
+  const { op } = read;
+  if (op.op === "merge") return op;
+  const p = ctx.persona;
+  // a branch's transactions are lost with it, past any undo
+  if (op.remove && p && (p.only_kinds || p.no_delete.length))
+    throw new Problems([problem("not-allowed", `persona ${p.name} may not remove a branch`)]);
+  const o = openDoc(ctx, args.doc);
+  if (!args.dry_run) ctx.workspace.branches(o.path).run(op, ctx.actor, o.branch);
+  return {
+    structured: {
+      rev: o.session.rev,
+      applied: !args.dry_run,
+      refs: {},
+      summary: { created: 0, updated: 0, moved: 0, deleted: 0 },
+      changes: [{ id: op.name, name: op.name, change: op.remove ? "removed" : "branched" }],
       changes_truncated: false,
       issues: [],
     },
@@ -614,7 +660,13 @@ async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | numbe
   );
 }
 
-async function stagePicture(ctx: Ctx, o: OpenDoc, req: RenderRequest) {
+async function stagePicture(ctx: Ctx, o: Opened, req: RenderRequest) {
+  // shortcut: a browser paints main's live document only; send a branch's document to the render tab if wanted
+  if (o.branch !== undefined)
+    throw new Refused(
+      "bad-value",
+      "a branch's stage or clip is not painted: render it on main after a merge",
+    );
   if (!ctx.editor?.paint)
     throw new Refused("bad-value", "this Klein cannot paint 3D: it serves no editor to paint it in");
   let bytes: Uint8Array;
@@ -626,13 +678,14 @@ async function stagePicture(ctx: Ctx, o: OpenDoc, req: RenderRequest) {
   const size = sniff(bytes);
   return { bytes, width: size?.w ?? 0, height: size?.h ?? 0 };
 }
-/** What `compare_to` names: a revision this session remembers, or another .klein file in the workspace. */
+/** What `compare_to` names: a revision this session remembers, a branch, or another .klein file in the workspace. */
 function docBefore(ctx: Ctx, o: OpenDoc, to: number | string): Doc {
   if (typeof to === "number") {
     const doc = to <= o.session.rev ? o.session.at(to) : null;
     if (!doc) throw new Refused("bad-value", `Klein does not remember rev ${to} of this document`);
     return doc;
   }
+  if (to.startsWith("branch:")) return ctx.workspace.branches(o.path).session(to.slice(7)).doc;
   const { real } = resolveInside(ctx.roots, to, { mustExist: true });
   if (!real.endsWith(".klein")) throw new Refused("bad-path", `${to} is not a .klein document`);
   try {
@@ -866,10 +919,13 @@ function exportReplay(
 /** `klein_export` to a video or png-seq: a scene, painted frame by frame in a browser, as a job. */
 function exportScene(
   ctx: Ctx,
-  o: OpenDoc & { root: string },
+  o: Opened,
   scene: Node,
   args: { format: VideoFormat | "png-seq"; save_as: string; scale?: number; codec?: VideoCodec },
 ): ToolResult {
+  // shortcut: the render tab paints main's live document only; send it a branch's document if wanted
+  if (o.branch !== undefined)
+    throw new Refused("bad-value", "a branch's scene is not filmed: export it from main after a merge");
   if (scene.kind !== "scene")
     throw new Refused(
       "bad-value",
@@ -1117,6 +1173,7 @@ export const TOOLS: Record<string, Tool> = {
           nodes: z.number().optional(),
           modified: z.string(),
           invalid: z.boolean().optional().describe("The file does not parse"),
+          branches: z.array(z.string()).optional(),
         }),
       ),
       ...pageOut,
@@ -1145,12 +1202,17 @@ export const TOOLS: Record<string, Tool> = {
           const r = parse(JSON.parse(readFileSync(real, "utf8")));
           if (!r.ok) return { doc, modified, invalid: true };
           const nodes = [...r.doc.nodes.values()];
+          const branches = ctx.workspace
+            .branches(real)
+            .list()
+            .map((b) => b.name);
           return {
             doc,
             name: cut(r.doc.nodes.get(r.doc.root)?.name ?? "", 80),
             pages: nodes.filter((n) => n.kind === "page").length,
             nodes: nodes.length,
             modified,
+            ...(branches.length ? { branches } : {}),
           };
         } catch {
           return { doc, modified, invalid: true };
@@ -1442,7 +1504,7 @@ export const TOOLS: Record<string, Tool> = {
 
   klein_apply: {
     title: "Apply ops",
-    description: `The only way to change a document: one atomic, undoable transaction. If any op fails, nothing is applied; each problem has its op_index and a hint.
+    description: `The only way to change a document: one atomic, undoable transaction. If any op fails, nothing is applied.
 Ops:
 {"op":"create","ref":"$card","kind":"frame","name":"Card","at":{"parent":"<id or $ref>"},"props":{...}}
 {"op":"set","id":"<id or $ref>","name":"New","props":{"gap":12,"x":null}} (null resets)
@@ -1453,7 +1515,7 @@ Ops:
 {"op":"markup","ref":"$hero","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
 {"op":"stagger","children_of":"<id>"} (topic motion)
-{"op":"script","id":"<id>","src":"<JS>"} (alone; topic ops)
+{"op":"script","id":"<id>","src":"<JS>"}, {"op":"branch"|"merge"} (alone; topic ops)
 "at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
 The result lists lint issues in what was touched: fix them. klein_revert undoes deletes; deleting a page or scene may ask the person first (approval-denied, approval-pending). ${DATA}`,
     input: {
@@ -1492,12 +1554,11 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       changes_truncated: z.boolean(),
       issues: z.array(issue).describe("Lint of what was touched, at most 20"),
       warnings: z.array(z.string()).optional(),
+      conflicts: z.array(z.unknown()).optional(),
       conflict: z
         .string()
         .optional()
-        .describe(
-          "Another program changed the file during the save: this edit is only in the named file. Read the document again.",
-        ),
+        .describe("Another program changed the file: this edit is only in the named file. Read it again."),
       render_error: z.string().optional(),
     },
     annotations: WRITE,
@@ -1508,6 +1569,11 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           throw new Problems([problem("not-allowed", `persona ${ctx.persona.name} may not claim frames`)]);
         return lease(ctx, args, ops);
       }
+      const branching = ops.some(({ op }) => op === "branch" || op === "merge")
+        ? branchOp(ctx, args, ops)
+        : undefined;
+      if (branching && !("op" in branching)) return branching;
+      const merge = branching;
       const script = ops.some(({ op }) => op === "script") ? await scripted(ctx, args.doc, ops) : undefined;
       const tx = {
         actor: ctx.actor,
@@ -1520,14 +1586,24 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       const opened = openDoc(ctx, args.doc);
       const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
       const rules = ctx.persona?.only_kinds || ctx.persona?.no_delete.length ? ctx.persona : undefined;
+      /** The transaction, or the merge, on `o` as a dry run: what every check below reads. */
+      const trial = (o: Opened, dryRun = true): TxResult | MergeResult =>
+        merge
+          ? ctx.workspace.branches(o.path).merge(merge.branch, ctx.actor, {
+              ...(o.branch === undefined ? {} : { into: o.branch }),
+              ...(merge.pick ? { pick: merge.pick } : {}),
+              ...(merge.prefer ? { prefer: merge.prefer } : {}),
+              dryRun,
+            })
+          : o.session.apply(tx, { dryRun, lower });
       /**
        * Refuses what the persona forbids, and a script's ops outside its node, read from a dry run so no way of
        * writing the ops hides it.
        */
-      const allow = (o: OpenDoc) => {
+      const allow = (o: Opened) => {
         if (!rules && !script) return;
         const now = o.session.doc;
-        const dry = o.session.apply(tx, { dryRun: true, lower });
+        const dry = trial(o);
         if (!dry.ok) return;
         const after = dry.preview ?? now;
         const refused = [
@@ -1548,9 +1624,9 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
        * and a digest of everything it deletes, as it stands. Read from a dry run, so no way of writing the
        * ops hides a page. Null: nothing to ask about.
        */
-      const effect = (o: OpenDoc) => {
+      const effect = (o: Opened) => {
         const now = o.session.doc;
-        const dry = o.session.apply(tx, { dryRun: true, lower });
+        const dry = trial(o);
         const gone = dry.ok ? dry.changes.filter((c) => c.change === "deleted") : [];
         const inside = (page: Id) =>
           gone.filter((c) => {
@@ -1577,12 +1653,16 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         return { lines, digest };
       };
       // only a delete removes anything; each openDoc reads the whole file, so other edits skip this one
-      if (!args.dry_run && tx.ops.some((op) => op?.op === "delete")) {
+      if (!args.dry_run && (merge || tx.ops.some((op) => op?.op === "delete"))) {
         const first = openDoc(ctx, args.doc);
         allow(first); // never ask the person about what the persona refuses anyway
         const asked = effect(first);
         const verdict = asked
-          ? await approved(ctx, "delete", first.path, args.label, asked.lines, [tx.ops, asked.digest])
+          ? await approved(ctx, "delete", first.path, args.label, asked.lines, [
+              merge ?? tx.ops,
+              asked.digest,
+              first.branch,
+            ])
           : "none";
         // the person allowed what they were shown. Checked again here, with no await before the apply below
         if (verdict === "allowed" && effect(openDoc(ctx, args.doc))?.digest !== asked?.digest) throw stale();
@@ -1590,10 +1670,10 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       const o = openDoc(ctx, args.doc);
       allow(o); // again after any approval wait: nothing awaits between this and the apply
       const before = o.session.doc;
-      const held = ctx.workspace.leases.get(o.path);
+      const held = ctx.workspace.leases.get(leasesKey(o));
       // only with a lease held: a dry run first finds every node the ops reach, however they are written
       if (held && [...held.values()].some((who) => who.id !== ctx.actor.id)) {
-        const dry = o.session.apply(tx, { dryRun: true, lower });
+        const dry = trial(o);
         const refused = dry.ok
           ? leaseProblems(
               [before, dry.preview ?? before],
@@ -1604,14 +1684,22 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           : [];
         if (refused.length) throw new Problems(refused);
       }
-      const r = o.session.apply(
-        { ...tx, ...(args.key === undefined ? {} : { key: args.key }) },
-        { dryRun: args.dry_run ?? false, lower },
-      );
+      if (merge && args.base_rev !== undefined && args.base_rev !== o.session.rev)
+        throw new Problems([
+          problem("stale-rev", `the document is at rev ${o.session.rev}, not ${args.base_rev}`),
+        ]);
+      // shortcut: a merge takes no idempotency key; a retried merge brings nothing new, as theirs is then ours
+      const r = merge
+        ? trial(o, args.dry_run ?? false)
+        : o.session.apply(
+            { ...tx, ...(args.key === undefined ? {} : { key: args.key }) },
+            { dryRun: args.dry_run ?? false, lower },
+          );
       if (!r.ok) throw new Problems(r.problems.map(fromCore));
       const after = r.preview ?? o.session.doc;
-      const conflict = ctx.workspace.takeConflict(o.path);
-      const unsaved = ctx.workspace.takeUnsaved(o.path);
+      // a branch's commits are not saved to the file, so what the save says is main's, for main's next writer
+      const conflict = o.branch === undefined ? ctx.workspace.takeConflict(o.path) : undefined;
+      const unsaved = o.branch === undefined ? ctx.workspace.takeUnsaved(o.path) : undefined;
       if (unsaved)
         warnings.push(`not saved (${unsaved}): the edit stands, and the next one that saves keeps both`);
 
@@ -1679,6 +1767,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           changes_truncated: per.size > 50,
           issues: issuesOut(after, issues.slice(0, 20)),
           ...(warnings.length ? { warnings } : {}),
+          ...("conflicts" in r ? { conflicts: r.conflicts } : {}),
           ...(conflict ? { conflict: posix(relative(o.root, conflict)) } : {}),
           ...(render_error ? { render_error } : {}),
         },
@@ -1767,7 +1856,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       compare_to: z
         .union([z.number().int().min(0), z.string()])
         .optional()
-        .describe("A rev or .klein path: adds before, a heat map and changed boxes"),
+        .describe("A rev, .klein path or branch:<name>: adds before, a heat map and changed boxes"),
     },
     output: {
       width: z.number(),
@@ -2138,7 +2227,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_revert: {
     title: "Revert",
     description:
-      "Undo work. One of: steps undoes your last transactions, leaving others' later changes (in skipped); to_rev restores that whole revision, others' later work included, and may need the person's approval (approval-denied, approval-pending).",
+      "Undo work. One of: steps undoes your last transactions, leaving others' later changes (in skipped); to_rev restores that whole revision, others' later work included, and may need the person's approval.",
     input: {
       doc,
       steps: z.number().int().min(1).max(20).optional(),
@@ -2166,7 +2255,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         const first = openDoc(ctx, args.doc);
         const { rev } = first.session;
         // returning the whole document reaches into every frame, so any other connection's lease refuses it
-        const other = [...(ctx.workspace.leases.get(first.path) ?? [])].find(
+        const other = [...(ctx.workspace.leases.get(leasesKey(first)) ?? [])].find(
           ([, who]) => who.id !== ctx.actor.id,
         );
         if (other) throw new Problems([locked(first.session.doc, ...other)]);
@@ -2177,7 +2266,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
             first.path,
             `Restore revision ${to}`,
             [`Return the whole document to revision ${to}, undoing ${plural(rev - to, "change")} by anyone`],
-            ["to_rev", to, rev],
+            ["to_rev", to, rev, first.branch],
           );
           if (verdict === "allowed" && openDoc(ctx, args.doc).session.rev !== rev) throw stale();
         }
@@ -2187,7 +2276,9 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       // checked again here, with no await before the revert: a lease may have been claimed while the person was
       // asked. shortcut: undo by steps is refused under any other lease, not only one its nodes reach; give undo a
       // dry run in core to check only those
-      const held = [...(ctx.workspace.leases.get(o.path) ?? [])].find(([, who]) => who.id !== ctx.actor.id);
+      const held = [...(ctx.workspace.leases.get(leasesKey(o)) ?? [])].find(
+        ([, who]) => who.id !== ctx.actor.id,
+      );
       if (held) throw new Problems([locked(session.doc, ...held)]);
       const reverted: { rev: number; label: string }[] = [];
       const skipped: unknown[] = [];
