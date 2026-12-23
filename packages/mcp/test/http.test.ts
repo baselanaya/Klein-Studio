@@ -128,8 +128,28 @@ describe("the HTTP layer", () => {
   });
 
   test("a body over the daemon's call cap is refused; other paths are not served", async () => {
-    const big = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping", params: { x: "a".repeat(600_000) } });
-    expect((await post(served.url, bearer(token), big)).status).toBe(413);
+    // the headers alone: the server answers from content-length and closes, so a client still sending the
+    // body can get EPIPE before it reads the answer (macOS does)
+    const u = new URL(served.url);
+    const status = await new Promise<number>((done, fail) => {
+      const req = httpRequest(
+        {
+          host: u.hostname,
+          port: u.port,
+          path: u.pathname,
+          method: "POST",
+          headers: { "content-type": "application/json", "content-length": 600_000, ...bearer(token) },
+        },
+        (res) => {
+          res.resume();
+          done(res.statusCode ?? 0);
+          req.destroy();
+        },
+      );
+      req.on("error", fail);
+      req.flushHeaders();
+    });
+    expect(status).toBe(413);
     expect((await post(served.url.replace("/mcp", "/other"), bearer(token))).status).toBe(404);
   });
 
