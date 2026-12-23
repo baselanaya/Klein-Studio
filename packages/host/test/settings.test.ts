@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DEFAULT_LAYOUT } from "@klein/tokens";
 import {
   configDir,
   DEFAULT_SETTINGS,
@@ -37,13 +38,20 @@ test("no file means the defaults, and no notice", () => {
 test("a written choice is read back; unknown keys from a newer Klein are kept", () => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, JSON.stringify({ accent: "teal", future: { a: 1 } }));
-  expect(writeSettings(dir, { backdrop: "black" })).toEqual({ accent: "teal", backdrop: "black", keys: {} });
+  expect(writeSettings(dir, { backdrop: "black" })).toEqual({
+    accent: "teal",
+    backdrop: "black",
+    keys: {},
+    layout: DEFAULT_LAYOUT,
+  });
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
     accent: "teal",
     backdrop: "black",
     future: { a: 1 },
   });
-  expect(readSettings(dir)).toEqual({ settings: { accent: "teal", backdrop: "black", keys: {} } });
+  expect(readSettings(dir)).toEqual({
+    settings: { accent: "teal", backdrop: "black", keys: {}, layout: DEFAULT_LAYOUT },
+  });
   expect(readdirSync(dir)).toEqual(["editor.json"]); // written aside and renamed: no temp file stays
 });
 
@@ -99,4 +107,25 @@ test("a hand-edited conflict costs the keys only, with a notice that names it", 
   const r = readSettings(dir);
   expect(r.settings).toEqual({ ...DEFAULT_SETTINGS, accent: "teal" });
   expect(r.notice).toMatch(/keys \(R is both Move tool and Rectangle tool\) could not be used/);
+});
+
+test("layout: sizes out of range are brought within them; a broken layout costs the layout only", () => {
+  const layout = {
+    left: { size: 5, collapsed: false },
+    right: { size: 9999, collapsed: true },
+    timeline: { size: 300.4, collapsed: false },
+  };
+  expect(writeSettings(dir, { layout }).layout).toEqual({
+    left: { size: 180, collapsed: false },
+    right: { size: 480, collapsed: true },
+    timeline: { size: 300, collapsed: false },
+  });
+  expect(() =>
+    writeSettings(dir, { layout: { ...layout, left: { size: "wide", collapsed: false } } }),
+  ).toThrow(SettingsRefused);
+  expect(() => writeSettings(dir, { layout: { left: layout.left } })).toThrow(SettingsRefused);
+  writeFileSync(file, JSON.stringify({ accent: "teal", layout: { ...layout, timeline: { size: null } } }));
+  const r = readSettings(dir);
+  expect(r.settings).toEqual({ ...DEFAULT_SETTINGS, accent: "teal" });
+  expect(r.notice).toMatch(/layout could not be used/);
 });

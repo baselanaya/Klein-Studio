@@ -13,6 +13,7 @@ import { type IncomingHttpHeaders, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Id, openReplica, parse, type Replica, serialize } from "@klein/core";
+import { DEFAULT_LAYOUT } from "@klein/tokens";
 import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { actors, arbIntent, toOps, tx } from "../../core/test/intents.ts";
@@ -572,11 +573,13 @@ describe("the person's settings", () => {
     expect(first.status).toBe(200);
     expect(first.headers["content-type"]).toMatch(/^application\/json/);
     expect(JSON.parse(first.body)).toEqual({
-      settings: { accent: "ultramarine", backdrop: "dark", keys: {} },
+      settings: { accent: "ultramarine", backdrop: "dark", keys: {}, layout: DEFAULT_LAYOUT },
     });
     const r = await save(cookie, { accent: "teal", backdrop: "grey" });
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ settings: { accent: "teal", backdrop: "grey", keys: {} } });
+    expect(JSON.parse(r.body)).toEqual({
+      settings: { accent: "teal", backdrop: "grey", keys: {}, layout: DEFAULT_LAYOUT },
+    });
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toEqual({ accent: "teal", backdrop: "grey" });
     expect(JSON.parse((await get("/settings", { cookie })).body).settings.accent).toBe("teal");
   });
@@ -611,7 +614,7 @@ describe("the person's settings", () => {
     mkdirSync(join(dir, "config"), { recursive: true });
     writeFileSync(settingsFile(), "{broken");
     const r = JSON.parse((await get("/settings", { cookie })).body);
-    expect(r.settings).toEqual({ accent: "ultramarine", backdrop: "dark", keys: {} });
+    expect(r.settings).toEqual({ accent: "ultramarine", backdrop: "dark", keys: {}, layout: DEFAULT_LAYOUT });
     expect(r.notice).toMatch(/editor\.json/);
   });
 });

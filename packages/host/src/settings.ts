@@ -3,7 +3,16 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { type Accent, accents, type Backdrop, backdrops, keyProblem } from "@klein/tokens";
+import {
+  type Accent,
+  accents,
+  type Backdrop,
+  backdrops,
+  clampSize,
+  DEFAULT_LAYOUT,
+  keyProblem,
+  type Panel,
+} from "@klein/tokens";
 import { z } from "zod";
 
 export const SETTINGS_FILE = "editor.json";
@@ -13,6 +22,16 @@ export const MAX_SETTINGS_BYTES = 64 * 1024;
  * Every setting, each with its own schema: a bad one costs only itself. A later setting (the keymap, the
  * layout) is one more field here and in DEFAULT_SETTINGS.
  */
+/** A size out of range is brought within it; one that is not a number costs the layout. */
+const panel = (p: Panel) =>
+  z.object({
+    size: z
+      .number()
+      .finite()
+      .transform((v) => clampSize(p, v)),
+    collapsed: z.boolean(),
+  });
+
 const fields = {
   accent: z.enum(Object.keys(accents) as [Accent, ...Accent[]]),
   backdrop: z.enum(Object.keys(backdrops) as [Backdrop, ...Backdrop[]]),
@@ -21,9 +40,15 @@ const fields = {
     const problem = keyProblem(keys);
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   }),
+  layout: z.object({ left: panel("left"), right: panel("right"), timeline: panel("timeline") }),
 };
 export type Settings = { [K in keyof typeof fields]: z.infer<(typeof fields)[K]> };
-export const DEFAULT_SETTINGS: Settings = { accent: "ultramarine", backdrop: "dark", keys: {} };
+export const DEFAULT_SETTINGS: Settings = {
+  accent: "ultramarine",
+  backdrop: "dark",
+  keys: {},
+  layout: DEFAULT_LAYOUT,
+};
 
 /** Why a value cannot be used: the field's own sentence (a key conflict, say) if it has one. */
 const why = (e: z.ZodError) => e.issues.find((i) => i.code === "custom")?.message;
