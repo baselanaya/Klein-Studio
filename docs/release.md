@@ -1,4 +1,4 @@
-# Releasing to npm
+# Releasing
 
 Publishing is a **public** step (v1-product §10): only the owner runs it, each time, after the checks below pass.
 Agents build and check the packages, and never publish them.
@@ -141,6 +141,91 @@ for t in tarballs/klein-studio-encode-*.tgz tarballs/klein-studio-core-*.tgz tar
 done
 ```
 
+## The MCP Registry, the Claude Desktop bundle and the GitHub Action
+
+Each is a **public** step, run by the owner after the npm packages are published, in this order.
+
+### The MCP Registry (`server.json`)
+
+`server.json` at the repository root names the server `io.github.baselanaya/klein-studio`, run as
+`npx klein-studio@1.0.0 mcp` over stdio, with an optional `--root`. It follows the registry schema of 2025-12-11
+(`scripts/release/schemas/server.schema.json`, fetched 2026-12-23). The registry proves ownership in two ways. A
+GitHub login as `baselanaya` may publish `io.github.baselanaya/*`. The published `klein-studio` package must carry
+`"mcpName": "io.github.baselanaya/klein-studio"` in its `package.json`, which it does. So `klein-studio` must be on
+npm, at the version `server.json` names, before the registry will take the entry.
+
+Checks, which publish nothing: `scripts/release/registry.test.ts` (part of `npm run check`) validates `server.json`
+against the schema and fails if its version, the package's `version` and `mcpName`, or the Action's default version
+disagree. `mcp-publisher validate` asks the registry itself to check the file, with no login.
+
+1. Install `mcp-publisher` from a release of
+   [modelcontextprotocol/registry](https://github.com/modelcontextprotocol/registry/releases) and check the archive
+   against that release's `registry_<version>_checksums.txt` (v1.8.1 was used for the check above):
+
+   ```sh
+   curl -LO https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz
+   tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
+   ```
+
+2. From the repository root, on the commit that was released:
+
+   ```sh
+   ./mcp-publisher validate
+   ./mcp-publisher login github      # device flow: open the URL, enter the code, as baselanaya
+   ./mcp-publisher publish
+   curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.baselanaya/klein-studio"
+   ```
+
+   For a later version, change `version` in `packages/mcp/package.json`, `server.json` (both places) and
+   `action.yml`'s default together. The test fails until they agree.
+
+### The Claude Desktop bundle (`.mcpb`)
+
+`node scripts/release/mcpb.ts` (after `npm run build`) stages `klein-studio` with its runtime dependencies in
+`target/mcpb/klein-studio/`, writes `manifest.json` (manifest_version 0.3, a `node` server, the 16 tools, the
+editor's mark as `icon.png`) and has the official CLI, `@anthropic-ai/mcpb@2.1.2` run with npx from an empty
+folder, validate and pack it as `target/mcpb/klein-studio-<version>.mcpb`. The `packages` job of `release.yml`
+builds it too, as the artifact `mcpb`. Measured 2026-12-23: 24.9 MB packed, 69.9 MB unpacked, 1,219 files.
+
+- **Settings.** *Design folder* (required) is passed as `--root`, the only folder the server reads and writes.
+  *Video encoder* (optional) becomes `KLEIN_ENCODE`.
+- **No GPL in it.** The encoder packages are left out and the script fails if a `klein-encode` file gets in, so
+  the bundle is MIT. Video export from Claude needs a `klein-encode` the person points *Video encoder* at.
+  Without it the export tools refuse and say to export in the editor, which uses the browser's encoder (WebCodecs).
+- **Node.** The bundle runs on the Node that Claude Desktop runs node bundles with, and needs 22.18 or later.
+
+Release it (after step 4 of Publishing, which creates the GitHub release):
+
+```sh
+gh run download <release run id> -n mcpb -D mcpb
+gh release upload v1.0.0 mcpb/klein-studio-1.0.0.mcpb
+```
+
+Then install that file in Claude Desktop (Settings, Extensions, or open the file), choose a design folder, and
+ask for a document. Record the result with a screenshot (v1-product §10 asks for it). The registry entry does not
+list the bundle: it names only the npm package. To list it too, add a `registryType: "mcpb"` package to
+`server.json` with the release asset's URL and its `fileSha256`, after the asset exists.
+
+### The GitHub Action (Marketplace)
+
+`action.yml` is at the repository root, because the Marketplace lists only a root `action.yml`. So a release of
+this repository is also a release of the Action, and users pin it by commit (README, "The GitHub Action"). The
+listing reads `name` ("Klein Studio design diff", which must be unique on the Marketplace), `description` and
+`branding` (icon `layers`, colour `blue`) from it. The Marketplace docs ask that an action's repository hold only
+the action, but that is advice: the listed requirements are a public repository and one root `action.yml`.
+
+Checks, which publish nothing: `action/klein-diff.test.ts` (part of `npm run check`, not on Windows) runs the
+Action's step against a repository made from `fixtures/action-repo/`. It uses a shallow clone, a fake event, a
+bare `origin` for the images branch and a local stand-in for the GitHub API. It checks the comment (posted once,
+then updated), the pushed images, names with shell and markdown characters, and a fork's pull request.
+
+1. Accept the GitHub Marketplace Developer Agreement (the link appears on the release page below), with 2FA on.
+2. Open the `v1.0.0` release on GitHub (Releases, the release, Edit), tick **Publish this Action to the GitHub
+   Marketplace**, fix anything the metadata check reports until it says "Everything looks good!", choose the
+   categories (primary: Continuous integration; secondary: Code review), and **Update release**.
+3. Try it in a sample repository: a workflow as in the README, a pull request that changes a `.klein` file, and
+   the comment with the pictures (v1-product §10's acceptance).
+
 ## Checklist
 
 - [ ] CI green on `main`, including `clean-install` on all three systems
@@ -154,3 +239,8 @@ done
 - [ ] `npm view` shows provenance for all six, and `npx -y klein-studio@1 doctor` works in an empty folder
 - [ ] Tag `v1.0.0`, the GitHub release, and the encoder's source archives attached
 - [ ] After the first release: trusted publishers set up, `NPM_TOKEN` deleted and revoked
+- [ ] `./mcp-publisher validate`, then `login github` and `publish`; the entry shows in the registry search
+- [ ] `klein-studio-1.0.0.mcpb` from the release run attached to the `v1.0.0` release; installed in Claude Desktop
+      and a screenshot recorded
+- [ ] The Marketplace agreement accepted; the `v1.0.0` release published to the Marketplace; a sample repository's
+      pull request shows the rendered diff

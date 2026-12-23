@@ -69,7 +69,7 @@ from brief 6, and the budgets table last, measured on the finished build.
 
 ### Task 4: Registry entry, Claude Desktop bundle and the GitHub Action
 
-- [ ] `server.json` validates against the registry schema; a `.mcpb` bundle builds and validates; a composite
+- [x] `server.json` validates against the registry schema; a `.mcpb` bundle builds and validates; a composite
   GitHub Action renders changed `.klein` files and posts `klein diff` images on a pull request, tested on a
   fixture repository inside this one.
 
@@ -175,3 +175,62 @@ Filled in as each task is built.
   stand-in). `npx klein-studio open` was not run against a registry: npm runs a package's only bin (`klein`),
   and `npx --package=<tarball> klein` was checked. Not built: musl, Linux arm64 and Windows arm64 (WebCodecs), and
   x265, SVT-AV1 and libvpx in the packaged encoder (so no software HEVC or AV1, and no WebM).
+- **Task 4:** built and checked, nothing published; the owner's steps are in docs/release.md. Sources were read
+  on 2026-12-23.
+  - **Registry:** `server.json` at the root, schema 2025-12-11 (`https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json`,
+    the newest dated one in the registry's `docs/reference/server-json/CHANGELOG.md`; the draft is unreleased),
+    vendored in `scripts/release/schemas/`. One npm package, `klein-studio` 1.0.0, `runtimeHint: npx`, stdio,
+    arguments `mcp` and an optional `--root`. `mcpName` added to `packages/mcp/package.json`: the registry's
+    ownership check for npm (`docs/modelcontextprotocol-io/package-types.mdx`). Zod's `fromJSONSchema` cannot read
+    the schema (it has `not`), so the test uses `@cfworker/json-schema` 4.1.1 (January 2025, no dependencies, MIT),
+    an exact devDependency. `scripts/release/registry.test.ts` validates the file, checks the check rejects a
+    101-character description and a name with no slash, and fails if `server.json`, the package's `version` and
+    `mcpName`, and the Action's default version disagree (tried: each drift fails). `mcp-publisher validate`
+    (v1.8.1, checksum checked) passed too. It sends the file to the registry's validation endpoint, with no login,
+    and publishes nothing.
+  - **Bundle:** `scripts/release/mcpb.ts`, manifest_version 0.3 (`MANIFEST.md` at mcpb v2.1.2), validated and
+    packed by `@anthropic-ai/mcpb@2.1.2` (2025-12-04, the newest) run with npx from an empty folder; also a
+    `release.yml` artifact. A `node` server: the package's files and its runtime dependencies, copied from the
+    workspace's `node_modules`. The 16 tools, each with the first sentence of its description, are read from
+    `TOOLS`, and the version from the package, so neither can drift. `user_config`: *Design folder* (required, as
+    `--root`) and *Video encoder* (optional, as `KLEIN_ENCODE`). The icon is the editor's favicon, drawn at
+    512 px by CanvasKit. **24.9 MB packed, 69.9 MB unpacked, 1,219 files** (mcpb's default ignores dropped 675
+    `.d.ts` and source maps). No encoder is in it, and the script fails if one gets in. Unzipped and started as
+    Claude Desktop would (`node server/dist/cli.mjs mcp --root <folder>`, `KLEIN_ENCODE` empty), it answered
+    `initialize`, listed 16 tools and created a document. Not tried: Claude Desktop itself (none here), so the
+    install, the folder picker, and how it fills an empty optional `${user_config.klein_encode}`, are the owner's
+    check (release.md).
+  - **Action:** `action.yml` at the root, not in a folder. The Marketplace lists only a root `action.yml` (its
+    docs, read 2026-12-23; the old "no workflow files" rule is gone), so one tag releases the package and the
+    Action. A composite of three steps: `actions/setup-node` (pinned by SHA, Node 22.18); `npm install` of
+    `klein-studio@<version>` into the runner's temp folder, with no optional dependencies and no scripts; and
+    `action/klein-diff.ts`, then `actions/upload-artifact` (pinned) for the images. The script reads the event
+    file and git itself, so no `${{ github.event... }}` reaches a shell. File names reach programs only as
+    arguments, are HTML-encoded in the comment (markdown is parsed inside HTML too, so every punctuation mark is
+    encoded) and escaped in workflow commands. The diff is the base commit against the checked-out merge commit;
+    a shallow checkout has the base fetched. A changed file gets `klein diff`'s image, which already shows before,
+    after and the changed areas side by side, so before and after are not rendered again. An added file gets
+    `klein render` of its after, a deleted one of its before, with the base's `.assets` folder taken from git.
+    - **Image hosting:** an orphan commit of the PNGs, force-pushed to `klein-diff/pr-<n>` with the checkout's
+      credentials and linked as `blob/<commit>/<file>?raw=true`, which shows in private repositories too. No third
+      party is involved, and the comment shows the images inline. The costs: `contents: write`, and a branch per
+      pull request left to delete. An artifact alone needs only `contents: read`, but the comment can only link a
+      zip. A job summary cannot hold images without a URL. So the images go both ways (the artifact always), and
+      a refused push falls back to the link.
+    - **Permissions:** `contents: write` and `pull-requests: write`, documented in the README.
+    - **Forks:** a fork's pull request gets a read-only token, so the Action pushes nothing and calls no write
+      API. The summary lists the changes and the artifact holds the pictures. `pull_request_target` is advised
+      against.
+    - **One comment:** found by a marker on a bot's comment, then patched; no comment is posted when no
+      `.klein` file changed. At most 20 files get pictures. A file that will not render is reported and fails
+      the step after the others are shown.
+    - **Test:** `action/klein-diff.test.ts` with `fixtures/action-repo/` (`before/` and `after/design/plans.klein`:
+      the price and the button colour). It covers a modified, a deleted and an added file, an added file named
+      `new one; $(touch pwned) *b* [x](y) <i>.klein`, and a broken file. The step runs as a subprocess in a
+      shallow clone, with a bare origin and a local fake API. Checked: exit 1 with the broken file's `::error::`,
+      the three PNGs, the branch's tree, one POST then one PATCH, the body equal to the summary, the inline
+      `<img>` URLs, the odd name inert (no file `pwned`), and for a fork no write and no push. Skipped on Windows
+      (the Action is documented for Linux runners). 3.6 s.
+  - Not done: anything public. No `mcpb` package entry in `server.json`: it needs the release asset's URL and
+    hash, so it is left for after the release. Not tried against real GitHub: the push with the checkout's
+    credentials, the image URLs, `upload-artifact` inside a composite, and the Marketplace metadata check.

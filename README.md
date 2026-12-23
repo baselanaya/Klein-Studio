@@ -14,6 +14,7 @@ stills, code and video from it.
 - [For AI agents](#for-ai-agents)
 - [What you can do with it](#what-you-can-do-with-it)
 - [Commands](#commands)
+- [The GitHub Action](#the-github-action)
 - [The MCP tools](#the-mcp-tools)
 - [The file format](#the-file-format)
 - [Personas and safety](#personas-and-safety)
@@ -77,6 +78,7 @@ writes.
 | Claude Code | `claude mcp add klein -- node /absolute/path/to/klein-studio/packages/mcp/dist/cli.mjs mcp` |
 | Codex CLI | `codex mcp add klein -- node /absolute/path/to/klein-studio/packages/mcp/dist/cli.mjs mcp` |
 | Any client with a JSON config | Copy [`.mcp.json.example`](.mcp.json.example) to `.mcp.json` and fix the path |
+| Claude Desktop | Open `klein-studio-<version>.mcpb` (a GitHub release asset, or build it with `node scripts/release/mcpb.ts`) and choose your design folder when asked. The bundle has no video encoder: set its *Video encoder* setting to a `klein-encode` you have, or export video in the editor (WebCodecs) |
 
 Then ask for something, for example: *"Create design/settings.klein and design a mobile settings screen in it.
 Check your work and show me a still."* To watch, ask the agent to open the document in the editor, or run
@@ -162,6 +164,38 @@ Run `klein --help` for the full list with every flag.
 | `klein doctor` | Checks this machine and prints a fix for each missing piece. Exits 1 if one is missing |
 
 Exit codes: 0 done, 1 the document or the transaction has problems, 2 a usage or file error.
+
+## The GitHub Action
+
+On a pull request, the Action renders each changed `.klein` file and posts one comment with the pictures, updated
+on each push: `klein diff`'s before, after and changed-areas image for a changed file, and `klein render`'s picture
+of an added or deleted file. The same text goes to the job summary, and the images to the run's `klein-diff`
+artifact.
+
+```yaml
+on: pull_request
+permissions:
+  contents: write        # the images, on the branch klein-diff/pr-<number>
+  pull-requests: write   # the comment
+jobs:
+  klein-diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: baselanaya/Klein-Studio@<release commit> # v1.0.0
+        with:
+          version: "1.0.0"   # the klein-studio npm version that renders
+```
+
+- **Images** are committed to the branch `klein-diff/pr-<number>` in your repository (one orphan commit, replaced
+  on each run) and linked by commit id, so they need no third party. Delete those branches when you like. With
+  `contents: read` only, the push is refused and the comment links the artifact instead.
+- **A fork's pull request** gets a read-only token, so there is no comment and no push: the job summary lists the
+  changes and the run's `klein-diff` artifact holds the pictures. Do not switch to `pull_request_target` to get a
+  comment: it would render the fork's files with a write token.
+- **Safe with odd file names.** The Action reads the event and the file list itself and passes them as arguments,
+  never through a shell, and shows names as inert text.
+- It runs on Linux runners. The first page of each file is drawn, as `klein diff` does. Up to 20 files get pictures.
 
 ## The MCP tools
 
