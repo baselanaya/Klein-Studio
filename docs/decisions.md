@@ -34,12 +34,12 @@ answer the plan's open questions 1 to 9, row 19 question 10, and row 20 is new.
 | 20 | Originality | **Five signature features join the plan** | Explorations (M15), session replay film and motion to code (M14), brand guard (M16), one-file story and `klein pack` (M17). They extend the phases' scope; see the plan's Originality section. |
 | 21 | Encoder licence | **LGPL, no x264** | Chosen by the owner on 2026-12-23, as risks.md R7 and ADR 0004 planned. The npm encoder packages link FFmpeg statically, configured LGPL-2.1 with no GPL, version 3 or nonfree part. H.264 and HEVC come only from encoders whose vendor carries the patent licence: NVENC, VideoToolbox (macOS) and Media Foundation (Windows). Without one, video export falls back to WebCodecs in the editor. A local build against the system's FFmpeg may still use its x264. See release.md, "The encoder packages". |
 
-## S0 verification spike — results (2026-12-17, RTX 4070 Laptop, Chrome stable, Linux)
+## S0 verification spike — results (2026-12-17, a laptop with a discrete GPU, Chrome stable, Linux)
 
 | Check | Result |
 |---|---|
-| WebGL2, visible Chrome | hardware: ANGLE on RTX 4070 (OpenGL ES 3.2); WebGPU adapter available |
-| WebGL2, headless Chrome | SwiftShader (CPU) by default; **RTX 4070 with `--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist`** (or `--use-angle=gl-egl`). No WebGPU headless. The daemon must launch headless Chrome with these flags. |
+| WebGL2, visible Chrome | hardware: ANGLE on the discrete GPU (OpenGL ES 3.2); WebGPU adapter available |
+| WebGL2, headless Chrome | SwiftShader (CPU) by default; **the discrete GPU with `--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist`** (or `--use-angle=gl-egl`). No WebGPU headless. The daemon must launch headless Chrome with these flags. |
 | WebCodecs encoders | software only on Linux Chrome: H.264, VP9, AV1 yes; HEVC no; no hardware encode. 60 frames of 1080p H.264 in 352 ms (simple frames). |
 | Native encode (for the Rust sidecar) | 10 s of 1080p60: h264_nvenc 1.7 s, libx264 2.1 s; 10 s of 4K60 h264_nvenc 5.6 s |
 | localhost page → loopback WebSocket | works, no prompt |

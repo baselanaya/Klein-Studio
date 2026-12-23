@@ -630,7 +630,7 @@ the daemon and does not advertise OAuth [R-T3, R-T4]. A hosted, multi-user MCP e
 
 ## 11. Performance budgets
 
-Measured on the owner's laptop (RTX 4070, Chrome) with generated fixtures; CI tracks the CPU-only numbers.
+Measured on a laptop with a discrete GPU, in Chrome, with generated fixtures; CI tracks the CPU-only numbers.
 
 | Budget | Target |
 |---|---|
