@@ -12,7 +12,7 @@ import {
   type Script,
   type Skipped,
 } from "@klein/core";
-import { type Activity, doing, LINGER_MS } from "./presence.ts";
+import { type Activity, busy, doing, LINGER_MS } from "./presence.ts";
 import { apply, invert } from "./view.ts";
 
 /** Two letters that stand for an agent wherever its colour alone would not say which one it is. */
@@ -76,18 +76,58 @@ export function present(history: readonly HistoryEntry[], activity: readonly Act
       });
   return out;
 }
-/** An agent that changed something this recently is "working", whatever else is known of it. */
+/** An agent that changed something this recently is "working", where the daemon has told nothing of it. */
 export const WORKING_MS = 4000;
 /**
- * What the top bar says of an agent: the call in flight, else that it just changed something, else the last
- * thing it did, for as long as its cursor rests on the canvas. `until`: when that will next read differently.
+ * What the top bar says of an agent: what its cursor says (`doing`), word for word, for as long as the cursor
+ * says it. Only an agent the daemon has told nothing of (a tab opened after its last call) is "working" for a
+ * moment after a change of its own. `until`: when that will next read differently.
  */
 export function statusOf(a: Present, now: number): { text: string; until: number } {
-  const said = a.activity ? doing(a.activity, now) : "";
-  if (a.activity && a.activity.tool !== null) return { text: said, until: Number.POSITIVE_INFINITY };
-  const rests = a.activity && said ? a.activity.at + LINGER_MS : Number.POSITIVE_INFINITY;
-  if (now - a.last < WORKING_MS) return { text: "working", until: Math.min(a.last + WORKING_MS, rests) };
-  return { text: said || "idle", until: rests };
+  if (a.activity) {
+    const said = doing(a.activity, now);
+    const rests = busy(a.activity) || !said ? Number.POSITIVE_INFINITY : a.activity.at + LINGER_MS;
+    return { text: said || "idle", until: rests };
+  }
+  if (now - a.last < WORKING_MS) return { text: "working", until: a.last + WORKING_MS };
+  return { text: "idle", until: Number.POSITIVE_INFINITY };
+}
+
+/** The page or scene a layer is on. Undefined: it is not in the document, or not on a page. */
+export function pageOf(doc: Doc, id: Id): Id | undefined {
+  for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
+    if ((n.kind === "page" || n.kind === "scene") && n.parent === doc.root) return n.id;
+  return undefined;
+}
+/**
+ * Where an agent is working: the page its call in flight names, else the one its last call named, else the one
+ * it last changed, and the layers that say so. No page: nothing it did so far was about one (it read the schema,
+ * or the outline).
+ * shortcut: a call that names no layer falls back to the last change, not to an earlier read; keep the page
+ * with the activity if agents start reading one page while editing another.
+ */
+export function agentPlace(
+  doc: Doc,
+  history: readonly HistoryEntry[],
+  a: Present,
+): { page: Id | null; ids: readonly string[] } {
+  // an address inside an instance starts with the instance, which is on the page
+  const on = (ids: readonly string[] | undefined) => {
+    for (const id of ids ?? []) {
+      const page = pageOf(doc, id.split("/")[0] as Id);
+      if (page) return { page, ids: ids ?? [] };
+    }
+    return undefined;
+  };
+  for (const ids of [a.activity?.ids, a.activity?.near]) {
+    const place = on(ids);
+    if (place) return place;
+  }
+  for (let i = history.length - 1; i >= 0; i--) {
+    const place = history[i]?.actor.id === a.id ? on(history[i]?.ids) : undefined;
+    if (place) return place;
+  }
+  return { page: null, ids: [] };
 }
 
 /**

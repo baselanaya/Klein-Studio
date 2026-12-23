@@ -262,6 +262,15 @@ dialog .k-field {
   color: var(--k-text-secondary);
   font: var(--k-text-caption);
 }
+/* A menu is not modal: a modal one locks scrolling with an inline <style>, which the page's policy blocks. This
+   takes the pointer everywhere else while it is open, as a modal menu does: a click away closes it and does
+   nothing more, and the canvas shows no hover under it. */
+[data-radix-popper-content-wrapper]:has(> .k-menu)::before {
+  content: "";
+  position: absolute;
+  inset: -200vmax;
+  z-index: -1;
+}
 .k-menu {
   display: flex;
   flex-direction: column;
@@ -509,7 +518,7 @@ dialog .k-field {
   padding: 32px 24px;
   text-align: center;
 }
-.k-empty h4 {
+.k-empty :is(h2, h4) {
   margin: 0;
   font: var(--k-text-display-sm);
   letter-spacing: var(--k-text-display-sm-tracking);
@@ -982,6 +991,31 @@ body {
     opacity var(--k-duration-fast) var(--k-ease-out),
     overlay var(--k-duration-fast) allow-discrete,
     display var(--k-duration-fast) allow-discrete;
+}
+/* under a number field: what a short grip stands for, or why what was typed could not be read */
+.k-scrub {
+  position: relative;
+}
+.k-scrub-note {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 3;
+  display: none;
+  padding: 4px 8px;
+  border-radius: var(--k-radius-md);
+  background: var(--k-surface-inverse);
+  box-shadow: var(--k-shadow-sm);
+  color: var(--k-text-inverse);
+  font: var(--k-text-caption);
+  letter-spacing: var(--k-text-caption-tracking);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.k-scrub:hover > .k-scrub-note,
+.k-scrub:focus-within > .k-scrub-note,
+.k-scrub-note.is-shown {
+  display: block;
 }
 .k-tip:popover-open {
   display: inline-flex;
@@ -2273,16 +2307,14 @@ dialog.st-dialog {
 .ed-cursor .tag b {
   font-weight: 600;
 }
-.ed-cursor .tag span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.ed-cursor .said {
+  white-space: pre;
 }
-.ed-cursor .tag span:empty {
+.ed-cursor .said:empty {
   display: none;
 }
 /* a call in flight: three dots after what it is, one after the other */
-.ed-cursor.is-busy .tag span::after {
+.ed-cursor.is-busy .tag::after {
   content: "";
   width: 14px;
   height: 4px;
@@ -2302,8 +2334,38 @@ dialog.st-dialog {
   .ed-cursor {
     transition: none;
   }
-  .ed-cursor.is-busy .tag span::after {
+  .ed-cursor.is-busy .tag::after {
     animation: none;
     mask: none;
   }
+}
+/* an agent at work out of sight: its monogram at the nearest edge of the canvas, a button that goes there */
+.ed-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ed-marker {
+  position: absolute;
+  top: -12px;
+  left: -14px;
+  display: grid;
+  place-items: center;
+  height: 24px;
+  min-width: 28px;
+  padding: 0 5px;
+  border: 1.5px solid var(--k-surface-canvas);
+  border-radius: var(--k-radius-md);
+  background: var(--tint-mark, var(--k-agent-mark));
+  color: var(--tint-on, var(--k-agent-on-solid));
+  font: var(--k-text-caption);
+  font-weight: 600;
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+}
+.ed-marker[hidden] {
+  display: none;
 }

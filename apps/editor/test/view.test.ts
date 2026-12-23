@@ -26,6 +26,9 @@ test("fit centres the bounds with padding and never zooms past 100%", () => {
   const small = fit({ x: 0, y: 0, w: 10, h: 10 }, 600, 400);
   expect(small).toEqual({ x: -295, y: -195, zoom: 1 });
   expect(fit({ x: 0, y: 0, w: 0, h: 0 }, 600, 400).zoom).toBe(1); // an empty page
+  // closing in on a selection may enlarge, up to what was allowed
+  expect(fit({ x: 0, y: 0, w: 10, h: 10 }, 600, 400, 50, 0, 64).zoom).toBe(30);
+  expect(fit({ x: 0, y: 0, w: 1, h: 1 }, 600, 400, 50, 0, 64).zoom).toBe(64);
 });
 
 test("fit leaves a band at the top out: the bounds are centred in what is below it", () => {

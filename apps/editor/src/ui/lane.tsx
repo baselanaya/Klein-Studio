@@ -74,6 +74,8 @@ export function Lane(props: {
   renderer: Renderer;
   env: Env;
   onNotice(message: string): void;
+  /** Brings layers into sight on the canvas, on whichever page they are. */
+  onShow(ids: readonly Id[]): void;
   /** Said in place of the empty lane where agents cannot reach this document (the hosted demo). */
   note?: ReactNode;
 }) {
@@ -108,8 +110,11 @@ export function Lane(props: {
         ? { hoverChip: c.rev, hoverFlash: { rev: c.rev, ids: c.ids, agent: c.agent, label: c.label } }
         : { hoverChip: null },
     );
-  const select = (ids: readonly Id[]) =>
-    store.set({ selection: ids.filter((id) => client.doc?.nodes.has(id)) });
+  const select = (ids: readonly Id[]) => {
+    const live = ids.filter((id) => client.doc?.nodes.has(id));
+    props.onShow(live); // first: going to another page clears the selection
+    store.set({ selection: live });
+  };
   const accept = (revs: readonly number[]) => store.set({ accepted: new Set([...accepted, ...revs]) });
   const revert = async (c: Chip) => {
     if (peek) store.set({ peek: null });
@@ -203,7 +208,8 @@ export function Lane(props: {
                     }
                   >
                     {c.first && who.length > 1 && <span className="k-agent-mono">{c.mono}</span>}
-                    <Menu.Root>
+                    {/* not modal: the scroll lock a modal menu takes is an inline <style>, which the page's policy blocks */}
+                    <Menu.Root modal={false}>
                       <Menu.Trigger asChild>
                         <button
                           type="button"
@@ -247,11 +253,11 @@ export function Lane(props: {
                           {!!c.brand && <span className="kept">{c.brand} off brand</span>}
                         </button>
                       </Menu.Trigger>
-                      <Menu.Portal>
+                      <Menu.Portal container={lane.current ?? undefined}>
                         <Menu.Content className="k-menu" align="start" side="top" sideOffset={6}>
                           <DiffThumb client={client} chip={c} renderer={props.renderer} env={props.env} />
                           <Menu.Item className="k-menu-item" onSelect={() => select(c.ids)}>
-                            Select what it changed
+                            Show what it changed
                           </Menu.Item>
                           <Menu.CheckboxItem
                             className="k-menu-item"

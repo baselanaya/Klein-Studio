@@ -194,7 +194,7 @@ is left whole for the next milestone.
 
 ### Task 9: Presence that tells the truth
 
-- [ ] From the audit (Deviations, "Baseline", findings 1 to 4, 10, 11, 15). Briefs: none; this is for the person.
+- [x] From the audit (Deviations, "Baseline", findings 1 to 4, 10, 11, 15). Briefs: none; this is for the person.
   - A refused call says so: the cursor's tag and the top bar read "was refused" in the past tense, not
     "applied changes"; the live region announces it once. The reason stays with the agent.
   - The cursor is drawn only on the page the call touched. On another page the Pages list marks that page with
@@ -213,7 +213,7 @@ is left whole for the next milestone.
 
 ### Task 10: Keyboard, palette and small repairs
 
-- [ ] Findings 5 to 9, 13, 16, 17.
+- [x] Findings 5 to 9, 13, 16, 17.
   - The palette keeps focus on Tab; it lists pages ("Go to page …"), "Export…", "Settings…", "Zoom to
     selection" and "Keyboard shortcuts"; `?` opens the shortcuts list.
   - The Pages list is one tab stop with arrow keys, as the layers tree is; Escape in either returns to the
@@ -461,3 +461,26 @@ Filled in as each task is built.
   - **Not carried across a restart:** leases (a claim ends with its daemon, as it ends with its connection)
     and which schema notes and issues a connection was already given (they are said again, which is the safe
     side).
+- **Task 9, presence that tells the truth.** Built as planned; each line of the task has an e2e test in
+  `e2e/presence.spec.ts`. What differs or stays weak:
+  - Two older presence tests changed: one asserted that the view follows the agent, which this task forbids;
+    the other now fits the view through the View menu before its pixel compare.
+  - The view still moves in two cases: the first fit of an empty page when an agent fills it, and a refit
+    after the person's own edit outside the canvas while the view is fitted.
+  - After a call that names no layer, the cursor's page is the page of the agent's last change (a
+    `// shortcut:` comment says so).
+  - A call that throws sends no outcome, so it reads neither "applied" nor "was refused".
+  - A tab opened in the middle of an export hears its progress from the next pushed message, at most 250 ms
+    later while frames move.
+  - Export progress has no reduced-motion test of its own.
+- **Task 10, keyboard, palette and small repairs.** Built as planned, with ten states under axe and no
+  violation. What differs:
+  - Every menu is now non-modal: the modal kind injects a `<style>` the content security policy blocks. A
+    pointer-catching layer behind an open menu keeps "a click away only closes it"; no test asserts that
+    directly.
+  - A missing device manifest answers an empty list behind the same sign-in, not 404, so a scene's tab logs no
+    error. No token, cookie or origin check changed.
+  - Renamed: the lane's "Select what it changed" is "Show what it changed" (it moves the view too), and the
+    settings action is "Settings…". Three visual baselines changed for these and for "Zoom to selection" in
+    the palette: `toast-and-menu`, `lane-kept`, `palette`.
+  - Three key table entries were added (`?` for the shortcuts list, Export, `Shift+2` for zoom to selection).

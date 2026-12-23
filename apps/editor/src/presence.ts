@@ -56,24 +56,62 @@ export type Activity = {
   tool: string | null;
   /** The tool that ended last. */
   last: string | null;
+  /** The call that ended last was refused. Why is the agent's to read. */
+  refused: boolean;
   /** The nodes the call in flight names. */
   ids: readonly string[];
+  /** The nodes the call that ended last named: where the agent was looking. */
+  near: readonly string[];
+  /** The export it started, while that runs: frames so far, of how many. */
+  job: { frame: number; frames: number } | null;
   /** When this was heard, on this tab's clock. */
   at: number;
+  /** When its last call ended; 0 before any has. */
+  ended: number;
 };
-export type ActivityMessage = { agent: string; name: string; state: string; tool?: string; ids?: unknown };
+export type ActivityMessage = {
+  agent: string;
+  name: string;
+  state: string;
+  tool?: string;
+  ids?: unknown;
+  ended?: unknown;
+  frame?: unknown;
+  frames?: unknown;
+  over?: unknown;
+};
+const MAX_FRAMES = 1e7;
+const count = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(MAX_FRAMES, Math.max(0, Math.round(v))) : 0;
 /** What is known after one more message. An agent that left is forgotten. */
 export function heard(list: readonly Activity[], m: ActivityMessage, now: number): Activity[] {
   const rest = list.filter((a) => a.agent !== m.agent);
   if (m.state === "gone" || typeof m.agent !== "string") return rest;
+  const was = list.find((a) => a.agent === m.agent);
   const tool = typeof m.tool === "string" ? m.tool : null;
-  const ids = Array.isArray(m.ids) ? m.ids.filter((id): id is string => typeof id === "string") : [];
-  const name = String(m.name ?? m.agent);
+  const ids = Array.isArray(m.ids)
+    ? m.ids.filter((id): id is string => typeof id === "string" && id.length <= 200).slice(0, 8)
+    : [];
+  const name = String(m.name ?? m.agent).slice(0, 100);
+  const base = { agent: m.agent, name, job: was?.job ?? null, at: now, ended: was?.ended ?? 0 };
+  if (m.state === "job") {
+    // progress is about the export, not about a call: whatever call is in flight, or ended last, stands
+    const job = m.over === true ? null : { frame: count(m.frame), frames: count(m.frames) };
+    return [...rest, { tool: null, last: null, refused: false, ids: [], near: [], ...was, ...base, job }];
+  }
   return [
     ...rest,
     m.state === "start"
-      ? { agent: m.agent, name, tool, last: null, ids, at: now }
-      : { agent: m.agent, name, tool: null, last: tool, ids: [], at: now },
+      ? { ...base, tool, last: null, refused: false, ids, near: [] }
+      : {
+          ...base,
+          tool: null,
+          last: tool,
+          refused: m.ended === "refused",
+          ids: [],
+          near: was?.ids ?? [],
+          ended: now,
+        },
   ];
 }
 
@@ -99,9 +137,26 @@ const SAID: Record<string, readonly [string, string]> = {
   klein_revert: ["reverting", "reverted"],
   klein_import_asset: ["importing an asset", "imported an asset"],
 };
-/** What an agent is doing, or last did, in a few words. Empty: nothing to say (it has gone quiet for long). */
-export function doing(a: Pick<Activity, "tool" | "last" | "at">, now: number): string {
+/** The tools that are themselves the export or the wait for it: while a job runs, its progress says more. */
+const EXPORTING = new Set(["klein_export", "klein_job"]);
+/**
+ * What an agent is doing, or last did, in a few words: the one sentence its cursor and the top bar both show.
+ * Empty: nothing to say (it has gone quiet for long).
+ */
+export function doing(a: Pick<Activity, "tool" | "last" | "at"> & Partial<Activity>, now: number): string {
+  if (a.job && (a.tool === null || EXPORTING.has(a.tool)))
+    return a.job.frames > 1 ? `exporting, ${a.job.frame} of ${a.job.frames} frames` : "exporting";
   if (a.tool !== null) return SAID[a.tool]?.[0] ?? "working";
   if (now - a.at >= LINGER_MS) return "";
+  if (a.refused) return "was refused";
   return (a.last !== null && SAID[a.last]?.[1]) || "";
 }
+/** True while there is something of the agent's under way: a call in flight, or its export. */
+export const busy = (a: Pick<Activity, "tool" | "job">) => a.tool !== null || a.job !== null;
+
+/** A sentence in pieces, so its numbers can be set in the mono face: "52 of 270" does not jitter as it counts. */
+export const pieces = (text: string): { text: string; num: boolean }[] =>
+  text
+    .split(/(\d+)/)
+    .filter(Boolean)
+    .map((t) => ({ text: t, num: /^\d/.test(t) }));

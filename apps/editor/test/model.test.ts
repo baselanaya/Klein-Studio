@@ -12,6 +12,7 @@ import {
   resolveDoc,
 } from "@klein/core";
 import {
+  agentPlace,
   agents,
   bindWithout,
   chips,
@@ -21,6 +22,7 @@ import {
   keyMove,
   monogram,
   moveTo,
+  pageOf,
   present,
   replayed,
   rows,
@@ -30,7 +32,7 @@ import {
   undoable,
   WORKING_MS,
 } from "../src/model.ts";
-import { LINGER_MS } from "../src/presence.ts";
+import { type Activity, LINGER_MS } from "../src/presence.ts";
 
 const doc = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -442,8 +444,12 @@ test("agents that have only read take the next tints, and the top bar says what 
     name: "codex",
     tool: "klein_get_outline",
     last: null,
+    refused: false,
     ids: [],
+    near: [],
+    job: null,
     at: 5000,
+    ended: 0,
   };
   const list = present(history, [reading]);
   expect(list.map((a) => [a.name, a.index, a.changes])).toEqual([
@@ -462,6 +468,67 @@ test("agents that have only read take the next tints, and the top bar says what 
   const rested = { ...second, activity: { ...reading, tool: null, last: "klein_get_outline" } };
   expect(statusOf(rested, 6000)).toEqual({ text: "read the outline", until: 5000 + LINGER_MS });
   expect(statusOf(rested, 5000 + LINGER_MS).text).toBe("idle");
+  // an agent the daemon tells of reads as its cursor does, even just after a change of its own: never "working"
+  const applied = { ...first, activity: { ...reading, tool: null, last: "klein_apply", at } };
+  expect(statusOf(applied, at + 100).text).toBe("applied changes");
+  expect(statusOf({ ...applied, activity: { ...applied.activity, refused: true } }, at + 100).text).toBe(
+    "was refused",
+  );
+  // an export in flight does not go quiet
+  const exporting = { ...applied, activity: { ...applied.activity, job: { frame: 52, frames: 270 } } };
+  expect(statusOf(exporting, at + 9e9)).toEqual({
+    text: "exporting, 52 of 270 frames",
+    until: Number.POSITIVE_INFINITY,
+  });
+});
+
+test("an agent is on the page its call names, else the one it last changed", () => {
+  const session = openSession(emptyDoc("d"));
+  const made = session.apply({
+    actor: cc,
+    label: "Two pages",
+    ops: [
+      { op: "create", ref: "$a", kind: "page", name: "A", at: { parent: session.doc.root } },
+      { op: "create", ref: "$b", kind: "page", name: "B", at: { parent: session.doc.root } },
+      { op: "create", ref: "$x", kind: "rect", name: "X", at: { parent: "$a" }, props: { w: 10, h: 10 } },
+      { op: "create", ref: "$y", kind: "rect", name: "Y", at: { parent: "$b" }, props: { w: 10, h: 10 } },
+    ],
+  });
+  if (!made.ok) throw new Error("not made");
+  const [a, b, x, y] = (["$a", "$b", "$x", "$y"] as const).map((r) => made.refs[r]);
+  if (!a || !b || !x || !y) throw new Error("no refs");
+  const doc = session.doc;
+  expect([pageOf(doc, x), pageOf(doc, y), pageOf(doc, a), pageOf(doc, "nope" as Id)]).toEqual([
+    a,
+    b,
+    a,
+    undefined,
+  ]);
+  const quiet: Activity = {
+    agent: cc.id,
+    name: "claude-code",
+    tool: null,
+    last: "klein_get_schema",
+    refused: false,
+    ids: [],
+    near: [],
+    job: null,
+    at: 0,
+    ended: 0,
+  };
+  const who = (activity: Activity, history: HistoryEntry[]) => {
+    const [p] = present(history, [activity]);
+    if (!p) throw new Error("nobody");
+    return agentPlace(doc, history, p);
+  };
+  // nothing it did was about a page
+  expect(who(quiet, [])).toEqual({ page: null, ids: [] });
+  // its last change, where that still exists; one whose layers are gone says nothing
+  const history = [entry(1, cc, "On B", y), entry(2, me, "Mine", x), entry(3, cc, "Gone", "deleted")];
+  expect(who(quiet, history)).toEqual({ page: b, ids: [y] });
+  // the call that just ended, and before all the call in flight; a layer inside an instance is where the instance is
+  expect(who({ ...quiet, near: [x] }, history).page).toBe(a);
+  expect(who({ ...quiet, near: [x], ids: [`${y}/inner`] }, history).page).toBe(b);
 });
 
 test("a step forward while looking back replays the one agent transaction it passes", () => {

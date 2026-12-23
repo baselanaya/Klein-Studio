@@ -42,14 +42,17 @@ const swatch = (color: string, label: string) => (
  */
 export function SettingsDialog(props: {
   settings: Settings;
+  /** "keys": it opens at the list of shortcuts, the focus on the first of them. */
+  at?: "all" | "keys";
   onChange(change: Partial<Settings>): void;
   onClose(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const ids = useId();
   useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+    if (!dialog.current?.open) dialog.current?.showModal();
+    if (props.at === "keys") dialog.current?.querySelector<HTMLElement>(".st-key")?.focus();
+  }, [props.at]);
   return (
     <dialog
       ref={dialog}

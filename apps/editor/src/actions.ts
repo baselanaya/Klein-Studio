@@ -17,6 +17,8 @@ import { pushOps } from "./system.ts";
 export type Action = {
   id: string;
   title: string;
+  /** More words the palette finds it by, beside its title. */
+  words?: string;
   group: "Edit" | "Arrange" | "Tools" | "View" | "Review";
   /** The first of its keys, as shown: "Ctrl+D", "Shift+A", "Alt+W", "V". Ctrl also means Cmd. */
   keys?: string;
@@ -33,8 +35,8 @@ export type ActionContext = {
   onError(message: string): void;
   /** Shows a frame in Present, its prototype links live. */
   present(frame: Id): void;
-  /** Opens the person's settings: accent and backdrop. */
-  settings(): void;
+  /** Opens the person's settings: accent and backdrop. "keys": at the list of shortcuts. */
+  settings(at?: "keys"): void;
   /** Puts the panels as one of the layout presets has them. */
   layout(preset: Preset): void;
 };
@@ -130,6 +132,16 @@ function run(ctx: ActionContext, label: string, ops: Op[], select: readonly stri
   });
 }
 
+/** Another page or scene shown: nothing of the one left stays selected or playing. */
+export const goTo = (page: Id) => ({
+  page,
+  selection: [],
+  block: null,
+  t: 0,
+  playing: false,
+  exporting: false,
+});
+
 export function actions(ctx: ActionContext): Action[] {
   const { client, store, canvas } = ctx;
   const { doc } = client;
@@ -142,6 +154,9 @@ export function actions(ctx: ActionContext): Action[] {
   /** The selected rects, ellipses, lines and paths: what booleans, outline and flatten take. */
   const shapes = chosen.filter((id) => SHAPES.has(doc?.nodes.get(id)?.kind ?? "page"));
   const presented = doc ? presentedFrame(doc, chosen[0] ?? null, state.page) : null;
+  const pages = doc ? childrenOf(doc, doc.root).filter((p) => p.kind === "page" || p.kind === "scene") : [];
+  const scene =
+    pages.find((p) => p.id === state.page && p.kind === "scene") ?? pages.find((p) => p.kind === "scene");
   const shownOnPhone =
     only?.kind === "frame" && doc?.nodes.get(only.parent as Id)?.kind === "page" ? only : null;
   /** What "Stagger in" would bring in: a text's lines, one layer's children, or the selected layers. */
@@ -372,11 +387,42 @@ export function actions(ctx: ActionContext): Action[] {
     },
     {
       id: "settings",
-      title: "Settings: accent, backdrop and shortcuts",
+      title: "Settings…",
+      words: "preferences accent backdrop layout",
       group: "View",
       enabled: true,
       run: () => ctx.settings(),
     },
+    {
+      id: "shortcuts",
+      title: "Keyboard shortcuts",
+      words: "help keys",
+      group: "View",
+      elsewhere: true, // the window hears it (app.tsx), so it works from a panel too
+      enabled: true,
+      run: () => ctx.settings("keys"),
+    },
+    {
+      id: "export",
+      title: "Export…",
+      words: "video mp4 gif film render",
+      group: "View",
+      // a scene is what the dialog exports: the one shown, or else the document's first
+      enabled: !!scene && !state.peek,
+      run: () => scene && store.set({ ...(scene.id === state.page ? {} : goTo(scene.id)), exporting: true }),
+    },
+    ...pages
+      .filter((p) => p.id !== state.page)
+      .map(
+        (p): Action => ({
+          id: `page-${p.id}`,
+          title: `Go to page ${p.name}`,
+          words: p.kind === "scene" ? "scene" : "",
+          group: "View",
+          enabled: true,
+          run: () => store.set(goTo(p.id)),
+        }),
+      ),
     ...(Object.keys(presets) as Preset[]).map(
       (p): Action => ({
         id: `layout-${p}`,
@@ -392,6 +438,13 @@ export function actions(ctx: ActionContext): Action[] {
       group: "View",
       enabled: !!canvas,
       run: () => canvas?.fit(),
+    },
+    {
+      id: "zoom-selection",
+      title: "Zoom to selection",
+      group: "View",
+      enabled: !!canvas && state.selection.length > 0,
+      run: () => canvas?.reveal(state.selection, true),
     },
     {
       id: "zoom-100",

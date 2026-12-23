@@ -55,13 +55,16 @@ import {
   toD,
 } from "./pen.ts";
 import {
+  type Activity,
   aimed,
   BUILD,
+  busy,
   corner,
   doing,
   easeOut,
   glide,
   LINGER_MS,
+  pieces,
   progress,
   type Schedule,
   schedule,
@@ -77,6 +80,7 @@ import {
   hit,
   intersects,
   invert as invertM,
+  MAX_ZOOM,
   pan,
   toPage,
   union,
@@ -154,6 +158,12 @@ type Cursor = {
   shown: boolean;
   /** The daemon speaks for this agent: when it stops being listed, it has left. */
   listed: boolean;
+  /** The page it is working on; null while nothing it did was about one page. It is drawn there and nowhere else. */
+  page: Id | null;
+  /** What it last touched on the page shown: where the edge marker takes the view. */
+  rect: Rect | null;
+  /** Shown at the edge of the canvas while the agent works out of sight. Made when first needed. */
+  marker: HTMLButtonElement | null;
 };
 
 /** What tests and the performance overlay read. Numbers only; nothing here changes the editor. */
@@ -220,10 +230,16 @@ export interface CanvasView {
    * `replay`: it is an old one shown again (a step through the lane), not one that has just landed.
    */
   setDoc(doc: Doc, page: Id, changed?: readonly Id[], by?: { tx: AgentTx; who: Who; replay?: boolean }): void;
-  /** What each agent is doing now (presence.ts): its cursor shows it, where it is working. */
-  presence(
-    list: readonly (Who & { tool: string | null; last: string | null; ids: readonly string[]; at: number })[],
-  ): void;
+  /**
+   * What each agent is doing now (presence.ts): its cursor shows it, on the page it is working on. `near`: the
+   * layers it last touched, so a cursor that comes into sight is where the work is.
+   */
+  presence(list: readonly (Who & Activity & { page: Id | null })[]): void;
+  /**
+   * Brings layers of the page shown into sight, if they are not: the view moves, and is the person's from then
+   * on. `close`: the view is fitted to them whether or not they were in sight (Zoom to selection).
+   */
+  reveal(ids: readonly Id[], close?: boolean): void;
   layerOf(id: Id): ResolvedLayer | undefined;
   /** Stores an image file with the document and puts it on the page, at a screen point or the middle of the view. */
   placeImage(file: File, at?: { clientX: number; clientY: number }): Promise<void>;
@@ -245,6 +261,8 @@ export interface CanvasView {
 }
 
 const REPLAY_REST_MS = 2500;
+/** How far an edge marker's middle stays from the canvas's edges: clear of the floating toolbar at the top. */
+const MARKER = { side: 24, top: 72 };
 /** An agent's committed transaction. `at`: when the daemon committed it. */
 export type AgentTx = { rev: number; ids: readonly Id[]; label: string; at: number };
 
@@ -286,6 +304,8 @@ export function createCanvas(
   /** True until the person moves the view: the canvas then keeps the whole page in sight as an agent adds to it. */
   let following = true;
   let fittedTo = "";
+  /** What the view was last fitted to: a resize while following fits it again. */
+  let fittedRect: Rect | undefined;
   const flashes: Flash[] = [];
   const monos = new Map<number, string>();
   const builds = new Map<Id, Build>();
@@ -293,6 +313,8 @@ export function createCanvas(
   const cursors = new Map<string, Cursor>();
   /** The element the cursors are in, made with the first of them. */
   let cursorLayer: HTMLElement | null = null;
+  /** The element the edge markers are in. Not hidden from a screen reader: a marker is a button. */
+  let markerLayer: HTMLElement | null = null;
   /** When the person last took the canvas: a cursor resting since before then has stepped aside. */
   let tookOver = 0;
   let lingerTimer = 0;
@@ -476,7 +498,8 @@ export function createCanvas(
       : ck.MakeSWCanvasSurface(target);
     if (!surface && gr) return fallBack("no GPU surface could be made");
     // until the person moves the view it keeps the content in sight: a sheet opening under it (the timeline) refits
-    if (tops.size && (!fitted || following)) fitNow(false);
+    // on what it was fitted to: what an agent has added out of sight since is not a reason to move the view
+    if (tops.size && (!fitted || following)) fitNow(false, fitted ? fittedRect : undefined);
     paint(); // at once: a resized canvas is blank until it is drawn
   };
 
@@ -976,6 +999,16 @@ export function createCanvas(
       const x = Math.round((c.at.x - view.x) * view.zoom * 10) / 10;
       const y = Math.round((c.at.y - view.y) * view.zoom * 10) / 10;
       c.el.style.transform = `translate(${x}px, ${y}px)`;
+      // where it is going is out of sight: its monogram waits at the nearest edge, under the toolbar's band
+      const [tx, ty] = [(c.to.x - view.x) * view.zoom, (c.to.y - view.y) * view.zoom];
+      const out = tx < 0 || ty < 0 || tx > size.w || ty > size.h;
+      if (out || c.marker) {
+        const m = markerOf(c);
+        m.hidden = !out;
+        const mx = Math.round(Math.min(size.w - MARKER.side, Math.max(MARKER.side, tx)));
+        const my = Math.round(Math.min(size.h - MARKER.side, Math.max(MARKER.top, ty)));
+        if (out) m.style.transform = `translate(${mx}px, ${my}px)`;
+      }
       // what a call in flight names (a still's target, the layers being read): held in the corners of a viewfinder
       const looked = c.busy ? c.focus.flatMap((id) => rectOf(id) ?? []) : [];
       if (!looked.length || !stroke) continue;
@@ -1272,14 +1305,14 @@ export function createCanvas(
     }
     const node = document.createElement("div");
     node.className = "ed-cursor";
-    node.innerHTML = `${POINTER}<span class="tag"><b></b><span></span></span>`;
+    node.innerHTML = `${POINTER}<span class="tag"><b></b><span class="said"></span></span>`;
     for (const [name, value] of Object.entries(tintVars(who.index))) node.style.setProperty(name, value);
     (node.querySelector("b") as HTMLElement).textContent = who.name;
     cursorLayer.append(node);
     const c: Cursor = {
       who,
       el: node,
-      said: node.querySelector(".tag span") as HTMLElement,
+      said: node.querySelector(".said") as HTMLElement,
       text: "",
       at: null,
       to: null,
@@ -1288,15 +1321,59 @@ export function createCanvas(
       focus: [],
       shown: false,
       listed: false,
+      page: null,
+      rect: null,
+      marker: null,
     };
     cursors.set(who.id, c);
     return c;
   };
-  /** What a cursor says: while its agent's transaction is still building in, that; then what the daemon last told. */
+  /**
+   * What a cursor says: what the daemon last told, the same words the top bar shows. A number is set in the
+   * mono face. While its transaction builds in, it is busy.
+   */
   const dress = (c: Cursor) => {
-    const building = effects.some((fx) => fx.who.id === c.who.id);
-    c.said.textContent = building ? doing({ tool: "klein_apply", last: null, at: 0 }, 0) : c.text;
-    c.el.classList.toggle("is-busy", building || c.busy);
+    if (c.said.textContent !== c.text)
+      c.said.replaceChildren(
+        ...pieces(c.text).map((piece) => {
+          if (!piece.num) return piece.text;
+          const part = document.createElement("span");
+          part.className = "mono";
+          part.textContent = piece.text;
+          return part;
+        }),
+      );
+    c.el.classList.toggle("is-busy", c.busy || effects.some((fx) => fx.who.id === c.who.id));
+  };
+  /** The marker for a cursor that is out of sight: the agent's monogram at the nearest edge, a button that goes there. */
+  const markerOf = (c: Cursor): HTMLButtonElement => {
+    if (c.marker) return c.marker;
+    if (!markerLayer) {
+      markerLayer = document.createElement("div");
+      markerLayer.className = "ed-markers";
+      (cursorLayer ?? el).after(markerLayer);
+    }
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ed-marker";
+    b.hidden = true;
+    // the monogram is for the eye; the name a screen reader says is the whole sentence
+    const [mono, name] = [document.createElement("span"), document.createElement("span")];
+    mono.setAttribute("aria-hidden", "true");
+    mono.textContent = c.who.mono;
+    name.className = "sr-only";
+    name.textContent = `${c.who.name} is working out of view. Go there`;
+    b.append(mono, name);
+    for (const [name, value] of Object.entries(tintVars(c.who.index))) b.style.setProperty(name, value);
+    b.addEventListener("click", () => {
+      const to = c.to;
+      if (!to) return;
+      el.focus(); // the marker goes as the place comes into sight: the focus is not left on nothing
+      bring(c.rect ?? { x: to.x, y: to.y, w: 0, h: 0 });
+    });
+    markerLayer.append(b);
+    c.marker = b;
+    return b;
   };
   /**
    * Which cursors show: an agent with a call in flight, or one that did something a short while ago and has
@@ -1307,10 +1384,14 @@ export function createCanvas(
     let next = Number.POSITIVE_INFINITY;
     for (const c of cursors.values()) {
       const resting = c.seen > tookOver && now - c.seen < LINGER_MS;
-      c.shown = c.busy || resting;
+      // only on the page it is working on: on another, the Pages list marks that page
+      c.shown = (c.busy || resting) && (c.page === null || c.page === page);
       c.el.classList.toggle("is-shown", c.shown);
       dress(c);
-      if (!c.shown) c.at = null; // next time it appears where it is wanted, it does not fly in from where it left
+      if (!c.shown) {
+        c.at = null; // next time it appears where it is wanted, it does not fly in from where it left
+        if (c.marker) c.marker.hidden = true;
+      }
       if (resting && !c.busy) next = Math.min(next, c.seen + LINGER_MS - now);
     }
     clearTimeout(lingerTimer);
@@ -1400,13 +1481,17 @@ export function createCanvas(
     const s = sceneNow();
     return union([...(s ? [{ x: 0, y: 0, w: s.w, h: s.h }] : []), ...[...tops.values()].map((t) => t.rect)]);
   };
-  function fitNow(animate: boolean) {
-    const bounds = contentBounds();
+  function fitNow(animate: boolean, bounds = contentBounds()) {
+    fittedRect = bounds;
     // 52: the floating toolbar's band (12 above it, 40 of it), so a frame's name and agent label are never under it
     const target = fit(bounds, size.w, size.h, 64, 52);
     fitted = true;
     following = true;
     fittedTo = JSON.stringify(bounds);
+    moveTo(target, animate);
+  }
+  /** The view goes to `target`: at once, or on a spring that any input can catch. */
+  function moveTo(target: View, animate: boolean) {
     if (!animate || reducedMotion()) {
       animation = null;
       return setView(target);
@@ -1437,6 +1522,22 @@ export function createCanvas(
       return k < 1;
     };
     invalidate();
+  }
+  /**
+   * Brings a box of the page into sight, where the person asked to see it: as it is if it is all in view, in
+   * the middle at this zoom if it fits, else zoomed out to fit. From then on the view is theirs.
+   */
+  function bring(r: Rect) {
+    const v = visible(view, size.w, size.h);
+    if (r.x >= v.x && r.y >= v.y && r.x + r.w <= v.x + v.w && r.y + r.h <= v.y + v.h) return;
+    following = false;
+    const fits = r.w * view.zoom <= size.w - 128 && r.h * view.zoom <= size.h - 128;
+    moveTo(
+      fits
+        ? { x: r.x + r.w / 2 - v.w / 2, y: r.y + r.h / 2 - v.h / 2, zoom: view.zoom }
+        : fit(r, size.w, size.h, 64, 52),
+      true,
+    );
   }
   const zoomBy = (factor: number) => {
     animation = null;
@@ -2598,6 +2699,8 @@ export function createCanvas(
         for (const id of order) stale.add(id);
         if (!samePage) fitted = false;
       }
+      // a place on one page means nothing on another: each cursor is told where it is again (presence)
+      if (!samePage) for (const c of cursors.values()) c.at = c.to = c.rect = null;
       const s = sceneNow();
       if (s && time > s.duration) time = s.duration; // the scene got shorter under the playhead
       // An agent's transaction on the page shown builds in. Not one that reaches everywhere (a variable), not
@@ -2625,7 +2728,10 @@ export function createCanvas(
         const c = cursorOf(by.who);
         // it goes to the last thing the transaction touched on this page; a build-in takes it there part by part
         const last = samePage ? by.tx.ids.findLast((id) => rectOf(id)) : undefined;
-        if (last) c.to = corner(rectOf(last) as Rect);
+        if (last) {
+          c.to = corner(rectOf(last) as Rect);
+          c.rect = union(by.tx.ids.flatMap((id) => rectOf(id) ?? []));
+        }
         // after a replay it rests a moment and goes: the agent is not there now
         c.seen = Math.max(c.seen, Date.now() - (by.replay ? LINGER_MS - REPLAY_REST_MS : 0));
         syncCursors();
@@ -2634,7 +2740,8 @@ export function createCanvas(
       // the first content is fitted to the view, unless the person is the one putting it there
       if (!fitted && tops.size && size.w > 1 && !following) fitted = true;
       if (!fitted && tops.size && size.w > 1) fitNow(false);
-      else if (following && fitted && JSON.stringify(contentBounds()) !== fittedTo) fitNow(true);
+      // an agent's change never moves the view: where it works out of sight, a marker at the edge says so
+      else if (following && fitted && !by && JSON.stringify(contentBounds()) !== fittedTo) fitNow(true);
       settleSoon();
       invalidate();
     },
@@ -2643,24 +2750,39 @@ export function createCanvas(
       const here = new Set(list.map((a) => a.id));
       for (const [id, c] of cursors)
         if (c.listed && !here.has(id)) {
+          c.marker?.remove();
           c.el.remove(); // it has left
           cursors.delete(id);
         }
       for (const a of list) {
         const c = cursorOf(a);
         c.listed = true;
-        c.busy = a.tool !== null;
+        c.busy = busy(a);
         c.seen = Math.max(c.seen, a.at);
-        c.focus = c.busy ? (a.ids as readonly Id[]) : [];
+        c.focus = a.tool !== null ? (a.ids as readonly Id[]) : [];
         c.text = doing(a, now);
+        c.page = a.page;
         // it goes to what the call names, if that is on this page; else it stays where it last worked
         const looked = c.focus.flatMap((id) => rectOf(id) ?? []);
         if (looked.length) {
-          const r = union(looked);
-          c.to = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+          c.rect = union(looked);
+          c.to = { x: c.rect.x + c.rect.w / 2, y: c.rect.y + c.rect.h / 2 };
+        }
+        // and one with no place yet (this page has just been opened) is beside what it last touched here
+        const near = c.to ? [] : a.near.flatMap((id) => rectOf(id as Id) ?? []);
+        if (near.length) {
+          c.rect = union(near);
+          c.to = corner(near.at(-1) as Rect);
         }
       }
       syncCursors();
+    },
+    reveal(ids, close = false) {
+      const rects = ids.flatMap((id) => rectOf(id) ?? []);
+      if (!rects.length) return;
+      if (!close) return bring(union(rects));
+      following = false;
+      moveTo(fit(union(rects), size.w, size.h, 64, 52, MAX_ZOOM), true);
     },
     layerOf: (id) => layerById.get(id),
     items: (ids) => itemsOf(ids, true),
@@ -2694,6 +2816,7 @@ export function createCanvas(
       for (const id of [...builds.keys()]) endBuild(id);
       fade.delete();
       cursorLayer?.remove();
+      markerLayer?.remove();
       observer.disconnect();
       unsubscribe();
       textEdit.destroy();

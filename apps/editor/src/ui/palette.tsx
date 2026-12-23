@@ -37,7 +37,8 @@ export function Palette(props: {
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const id = useId();
-  const filter = (q: string) => props.actions.filter((a) => a.enabled && matches(a.title, q.trim()));
+  const filter = (q: string) =>
+    props.actions.filter((a) => a.enabled && matches(`${a.title} ${a.words ?? ""}`, q.trim()));
   const found = filter(query);
   const active = found[Math.min(at, found.length - 1)];
   /** What to run once the dialog has closed and the focus is back where it was. */
@@ -103,6 +104,8 @@ export function Palette(props: {
             // Enter and the arrows belong to an input method while it composes
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+            // the input is the palette's one stop: Tab from it would leave the focus on nothing
+            if (e.key === "Tab") return e.preventDefault();
             if (move && found.length)
               setAt((Math.min(at, found.length - 1) + move + found.length) % found.length);
             else if (e.key === "Home") setAt(0);

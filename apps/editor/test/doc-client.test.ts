@@ -9,7 +9,7 @@ import {
   snapshotOf,
   txOf,
 } from "@klein/core";
-import { localDoc, remoteDoc } from "../src/doc-client.ts";
+import { localDoc, remoteDoc, STOPPED_MS } from "../src/doc-client.ts";
 
 const base = (): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -124,6 +124,44 @@ test("a lost connection is offline, keeps the document, and connects again", () 
   client.close();
   vi.advanceTimersByTime(60_000);
   expect(FakeSocket.all).toHaveLength(2); // closed for good
+});
+
+test("a daemon out of reach for five seconds has stopped: the tab says so, and still takes it back", () => {
+  const session = openSession(base());
+  const client = connect();
+  const heard: string[] = [];
+  client.subscribe(() => heard.push(client.status));
+  FakeSocket.all[0]!.receive(snapshotOf(session));
+  FakeSocket.all[0]!.close();
+  // each try fails as the first did
+  for (let t = 0; t < STOPPED_MS - 100; t += 100) {
+    vi.advanceTimersByTime(100);
+    const s = FakeSocket.all.at(-1)!;
+    if (!s.closed) s.close();
+  }
+  expect(client.status).toBe("offline");
+  vi.advanceTimersByTime(200);
+  expect(client.status).toBe("stopped");
+  expect(client.doc).not.toBeNull();
+  expect(heard).toContain("stopped");
+  // the same daemon, back within reach (the machine slept): the next try is answered
+  vi.advanceTimersByTime(5000);
+  const back = FakeSocket.all.at(-1)!;
+  expect(back.closed).toBe(false);
+  back.onopen?.();
+  back.receive(snapshotOf(session));
+  expect(client.status).toBe("live");
+  client.close();
+});
+
+test("a try that hangs is no answer either: the tab says stopped on time", () => {
+  const client = connect();
+  FakeSocket.all[0]!.close();
+  vi.advanceTimersByTime(STOPPED_MS - 10);
+  expect(client.status).toBe("offline");
+  vi.advanceTimersByTime(20);
+  expect(client.status).toBe("stopped");
+  client.close();
 });
 
 test("a document that went away is gone, with the reason, and the last picture stays", () => {

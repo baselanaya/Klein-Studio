@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { evaluateExpr } from "../expr.ts";
 
 const tidy = (v: number) => Math.round(v * 100) / 100;
@@ -15,6 +15,8 @@ export function Scrub(props: {
   value: number | null;
   /** What an empty field says: "Mixed" unless given. */
   placeholder?: string;
+  /** Shown under the field while the pointer or the focus is on it, where the grip is too short to say what it is. */
+  hint?: string;
   unit?: string | undefined;
   min?: number | undefined;
   max?: number | undefined;
@@ -30,6 +32,7 @@ export function Scrub(props: {
   const [scrubbing, setScrubbing] = useState(false);
   const drag = useRef<{ x: number; from: number; last: number; moved: boolean } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const why = useId();
   const clamp = (v: number) => tidy(Math.min(max, Math.max(min, v)));
 
   const typed = (): boolean => {
@@ -100,6 +103,7 @@ export function Scrub(props: {
         ref={input}
         aria-label={props.label}
         aria-invalid={invalid || undefined}
+        aria-errormessage={invalid ? why : undefined}
         inputMode="decimal"
         autoComplete="off"
         spellCheck={false}
@@ -136,6 +140,18 @@ export function Scrub(props: {
         <span className="k-scrub-unit" aria-hidden="true">
           {props.unit}
         </span>
+      )}
+      {invalid ? (
+        // what could not be read stays in the field, so the field says what it takes
+        <span id={why} className="k-scrub-note is-shown" role="alert">
+          A number, or a sum like 100+50
+        </span>
+      ) : (
+        props.hint && (
+          <span className="k-scrub-note" aria-hidden="true">
+            {props.hint}
+          </span>
+        )
       )}
     </label>
   );

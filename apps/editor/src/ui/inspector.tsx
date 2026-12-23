@@ -819,6 +819,7 @@ export function Inspector({
       grip={grip}
       value={shared((node) => (typeof read(node)[name] === "number" ? (read(node)[name] as number) : null))}
       placeholder="None"
+      hint={label}
       min={0}
       {...edit(`Set ${label.toLowerCase()}`, (v: number) => set(name, v || null))}
     />

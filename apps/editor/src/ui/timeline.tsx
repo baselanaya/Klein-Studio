@@ -44,7 +44,8 @@ export function Timeline({
   env: Env;
   onError(message: string): void;
 }) {
-  const [exporting, setExporting] = useState(false);
+  const exporting = useUi(store, (s) => s.exporting);
+  const setExporting = (exporting: boolean) => store.set({ exporting });
   const page = useUi(store, (s) => s.page);
   const playing = useUi(store, (s) => s.playing);
   const loop = useUi(store, (s) => s.loop);

@@ -504,10 +504,16 @@ export async function startEditorServer(opts: {
       /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(glb|gltf|bin|json|png|jpg|jpeg|webp|ktx2)$/.test(name)
         ? join(opts.devicesDir, name)
         : undefined;
+    // no models installed is the usual case, and not an error for the tab's console: the list is empty
+    const none = () => {
+      if (name !== "manifest.json") return refuse(res, 404);
+      res.writeHead(200, { ...HEADERS, "Content-Type": "application/json" });
+      res.end('{"devices":{}}');
+    };
     try {
-      if (!file || !lstatSync(file).isFile()) return refuse(res, 404); // a link is not followed
+      if (!file || !lstatSync(file).isFile()) return none(); // a link is not followed
     } catch {
-      return refuse(res, 404);
+      return none();
     }
     res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
     pipeline(createReadStream(file), res, () => {}); // a file gone or unreadable since the stat ends this answer only
@@ -895,7 +901,15 @@ export async function startEditorServer(opts: {
           ? [keyOf(where)]
           : [...docs].flatMap(([k, real]) => (under(real) ? [k] : []));
       // the name is the agent's own word for itself: one plain line, as an approval shows it
-      const message = JSON.stringify({ type: "activity", ...a, name: oneLine(a.name).slice(0, 100) });
+      // a count a tab will show: a whole number, never less than none
+      const count = (n: number | undefined) =>
+        typeof n === "number" && Number.isFinite(n) ? Math.min(1e7, Math.max(0, Math.round(n))) : 0;
+      const message = JSON.stringify({
+        type: "activity",
+        ...a,
+        name: oneLine(a.name).slice(0, 100),
+        ...(a.state === "job" ? { frame: count(a.frame), frames: count(a.frames) } : {}),
+      });
       for (const key of keys) for (const t of tabs.get(key) ?? []) if (!t.render) t.ws.send(message);
     },
     rendering: (real) => (tabs.get(keyOf(real)) ?? []).some((t) => t.render),

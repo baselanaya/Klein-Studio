@@ -20,11 +20,13 @@ import {
   Video,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { goTo } from "../actions.ts";
 import type { CanvasView } from "../canvas.ts";
 import type { DocClient } from "../doc-client.ts";
 import { outermost } from "../manip.ts";
 import { type Agent, type Drop, dropTarget, keyMove, moveTo, rows, treeKey } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
+import { PageAgents } from "./agents.tsx";
 import { tintStyle } from "./lane.tsx";
 
 const ICONS: Partial<Record<Kind, LucideIcon>> = {
@@ -45,6 +47,8 @@ const ICONS: Partial<Record<Kind, LucideIcon>> = {
 /** The pages, and the layers of the page shown, as an ARIA tree with one tab stop. */
 /** How near, in pixels, a dragged row must come to the list's top or bottom edge for the list to scroll. */
 const EDGE = 28;
+/** Escape in the panel's lists: back to the canvas, where the keys act on the document. */
+const toCanvas = () => document.querySelector<HTMLElement>(".ed-canvas canvas")?.focus();
 export function Layers(props: {
   client: DocClient;
   store: Store;
@@ -170,21 +174,44 @@ export function Layers(props: {
         </h2>
       </div>
       {pages.length > 1 && (
-        <nav className="pages" aria-label="Pages">
-          {pages.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="k-tree-row"
-              aria-current={p.id === page ? "page" : undefined}
-              onClick={() => store.set({ page: p.id, selection: [], block: null, t: 0, playing: false })}
-            >
-              <span className={`trunc ${p.id === page ? "t-strong" : "c-2"}`}>{p.name}</span>
-              <span className="tail mono">
-                {p.kind === "scene" ? "scene" : childrenOf(doc as NonNullable<typeof doc>, p.id).length}
-              </span>
-            </button>
-          ))}
+        <nav
+          className="pages"
+          aria-label="Pages"
+          // one tab stop, as the tree below: the arrows go from page to page, Escape goes back to the canvas
+          onKeyDown={(e) => {
+            const rows = [...e.currentTarget.querySelectorAll("button")];
+            const at = rows.indexOf(e.target as HTMLButtonElement);
+            if (e.key === "Escape") return toCanvas();
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+            if (to === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
+            e.preventDefault();
+            rows[Math.min(rows.length - 1, Math.max(0, to))]?.focus();
+          }}
+        >
+          {pages.map((p) => {
+            const count = childrenOf(doc as NonNullable<typeof doc>, p.id).length;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className="k-tree-row"
+                aria-current={p.id === page ? "page" : undefined}
+                tabIndex={p.id === page ? 0 : -1}
+                onClick={() => store.set(goTo(p.id))}
+              >
+                <span className={`trunc ${p.id === page ? "t-strong" : "c-2"}`}>{p.name}</span>
+                {/* the name and the count are two things: read as "Screens, 3 layers", not "Screens3" */}
+                <span className="sr-only">, </span>
+                <span className="tail mono">
+                  {p.kind === "scene" ? "scene" : count}
+                  {p.kind !== "scene" && (
+                    <span className="sr-only">{count === 1 ? " layer" : " layers"}</span>
+                  )}
+                  {p.id !== page && <PageAgents client={props.client} page={p.id} />}
+                </span>
+              </button>
+            );
+          })}
         </nav>
       )}
       {list.length === 0 ? (
@@ -248,6 +275,7 @@ export function Layers(props: {
           onLostPointerCapture={() => endPull(false)}
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget && (e.target as HTMLElement).tagName === "INPUT") return; // renaming
+            if (e.key === "Escape") return toCanvas();
             const at = list.findIndex((r) => r.id === (e.target as HTMLElement).dataset.id);
             const row = list[at];
             if (!row || !doc) return;

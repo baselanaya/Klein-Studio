@@ -26,7 +26,9 @@ afterEach(() => setKeys({}));
 
 test("every command in the palette is in the key table, so each can be given a key", () => {
   const table = new Set(commands.map((c) => c.id));
-  for (const a of actions(ctx())) if (a.id !== "edit-text") expect(table.has(a.id), a.id).toBe(true);
+  // a page is gone to by its name, not by a key: there are as many as the document has
+  for (const a of actions(ctx()))
+    if (a.id !== "edit-text" && !a.id.startsWith("page-")) expect(table.has(a.id), a.id).toBe(true);
 });
 
 test("a rebinding reaches the palette and the handlers, and the old key does nothing", () => {

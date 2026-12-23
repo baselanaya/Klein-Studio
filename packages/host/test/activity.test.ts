@@ -71,3 +71,59 @@ test("an agent that leaves is told once, and only if it was ever seen", () => {
   track.left(conn, agent);
   expect(out.at(-1)).toEqual([[root], { agent: agent.id, name: "claude-code", state: "gone" }]);
 });
+
+test("how a call ended is told with its end, where the daemon knows", () => {
+  const { out, track } = told();
+  track.began(conn, agent, "klein_apply", { doc: "a.klein" })("refused");
+  track.began(conn, agent, "klein_apply", { doc: "a.klein" })("ok");
+  track.began(conn, agent, "klein_apply", { doc: "a.klein" })();
+  expect(out.filter(([, a]) => a.state === "end").map(([, a]) => a.ended)).toEqual([
+    "refused",
+    "ok",
+    undefined,
+  ]);
+});
+
+test("an agent's export tells its frames to the document's tabs, at most four times a second", () => {
+  const out: [Where, AgentActivity][] = [];
+  let now = 0;
+  const track = trackActivity(
+    (where, a) => out.push([where, a]),
+    () => now,
+  );
+  const doc = join(root, "a.klein");
+  const job = (frame: number, state = "running", id = "j1") => ({ id, state, frame, frames: 270, doc });
+  // a job nobody here asked for (the person's own export) is not an agent's work
+  track.job(job(1));
+  expect(out).toEqual([]);
+  const end = track.began(conn, agent, "klein_export", { doc: "a.klein", save_as: "a.mp4" });
+  track.job(job(0, "queued"));
+  end("ok");
+  out.length = 0;
+  for (let frame = 1; frame <= 60; frame++) {
+    now += 10; // 600 ms of frames, one every 10 ms
+    track.job(job(frame));
+  }
+  const frames = out.map(([, a]) => a.frame);
+  expect(frames).toEqual([25, 50]);
+  expect(out[0]).toEqual([
+    doc,
+    { agent: agent.id, name: "claude-code", state: "job", frame: 25, frames: 270 },
+  ]);
+  // another job of the same document is not this agent's
+  track.job(job(3, "running", "j2"));
+  expect(out).toHaveLength(2);
+  // the end is always told, whenever it comes, and then the agent is no longer the document's exporter
+  track.job(job(270, "done"));
+  expect(out.at(-1)?.[1]).toMatchObject({ state: "job", frame: 270, over: true });
+  track.job(job(5));
+  expect(out).toHaveLength(3);
+});
+
+test("an export that started no job leaves the next job of the document to whoever starts it", () => {
+  const { out, track } = told();
+  track.began(conn, agent, "klein_export", { doc: "a.klein", save_as: "a.png" })("ok");
+  out.length = 0;
+  track.job({ id: "j9", state: "running", frame: 1, frames: 10, doc: join(root, "a.klein") });
+  expect(out).toEqual([]);
+});

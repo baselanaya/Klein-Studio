@@ -1057,3 +1057,51 @@ describe("a session is for what it was opened for, and ends (audit S2)", () => {
     expect((await get("/settings", { cookie })).status).toBe(200);
   });
 });
+
+test("what an agent is doing reaches the document's tabs as told: how a call ended, a job's frames as whole counts", async () => {
+  const { cookie, key } = await signIn();
+  const t = await tab(cookie, key);
+  const who = { agent: "agent:claude-code:1", name: "claude-code\nsecond line" };
+  server.activity(file, { ...who, state: "end", tool: "klein_apply", ended: "refused" });
+  server.activity(file, { ...who, state: "job", frame: 52.4, frames: 270 });
+  server.activity(file, { ...who, state: "job", frame: -3, frames: Number.NaN, over: true });
+  await t.until(() => t.notes.filter((m) => m.type === "activity").length === 3);
+  expect(t.notes.filter((m) => m.type === "activity")).toEqual([
+    {
+      type: "activity",
+      agent: who.agent,
+      name: "claude-code second line",
+      state: "end",
+      tool: "klein_apply",
+      ended: "refused",
+    },
+    {
+      type: "activity",
+      agent: who.agent,
+      name: "claude-code second line",
+      state: "job",
+      frame: 52,
+      frames: 270,
+    },
+    {
+      type: "activity",
+      agent: who.agent,
+      name: "claude-code second line",
+      state: "job",
+      frame: 0,
+      frames: 0,
+      over: true,
+    },
+  ]);
+});
+
+test("with no device models installed the list is empty, not missing; any other device file is not found", async () => {
+  const { cookie } = await signIn();
+  const list = await get("/devices/manifest.json", { cookie });
+  expect(list.status).toBe(200);
+  expect(JSON.parse(list.body)).toEqual({ devices: {} });
+  expect((await get("/devices/phone.glb", { cookie })).status).toBe(404);
+  expect((await get("/devices/manifest.json", { cookie }, "POST")).status).toBe(405);
+  // and it is the session's to read, as every other path is
+  expect((await get("/devices/manifest.json")).status).not.toBe(200);
+});

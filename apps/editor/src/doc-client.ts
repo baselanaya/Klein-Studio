@@ -66,8 +66,12 @@ export interface DocClient {
   readonly doc: Doc | null;
   readonly rev: number;
   readonly history: readonly HistoryEntry[];
-  /** "gone": the file cannot be opened any more; `doc` is the last one seen. */
-  readonly status: "connecting" | "live" | "offline" | "gone";
+  /**
+   * "gone": the file cannot be opened any more; `doc` is the last one seen. "stopped": the daemon has not
+   * answered for `STOPPED_MS`. A new daemon has a new port and a new secret, which a tab is never given, so
+   * the tab says to open the document again and does not promise a reconnect.
+   */
+  readonly status: "connecting" | "live" | "offline" | "stopped" | "gone";
   readonly message?: string | undefined;
   /** Neither field set: a whole new document or a status change. */
   subscribe(fn: (change: DocChange) => void): () => void;
@@ -112,6 +116,8 @@ export type ToolAnswer =
 
 type Wire = TxResult | UndoResult | null;
 const APPROVALS = "klein-approvals";
+/** How long the daemon may be out of reach before the tab says it has stopped. */
+export const STOPPED_MS = 5000;
 const docOf = (text: unknown): Doc | null => {
   try {
     const r = parse(JSON.parse(String(text)));
@@ -285,6 +291,9 @@ export function remoteDoc(
   let open = false;
   let closed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let stopped: ReturnType<typeof setTimeout> | undefined;
+  /** When the connection was lost and has not come back since; 0 while it is there. */
+  let lostAt = 0;
   let wait = 500;
   let lastState = "";
   const tell = (change: DocChange = {}) => {
@@ -329,6 +338,8 @@ export function remoteDoc(
     ws.onopen = () => {
       open = true;
       wait = 500;
+      lostAt = 0;
+      clearTimeout(stopped);
       if (lastState) ws.send(lastState);
       // the setting is the person's: this browser keeps it and tells each daemon it meets
       if (globalThis.localStorage?.getItem(APPROVALS) === "auto") say({ type: "approvals", value: "auto" });
@@ -418,10 +429,23 @@ export function remoteDoc(
         message = "You were signed out. Open the document again with `klein open` or from your agent.";
         return tell();
       }
-      status = "offline";
+      lostAt ||= Date.now();
+      // it still tries: the same daemon may only have been out of reach (the machine slept)
+      status = Date.now() - lostAt >= STOPPED_MS ? "stopped" : "offline";
       tell();
       retry = setTimeout(connect, wait);
       wait = Math.min(wait * 2, 5000);
+      // said on time even while a try is still waiting to fail
+      clearTimeout(stopped);
+      if (status === "offline")
+        stopped = setTimeout(
+          () => {
+            if (open || closed || status !== "offline") return;
+            status = "stopped";
+            tell();
+          },
+          lostAt + STOPPED_MS - Date.now(),
+        );
     };
   };
   connect();
@@ -500,6 +524,7 @@ export function remoteDoc(
     close() {
       closed = true;
       clearTimeout(retry);
+      clearTimeout(stopped);
       socket?.close();
     },
   };

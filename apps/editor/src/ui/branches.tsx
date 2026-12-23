@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { Branch, DocClient } from "../doc-client.ts";
 import { propLabel } from "../labels.ts";
 import { stillPng } from "../stage.ts";
+import { useLandmark } from "./landmark.ts";
 
 const changes = (b: Branch) => `${b.rev - b.fork} ${b.rev - b.fork === 1 ? "change" : "changes"}`;
 /** The most branches shown side by side (v1-product §13.1). */
@@ -20,16 +21,22 @@ export function BranchPicker(props: {
   onShow(names: string[]): void;
 }) {
   const { branches, shown, onShow } = props;
+  const [button, landmark] = useLandmark();
   if (!branches.length) return null;
   const full = shown.length >= MAX_SHOWN;
+  // not modal: the scroll lock a modal menu takes is an inline <style>, which the page's policy blocks
   return (
-    <Menu.Root>
-      <Menu.Trigger className="k-btn k-btn--ghost k-btn--sm" aria-label={`Branches, ${shown.length} shown`}>
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        ref={button}
+        className="k-btn k-btn--ghost k-btn--sm"
+        aria-label={`Branches, ${shown.length} shown`}
+      >
         <GitBranch className="i" aria-hidden="true" />
         {branches.length}
         <ChevronDown className="i c-3" aria-hidden="true" />
       </Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Portal container={landmark}>
         <Menu.Content className="k-menu" align="end" sideOffset={4}>
           <Menu.Label className="k-menu-item k-menu-item--note c-3">
             Compare up to {MAX_SHOWN} side by side

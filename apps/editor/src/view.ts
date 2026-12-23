@@ -25,12 +25,13 @@ export function zoomAt(view: View, factor: number, sx: number, sy: number): View
 }
 /**
  * The view that shows all of `bounds` centred in a w × h canvas, never enlarged past 100%. `top`: a band at the top
- * that something floats over (the toolbar), left out of the space the bounds are centred in.
+ * that something floats over (the toolbar), left out of the space the bounds are centred in. `most`: the zoom
+ * it may go up to, where closing in on something small is what was asked for.
  */
-export function fit(bounds: Rect, w: number, h: number, pad = 48, top = 0): View {
+export function fit(bounds: Rect, w: number, h: number, pad = 48, top = 0, most = 1): View {
   const zoom =
     bounds.w > 0 && bounds.h > 0
-      ? Math.max(MIN_ZOOM, Math.min(1, (w - 2 * pad) / bounds.w, (h - top - 2 * pad) / bounds.h))
+      ? Math.max(MIN_ZOOM, Math.min(most, (w - 2 * pad) / bounds.w, (h - top - 2 * pad) / bounds.h))
       : 1;
   return {
     x: bounds.x - (w / zoom - bounds.w) / 2,

@@ -6,20 +6,20 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
 import { Check, ChevronDown, Command, Play, Redo2, Undo2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { actions, copy, paste, presentedFrame } from "../actions.ts";
+import { actions, copy, goTo, paste, presentedFrame } from "../actions.ts";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
 import { ariaKeysFor, commandOf, keyFor, setKeys } from "../keymap.ts";
 import { applyLook } from "../look.ts";
-import { agents, present, replayed, touchedBy, undoable } from "../model.ts";
-import type { Activity } from "../presence.ts";
+import { agentPlace, agents, pageOf, present, replayed, touchedBy, undoable } from "../model.ts";
 import { type Settings, saveSettings } from "../settings.ts";
 import { type Store, useUi } from "../store.ts";
 import { AgentStatus } from "./agents.tsx";
 import { ApprovalPrompt } from "./approval.tsx";
 import { BranchCompare, BranchPicker } from "./branches.tsx";
 import { Inspector } from "./inspector.tsx";
+import { useLandmark } from "./landmark.ts";
 import { Lane } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
@@ -37,8 +37,6 @@ const gridOf = (layout: Layout, win: { w: number; h: number }): CSSProperties & 
 };
 const foldedOf = (layout: Layout) =>
   (Object.keys(layout) as Panel[]).filter((k) => layout[k].collapsed).join(" ");
-
-const whatOf = ({ tool, last, ids, at }: Activity) => ({ tool, last, ids, at });
 
 /**
  * Re-renders when the document, its history or the connection changes. Not for what agents are doing: that comes
@@ -112,8 +110,14 @@ export function App(props: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const command = commandOf(e);
-      if (command !== "palette" && command !== "undo" && command !== "redo") return;
       const typing = !!(e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]");
+      // "?" lists the shortcuts, from anywhere a key is not typing
+      if (command === "shortcuts" && !typing) {
+        if (document.querySelector("dialog:modal")) return;
+        e.preventDefault();
+        return setSettingsOpen("keys");
+      }
+      if (command !== "palette" && command !== "undo" && command !== "redo") return;
       if (command === "palette") {
         // in a field only with Ctrl: a plain key there is typing
         if (typing && !(e.ctrlKey || e.metaKey)) return;
@@ -133,7 +137,8 @@ export function App(props: {
   /** 0 while the palette is closed. Each ask is a new number: one that comes before the last close event still opens it. */
   const [palette, setPalette] = useState(0);
   const [settings, setSettings] = useState(props.settings);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The settings dialog: closed, open, or open at its list of shortcuts. */
+  const [settingsOpen, setSettingsOpen] = useState<false | "all" | "keys">(false);
   const save = (change: Partial<Settings>) =>
     props.inTab ? undefined : void saveSettings(change).then((problem) => problem && setNotice(problem));
   const changeSettings = (change: Partial<Settings>) => {
@@ -152,6 +157,7 @@ export function App(props: {
     return () => removeEventListener("resize", onResize);
   }, []);
   const ed = useRef<HTMLDivElement>(null);
+  const [viewButton, viewLandmark] = useLandmark();
   const layout = settings.layout;
   const sized = fit(layout, win.w, win.h);
   const saveLayout = useRef(0);
@@ -215,7 +221,7 @@ export function App(props: {
       let current = store.get().page;
       if (!current || !d.nodes.has(current)) {
         current = pages[0]?.id ?? null;
-        store.set({ page: current, selection: [] });
+        store.set({ page: current, selection: [], exporting: false });
       }
       if (!current) return;
       // a message about something else (a branch, an approval, the settings): the pictures are still right
@@ -248,22 +254,40 @@ export function App(props: {
     };
     /** What agents are doing, for their cursors: told only when it has changed, as most messages are about something else. */
     let heardOf: unknown;
-    const tellPresence = () => {
-      if (props.client.activity === heardOf) return;
+    /** `moved`: where an agent is may have changed though nothing new was heard (its transaction, another page shown). */
+    const tellPresence = (moved = false) => {
+      const d = props.client.doc;
+      if (!d || (props.client.activity === heardOf && !moved)) return;
       heardOf = props.client.activity;
+      const history = props.client.history;
       view.presence(
-        present(props.client.history, props.client.activity).flatMap((a) =>
+        present(history, props.client.activity).flatMap((a) => {
+          if (!a.activity) return [];
+          const place = agentPlace(d, history, a);
           // the agent's name as the lane writes it; of the activity, what the cursor shows
-          a.activity ? [{ id: a.id, index: a.index, name: a.name, mono: a.mono, ...whatOf(a.activity) }] : [],
-        ),
+          return [
+            {
+              ...a.activity,
+              id: a.id,
+              index: a.index,
+              name: a.name,
+              mono: a.mono,
+              page: place.page,
+              near: place.ids,
+            },
+          ];
+        }),
       );
     };
     const offClient = props.client.subscribe((change) => {
       sync(change);
-      tellPresence();
+      tellPresence(!!change.tx);
     });
     const offStore = store.subscribe(() => {
-      if (store.get().page !== shown || store.get().peek?.doc !== peeked) sync({});
+      if (store.get().page !== shown || store.get().peek?.doc !== peeked) {
+        sync({});
+        tellPresence(true);
+      }
       later();
     });
     document.addEventListener("visibilitychange", report);
@@ -294,11 +318,13 @@ export function App(props: {
       ? `Not saved: ${client.message}`
       : client.status === "offline"
         ? "Connection lost. Reconnecting"
-        : client.status === "connecting"
-          ? "Opening"
-          : props.inTab
-            ? "Kept in this tab only, not saved"
-            : `Saved to ${client.name}`;
+        : client.status === "stopped"
+          ? "Klein stopped"
+          : client.status === "connecting"
+            ? "Opening"
+            : props.inTab
+              ? "Kept in this tab only, not saved"
+              : `Saved to ${client.name}`;
   const zooms = [0.25, 0.5, 1, 2, 4];
   const ctx = {
     client: props.client,
@@ -307,7 +333,7 @@ export function App(props: {
     travel,
     onError: setNotice,
     present: setPresenting,
-    settings: () => setSettingsOpen(true),
+    settings: (at?: "keys") => setSettingsOpen(at ?? "all"),
     layout: (p: keyof typeof presets) => changeLayout(presets[p]),
   };
   const selected = useUi(store, (s) => s.selection);
@@ -394,15 +420,17 @@ export function App(props: {
           <Tip id="tip-present">Present: click through the frame's links</Tip>
           <span className="vr" />
           <BranchPicker branches={client.branches ?? []} shown={shown} onShow={setCompared} />
-          <Menu.Root>
+          {/* not modal: the scroll lock a modal menu takes is an inline <style>, which the page's policy blocks */}
+          <Menu.Root modal={false}>
             <Menu.Trigger
+              ref={viewButton}
               className="k-btn k-btn--ghost k-btn--sm"
               aria-label={`View, zoom ${Math.round(zoom * 100)}%`}
             >
               <span className="mono">{Math.round(zoom * 100)}%</span>
               <ChevronDown className="i c-3" aria-hidden="true" />
             </Menu.Trigger>
-            <Menu.Portal>
+            <Menu.Portal container={viewLandmark}>
               <Menu.Content className="k-menu" align="end" sideOffset={4}>
                 <Menu.Item className="k-menu-item" onSelect={() => canvas?.fit()}>
                   Zoom to fit<span className="mono">Shift 1</span>
@@ -435,7 +463,7 @@ export function App(props: {
                   </Menu.ItemIndicator>
                 </Menu.CheckboxItem>
                 <Menu.Separator className="k-menu-sep" />
-                <Menu.Item className="k-menu-item" onSelect={() => setSettingsOpen(true)}>
+                <Menu.Item className="k-menu-item" onSelect={() => setSettingsOpen("all")}>
                   Settings…
                 </Menu.Item>
               </Menu.Content>
@@ -482,7 +510,7 @@ export function App(props: {
         />
         {empty && (
           <div className="k-empty">
-            <h4>Nothing on this page yet</h4>
+            <h2>Nothing on this page yet</h2>
             <p>
               Press <kbd className="k-kbd">F</kbd> and drag to draw a frame, drop an image, or ask your agent
               to design something here.
@@ -518,11 +546,13 @@ export function App(props: {
             {notice}
           </div>
         )}
-        {(client.status === "offline" || client.status === "gone") && (
+        {(client.status === "offline" || client.status === "stopped" || client.status === "gone") && (
           <div className="ed-notice" role="alert">
             {client.status === "gone"
               ? `This is the last version Klein could read: ${client.message}.`
-              : "Klein stopped answering. This page reconnects by itself; run klein open again if it does not."}
+              : client.status === "stopped"
+                ? "Klein stopped. Run klein open again."
+                : "Klein is not answering. Trying again."}
           </div>
         )}
       </main>
@@ -531,6 +561,7 @@ export function App(props: {
       {settingsOpen && (
         <SettingsDialog
           settings={settings}
+          at={settingsOpen}
           // a layout goes the way a drag's does, so a save still waiting cannot land after it
           onChange={(change) => (change.layout ? changeLayout(change.layout) : changeSettings(change))}
           onClose={() => setSettingsOpen(false)}
@@ -552,6 +583,12 @@ export function App(props: {
         renderer={props.renderer}
         env={props.env}
         onNotice={setNotice}
+        onShow={(ids) => {
+          // what it changed may be on another page: that page first, then the layers
+          const there = doc && ids.map((id) => pageOf(doc, id)).find((p) => p);
+          if (there && there !== store.get().page) store.set(goTo(there));
+          canvas?.reveal(ids);
+        }}
         note={props.inTab}
       />
       <Timeline

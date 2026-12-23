@@ -343,6 +343,7 @@ async function daemon(): Promise<void> {
   mkdirSync(join(dir, "calls"), { recursive: true, mode: 0o700 });
   // what each agent is doing, for the tabs that watch it; with no editor served there is nobody to tell
   const activity = trackActivity((where, a) => serving?.activity(where, a));
+  jobs.onChange(activity.job);
   const started = await startDaemon({
     runtimeDir: dir,
     version: pkg.version,
@@ -373,7 +374,7 @@ async function daemon(): Promise<void> {
         bytes = JSON.stringify(result).length;
         return result;
       } finally {
-        ended();
+        ended(outcome === "ok" ? "ok" : outcome === "threw" ? undefined : "refused");
         // one line per call, one file per connection (architecture §14). Arguments and answers are not logged.
         // shortcut: the files only grow and are never removed; rotate them when a daemon runs for weeks.
         const line = {
