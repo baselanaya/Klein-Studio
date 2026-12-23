@@ -185,6 +185,9 @@ export function createCanvas(
   },
 ): CanvasView {
   const { ck, renderer, env, store } = deps;
+  /** Every listener the canvas adds, taken off at once by destroy. */
+  const listening = new AbortController();
+  const signal = listening.signal;
   // a layer in a scene is taken hold of as it is shown (itemsOf); unless Record makes that a pose, what the
   // canvas writes goes onto the rest value
   const client = rewriting(deps.client, (d, ops) => {
@@ -312,32 +315,40 @@ export function createCanvas(
     resize();
   };
   const LOST = "the browser took the GPU context away";
-  el.addEventListener("webglcontextlost", (e) => {
-    e.preventDefault(); // or the browser never gives it back
-    fallBack(LOST);
-  });
+  el.addEventListener(
+    "webglcontextlost",
+    (e) => {
+      e.preventDefault(); // or the browser never gives it back
+      fallBack(LOST);
+    },
+    { signal },
+  );
   // Chrome gives a context back once its GPU process is up again (eval bug 5: a fresh Chrome lost every context
   // made in its first second); the CPU's canvas goes and the GPU draws again
-  el.addEventListener("webglcontextrestored", () => {
-    if (!soft || probe.fallback !== LOST) return; // a GPU that failed its readback stays unused
-    // a new handle: CanvasKit enables the restored context's extensions again only on one it makes
-    const again = ck.GetWebGLContext(el, attrs);
-    const next = again ? ck.MakeWebGLContext(again) : null;
-    if (!next) return;
-    for (const top of tops.values()) dropImage(top); // the CPU's pixels
-    stageImage?.delete();
-    stageImage = null;
-    stageDrawn = null;
-    surface?.delete();
-    surface = null;
-    soft.remove();
-    soft = null;
-    gr = next;
-    onGpu();
-    probe.fallback = null;
-    api.onError("The GPU is back: Klein draws on it again.");
-    resize();
-  });
+  el.addEventListener(
+    "webglcontextrestored",
+    () => {
+      if (!soft || probe.fallback !== LOST) return; // a GPU that failed its readback stays unused
+      // a new handle: CanvasKit enables the restored context's extensions again only on one it makes
+      const again = ck.GetWebGLContext(el, attrs);
+      const next = again ? ck.MakeWebGLContext(again) : null;
+      if (!next) return;
+      for (const top of tops.values()) dropImage(top); // the CPU's pixels
+      stageImage?.delete();
+      stageImage = null;
+      stageDrawn = null;
+      surface?.delete();
+      surface = null;
+      soft.remove();
+      soft = null;
+      gr = next;
+      onGpu();
+      probe.fallback = null;
+      api.onError("The GPU is back: Klein draws on it again.");
+      resize();
+    },
+    { signal },
+  );
   /** True if the bottom-left pixel of what was just drawn is the pasteboard's colour, as it was cleared. */
   const shows = (hex: string) => {
     if (!gl) return true;
@@ -570,7 +581,7 @@ export function createCanvas(
           (p) => {
             painter = p;
             // drawn again, with a new painter, if the browser takes the context away
-            p.canvas.addEventListener("webglcontextlost", () => invalidate());
+            p.canvas.addEventListener("webglcontextlost", () => invalidate(), { signal });
             invalidate();
           },
           () => {
@@ -2124,22 +2135,22 @@ export function createCanvas(
     e.preventDefault();
   };
 
-  el.addEventListener("wheel", onWheel, { passive: false });
-  el.addEventListener("pointerdown", onDown);
-  el.addEventListener("pointermove", onMove);
-  el.addEventListener("pointerup", onUp);
-  el.addEventListener("pointercancel", onCancel);
-  el.addEventListener("lostpointercapture", onCancel);
-  el.addEventListener("pointerleave", onLeave);
-  el.addEventListener("mousedown", onMouseDown);
-  el.addEventListener("dblclick", onDouble);
-  el.addEventListener("dragover", onDragOver);
-  el.addEventListener("drop", onDrop);
-  el.addEventListener("keydown", onKey);
-  el.addEventListener("blur", onBlur);
-  el.addEventListener("keyup", onKey);
-  window.addEventListener("blur", onAway);
-  document.addEventListener("visibilitychange", onAway);
+  el.addEventListener("wheel", onWheel, { passive: false, signal });
+  el.addEventListener("pointerdown", onDown, { signal });
+  el.addEventListener("pointermove", onMove, { signal });
+  el.addEventListener("pointerup", onUp, { signal });
+  el.addEventListener("pointercancel", onCancel, { signal });
+  el.addEventListener("lostpointercapture", onCancel, { signal });
+  el.addEventListener("pointerleave", onLeave, { signal });
+  el.addEventListener("mousedown", onMouseDown, { signal });
+  el.addEventListener("dblclick", onDouble, { signal });
+  el.addEventListener("dragover", onDragOver, { signal });
+  el.addEventListener("drop", onDrop, { signal });
+  el.addEventListener("keydown", onKey, { signal });
+  el.addEventListener("blur", onBlur, { signal });
+  el.addEventListener("keyup", onKey, { signal });
+  window.addEventListener("blur", onAway, { signal });
+  document.addEventListener("visibilitychange", onAway, { signal });
   const observer = new ResizeObserver(resize);
   observer.observe(el);
   const offStore = store.subscribe(invalidate);
@@ -2155,6 +2166,7 @@ export function createCanvas(
   };
   resize();
 
+  const loaded = deps.assets.onLoad;
   deps.assets.onLoad = () => {
     if (doc && page) api.setDoc(doc, page); // an image arrived: record the pictures again, with it
   };
@@ -2247,29 +2259,16 @@ export function createCanvas(
     invalidate,
     probe,
     destroy() {
+      listening.abort();
+      deps.assets.onLoad = loaded;
       cancelAnimationFrame(frame);
+      frame = -1; // nothing is drawn any more: invalidate waits for a frame that never comes
       clearTimeout(settleTimer);
       clearTimeout(stageRetry);
       observer.disconnect();
       unsubscribe();
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onCancel);
-      el.removeEventListener("lostpointercapture", onCancel);
-      el.removeEventListener("pointerleave", onLeave);
-      el.removeEventListener("mousedown", onMouseDown);
-      el.removeEventListener("blur", onBlur);
-      el.removeEventListener("dblclick", onDouble);
       textEdit.destroy();
       words?.paragraph.delete();
-      el.removeEventListener("dragover", onDragOver);
-      el.removeEventListener("drop", onDrop);
-      el.removeEventListener("keydown", onKey);
-      el.removeEventListener("keyup", onKey);
-      window.removeEventListener("blur", onAway);
-      document.removeEventListener("visibilitychange", onAway);
       for (const t of tops.values()) {
         dropImage(t);
         t.picture.delete();
@@ -2277,7 +2276,10 @@ export function createCanvas(
       labels.trim(0);
       stroke?.delete();
       fill.delete();
+      stagePaint.delete();
+      stageImage?.delete();
       surface?.delete();
+      gr?.delete();
       soft?.remove();
     },
   };
