@@ -1,9 +1,14 @@
 // The person's settings, kept by the daemon in their editor.json (host/settings.ts), the same for every document.
-import type { KeyChanges } from "@klein/tokens";
+import { DEFAULT_LAYOUT, type KeyChanges, type Layout } from "@klein/tokens";
 import type { Look } from "./look.ts";
 
-export type Settings = Look & { keys: KeyChanges };
-export const DEFAULT_SETTINGS: Settings = { accent: "ultramarine", backdrop: "dark", keys: {} };
+export type Settings = Look & { keys: KeyChanges; layout: Layout };
+export const DEFAULT_SETTINGS: Settings = {
+  accent: "ultramarine",
+  backdrop: "dark",
+  keys: {},
+  layout: DEFAULT_LAYOUT,
+};
 
 /** The settings, and a sentence for the person if they could not all be used. Never fails: defaults instead. */
 export async function loadSettings(): Promise<{ settings: Settings; notice?: string }> {

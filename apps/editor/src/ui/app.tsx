@@ -1,10 +1,11 @@
 import type { Env, Id } from "@klein/core";
 import { childrenOf, resolveDoc } from "@klein/core";
 import type { Renderer } from "@klein/render";
+import { fit, type Layout, type Panel, presets } from "@klein/tokens";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
 import { Check, ChevronDown, Command, Play, Redo2, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actions, copy, paste, presentedFrame } from "../actions.ts";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
@@ -22,6 +23,7 @@ import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
 import { Present } from "./present.tsx";
 import { SettingsDialog } from "./settings.tsx";
+import { Splitter } from "./splitter.tsx";
 import { Timeline } from "./timeline.tsx";
 import { Tip, tip } from "./tip.tsx";
 import { Tools } from "./tools.tsx";
@@ -35,6 +37,14 @@ export function Stopped({ title, body }: { title: string; body: string }) {
     </main>
   );
 }
+
+/** The grid's tracks for a layout in this window, as the variables styles.css sizes .ed with. */
+const gridOf = (layout: Layout, win: { w: number; h: number }): CSSProperties & Record<string, string> => {
+  const s = fit(layout, win.w, win.h);
+  return { "--ed-left": `${s.left}px`, "--ed-right": `${s.right}px`, "--ed-timeline": `${s.timeline}px` };
+};
+const foldedOf = (layout: Layout) =>
+  (Object.keys(layout) as Panel[]).filter((k) => layout[k].collapsed).join(" ");
 
 /** Re-renders when the document, its history or the connection changes. */
 function useClient(client: DocClient) {
@@ -130,6 +140,33 @@ export function App(props: {
     setKeys(next.keys);
     canvas?.invalidate();
     void saveSettings(change).then((problem) => problem && setNotice(problem));
+  };
+  /** The window's size: the panels give way to keep the canvas, and get their sizes back when it grows. */
+  const [win, setWin] = useState(() => ({ w: innerWidth, h: innerHeight }));
+  useEffect(() => {
+    const onResize = () => setWin({ w: innerWidth, h: innerHeight });
+    addEventListener("resize", onResize);
+    return () => removeEventListener("resize", onResize);
+  }, []);
+  const ed = useRef<HTMLDivElement>(null);
+  const layout = settings.layout;
+  const sized = fit(layout, win.w, win.h);
+  const saveLayout = useRef(0);
+  // shortcut: a change in the last 300 ms before the tab closes is not saved; flush on pagehide if it matters
+  const changeLayout = (next: Layout) => {
+    setSettings((s) => ({ ...s, layout: next }));
+    clearTimeout(saveLayout.current);
+    saveLayout.current = window.setTimeout(
+      () => void saveSettings({ layout: next }).then((problem) => problem && setNotice(problem)),
+      300,
+    );
+  };
+  /** A drag in progress, drawn straight onto the grid: React would redraw every panel for every pixel. */
+  const liveLayout = (next: Layout) => {
+    const el = ed.current;
+    if (!el) return;
+    for (const [k, v] of Object.entries(gridOf(next, win))) el.style.setProperty(k, v);
+    el.dataset.collapsed = foldedOf(next);
   };
   /** The branches compared side by side, by name: a removed one drops out by itself. */
   const [compared, setCompared] = useState<string[]>([]);
@@ -246,12 +283,18 @@ export function App(props: {
     onError: setNotice,
     present: setPresenting,
     settings: () => setSettingsOpen(true),
+    layout: (p: keyof typeof presets) => changeLayout(presets[p]),
   };
   const selected = useUi(store, (s) => s.selection);
   const presented = doc ? presentedFrame(doc, selected[0] ?? null, page) : null;
 
   return (
-    <div className={pageNode?.kind === "scene" ? "ed has-timeline" : "ed"}>
+    <div
+      ref={ed}
+      className={pageNode?.kind === "scene" ? "ed has-timeline" : "ed"}
+      style={gridOf(layout, win)}
+      data-collapsed={foldedOf(layout)}
+    >
       <header className="ed-top">
         <span className="brand" aria-hidden="true" />
         <h1 className="t-strong trunc" style={{ marginLeft: 6, fontSize: "inherit" }}>
@@ -468,7 +511,8 @@ export function App(props: {
       {settingsOpen && (
         <SettingsDialog
           settings={settings}
-          onChange={changeSettings}
+          // a layout goes the way a drag's does, so a save still waiting cannot land after it
+          onChange={(change) => (change.layout ? changeLayout(change.layout) : changeSettings(change))}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -492,6 +536,21 @@ export function App(props: {
         assets={props.assets}
         onError={setNotice}
       />
+      {/* the edges are grid items, so their region draws no box of its own */}
+      <section className="ed-edges" aria-label="Panel edges">
+        {(["left", "right", ...(pageNode?.kind === "scene" ? ["timeline" as const] : [])] as const).map(
+          (p) => (
+            <Splitter
+              key={p}
+              panel={p}
+              layout={layout}
+              size={sized[p]}
+              onLive={liveLayout}
+              onChange={changeLayout}
+            />
+          ),
+        )}
+      </section>
       <ApprovalPrompt client={client} agents={who} />
     </div>
   );

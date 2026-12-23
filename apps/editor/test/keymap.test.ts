@@ -12,6 +12,7 @@ const ctx = (): ActionContext => ({
   onError: () => {},
   present: () => {},
   settings: () => {},
+  layout: () => {},
 });
 const press = (key: string, code: string, ctrlKey = false, shiftKey = false) => ({
   key,

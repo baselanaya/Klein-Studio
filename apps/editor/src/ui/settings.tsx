@@ -11,6 +11,9 @@ import {
   isKey,
   type KeyChanges,
   keysOf,
+  type Preset,
+  presetOf,
+  presets,
   reservedKey,
 } from "@klein/tokens";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
@@ -24,6 +27,7 @@ const ACCENTS: Record<Accent, string> = {
   violet: "Violet",
 };
 const BACKDROPS: Record<Backdrop, string> = { dark: "Dark", black: "Black", grey: "Grey" };
+const LAYOUTS: Record<Preset, string> = { design: "Design", motion: "Motion", review: "Review" };
 
 const swatch = (color: string, label: string) => (
   <>
@@ -72,6 +76,17 @@ export function SettingsDialog(props: {
           onChange={(backdrop) => props.onChange({ backdrop })}
         />
         <p className="ex-hint">Yours in every document. Selection, handles and focus take the accent.</p>
+        <span className="ex-label">Layout</span>
+        <Seg<Preset>
+          label="Layout"
+          value={presetOf(props.settings.layout)}
+          options={(Object.keys(LAYOUTS) as Preset[]).map((p) => [p, LAYOUTS[p]])}
+          onChange={(p) => props.onChange({ layout: presets[p] })}
+        />
+        <p className="ex-hint">
+          Design is the default. Motion gives the timeline room, Review folds all but the canvas, the lane and
+          the properties. Drag a panel's edge to resize it; double-click it, or Enter on it, to fold it.
+        </p>
       </div>
       <Shortcuts keys={props.settings.keys} onChange={(keys) => props.onChange({ keys })} />
       <form method="dialog" className="k-dialog-actions">

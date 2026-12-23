@@ -1,4 +1,5 @@
 import { childrenOf, type Doc, detachOps, type Id, type Op, type Place, staggerOps } from "@klein/core";
+import { type Preset, presets } from "@klein/tokens";
 import type { CanvasView } from "./canvas.ts";
 import { copyData, pasteOps } from "./clipboard.ts";
 import type { DocClient, Edit } from "./doc-client.ts";
@@ -34,6 +35,8 @@ export type ActionContext = {
   present(frame: Id): void;
   /** Opens the person's settings: accent and backdrop. */
   settings(): void;
+  /** Puts the panels as one of the layout presets has them. */
+  layout(preset: Preset): void;
 };
 
 const SHAPES: ReadonlySet<string> = new Set(["rect", "ellipse", "line", "path"]);
@@ -374,6 +377,15 @@ export function actions(ctx: ActionContext): Action[] {
       enabled: true,
       run: () => ctx.settings(),
     },
+    ...(Object.keys(presets) as Preset[]).map(
+      (p): Action => ({
+        id: `layout-${p}`,
+        title: `Layout: ${p[0]?.toUpperCase()}${p.slice(1)}`,
+        group: "View",
+        enabled: true,
+        run: () => ctx.layout(p),
+      }),
+    ),
     {
       id: "zoom-fit",
       title: "Zoom to fit",

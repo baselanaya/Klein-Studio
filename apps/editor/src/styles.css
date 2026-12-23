@@ -598,7 +598,9 @@ body {
 }
 .ed {
   display: grid;
-  grid-template: 40px minmax(0, 1fr) 40px / 248px minmax(0, 1fr) 264px;
+  /* the widths are the person's layout (ui/app.tsx), these the Design preset's */
+  grid-template: 40px minmax(0, 1fr) 40px / var(--ed-left, 248px) minmax(0, 1fr) var(--ed-right, 264px);
+  position: relative; /* a splitter is placed on its panel's grid area */
   height: 100%;
   background: var(--k-surface-canvas);
 }
@@ -1546,7 +1548,7 @@ dialog.k-cmd::backdrop {
 
 /* ---- the timeline sheet (docs/design-system.md, "Timeline"): shown under the lane while a scene is ---- */
 .ed.has-timeline {
-  grid-template-rows: 40px minmax(0, 1fr) 40px 208px;
+  grid-template-rows: 40px minmax(0, 1fr) 40px var(--ed-timeline, 208px);
 }
 .ed-timeline {
   --tl-label: 248px;
@@ -2139,4 +2141,75 @@ dialog.st-dialog {
   margin-top: 8px;
   color: var(--k-text-secondary);
   font: var(--k-text-caption);
+}
+
+/* ---- workspace layouts (M16): a panel's edge resizes it and folds it away ---- */
+.ed-edges {
+  display: contents;
+}
+.ed-split {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+  outline-offset: -2px;
+}
+.ed-split--left,
+.ed-split--right {
+  grid-row: 2 / 3; /* an absolute item's end line is the edge unless named */
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+}
+.ed-split--left {
+  grid-column: 1 / 2;
+  right: -4px;
+}
+.ed-split--right {
+  grid-column: 3 / 4;
+  left: -4px;
+}
+.ed-split--timeline {
+  grid-row: 4 / 5;
+  grid-column: 1 / -1;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 7px;
+  cursor: row-resize;
+}
+/* the line it drags: shown only under the pointer or the keyboard, so at rest the panels look as they did */
+.ed-split::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  pointer-events: none;
+}
+.ed-split--timeline::after {
+  inset: 3px 0;
+}
+.ed-split:hover::after,
+.ed-split:focus-visible::after,
+.ed-split.is-dragging::after {
+  background: var(--k-user-mark);
+}
+/* folded: the edge stays in sight, a strip along the window, to drag or double-click open */
+.ed-split--left.is-collapsed {
+  right: auto;
+  left: 0;
+  width: 8px;
+  background: var(--k-surface-panel);
+  border-right: 1px solid var(--k-border-subtle);
+}
+.ed-split--right.is-collapsed {
+  left: auto;
+  right: 0;
+  width: 8px;
+  background: var(--k-surface-panel);
+  border-left: 1px solid var(--k-border-subtle);
+}
+.ed[data-collapsed~="left"] .ed-left,
+.ed[data-collapsed~="right"] .ed-right,
+.ed[data-collapsed~="timeline"] .tl-body {
+  visibility: hidden;
 }
