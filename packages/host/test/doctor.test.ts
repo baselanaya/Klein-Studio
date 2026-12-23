@@ -88,9 +88,11 @@ test("WebGL2: none fails; software where the GPU was asked for warns; software a
   expect(chosen.chrome?.detail).toMatch(/swiftshader/);
 });
 
-test("no klein-encode fails with how to build it, and its encoders are not probed", async () => {
+test("no klein-encode warns that video falls back to WebCodecs, with how to get it; no probe", async () => {
   const c = await byName({ ...healthy(), encoder: () => undefined });
-  expect(c["klein-encode"]?.status).toBe("fail");
+  expect(c["klein-encode"]?.status).toBe("warn");
+  expect(c["klein-encode"]?.detail).toMatch(/WebCodecs/);
+  expect(c["klein-encode"]?.fix).toMatch(/@klein-studio\/encode-/);
   expect(c["klein-encode"]?.fix).toMatch(/cargo build --release/);
   expect(c["klein-encode"]?.fix).toMatch(/KLEIN_ENCODE/);
   expect(c.encoder).toBeUndefined();

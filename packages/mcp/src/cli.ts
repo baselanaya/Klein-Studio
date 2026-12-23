@@ -72,7 +72,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pkg from "../package.json" with { type: "json" };
 import { serveHttp } from "./http.ts";
 import { type Film, pack } from "./pack.ts";
-import { inRepo } from "./repo.ts";
+import { encodePackage, inRepo } from "./repo.ts";
 import { createServer, MODES, type Mode } from "./server.ts";
 import { installSkills, SKILLS_DIR } from "./skills.ts";
 
@@ -145,13 +145,18 @@ function nodeIn(doc: Doc, id: string): Id {
 
 const CLI_NAME = "klein-cli";
 
-/** The sidecar: KLEIN_ENCODE, else the repository's release build (packages/mcp/{src,dist} → target), else PATH. */
+/**
+ * The sidecar: KLEIN_ENCODE, else the platform package npm installed, else the repository's release build
+ * (packages/mcp/{src,dist} → target), else PATH. KLEIN_ENCODE comes first so a person's own build (with x264, say)
+ * can stand in for the packaged one.
+ */
 const encoder = () =>
   findEncoder(
     process.env,
-    [inRepo(`target/release/klein-encode${process.platform === "win32" ? ".exe" : ""}`)].filter(
-      (c) => c !== undefined,
-    ),
+    [
+      encodePackage(),
+      inRepo(`target/release/klein-encode${process.platform === "win32" ? ".exe" : ""}`),
+    ].filter((c) => c !== undefined),
   );
 
 /**

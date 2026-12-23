@@ -1,4 +1,5 @@
-import { sep } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -9,4 +10,21 @@ import { fileURLToPath } from "node:url";
 export function inRepo(rel: string, here: string | URL = import.meta.url): string | undefined {
   if (fileURLToPath(here).split(sep).includes("node_modules")) return undefined;
   return fileURLToPath(new URL(`../../../${rel}`, here));
+}
+
+/**
+ * The klein-encode of `@klein-studio/encode-<platform>-<arch>`, the optional dependency npm installs beside
+ * klein-studio when its `os` and `cpu` match this machine; undefined when npm skipped it.
+ */
+export function encodePackage(
+  here: string | URL = import.meta.url,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string | undefined {
+  try {
+    const manifest = createRequire(here).resolve(`@klein-studio/encode-${platform}-${arch}/package.json`);
+    return join(dirname(manifest), "bin", platform === "win32" ? "klein-encode.exe" : "klein-encode");
+  } catch {
+    return undefined;
+  }
 }

@@ -1088,7 +1088,7 @@ function exportReplay(
   if (!ctx.video || !binary)
     throw new Refused(
       "bad-value",
-      "the video encoder is not built: run `cargo build --release` in the Klein repository, or set KLEIN_ENCODE",
+      "klein-encode, the video encoder, was not found (`klein doctor` says how to get it): the person can export in the editor with This browser (WebCodecs), or set KLEIN_ENCODE",
     );
   const running = ctx.video.jobs.of(o.path);
   if (running)
@@ -1200,7 +1200,7 @@ function exportScene(
   if (!ctx.video || (video && !binary))
     throw new Refused(
       "bad-value",
-      "the video encoder is not built: run `cargo build --release` in the Klein repository, or set KLEIN_ENCODE",
+      "klein-encode, the video encoder, was not found (`klein doctor` says how to get it): the person can export in the editor with This browser (WebCodecs), or set KLEIN_ENCODE",
     );
   if (!paint)
     throw new Refused("bad-value", "this Klein cannot paint video: it serves no editor to paint it in");
