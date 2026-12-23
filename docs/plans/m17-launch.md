@@ -54,7 +54,7 @@ from brief 6, and the budgets table last, measured on the finished build.
 
 ### Task 2b: Codegen fixes from the M16 benchmark
 
-- [ ] Brief 1, run 3 of the M16 benchmark: the page frame is 3,506 px tall in Klein and 3,502 in Chrome, so every
+- [x] Brief 1, run 3 of the M16 benchmark: the page frame is 3,506 px tall in Klein and 3,502 in Chrome, so every
   box below the drift is 4 px off, and icons swapped into an instance's slot are missing from the export. Find
   both causes with a fixture made from that run's file, fix them, and add the fixture to the box test.
 
@@ -99,3 +99,16 @@ Filled in as each task is built.
   medium risk (Calvin Klein's IR 1719911 in class 42, klein.studio in Valencia, FLUX.2 [klein]). Keyline, checked
   as an alternative: high risk (same-market products on keyline.dev and keyline.studio). The owner kept Klein
   Studio; decisions.md row 5 records it, with the checks left for an attorney.
+- **Task 2b:** both causes were in the React export, and Klein was right both times. The 4 px drift was not a font
+  metric: the featured Pricing Card's "Most popular" badge (27 px tall) was missing, so its name row was 23 px and
+  not 27, the card and its row 4 px shorter, and the two other cards, centred in that row, 2 px higher. The badge is
+  a boolean property's node that the component hides and the `tone=featured` variant shows. Core resolves variant
+  layers before property values (`packages/core/src/resolve.ts` around line 205), so with no value given the variant
+  wins; codegen gave the prop the base node's visibility as its default (`badge = false`). Now the default follows
+  the variant (`badge = ["featured"].includes(tone)`; `packages/codegen/src/index.ts`, `booleans`), and a component
+  call with no value draws what Klein draws. The swapped icons were drawn, but as `icon={<IconCalendar ... />}` with
+  no address, so they and their paths carried their component's own `data-klein`; the swapped-in call now carries
+  the swapped node's address (`index.ts`, the swap branch of `call`). The HTML export expands every instance and was
+  not affected. Fixture `fixtures/tidewell-landing.klein` (the run's file less one unused variable) is in the box
+  test at the 95 % bar: 141 of 306 layers within 1 px before, 306 of 306 after (max 0.36 px). Unit tests in
+  `packages/codegen/test/design-system.test.ts`. No golden changed.
