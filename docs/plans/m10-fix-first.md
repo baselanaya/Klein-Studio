@@ -264,7 +264,7 @@ Filled in as the tasks land.
   2,318 of the ~2,400 ms of an evaluate of 5,000 nodes, and its board is a single top-level frame, so a
   per-top-level memo would not help it. With (a), the lint grid, and one more fix the bench found (a create built
   and sorted a child index of the whole table to find its place; now one pass), every target at 10,000 nodes is
-  met, so (b) waits for a profile that asks for it. Measured on the idle reference machine (16 cores, RTX 4070
+  met, so (b) waits for a profile that asks for it. Measured on the idle reference machine (16 cores, a discrete GPU
   laptop GPU), `scripts/bench-m10.ts` in-process and `scale.ts` through the daemon and the editor:
 
   | Nodes | One `set` apply p50 / p95 | 500-op batch | `klein_check` | Agent edit → tab paint | Before M10 (set, check) |

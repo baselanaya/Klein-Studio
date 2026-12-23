@@ -113,7 +113,7 @@ the first emergency cut (§12.7).
   gave nothing. But 4 of 18 such 1080p videos differed from the one-tab video; in the two looked at, a phone's button or its whole screen
   was wrong for a frame. Painting the first 12 frames of each tab three times put 3 of 864 pictures wrong, all in the first
   tab while the others started; with no helper, 0 of 72. Tabs in one Chrome were worse: wrong pictures in all 24
-  runs, and slower. So one GL context at a time (NVIDIA RTX 4070, ANGLE on desktop GL; the cause below that is not
+  runs, and slower. So one GL context at a time (a discrete GPU, ANGLE on desktop GL; the cause below that is not
   known). It follows, untested, that another GPU program starting during an export may do the same today.
 - **Task 2, uploads in parallel: kept.** Measured inside the tab (the daemon serves its own copy of the editor,
   `packages/mcp/editor`, which only `npm run build` refreshes), a 1080p frame was 17 ms of painting and 8 more of
