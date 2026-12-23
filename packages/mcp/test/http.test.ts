@@ -252,8 +252,11 @@ describe("klein serve --http, against the daemon", () => {
     const full = await serve();
     const token = readFileSync(full.file, "utf8");
     expect(token).toMatch(/^[0-9a-f]{64}$/);
-    expect(statSync(full.file).mode & 0o777).toBe(0o600);
-    expect(statSync(dirname(full.file)).mode & 0o777).toBe(0o700);
+    // Windows has no POSIX modes (Node reports 0o666): there the user's own temp folder's ACL keeps it private
+    if (process.platform !== "win32") {
+      expect(statSync(full.file).mode & 0o777).toBe(0o600);
+      expect(statSync(dirname(full.file)).mode & 0o777).toBe(0o700);
+    }
     expect(full.out).not.toContain(token);
     expect(full.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     // each server has its own token, so one never opens another's root, mode or persona

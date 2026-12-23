@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -345,7 +345,9 @@ describe("brief 5: edit someone's file", () => {
   });
 });
 
-describe("brief 6: a launch video with music on the real page", () => {
+// the fixture MP4s are made and probed with ffmpeg: skipped where it is missing (CI installs it on Linux only)
+const ffmpeg = !spawnSync("ffmpeg", ["-version"]).error && !spawnSync("ffprobe", ["-version"]).error;
+describe.skipIf(!ffmpeg)("brief 6: a launch video with music on the real page", () => {
   const file = (fadeOut: number) =>
     klein([
       { id: "p1", kind: "page", parent: "doc" },

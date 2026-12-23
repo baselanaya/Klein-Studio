@@ -88,6 +88,10 @@ const alive = (pid: number) => {
   }
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Stops every client so far: on Windows a folder cannot be removed while a `klein mcp` started in it runs. */
+async function closeClients(): Promise<void> {
+  for (const c of clients.splice(0)) await c.close();
+}
 
 beforeAll(() => {
   run = mkdtempSync(join(tmpdir(), "klein-run-"));
@@ -99,7 +103,7 @@ beforeAll(() => {
   });
 });
 afterAll(async () => {
-  for (const c of clients) await c.close();
+  await closeClients();
   // stop the daemon these tests started, and only that one
   const pid = readDiscovery(run)?.pid;
   if (pid) process.kill(pid);
@@ -867,7 +871,10 @@ describe("personas (klein mcp --as)", () => {
     ]);
     ids = { spare: made.refs.$spare, button: made.refs.$button };
   });
-  afterAll(() => rmSync(team, { recursive: true, force: true }));
+  afterAll(async () => {
+    await closeClients();
+    rmSync(team, { recursive: true, force: true, maxRetries: 10 });
+  });
 
   test("reviewer: lists the review tools and klein_apply, comments and undoes its own steps, nothing else", async () => {
     const reviewer = await as("reviewer");
@@ -1086,7 +1093,8 @@ describe("personas (klein mcp --as)", () => {
       expect(r.stderr).toMatch(/no persona named nobody/);
       await expect(raw("nobody", shop)).rejects.toThrow(/no persona named nobody/);
     } finally {
-      rmSync(shop, { recursive: true, force: true });
+      await closeClients();
+      rmSync(shop, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 });
@@ -1110,7 +1118,10 @@ describe("approval without an editor: the client asks the person (input_required
     dir = realpathSync(mkdtempSync(join(tmpdir(), "klein-ask-")));
     cpSync("fixtures/hello.klein", join(dir, doc));
   });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(async () => {
+    await closeClients();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+  });
 
   test("the person answers in the client: yes applies, no refuses as the editor's no does", async () => {
     for (const legacy of [false, true]) {

@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { callTool, openWorkspace } from "@klein/host";
 
 const cliPath = resolve("packages/mcp/src/cli.ts");
@@ -396,9 +396,11 @@ test("export code writes the same files as klein_export, into a new folder only"
     );
     if ("problems" in tool) throw new Error(JSON.stringify(tool.problems));
     const files = tool.structured.files as string[];
-    expect(
-      readdirSync(join(dir, format), { recursive: true }).filter((f) => String(f).includes(".")),
-    ).toEqual(expect.arrayContaining(files));
+    // klein_export names files with "/" on every system; readdirSync uses the system's separator
+    const written = readdirSync(join(dir, format), { recursive: true }).map((f) =>
+      String(f).split(sep).join("/"),
+    );
+    expect(written.filter((f) => f.includes("."))).toEqual(expect.arrayContaining(files));
     for (const f of files)
       expect(read(join(format, f)), f).toBe(read(join("klein-out", `tool-${format}`, f)));
   }

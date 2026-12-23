@@ -173,12 +173,15 @@ test("crafted repeats finish in well under 50 ms each", () => {
     "<!".repeat(50_000),
     `<div style={{${"a:'x',".repeat(20_000)}}} />`,
   ];
+  // a shared CI runner is several times slower (64 ms on Windows for what takes 12 ms here); a quadratic scan
+  // would still take seconds
+  const bound = process.env.CI ? 250 : 50;
   for (const c of cases)
     for (const syntax of ["jsx", "html"] as const) {
       run(c, syntax); // warmed up: the bound is on the work, not on compiling the scanner
       const t = performance.now();
       run(c, syntax);
-      expect(performance.now() - t, `${syntax} ${c.slice(0, 20)}`).toBeLessThan(50);
+      expect(performance.now() - t, `${syntax} ${c.slice(0, 20)}`).toBeLessThan(bound);
     }
 });
 
