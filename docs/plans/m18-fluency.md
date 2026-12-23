@@ -93,7 +93,7 @@ is left whole for the next milestone.
 
 ### Task 1: The baseline
 
-- [ ] `scripts/bench-m18.ts`: through a real stdio client on the built CLI, the cold start in five fresh runtime
+- [x] `scripts/bench-m18.ts`: through a real stdio client on the built CLI, the cold start in five fresh runtime
   directories (connect, `tools/list`, the first call, the first apply, the first still, their sum), each common
   tool 30 times warm (p50, p95, slowest, answer tokens), and `tools/list` in tokens. Under a minute. The numbers
   before any change go into Deviations, with the transcript and audit findings, and every later task reports
@@ -269,7 +269,12 @@ Filled in as each task is built.
   - **`scripts/bench-m18.ts`**, cold start, 5 fresh daemons, median (range): connect 163.7 ms (162.1 to 164.8);
     `tools/list` 2.2 (1.8 to 5.6); the first call 261.7 (258.9 to 273.8); the first apply 27.6 (25.7 to 29.3);
     the first still 88.7 (88.2 to 94.7); to the first image 546.9 (538.9 to 560.0). The CLI alone takes 150 ms
-    to print its version; bare Node 24 ms.
+    to print its version; bare Node 24 ms. With the first call 500 ms after connect, as an agent's is: 259.2 ms
+    (258.4 to 259.9), and the first still 102.2 (101.5 to 105.8). The pause changes nothing, because nothing
+    starts until the first call.
+  - **Answers agents re-read:** the benchmark's commonest first schema call (`frame`, `text`, the `ops` topic)
+    6,109 tokens, and 6,109 again when asked twice; the `motion` topic 788; `klein_get_history` after 50
+    edits 1,894.
   - **Warm, 30 calls each on the landing template**, p50 / p95 ms and the answer in tokens:
 
     | Tool | p50 | p95 | Tokens |
