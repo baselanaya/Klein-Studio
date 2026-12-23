@@ -26,6 +26,7 @@ import {
   TasksExtension,
 } from "@modelcontextprotocol/server/ext/tasks";
 import { z } from "zod";
+import { PREVIEW_HTML, PREVIEW_MIME, PREVIEW_URI, PREVIEWED, UI_EXTENSION } from "./preview.ts";
 import { outlineUri, registerSurface } from "./surface.ts";
 
 const INSTRUCTIONS = `Klein Studio: design tools over .klein files in this workspace. No editor needs to be open.
@@ -100,16 +101,17 @@ const clientName = (server: McpServer, ctx: ServerContext) =>
   (ctx.mcpReq.envelope as Record<string, { name?: string }> | undefined)?.[CLIENT_INFO_META_KEY]?.name ??
   server.server.getClientVersion()?.name ??
   "client";
+/** What the client said it can do, as `clientName` reads who it is. */
+const capabilitiesOf = (server: McpServer, ctx: ServerContext) =>
+  (ctx.mcpReq.envelope as Record<string, ClientCapabilities> | undefined)?.[CLIENT_CAPABILITIES_META_KEY] ??
+  server.server.getClientCapabilities();
 /**
- * Whether the client can put a form to the person (elicitation, said as `clientName` is), and if this request is
- * the retry that carries their answer, that answer. It is read from the protocol's own input response, which the
- * client fills; the agent writes only the tool's arguments.
+ * Whether the client can put a form to the person (elicitation), and if this request is the retry that carries
+ * their answer, that answer. It is read from the protocol's own input response, which the client fills; the agent
+ * writes only the tool's arguments.
  */
 function askOf(server: McpServer, ctx: ServerContext): Ask | undefined {
-  const e = (
-    (ctx.mcpReq.envelope as Record<string, ClientCapabilities> | undefined)?.[CLIENT_CAPABILITIES_META_KEY] ??
-    server.server.getClientCapabilities()
-  )?.elicitation;
+  const e = capabilitiesOf(server, ctx)?.elicitation;
   // an empty elicitation capability means form (MCP spec)
   if (!e || (e.form === undefined && e.url !== undefined)) return undefined;
   const token = ctx.mcpReq.requestState();
@@ -198,6 +200,10 @@ export function createServer(
       ...(PUBLISHED.has(name) ? { outputSchema: json(t.output, "output") } : {}),
       annotations: t.annotations,
     }));
+  // the preview is offered only to a client that can show it, so no other client's tools/list grows
+  const withPreview: Tool[] = tools.map((t) =>
+    PREVIEWED.has(t.name) ? { ...t, _meta: { ui: { resourceUri: PREVIEW_URI } } } : t,
+  );
   const outputs = new Map(tools.map((t) => [t.name, t.outputSchema]));
   const inputs = new Map(
     Object.entries(TOOLS)
@@ -235,7 +241,15 @@ export function createServer(
     if (ctx.mcpReq.envelope !== undefined || subscribed.has(uri))
       server.server.sendResourceUpdated({ uri }).catch(() => {});
   };
-  server.server.setRequestHandler("tools/list", () => ({ tools }));
+  server.registerResource(
+    "preview",
+    PREVIEW_URI,
+    { title: "Preview of a render or a change, with approve and revert", mimeType: PREVIEW_MIME },
+    (uri) => ({ contents: [{ uri: uri.href, mimeType: PREVIEW_MIME, text: PREVIEW_HTML }] }),
+  );
+  server.server.setRequestHandler("tools/list", (_r, ctx) => ({
+    tools: Object.hasOwn(capabilitiesOf(server, ctx)?.extensions ?? {}, UI_EXTENSION) ? withPreview : tools,
+  }));
   server.server.setRequestHandler("tools/call", async (request, ctx) => {
     const { name, arguments: args = {} } = request.params;
     const input = inputs.get(name);

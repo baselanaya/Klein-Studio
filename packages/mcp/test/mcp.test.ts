@@ -227,6 +227,7 @@ test.each([
     ),
     "klein://schema/document.json",
     "klein://schema/tools.json",
+    "ui://klein/preview",
     // the skills, for clients without the Skills extension too
     ...["klein-design", "klein-motion", "klein-review"].map((s) => `skill://${s}/SKILL.md`),
   ]);
@@ -244,6 +245,7 @@ test.each([
       const r = await client.callTool({ name: "klein_get_schema", arguments: { topic } });
       expect((r.structuredContent as { text: string }).text).toBe(c?.text);
     } else if (uri.startsWith("skill://")) expect(c?.text).toMatch(/^---\nname: klein-/);
+    else if (uri.startsWith("ui://")) expect(c?.mimeType).toBe("text/html;profile=mcp-app");
     else JSON.parse(c?.text ?? "");
   }
   // the Skills extension: listed, and each SKILL.md read and verified against its digest

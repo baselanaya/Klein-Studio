@@ -1123,7 +1123,7 @@ export const TOOLS: Record<string, Tool> = {
 
   klein_get_outline: {
     title: "Get outline",
-    description: `The node tree, compact. Call this first, then again with root and depth to look closer. ${DATA}`,
+    description: `The node tree, compact. Call it first, then with root and depth to look closer. ${DATA}`,
     input: {
       doc,
       root: z.string().optional().describe("Node id; default the document"),
@@ -1179,7 +1179,7 @@ export const TOOLS: Record<string, Tool> = {
 
   klein_get_nodes: {
     title: "Get nodes",
-    description: `Properties of specific nodes, optionally with their descendants. Concise omits defaults. ${DATA}`,
+    description: `Properties of given nodes, optionally with descendants. Concise omits defaults. ${DATA}`,
     input: {
       doc,
       ids: z.array(z.string()).min(1).max(50),
@@ -1622,7 +1622,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
 
   klein_check: {
     title: "Check design",
-    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA; advisory ones marked). Can return laid-out boxes. ${DATA}`,
+    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA; some advisory). Can return boxes. ${DATA}`,
     input: {
       doc,
       target: z.string().describe("Page or node id"),
@@ -1999,7 +1999,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_open_in_editor: {
     title: "Open in editor",
     description:
-      "Open the document in the person's browser so they can watch your changes arrive and review them. Returns no URL: the browser is opened for them. attached: a tab was already showing it.",
+      "Open the document in the person's browser to watch and review your changes. Returns no URL. attached: a tab already showed it.",
     input: { doc },
     output: { opened: z.boolean(), attached: z.boolean() },
     annotations: ADD,
@@ -2011,7 +2011,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
 
   klein_get_editor_state: {
     title: "Get editor state",
-    description: `What the person sees in the editor: page, selected layers, visible part ([x, y, w, h]). Use it for "this" and "make it bigger". ${DATA}`,
+    description: `What the person sees in the editor: page, selection, visible part ([x, y, w, h]). Use it for "this" and "make it bigger". ${DATA}`,
     input: { doc },
     output: {
       attached: z.boolean().describe("A browser tab shows this document"),
@@ -2035,7 +2035,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
 
   klein_get_history: {
     title: "Get history",
-    description: `The transactions of this session, newest first. Any rev is a checkpoint for klein_revert. ${DATA}`,
+    description: `This session's transactions, newest first. Any rev is a klein_revert checkpoint. ${DATA}`,
     input: { doc, ...pageIn },
     output: {
       rev: z.number(),
