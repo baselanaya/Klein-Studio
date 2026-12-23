@@ -102,7 +102,7 @@ function clickWav(at: number): Buffer {
 }
 
 test("sound: a click placed at 2.000 s is within one frame of it in the MP4, whose sound lasts the scene", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000); // the export's own wait is 270 s; CI films on software GL and x264
   const agent = await klein.agent();
   const refs = await filmScene(agent, 3);
   writeFileSync(join(klein.root, "click.wav"), clickWav(0.1));
