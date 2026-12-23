@@ -312,7 +312,8 @@ Every `klein_apply` result carries its `rev`, so any earlier result is a checkpo
 ```ts
 in:  { doc; target: Id /* page, frame or scene */; t?: number; boxes_for?: Id[] }
 out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | "missing-font" | "orphan-override"
-                       | "orphan-block" | "low-contrast" | "unbound-color";
+                       | "orphan-block" | "low-contrast" | "unbound-color"
+                       | "brand-colour" | "brand-type" | "brand-grid" | "brand-contrast" /* with brand rules, §20 */;
                  id; name; message; hint }[];
        boxes?: Record<Id, { x; y; w; h; lines?: number }> }
 ```
@@ -427,12 +428,12 @@ workspace root (`--root`, else the folder `klein mcp` runs in), resolves the per
 connection's life. No tool argument, client name or later root names it. A tool the persona lacks is not listed and
 is refused `not-allowed` by the daemon; `--tools <mode>` narrows the list further.
 
-| Persona | Tools | Op rules | Approvals (`delete` a page or scene, `restore` with `to_rev`) |
+| Persona | Tools | Op rules | Approvals (`delete` a page or scene, `restore` with `to_rev`, `brand`) |
 |---|---|---|---|
-| `full` (default) | all | none | `ask`, `ask` |
-| `designer` | all | never deletes a page or a component (a frame with `component: true`), nor unmarks one | `ask`, `ask` |
-| `reviewer` | the `review` mode's tools and `klein_apply` | every node it creates, sets, moves or deletes is a `comment`; no claims; no script | `deny`, `deny` |
-| `exporter` | the reads, `klein_export`, `klein_job` | (no writes, no script) | `deny`, `deny` |
+| `full` (default) | all | none | `ask`, `ask`, `auto` |
+| `designer` | all | never deletes a page or a component (a frame with `component: true`), nor unmarks one | `ask`, `ask`, `auto` |
+| `reviewer` | the `review` mode's tools and `klein_apply` | every node it creates, sets, moves or deletes is a `comment`; no claims; no script | `deny`, `deny`, `deny` |
+| `exporter` | the reads, `klein_export`, `klein_job` | (no writes, no script) | `deny`, `deny`, `deny` |
 
 `ask` asks the person at the editor where a tab shows the document, else through the client where it can ask, else
 applies (§6 above); `deny` refuses `not-allowed`. A reviewer's `klein_revert` with `steps` undoes only its own
@@ -449,7 +450,8 @@ The file is in the workspace, where a cloned repository can put one, so it only 
 built-in takes fewer tools and kinds, adds to what may not be deleted, and keeps the stricter approval. A new
 persona starts from `full`. `"script": false` takes the script op away (the file cannot give it). No file can grant `auto` (it only ever makes an approval stricter); `auto` is for a
 persona set up in code, as the tests do. Fields: `tools`, `only_kinds`, `no_delete` (kinds, or `component`),
-`approvals` (`delete`, `restore`: `ask` or `deny`), `script` (`false` only).
+`approvals` (`delete`, `restore`: `ask` or `deny`; `brand`: `deny`, which refuses an apply that adds brand issues,
+§20), `script` (`false` only).
 The file is parsed strictly: a bad file or an unknown name stops `klein mcp` with the reason (exit 2), and the
 daemon refuses the connection. No Klein tool writes `klein.agents.json`; an agent with a shell can edit any file
 the person can, so personas bound what an agent does through Klein, not on the machine.
@@ -753,6 +755,9 @@ Customization and templates ([plans/m16-customization.md](plans/m16-customizatio
 
 | | As built | Why |
 |---|---|---|
-| `klein_create_document from` | A brand kit is an ordinary `.klein` file in the workspace, named as `doc` is. The new document has its own empty `Page 1`, then copies of the kit's collections and variables (modes and values), styles (text and effect), fonts, every component (whole, with the pages, scenes and frames around it but none of their other layers) and every frame named `logos` (any case) placed directly on a page, whole. The kit's root props come too (where M16's `brand` rules live). Every copied node has a new id, and every reference names the copy: bindings, aliases, `textStyle`, `effectStyle`, `component`, override paths at every step, swap values, a component's property nodes and variants, slots. A prototype link to a screen left in the kit is dropped. Fonts and images keep their hashes and their files are copied into the new document's assets. Nothing links back: editing the kit later changes nothing in the copy | an agent starts from the brand's colours, type and parts |
+| `klein_create_document from` | A brand kit is an ordinary `.klein` file in the workspace, named as `doc` is. The new document has its own empty `Page 1`, then copies of the kit's collections and variables (modes and values), styles (text and effect), fonts, every component (whole, with the pages, scenes and frames around it but none of their other layers) and every frame named `logos` (any case) placed directly on a page, whole. The kit's root props come too: its `brand` rules. Every copied node has a new id, and every reference names the copy: bindings, aliases, `textStyle`, `effectStyle`, `component`, override paths at every step, swap values, a component's property nodes and variants, slots. A prototype link to a screen left in the kit is dropped. Fonts and images keep their hashes and their files are copied into the new document's assets. Nothing links back: editing the kit later changes nothing in the copy | an agent starts from the brand's colours, type and parts |
 | Refusals | before the new file is made, so a refusal leaves no file: a missing kit `not-found`, not `.klein` `bad-path`, not JSON or not a valid document `bad-file` (as `compare_to`), an asset the kit names but has no file for `missing-asset`, outside the roots `outside-root`. A branch (`kit.klein#idea`) is `bad-path`: a kit is what its file says, so merge the branch first | |
-| Budget | `from` costs 8 tokens and its sentence in the description 17; shortening the "document data" sentence in nine descriptions paid for it. `tools/list` is 4,936 tokens plain in `all` mode (full and designer personas), 4,971 with the preview's `_meta` | room for `template` |
+| Brand rules | `brand` on the document root, written with `set` on it and copied by `from`: `{ palette?: colour[] (1 to 64), tolerance?: number (CIEDE2000, 0 to 20, default 2), sizes?: number[] (1 to 32), weights?: number[] (100 to 900, 1 to 9), grid?: number (to 256 px), contrast?: "AA" \| "AAA" }`, every field optional and checked as any prop is. The rules are in the `ops` topic, not in `tools/list` | a kit's brand becomes lint |
+| Brand lint | Only with rules, in each apply's scoped lint (the screens it touched) and in `klein_check`, one issue per node per code, a layer inside an instance by its NodeAddr. `brand-colour`: a solid fill or stroke, a gradient stop or a text run's colour, as drawn (so a binding to a palette variable passes), further than `tolerance` from every palette colour; alpha is not compared, and shadows are not checked. `brand-type`: a text's size or weight, or a run's, not listed. `brand-grid`: `x`, `y`, `w` or `h` set to a number off the grid; `x` and `y` are not checked where an auto layout places the node (it is not `absolute`) or for a screen's place on the canvas, and `hug` and `fill` are not numbers. `brand-contrast`: text below the level on the colours under it (AA 4.5:1, large 3:1; AAA 7:1, large 4.5:1), beside the WCAG `contrast` code; on apply, like `contrast`, only on screens of up to 5,000 layers | CIEDE2000 rather than ΔE76: ΔE76 counts a just-visible step in a saturated colour several times larger than one in a grey, and brand palettes are saturated, so one tolerance cannot fit both |
+| Added issues | An apply compares the brand issues of the screens it touched before and after it (by node and code) before it commits. What it adds is counted on its history entry (`brand`), and the lane marks its chip "N off brand". A persona with `approvals.brand: "deny"` is refused: one `not-allowed` problem per added issue (up to 20, each with the issue's hint), nothing applied, a dry run too. An issue already there does not count, so fixing one of two issues on a node goes ahead. No built-in persona denies by default (`reviewer` and `exporter` deny, but draw nothing): rules may be stricter than what a document holds, and an agent fixing it a step at a time would be stopped. A merge is refused the same way but not marked | the person sees which agent work broke the brand |
+| Budget | `from` costs 8 tokens and its sentence in the description 17; shortening the "document data" sentence in nine descriptions paid for it. Brand rules add "brand rules" to `klein_check`'s description, paid by two shorter field descriptions. `tools/list` is 4,935 tokens plain in `all` mode (full and designer personas), 4,970 with the preview's `_meta` | room for `template` |

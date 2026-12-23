@@ -73,7 +73,7 @@ logos (fonts and colours stay).
 
 ### Task 5: Brand guard
 
-- [ ] `brand` rules on the root (palette with a ΔE tolerance, sizes and weights, grid step, contrast level); lint
+- [x] `brand` rules on the root (palette with a ΔE tolerance, sizes and weights, grid step, contrast level); lint
   codes `brand-colour`, `brand-type`, `brand-grid`, `brand-contrast` in the scoped lint and in `klein_check`; the
   lane marks a transaction that adds brand issues; a persona's `brand: deny` refuses such an apply with the issues
   listed. Acceptance as §13.4, including the eval's run 1 file with a hand-checked list and the 10 ms cost.
@@ -119,6 +119,64 @@ Filled in as each task is built.
   through `klein_render_image`, checks its brand green and compares it pixel for pixel with the kit's own render,
   and shows that without the copied font file the word draws differently; editing the kit afterwards leaves the
   copy's file byte for byte the same; six refusals leave no file and no asset folder.
+- **Task 5, brand guard.** The rules are `brand` on the document root, a schema-checked prop like any other (set
+  with `set` on the root, copied by `from`, so Task 4's `shortcut:` in `kit.ts` is gone): `{ palette?: colour[]
+  (1 to 64), tolerance?: 0 to 20 (default 2), sizes?: number[] (1 to 32), weights?: 100 to 900 (1 to 9), grid?: up
+  to 256 px, contrast?: "AA" | "AAA" }`, every field optional. The shape is in the `ops` topic and
+  `klein_get_schema`, not in `tools/list`. The checks are `packages/core/src/brand.ts`, read by `lint` and by a new
+  `brandLint` (brand issues only); `brand-contrast` is a11y.ts's contrast at the brand's level.
+  **Colour distance is CIEDE2000**, tested on four of Sharma, Wu and Dalal's pairs: ΔE76 counts a just-visible step
+  in a saturated colour several times larger than one in a grey, and brand palettes are saturated, so no one
+  tolerance would fit both. Each colour's distance is computed once per palette.
+- **Task 5, what counts:** colours as drawn (a binding to a palette variable passes, its fallback is not read):
+  solid fills and strokes, every gradient stop, text runs' colours; alpha is not compared (`#14504D40` is sea dark)
+  and shadows are not brand colour. Type: a text's size and weight and each run's. Grid: `x`, `y`, `w`, `h` when
+  they are numbers; `x` and `y` are not read where an auto layout places the node (not `absolute`), since the
+  layout computes them, nor for a screen's place on the canvas, which is not the design. Contrast: AA 4.5:1 (large
+  3:1), AAA 7:1 (large 4.5:1), reported beside WCAG's `contrast` (at AA both name the same texts) so that a persona
+  can deny it; on apply it runs where `contrast` does, on screens up to 5,000 layers. A layer inside an instance is
+  reported by its NodeAddr, so a component with an off-palette fill is reported in it and in each instance that
+  shows the layer. One issue per node per code, with all of a node's off-grid fields in one message.
+- **Task 5, adds, the lane and deny:** `session.apply` takes a `vet` that reads the document as it would be,
+  before the commit (a dry run too), and may throw. `klein_apply` uses it when the document has rules: the brand
+  issues of the screens it touched, before and after, compared by node and code. Only added ones count, so an
+  issue already there neither marks nor stops a fix of another on the same node. Their number is `brand` on the
+  history entry (kept in the journal and sent to replicas, as `script` is), and the lane shows "N off brand" on the
+  chip, in its accessible name too (e2e in `review.spec.ts`). A persona with `approvals.brand: "deny"` gets one
+  `not-allowed` problem per added issue (at most 20, with the issue's hint), nothing applied, the file unchanged.
+  `brand` is `auto` or `deny` (there is nobody to ask about lint); the workspace file only narrows it. No built-in
+  persona denies: rules may be stricter than what a document holds, and an agent bringing a file onto the brand a
+  step at a time would be stopped (`reviewer` and `exporter` deny, as they deny everything, and draw nothing). A
+  rule set by a transaction is checked from the next one. A merge is refused the same way but not marked
+  (`shortcut:`).
+- **Task 5, cost:** the first version ran brand checks three times an apply and added 90 ms on the board. Now
+  `lint.ts` keeps each document's brand issues by target (an apply's after is the next one's before, and its lint
+  reads them again), and a layer that evaluate hands back unchanged at the same place keeps its last answer, so a
+  pass is one identity compare a layer plus the layers that changed (`shortcut:`: a parent turning auto layout on
+  or off without moving a child keeps the child's grid answer). Checking all 50,000 layers afresh is about 8 ms.
+  `node scripts/bench-m10.ts 49900 [--brand]` (new flag: rules the cards keep), alternating, six each, load 1.3 to
+  2.1 from another agent: set_p50 without rules 89.1, 86.6, 84.8, 86.1, 91.1, 90.7 (median 87.9, all within 92);
+  with rules 87.0, 85.0, 87.9, 91.5, 89.5, 90.4 (median 88.7, +0.9). Interleaved in one process, rules on and off
+  every five applies, 120 each: 85.5 and 87.1 ms (+1.6).
+- **Task 5, tools/list (bytes / 3):** "brand rules" in `klein_check`'s description, paid by shorter `key` and
+  `boxes_for` descriptions. Plain: 4,935 in `all` (full and designer), design 4,648, motion 4,759, review 2,272,
+  reviewer 3,599, exporter 2,952. With the preview's `_meta`: all/full and all/designer 4,970, design 4,683, motion
+  4,794, review 2,289, reviewer 3,634, exporter 2,970. Task 6 has 29 tokens before 5,000.
+- **Task 5, tests:** `packages/core/test/brand.test.ts` (CIEDE2000 pairs; a fixture whose layers are named for
+  what they break reports exactly those, including a bound colour, a shadow, auto layout, an absolute child, a
+  text run and an instance; each rule alone), `packages/host/test/brand-guard.test.ts` (an off-palette apply gets
+  `brand-colour` and a history count of 1; a rename counts none; deny refuses a dry run and an apply with the three
+  issues listed and leaves the file byte for byte; deny lets a fix through past an older issue; bad rules are
+  `bad-value`; `from` copies them; the workspace file narrows `brand`) and
+  `packages/host/test/brand-samples.test.ts`: run 1 with its 13 colour variables as the palette, grid 8 (its
+  spacing variables are all multiples of 8) and AA, 35 issues checked by hand against the file and listed with
+  the reasons in the test. Notable: one colour, Product Visual's gradient stop `#2A7F7A` (ΔE 5.8 from sea);
+  the Sidebar's `#FBFAF7` is ΔE 1.8 from white and passes; App Window's shadow is not read. The 34 grid entries are
+  hairlines, 20px icons, 10px dots and small bars, by design off a strict 8px grid. Feature Card's waves and bars
+  are hidden in the component and reported only in the two instances that show them. No contrast issue, as M12
+  found none in run 1. The file has no type variables, so no type rule.
+- **Task 5, left out:** a person's own edits are not marked (the lane shows agents); variable values in other
+  modes are not checked, only what is drawn; spacing (`gap`, `padding`) is not on the grid rule; no `ask` for brand.
 
 ### Task 1: Settings file and accents
 

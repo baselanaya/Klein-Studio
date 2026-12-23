@@ -209,7 +209,7 @@ and show me a still."*
 | `klein_get_outline`, `klein_get_nodes`, `klein_find_nodes` | read the tree, paginated and bounded |
 | `klein_get_schema` | properties, defaults and layout rules, generated from the same table that validates files |
 | `klein_apply` | the only way to change a document: one atomic batch of `create`, `set`, `move`, `copy`, `delete`, with dry run, lint of what it touched and an optional still |
-| `klein_check`, `klein_render_image` | measure and look |
+| `klein_check`, `klein_render_image` | measure and look; with `brand` rules on the document root (a palette, type sizes and weights, a grid, a contrast level), lint reports `brand-colour`, `brand-type`, `brand-grid` and `brand-contrast`, the lane marks a change that adds them, and a persona may deny it |
 | `klein_get_history`, `klein_revert` | undo your own steps without touching anyone else's later work, or return to a revision |
 | `klein_import_asset` | register an image |
 | `klein_export`, `klein_job` | export a still, code, Lottie, a video or a replay to `klein-out/`; follow or cancel a long export |
