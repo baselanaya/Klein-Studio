@@ -122,8 +122,8 @@ export function App(props: {
         if (!document.querySelector("dialog:modal")) setPalette((n) => n + 1);
         return;
       }
-      // a text field undoes its own typing
-      if (typing) return;
+      // a text field undoes its own typing; behind a modal dialog the document is not what the person is in
+      if (typing || document.querySelector("dialog:modal")) return;
       e.preventDefault();
       travelRef.current(command);
     };

@@ -1,6 +1,6 @@
 import { type Doc, type Env, type Id, layout, linkMotion, linksIn } from "@klein/core";
 import type { Renderer } from "@klein/render";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { framePixels } from "../stage.ts";
 
 /** Room left around the frame, in CSS pixels. */
@@ -61,13 +61,14 @@ export function Present({
     };
   }, [renderer, env, doc, current]);
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  // a modal dialog: the browser keeps the focus inside, makes the editor behind it inert, closes it on Escape and
+  // gives the focus back. Closed before it leaves the page, or the focus would be lost with it.
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    d?.showModal();
+    return () => d?.close();
+  }, []);
 
   const go = async (link: Parameters<typeof linkMotion>[0]) => {
     const box = stage.current;
@@ -99,7 +100,7 @@ export function Present({
   const nameOf = (id: Id) => doc.nodes.get(id)?.name || id;
 
   return (
-    <div className="present" role="dialog" aria-modal="true" aria-label="Present" data-screen={current}>
+    <dialog ref={dialog} className="present" aria-label="Present" data-screen={current} onClose={onClose}>
       <div className="present-frame">
         <div ref={stage} className="present-stage" />
         {/* one button over each linked layer, drawn order kept, so an inner link is over its card's */}
@@ -120,9 +121,13 @@ export function Present({
           />
         ))}
       </div>
-      <button type="button" className="k-btn k-btn--secondary present-close" onClick={onClose}>
+      <button
+        type="button"
+        className="k-btn k-btn--secondary present-close"
+        onClick={() => dialog.current?.close()}
+      >
         Leave (Esc)
       </button>
-    </div>
+    </dialog>
   );
 }
