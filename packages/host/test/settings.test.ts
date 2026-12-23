@@ -21,10 +21,11 @@ afterEach(() => rmSync(join(dir, ".."), { recursive: true, force: true }));
 
 test("the config directory follows each system's convention, and KLEIN_CONFIG_DIR overrides it", () => {
   const home = "/home/sam";
-  expect(configDir({}, "linux", home)).toBe("/home/sam/.config/klein");
-  expect(configDir({ XDG_CONFIG_HOME: "/x/conf" }, "linux", home)).toBe("/x/conf/klein");
-  expect(configDir({ XDG_CONFIG_HOME: "relative" }, "linux", home)).toBe("/home/sam/.config/klein");
-  expect(configDir({}, "darwin", home)).toBe("/home/sam/Library/Application Support/klein");
+  // joined with the separator of the system the test runs on, as a real call on that system would be
+  expect(configDir({}, "linux", home)).toBe(join(home, ".config", "klein"));
+  expect(configDir({ XDG_CONFIG_HOME: "/x/conf" }, "linux", home)).toBe(join("/x/conf", "klein"));
+  expect(configDir({ XDG_CONFIG_HOME: "relative" }, "linux", home)).toBe(join(home, ".config", "klein"));
+  expect(configDir({}, "darwin", home)).toBe(join(home, "Library", "Application Support", "klein"));
   expect(configDir({ APPDATA: "C:\\Users\\sam\\AppData\\Roaming" }, "win32", home)).toBe(
     join("C:\\Users\\sam\\AppData\\Roaming", "klein"),
   );

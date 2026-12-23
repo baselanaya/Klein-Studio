@@ -52,23 +52,27 @@ const code = (fn: () => unknown) => {
   return "allowed";
 };
 
-test("a save that fails keeps the edit once: a retry with the same key is not applied again, the next save keeps it", () => {
-  const o = ws.use(file);
-  const before = disk();
-  chmodSync(root, 0o555); // the folder cannot take the save's temp file, as on a full disk
-  try {
-    expect(o.session.apply({ ...tx([addRect]), key: "k1" })).toMatchObject({ ok: true, rev: 1 });
-    expect(ws.takeUnsaved(file)).toMatch(/EACCES/);
-    expect(ws.takeUnsaved(file)).toBeUndefined();
-    expect(o.session.apply({ ...tx([addRect]), key: "k1" })).toMatchObject({ ok: true, rev: 1 });
-    expect(disk()).toBe(before);
-  } finally {
-    chmodSync(root, 0o755);
-  }
-  o.session.apply(tx([setX(5)]));
-  expect(names(disk()).filter((n) => n === "Added")).toHaveLength(1);
-  expect(disk()).toBe(serialize(o.session.doc));
-});
+// chmod cannot make a folder unwritable on Windows, so the failure is not injected there
+test.skipIf(process.platform === "win32")(
+  "a save that fails keeps the edit once: a retry with the same key is not applied again, the next save keeps it",
+  () => {
+    const o = ws.use(file);
+    const before = disk();
+    chmodSync(root, 0o555); // the folder cannot take the save's temp file, as on a full disk
+    try {
+      expect(o.session.apply({ ...tx([addRect]), key: "k1" })).toMatchObject({ ok: true, rev: 1 });
+      expect(ws.takeUnsaved(file)).toMatch(/EACCES/);
+      expect(ws.takeUnsaved(file)).toBeUndefined();
+      expect(o.session.apply({ ...tx([addRect]), key: "k1" })).toMatchObject({ ok: true, rev: 1 });
+      expect(disk()).toBe(before);
+    } finally {
+      chmodSync(root, 0o755);
+    }
+    o.session.apply(tx([setX(5)]));
+    expect(names(disk()).filter((n) => n === "Added")).toHaveLength(1);
+    expect(disk()).toBe(serialize(o.session.doc));
+  },
+);
 
 test("one session per real path, saved after every commit", () => {
   const a = ws.use(file);
@@ -259,14 +263,18 @@ test("a history log that cannot be written does not fail a saved edit: it lands 
   }
 });
 
-test("a conflict file that cannot be written does not throw out of the commit: the caller is told it is unsaved", () => {
-  const o = ws.use(file);
-  writeFileSync(file, `${disk()}\n`); // someone else changes the file
-  chmodSync(root, 0o555);
-  try {
-    expect(o.session.apply(tx([addRect]))).toMatchObject({ ok: true, rev: 1 });
-    expect(ws.takeUnsaved(file)).toMatch(/changed on disk.*EACCES/);
-  } finally {
-    chmodSync(root, 0o755);
-  }
-});
+// chmod cannot make a folder unwritable on Windows, so the failure is not injected there
+test.skipIf(process.platform === "win32")(
+  "a conflict file that cannot be written does not throw out of the commit: the caller is told it is unsaved",
+  () => {
+    const o = ws.use(file);
+    writeFileSync(file, `${disk()}\n`); // someone else changes the file
+    chmodSync(root, 0o555);
+    try {
+      expect(o.session.apply(tx([addRect]))).toMatchObject({ ok: true, rev: 1 });
+      expect(ws.takeUnsaved(file)).toMatch(/changed on disk.*EACCES/);
+    } finally {
+      chmodSync(root, 0o755);
+    }
+  },
+);

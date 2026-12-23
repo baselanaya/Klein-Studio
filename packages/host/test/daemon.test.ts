@@ -343,12 +343,13 @@ describe("the journal lives in a state directory that outlives a logout (audit C
   test("each system's place for a user's state, or KLEIN_STATE_DIR", () => {
     const home = "/home/sam";
     expect(stateDir({ KLEIN_STATE_DIR: "/s" }, "linux", home)).toBe("/s");
-    expect(stateDir({}, "linux", home)).toBe("/home/sam/.local/state/klein-studio");
-    expect(stateDir({ XDG_STATE_HOME: "/x/state" }, "linux", home)).toBe("/x/state/klein-studio");
+    // joined with the separator of the system the test runs on, as a real call on that system would be
+    expect(stateDir({}, "linux", home)).toBe(join(home, ".local", "state", "klein-studio"));
+    expect(stateDir({ XDG_STATE_HOME: "/x/state" }, "linux", home)).toBe(join("/x/state", "klein-studio"));
     expect(stateDir({ XDG_STATE_HOME: "relative" }, "linux", home)).toBe(
-      "/home/sam/.local/state/klein-studio",
+      join(home, ".local", "state", "klein-studio"),
     );
-    expect(stateDir({}, "darwin", home)).toBe("/home/sam/Library/Application Support/klein-studio");
+    expect(stateDir({}, "darwin", home)).toBe(join(home, "Library", "Application Support", "klein-studio"));
     expect(stateDir({ LOCALAPPDATA: "C:\\Users\\sam\\AppData\\Local" }, "win32", home)).toBe(
       join("C:\\Users\\sam\\AppData\\Local", "klein-studio"),
     );
