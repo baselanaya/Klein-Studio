@@ -244,7 +244,7 @@ What was built differs from the plan above in these ways.
 ### Measured
 
 Machine: Linux, Chrome 159 headless (`channel: "chrome"`), 1440 × 900 at device pixel ratio 1, WebGL through
-ANGLE on Vulkan, NVIDIA GeForce RTX 4070 Laptop GPU. Run with `npm run e2e`; the numbers are printed and
+ANGLE on Vulkan, a discrete laptop GPU. Run with `npm run e2e`; the numbers are printed and
 written to `test-results/perf.json`.
 
 - **Edit to screen** (the daemon's commit time to the frame that shows it painted, 21 consecutive

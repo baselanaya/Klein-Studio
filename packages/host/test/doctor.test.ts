@@ -5,7 +5,7 @@ const healthy = (): DoctorProbes => ({
   node: "22.18.0",
   gpu: true,
   chrome: () => "/usr/bin/google-chrome",
-  browser: async () => ({ version: "Chrome 159", webgl2: "ANGLE (NVIDIA GeForce RTX 4070, OpenGL ES 3.2)" }),
+  browser: async () => ({ version: "Chrome 159", webgl2: "ANGLE (NVIDIA GeForce discrete GPU, OpenGL ES 3.2)" }),
   encoder: () => "/opt/klein-encode",
   encoders: async () => ["h264_nvenc", "libx264"],
   missingFonts: () => [],

@@ -248,7 +248,7 @@ Snapping and smart guides, in-canvas text editing, auto-layout controls and fixe
 
 ## Deviations (as built)
 
-Measured on the dev machine (Chrome 1440x900, ANGLE Vulkan on an RTX 4070 laptop GPU), `fixtures/grid-5000.klein`
+Measured on the dev machine (Chrome 1440x900, ANGLE Vulkan on a discrete laptop GPU), `fixtures/grid-5000.klein`
 (5,050 layers, 50 top-level frames, the whole page in view).
 
 - **Drag performance.** `e2e/perf.spec.ts` "dragging on 5,000 nodes" counts only frames that previewed the drag

@@ -331,7 +331,7 @@ Filled in as each task is built.
   about 39,000 pixels differ from the agent's export there. Files: `docs/demo/launch/` (`tidewell-launch.mp4`,
   `still-01-hero.png` to `still-04-title.png`, `transcript.md` as the run wrote it, `README.md`).
 - **Task 7, the budgets** (measured on 2026-12-23 at `2f57cb8` plus this entry's measuring changes, on the
-  development laptop (RTX 4070), Chrome, a 60 Hz display; nothing else measuring; load under 3 before each step).
+  development laptop (a discrete GPU), Chrome, a 60 Hz display; nothing else measuring; load under 3 before each step).
   Each row is the median of 5 runs and their range, unless it says otherwise. Chrome draws a frame in step with
   the display, so a frame time cannot go below 16.7 ms and no spec can show more than 60 fps. Where a budget is
   60 fps, the paint time shows the headroom.
