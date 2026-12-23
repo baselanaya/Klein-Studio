@@ -3,7 +3,7 @@ import { deltaE, labOf } from "../src/brand.ts";
 import { brandLint, lint } from "../src/lint.ts";
 import type { Brand } from "../src/schema.ts";
 import type { Id } from "../src/types.ts";
-import { docOf, fakeEnv } from "./env.ts";
+import { docOf, fakeEnv, sceneOf } from "./env.ts";
 
 test("deltaE is CIEDE2000 (Sharma, Wu and Dalal's test pairs)", () => {
   expect(deltaE([50, 2.6772, -79.7751], [50, 0, -82.7485])).toBeCloseTo(2.0425, 4);
@@ -216,4 +216,30 @@ test("a parent that turns its auto layout off is read again: the child's x and y
   expect(brandLint(free, "screen" as Id, fakeEnv).map((i) => `${i.id} ${i.code}`)).toEqual([
     "child brand-grid",
   ]);
+});
+
+test("a scene is read at its blocks' ends too: a fill or a size moved off brand later counts, a tween does not", () => {
+  const rules: Brand = { palette: ["#FFFFFF", "#1F6F6B", "#0F2A33"], sizes: [16, 24], grid: 8 };
+  const doc = sceneOf(
+    { w: 320, h: 240, duration: 4 },
+    ["rect", "box", { x: 8, y: 8, w: 16, h: 16, fills: solid("#FFFFFF") }],
+    ["text", "title", { x: 8, y: 40, w: 160, h: 40, content: "Hi", size: 16, fills: solid("#0F2A33") }],
+    ["rect", "calm", { x: 8, y: 80, w: 16, h: 16, fills: solid("#FFFFFF") }],
+    ["rect", "late", { x: 8, y: 120, w: 16, h: 16, fills: solid("#FFFFFF") }],
+    ["block", "goesRed", { target: "box", prop: "fills", to: solid("#E0447C"), t0: 1, t1: 2 }],
+    ["block", "shrinks", { target: "title", prop: "size", to: 15, t0: 2, t1: 3 }],
+    // white to dark sea: halfway it is a blend that is in no palette, and that is how a tween looks
+    ["block", "tween", { target: "calm", prop: "fills", to: solid("#0F2A33"), t0: 0, t1: 4 }],
+    // its end lies past the scene's: nearly all of the way there is still seen
+    ["block", "past", { target: "late", prop: "fills", to: solid("#00FF00"), t0: 3, t1: 4.1 }],
+  );
+  const nodes = new Map(doc.nodes);
+  const root = nodes.get(doc.root);
+  if (!root) throw new Error("no root");
+  nodes.set(root.id, { ...root, props: { brand: rules } });
+  const ruled = { ...doc, nodes };
+  const expected = ["box brand-colour", "title brand-type", "late brand-colour"].toSorted();
+  expect(brandOnly(brandLint(ruled, "s1" as Id, fakeEnv)).toSorted()).toEqual(expected);
+  expect(brandOnly(lint(ruled, "s1" as Id, fakeEnv)).toSorted()).toEqual(expected);
+  expect(brandOnly(lint(ruled, "title" as Id, fakeEnv))).toEqual(["title brand-type"]);
 });
