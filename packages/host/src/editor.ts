@@ -267,9 +267,9 @@ export async function startEditorServer(opts: {
   const hold = (r: Request, verdict: "denied" | "pending") =>
     held.set(r.doc, { verdict, expires: Date.now() + APPROVAL_KEPT_MS });
   /**
-   * Documents whose person was signed out by a session's end, until they sign in to it again or for as long as an
-   * approval is kept: they may still be looking at the tab, so an agent that waits out a session does not find
-   * "nobody to ask". Past that time a document with no tab is as one nobody watches.
+   * Documents whose person was signed out by a session's end, until a tab of theirs connects again or for as long
+   * as an approval is kept: they may still be looking at the tab, so an agent that waits out a session does not
+   * find "nobody to ask". Past that time a document with no tab is as one nobody watches.
    */
   const signedOut = new Map<string, number>();
   /** Ends a tab whose session has ended, and marks a person's document as signed out. */
