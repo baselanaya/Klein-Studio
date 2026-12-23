@@ -21,6 +21,7 @@ import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "ca
 import type { Assets } from "./assets.ts";
 import { orbit, type Pose } from "./camera.ts";
 import { type ClientGesture, type DocClient, rewriting } from "./doc-client.ts";
+import { pressed } from "./keymap.ts";
 import { fitLabels, labelCache } from "./labels.ts";
 import { scheme } from "./look.ts";
 import {
@@ -2019,7 +2020,7 @@ export function createCanvas(
     const step = e.shiftKey ? 10 : 1;
     const name = nameOf(chosen);
     if (state.peek && !(arrow && !state.selection.length)) {
-      if (e.key !== "Escape" && e.key.toLowerCase() !== "b") return;
+      if (e.key !== "Escape" && !pressed("back-to-now", e)) return;
       store.set({ peek: null });
     } else if (pen && !drag && (e.key === "Escape" || e.key === "Enter")) {
       finishPen(); // an open path, as it stands
@@ -2050,13 +2051,13 @@ export function createCanvas(
       animation = null;
       following = false;
       setView(pan(view, -arrow[0] * far, -arrow[1] * far));
-    } else if ((e.key === "Delete" || e.key === "Backspace") && chosen.length) {
+    } else if (pressed("delete", e) && chosen.length) {
       act(
         `Delete ${name}`,
         // a layer inside an instance is its component's to delete; hide it there with an override instead
         chosen.flatMap((i): Op[] => (i.id.includes("/") ? [] : [{ op: "delete", id: i.id }])),
       );
-    } else if (mod && e.key.toLowerCase() === "a" && d && page) {
+    } else if (pressed("select-all", e) && d && page) {
       select(childrenOf(d, page).map((n) => n.id));
     } else if ((e.key === "PageDown" || e.key === "PageUp") && state.selection.length && d && !mod) {
       // the next layer beside the selected one, in the order the layers list shows. Not Tab: Tab must always

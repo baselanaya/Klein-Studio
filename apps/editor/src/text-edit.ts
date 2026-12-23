@@ -1,5 +1,6 @@
 import type { Id } from "@klein/core";
 import type { ClientGesture, DocClient, Edit } from "./doc-client.ts";
+import { commandOf } from "./keymap.ts";
 import { diffText, type Run, shiftRuns, toggleRun } from "./runs.ts";
 
 /**
@@ -113,12 +114,12 @@ export function createTextEdit(
     // a key that the input method is using (to pick a candidate, to give up) is not ours: keyCode 229 covers
     // the browsers that end the composition before they deliver the key
     if (e.isComposing || e.keyCode === 229) return;
-    const mod = e.ctrlKey || e.metaKey;
-    const keys = { KeyB: "weight", KeyI: "italic", KeyU: "underline" } as const;
-    if (mod && !e.altKey && e.code in keys) {
+    const styles = { "text-bold": "weight", "text-italic": "italic", "text-underline": "underline" } as const;
+    const command = commandOf(e, "text");
+    if (command && command in styles) {
       e.preventDefault();
       e.stopPropagation(); // not the canvas's keys
-      style(keys[e.code as keyof typeof keys]);
+      style(styles[command as keyof typeof styles]);
       return;
     }
     if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {

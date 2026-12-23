@@ -2,6 +2,7 @@ import { childrenOf, type Doc, detachOps, type Id, type Op, type Place, staggerO
 import type { CanvasView } from "./canvas.ts";
 import { copyData, pasteOps } from "./clipboard.ts";
 import type { DocClient, Edit } from "./doc-client.ts";
+import { keyFor } from "./keymap.ts";
 import { type Align, alignOps, distributeOps, duplicateOps, outermost, wrapOps } from "./manip.ts";
 import { chips } from "./model.ts";
 import { splitLinesOps } from "./motion.ts";
@@ -16,7 +17,7 @@ export type Action = {
   id: string;
   title: string;
   group: "Edit" | "Arrange" | "Tools" | "View" | "Review";
-  /** As shown and as matched: "Ctrl+D", "Shift+A", "Alt+W", "V". Ctrl also means Cmd. */
+  /** The first of its keys, as shown: "Ctrl+D", "Shift+A", "Alt+W", "V". Ctrl also means Cmd. */
   keys?: string;
   /** The key is listened for somewhere else (the canvas, the window): it is shown here, not run from here. */
   elsewhere?: true;
@@ -36,24 +37,24 @@ export type ActionContext = {
 };
 
 const SHAPES: ReadonlySet<string> = new Set(["rect", "ellipse", "line", "path"]);
-const TOOLS: readonly (readonly [Tool, string, string])[] = [
-  ["move", "Move", "V"],
-  ["frame", "Frame", "F"],
-  ["rect", "Rectangle", "R"],
-  ["ellipse", "Ellipse", "O"],
-  ["line", "Line", "L"],
-  ["pen", "Pen", "P"],
-  ["text", "Text", "T"],
-  ["image", "Image", "I"],
-  ["hand", "Hand", "H"],
+const TOOLS: readonly (readonly [Tool, string])[] = [
+  ["move", "Move"],
+  ["frame", "Frame"],
+  ["rect", "Rectangle"],
+  ["ellipse", "Ellipse"],
+  ["line", "Line"],
+  ["pen", "Pen"],
+  ["text", "Text"],
+  ["image", "Image"],
+  ["hand", "Hand"],
 ];
-const ALIGN: readonly (readonly [Align, string, string])[] = [
-  ["left", "Align left", "Alt+A"],
-  ["centerX", "Align horizontal centres", "Alt+H"],
-  ["right", "Align right", "Alt+D"],
-  ["top", "Align top", "Alt+W"],
-  ["centerY", "Align vertical centres", "Alt+V"],
-  ["bottom", "Align bottom", "Alt+S"],
+const ALIGN: readonly (readonly [Align, string])[] = [
+  ["left", "Align left"],
+  ["centerX", "Align horizontal centres"],
+  ["right", "Align right"],
+  ["top", "Align top"],
+  ["centerY", "Align vertical centres"],
+  ["bottom", "Align bottom"],
 ];
 
 /** What Present starts on: the frame on a page that holds the selection, else the page's first frame. */
@@ -62,25 +63,6 @@ export function presentedFrame(doc: Doc, selected: Id | null, page: Id | null): 
     if (n.kind === "frame" && doc.nodes.get(n.parent as Id)?.kind === "page") return n.id;
   if (!page || doc.nodes.get(page)?.kind !== "page") return null;
   return childrenOf(doc, page).find((n) => n.kind === "frame")?.id ?? null;
-}
-
-/** The key a keydown means, in the form `Action.keys` uses. Letters by where they are on the keyboard, so Alt and Shift do not change them. */
-export function keysOf(e: {
-  key: string;
-  code: string;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): string {
-  const key = e.code.startsWith("Key")
-    ? e.code.slice(3)
-    : e.code.startsWith("Digit")
-      ? e.code.slice(5)
-      : e.key.length === 1
-        ? e.key.toUpperCase()
-        : e.key;
-  return `${e.ctrlKey || e.metaKey ? "Ctrl+" : ""}${e.altKey ? "Alt+" : ""}${e.shiftKey ? "Shift+" : ""}${key}`;
 }
 
 /** Where pasted layers go: into the one selected frame, else beside the selection, else onto the page. */
@@ -186,12 +168,11 @@ export function actions(ctx: ActionContext): Action[] {
     return `Frame ${most + 1}`;
   };
 
-  return [
+  const list: Action[] = [
     {
       id: "undo",
       title: "Undo",
       group: "Edit",
-      keys: "Ctrl+Z",
       elsewhere: true,
       enabled: live,
       run: () => ctx.travel("undo"),
@@ -200,7 +181,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "redo",
       title: "Redo",
       group: "Edit",
-      keys: "Ctrl+Shift+Z",
       elsewhere: true,
       enabled: live,
       run: () => ctx.travel("redo"),
@@ -282,7 +262,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "duplicate",
       title: "Duplicate",
       group: "Edit",
-      keys: "Ctrl+D",
       enabled: some,
       run: () => {
         const d = duplicateOps(nodes.flatMap((n) => (n.parent ? { id: n.id, parent: n.parent } : [])));
@@ -293,7 +272,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "cut",
       title: "Cut",
       group: "Edit",
-      keys: "Ctrl+X",
       enabled: some,
       // browsers send no cut event where nothing can be typed, so this one writes the clipboard itself;
       // nothing is deleted unless the copy got there
@@ -312,7 +290,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "delete",
       title: "Delete",
       group: "Edit",
-      keys: "Delete",
       elsewhere: true,
       enabled: some,
       run: () =>
@@ -326,7 +303,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "select-all",
       title: "Select all on this page",
       group: "Edit",
-      keys: "Ctrl+A",
       elsewhere: true,
       enabled: !!doc && !!state.page,
       run: () => doc && state.page && store.set({ selection: childrenOf(doc, state.page).map((n) => n.id) }),
@@ -341,11 +317,10 @@ export function actions(ctx: ActionContext): Action[] {
       run: () => nodes[0] && canvas?.editText(nodes[0].id, { all: true }),
     },
     ...ALIGN.map(
-      ([how, title, keys]): Action => ({
+      ([how, title]): Action => ({
         id: `align-${how}`,
         title,
         group: "Arrange",
-        keys,
         // several line up with each other; one lines up with the frame it is in
         enabled: some && (nodes.length > 1 || !!frame),
         run: () => run(ctx, title, alignOps(items(), how, frame)),
@@ -356,7 +331,6 @@ export function actions(ctx: ActionContext): Action[] {
         id: `distribute-${axis}`,
         title: axis === "x" ? "Distribute horizontally" : "Distribute vertically",
         group: "Arrange",
-        keys: axis === "x" ? "Alt+Shift+H" : "Alt+Shift+V",
         enabled: live && nodes.length > 2,
         run: () =>
           run(
@@ -370,7 +344,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "wrap",
       title: "Add auto layout",
       group: "Arrange",
-      keys: "Shift+A",
       enabled: some && siblings && !!parent,
       run: () => {
         const first = parent && doc ? childrenOf(doc, parent).find((n) => chosen.includes(n.id)) : undefined;
@@ -379,11 +352,10 @@ export function actions(ctx: ActionContext): Action[] {
       },
     },
     ...TOOLS.map(
-      ([tool, title, keys]): Action => ({
+      ([tool, title]): Action => ({
         id: `tool-${tool}`,
         title: `${title} tool`,
         group: "Tools",
-        keys,
         enabled: !state.peek,
         run: () => store.set({ tool }),
       }),
@@ -397,7 +369,7 @@ export function actions(ctx: ActionContext): Action[] {
     },
     {
       id: "settings",
-      title: "Settings: accent and canvas backdrop",
+      title: "Settings: accent, backdrop and shortcuts",
       group: "View",
       enabled: true,
       run: () => ctx.settings(),
@@ -406,7 +378,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "zoom-fit",
       title: "Zoom to fit",
       group: "View",
-      keys: "Shift+1",
       enabled: !!canvas,
       run: () => canvas?.fit(),
     },
@@ -414,7 +385,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "zoom-100",
       title: "Zoom to 100%",
       group: "View",
-      keys: "0",
       enabled: !!canvas,
       run: () => canvas?.zoomTo(1),
     },
@@ -422,8 +392,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "zoom-in",
       title: "Zoom in",
       group: "View",
-      keys: "+",
-      elsewhere: true,
       enabled: !!canvas,
       run: () => canvas?.zoomBy(1.25),
     },
@@ -431,8 +399,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "zoom-out",
       title: "Zoom out",
       group: "View",
-      keys: "-",
-      elsewhere: true,
       enabled: !!canvas,
       run: () => canvas?.zoomBy(0.8),
     },
@@ -440,7 +406,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "make-component",
       title: "Create component",
       group: "Edit",
-      keys: "Ctrl+Alt+K",
       enabled: live && only?.kind === "frame" && only.props.component !== true,
       run: () =>
         only &&
@@ -556,7 +521,6 @@ export function actions(ctx: ActionContext): Action[] {
       id: "detach-instance",
       title: "Detach instance",
       group: "Edit",
-      keys: "Ctrl+Alt+B",
       enabled: live && only?.kind === "instance",
       run: () => doc && only && run(ctx, `Detach ${only.name}`, detachOps(doc, only.id), ["$detach0"]),
     },
@@ -578,4 +542,9 @@ export function actions(ctx: ActionContext): Action[] {
       run: () => client.setApprovals(client.approvals === "ask" ? "auto" : "ask"),
     },
   ];
+  // the person's keys, not the defaults (keymap.ts); Enter for "Edit text" is the canvas's own and stays
+  return list.map((a) => {
+    const keys = a.keys ?? keyFor(a.id);
+    return keys ? { ...a, keys } : a;
+  });
 }

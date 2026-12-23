@@ -15,7 +15,7 @@ export function Tip({ id, keys, children }: { id: string; keys?: string | undefi
       {children}
       {keys && (
         <span className="keys" aria-hidden="true">
-          {(keys === "+" ? ["+"] : keys.split(/[ +]/)).map((k) => (
+          {keys.split(/ |\+(?=.)/).map((k) => (
             <kbd key={k} className="k-kbd">
               {k}
             </kbd>

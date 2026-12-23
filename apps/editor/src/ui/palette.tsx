@@ -11,9 +11,10 @@ export const matches = (title: string, query: string) => {
     .every((word) => t.includes(word));
 };
 
-const Keys = ({ keys }: { keys: string }) => (
+/** A key as keycaps: "Ctrl+D", "Ctrl++" and "+" each split where a "+" joins two keys. */
+export const Keys = ({ keys }: { keys: string }) => (
   <span className="short" aria-hidden="true">
-    {(keys === "+" ? ["+"] : keys.split("+")).map((k) => (
+    {keys.split(/\+(?=.)/).map((k) => (
       <kbd key={k} className="k-kbd">
         {k}
       </kbd>

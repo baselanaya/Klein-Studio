@@ -11,23 +11,24 @@ import {
   Type,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef } from "react";
+import { ariaKeysFor, keyFor } from "../keymap.ts";
 import { type Store, type Tool, useUi } from "../store.ts";
 import { Tip, tip } from "./tip.tsx";
 
 /** Chrome 146+ moves focus between a toolbar's buttons itself (`focusgroup`); elsewhere the arrows do it here. */
 const native = typeof HTMLElement !== "undefined" && "focusGroup" in HTMLElement.prototype;
 
-/** In groups: pick, draw, look. Each has one key, shown in its tooltip. */
-const TOOLS: { id: Tool; label: string; key: string; Icon: LucideIcon; group: number }[] = [
-  { id: "move", label: "Move", key: "V", Icon: MousePointer2, group: 0 },
-  { id: "frame", label: "Frame", key: "F", Icon: Frame, group: 1 },
-  { id: "rect", label: "Rectangle", key: "R", Icon: Square, group: 1 },
-  { id: "ellipse", label: "Ellipse", key: "O", Icon: Circle, group: 1 },
-  { id: "line", label: "Line", key: "L", Icon: Minus, group: 1 },
-  { id: "pen", label: "Pen", key: "P", Icon: PenTool, group: 1 },
-  { id: "text", label: "Text", key: "T", Icon: Type, group: 1 },
-  { id: "image", label: "Image", key: "I", Icon: Image, group: 1 },
-  { id: "hand", label: "Hand", key: "H", Icon: Hand, group: 2 },
+/** In groups: pick, draw, look. Each has a key (keymap.ts), shown in its tooltip. */
+const TOOLS: { id: Tool; label: string; Icon: LucideIcon; group: number }[] = [
+  { id: "move", label: "Move", Icon: MousePointer2, group: 0 },
+  { id: "frame", label: "Frame", Icon: Frame, group: 1 },
+  { id: "rect", label: "Rectangle", Icon: Square, group: 1 },
+  { id: "ellipse", label: "Ellipse", Icon: Circle, group: 1 },
+  { id: "line", label: "Line", Icon: Minus, group: 1 },
+  { id: "pen", label: "Pen", Icon: PenTool, group: 1 },
+  { id: "text", label: "Text", Icon: Type, group: 1 },
+  { id: "image", label: "Image", Icon: Image, group: 1 },
+  { id: "hand", label: "Hand", Icon: Hand, group: 2 },
 ];
 /** The image tool is the file chooser: picking a file places it, and the Move tool comes back. */
 export function Tools({ store, onImage }: { store: Store; onImage(file: File): void }) {
@@ -67,7 +68,7 @@ export function Tools({ store, onImage }: { store: Store; onImage(file: File): v
       onKeyDown={onKeyDown}
       {...({ focusgroup: "toolbar wrap" } as object)}
     >
-      {TOOLS.map(({ id, label, key, Icon, group }, i) => (
+      {TOOLS.map(({ id, label, Icon, group }, i) => (
         <span key={id} style={{ display: "contents" }}>
           {i > 0 && TOOLS[i - 1]?.group !== group && <span className="k-toolbar-sep" aria-hidden="true" />}
           <button
@@ -76,7 +77,7 @@ export function Tools({ store, onImage }: { store: Store; onImage(file: File): v
             // the image tool acts at once and is never the tool in hand, so it is not a toggle
             aria-pressed={id === "image" ? undefined : tool === id}
             aria-label={label}
-            aria-keyshortcuts={key}
+            aria-keyshortcuts={ariaKeysFor(`tool-${id}`)}
             {...tip(`tip-tool-${id}`)}
             // without focusgroup, one tab stop: the pressed tool
             tabIndex={native || tool === id || (tool === "image" && id === "move") ? 0 : -1}
@@ -84,7 +85,7 @@ export function Tools({ store, onImage }: { store: Store; onImage(file: File): v
           >
             <Icon className="i" aria-hidden="true" />
           </button>
-          <Tip id={`tip-tool-${id}`} keys={key}>
+          <Tip id={`tip-tool-${id}`} keys={keyFor(`tool-${id}`)}>
             {label}
           </Tip>
         </span>

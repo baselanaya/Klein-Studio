@@ -2081,3 +2081,62 @@ dialog.st-dialog {
   border-radius: var(--k-radius-full);
   box-shadow: inset 0 0 0 1px var(--k-border-default);
 }
+/* Shortcuts: a scrolled table of every command, its key as keycaps; the one recording takes the accent. */
+.st-keys {
+  margin-top: 20px;
+}
+.st-keys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.st-keys h2 {
+  font: var(--k-text-label-strong);
+  letter-spacing: var(--k-text-label-strong-tracking);
+}
+.st-keys .ex-hint {
+  margin-top: 4px;
+}
+.st-keys-list {
+  max-height: min(320px, 40vh);
+  margin-top: 8px;
+  overflow: auto;
+  border-radius: var(--k-radius-md);
+  background: var(--k-surface-sunken);
+}
+.st-keys table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--k-text-label);
+}
+.st-keys th,
+.st-keys td {
+  padding: 2px 8px;
+  text-align: start;
+  font-weight: inherit;
+}
+.st-keys th[scope="rowgroup"] {
+  padding-top: 10px;
+  color: var(--k-text-tertiary);
+  font: var(--k-text-caption);
+}
+.st-keys th[scope="row"] {
+  width: 100%;
+  color: var(--k-text-secondary);
+}
+.st-key {
+  min-width: 88px;
+  justify-content: flex-end;
+}
+.st-key.is-recording {
+  box-shadow: inset 0 0 0 1px var(--k-user-mark);
+  color: var(--k-user-text);
+}
+.st-said {
+  display: block;
+  min-height: 20px;
+  margin-top: 8px;
+  color: var(--k-text-secondary);
+  font: var(--k-text-caption);
+}

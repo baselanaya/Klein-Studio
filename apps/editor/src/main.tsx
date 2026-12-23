@@ -11,6 +11,7 @@ import { createAssets } from "./assets.ts";
 import { type FramesHook, type RenderHook, recording, remoteDoc } from "./doc-client.ts";
 import { createDocFonts } from "./fonts.ts";
 import type { Told } from "./frame-poster.ts";
+import { setKeys } from "./keymap.ts";
 import { applyLook } from "./look.ts";
 import { loadSettings } from "./settings.ts";
 import { framePixels, stillPng } from "./stage.ts";
@@ -107,6 +108,7 @@ async function start(doc: string) {
   });
   const mine = await (settings ?? loadSettings());
   applyLook(mine.settings);
+  setKeys(mine.settings.keys);
   root.render(
     <App
       client={client}

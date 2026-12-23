@@ -5,10 +5,11 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { CanvasKit } from "canvaskit-wasm";
 import { Check, ChevronDown, Command, Play, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { actions, copy, keysOf, paste, presentedFrame } from "../actions.ts";
+import { actions, copy, paste, presentedFrame } from "../actions.ts";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
+import { ariaKeysFor, commandOf, keyFor, setKeys } from "../keymap.ts";
 import { applyLook } from "../look.ts";
 import { agents, touchedBy, undoable } from "../model.ts";
 import { type Settings, saveSettings } from "../settings.ts";
@@ -100,19 +101,21 @@ export function App(props: {
   travelRef.current = travel;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const key = e.key.toLowerCase();
-      if (key === "k" && !e.shiftKey) {
+      const command = commandOf(e);
+      if (command !== "palette" && command !== "undo" && command !== "redo") return;
+      const typing = !!(e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]");
+      if (command === "palette") {
+        // in a field only with Ctrl: a plain key there is typing
+        if (typing && !(e.ctrlKey || e.metaKey)) return;
         e.preventDefault();
         // not over another dialog: an agent's question is answered first
         if (!document.querySelector("dialog:modal")) setPalette(true);
         return;
       }
-      if (key !== "z" && key !== "y") return;
       // a text field undoes its own typing
-      if ((e.target as HTMLElement).closest?.("input, textarea, [contenteditable]")) return;
+      if (typing) return;
       e.preventDefault();
-      travelRef.current(key === "y" || e.shiftKey ? "redo" : "undo");
+      travelRef.current(command);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -124,6 +127,7 @@ export function App(props: {
     const next = { ...settings, ...change };
     setSettings(next);
     applyLook(next);
+    setKeys(next.keys);
     canvas?.invalidate();
     void saveSettings(change).then((problem) => problem && setNotice(problem));
   };
@@ -272,41 +276,41 @@ export function App(props: {
             type="button"
             className="k-iconbtn"
             aria-label="Undo"
-            aria-keyshortcuts="Control+Z"
+            aria-keyshortcuts={ariaKeysFor("undo")}
             {...tip("tip-undo")}
             disabled={!steps.undo || client.status !== "live"}
             onClick={() => travel("undo")}
           >
             <Undo2 className="i" aria-hidden="true" />
           </button>
-          <Tip id="tip-undo" keys="Ctrl Z">
+          <Tip id="tip-undo" keys={keyFor("undo")}>
             Undo
           </Tip>
           <button
             type="button"
             className="k-iconbtn"
             aria-label="Redo"
-            aria-keyshortcuts="Control+Shift+Z"
+            aria-keyshortcuts={ariaKeysFor("redo")}
             {...tip("tip-redo")}
             disabled={!steps.redo || client.status !== "live"}
             onClick={() => travel("redo")}
           >
             <Redo2 className="i" aria-hidden="true" />
           </button>
-          <Tip id="tip-redo" keys="Ctrl Shift Z">
+          <Tip id="tip-redo" keys={keyFor("redo")}>
             Redo
           </Tip>
           <button
             type="button"
             className="k-iconbtn"
             aria-label="Commands"
-            aria-keyshortcuts="Control+K"
+            aria-keyshortcuts={ariaKeysFor("palette")}
             {...tip("tip-commands")}
             onClick={() => setPalette(true)}
           >
             <Command className="i" aria-hidden="true" />
           </button>
-          <Tip id="tip-commands" keys="Ctrl K">
+          <Tip id="tip-commands" keys={keyFor("palette")}>
             Commands
           </Tip>
           <button
@@ -397,14 +401,12 @@ export function App(props: {
           aria-label={`Canvas${pageNode ? `, page ${pageNode.name}` : ""}. Enter selects a layer or types into a text, arrow keys move it, Page Down goes to the next one, Escape leaves. With nothing selected, arrow keys pan.`}
           onKeyDown={(e) => {
             if (e.defaultPrevented) return; // the canvas itself took the key
-            const keys = keysOf(e.nativeEvent);
-            const action = actions(ctx).find((a) => !a.elsewhere && a.keys === keys);
+            const command = commandOf(e.nativeEvent);
+            const action = actions(ctx).find((a) => !a.elsewhere && a.id === command);
             if (action) {
               e.preventDefault();
               if (action.enabled) action.run();
-            } else if (e.ctrlKey || e.metaKey || e.altKey) return;
-            else if (e.key === "+" || e.key === "=") canvas?.zoomBy(1.25);
-            else if (e.key === "-") canvas?.zoomBy(0.8);
+            }
           }}
           // the clipboard is the browser's: these arrive from its own keys and menus
           onCopy={(e) => {

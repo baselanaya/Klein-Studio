@@ -1,5 +1,19 @@
-import { type Accent, accents, type Backdrop, backdrops } from "@klein/tokens";
-import { useEffect, useId, useRef } from "react";
+import {
+  type Accent,
+  accents,
+  type Backdrop,
+  backdrops,
+  bind,
+  bindings,
+  type Command,
+  commands,
+  holderOf,
+  isKey,
+  type KeyChanges,
+  keysOf,
+  reservedKey,
+} from "@klein/tokens";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { Settings } from "../settings.ts";
 import { Seg } from "./inspector.tsx";
 
@@ -59,11 +73,134 @@ export function SettingsDialog(props: {
         />
         <p className="ex-hint">Yours in every document. Selection, handles and focus take the accent.</p>
       </div>
+      <Shortcuts keys={props.settings.keys} onChange={(keys) => props.onChange({ keys })} />
       <form method="dialog" className="k-dialog-actions">
         <button type="submit" className="k-btn k-btn--primary k-btn--lg">
           Done
         </button>
       </form>
     </dialog>
+  );
+}
+
+const GROUPS = [...new Set(commands.map((c) => c.group))];
+const HEADS: Partial<Record<Command["group"], string>> = { Text: "While typing in a text" };
+const MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"]);
+
+/**
+ * Every command and its key. Choose a key's button, then press the new one: it is taken unless another command
+ * where it is heard has it, or the browser or the editor's own moving around needs it. Escape gives up.
+ */
+function Shortcuts(props: { keys: KeyChanges; onChange(keys: KeyChanges): void }) {
+  const ids = useId();
+  const [recording, setRecording] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
+  const map = bindings(props.keys);
+  const known = new Set(commands.map((c) => c.id));
+  const changed = Object.keys(props.keys).some((id) => known.has(id));
+  const shown = (c: Command) => map.get(c.id)?.[0];
+
+  const record = (c: Command, e: KeyboardEvent<HTMLButtonElement>) => {
+    if (recording !== c.id || e.key === "Tab") return; // Tab still leaves, and the blur stops recording
+    e.preventDefault();
+    e.stopPropagation(); // not the editor's keys, and not the dialog's Escape
+    if (e.key === "Escape") {
+      setRecording(null);
+      return setSaid(`Cancelled. ${c.label} keeps ${shown(c) ?? "no key"}.`);
+    }
+    if (MODIFIERS.has(e.key) || e.nativeEvent.isComposing) return; // the key that comes with them
+    const keys = keysOf(e);
+    const holder = holderOf(map, keys, c.context);
+    const refused = !isKey(keys)
+      ? `${keys} cannot be used`
+      : (reservedKey(keys) ?? (holder && holder.id !== c.id ? `${keys} is already ${holder.label}'s` : ""));
+    if (refused) return setSaid(`${refused}. Press another key, or Escape.`);
+    setRecording(null);
+    props.onChange(bind(props.keys, c.id, keys));
+    setSaid(`${c.label}: ${keys}.`);
+  };
+
+  return (
+    <section className="st-keys" aria-labelledby={`${ids}-keys`}>
+      <div className="st-keys-head">
+        <h2 id={`${ids}-keys`}>Shortcuts</h2>
+        <button
+          type="button"
+          className="k-btn k-btn--secondary k-btn--sm"
+          disabled={!changed}
+          onClick={() => {
+            // ids from another version are not this one's to reset
+            props.onChange(Object.fromEntries(Object.entries(props.keys).filter(([id]) => !known.has(id))));
+            setSaid("Every shortcut is back to its default.");
+          }}
+        >
+          Reset all
+        </button>
+      </div>
+      <p className="ex-hint">Choose a key, then press the new one. Escape cancels.</p>
+      <div className="st-keys-list">
+        <table>
+          {GROUPS.map((group) => (
+            <tbody key={group}>
+              <tr>
+                <th scope="rowgroup" colSpan={3}>
+                  {HEADS[group] ?? group}
+                </th>
+              </tr>
+              {commands
+                .filter((c) => c.group === group)
+                .map((c) => {
+                  const key = shown(c);
+                  const on = recording === c.id;
+                  return (
+                    <tr key={c.id}>
+                      <th scope="row">{c.label}</th>
+                      <td>
+                        <button
+                          type="button"
+                          className={`k-btn k-btn--ghost k-btn--sm st-key${on ? " is-recording" : ""}`}
+                          aria-label={`${c.label}: ${on ? "Press a key" : (key ?? "None")}`}
+                          aria-pressed={on}
+                          onClick={() => {
+                            if (on) return;
+                            setRecording(c.id);
+                            setSaid(`Press the new key for ${c.label}, or Escape.`);
+                          }}
+                          onKeyDown={(e) => record(c, e)}
+                          onBlur={() => on && setRecording(null)}
+                        >
+                          {on ? (
+                            "Press a key"
+                          ) : key ? (
+                            <kbd className="k-kbd">{key}</kbd>
+                          ) : (
+                            <span className="c-3">None</span>
+                          )}
+                        </button>
+                      </td>
+                      <td>
+                        {Object.hasOwn(props.keys, c.id) && (
+                          <button
+                            type="button"
+                            className="k-btn k-btn--link k-btn--sm"
+                            aria-label={`Reset ${c.label}`}
+                            onClick={() => {
+                              props.onChange(bind(props.keys, c.id, undefined));
+                              setSaid(`${c.label}: back to ${c.keys[0] ?? "no key"}.`);
+                            }}
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          ))}
+        </table>
+      </div>
+      <output className="st-said">{said}</output>
+    </section>
   );
 }
