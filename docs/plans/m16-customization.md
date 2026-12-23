@@ -86,7 +86,29 @@ logos (fonts and colours stay).
 
 ### Task 7: Phase acceptance
 
-- [ ] Every check above, the benchmark once (paid), the plan's Deviations, tag `milestone-m16`.
+- [x] Every check above, the benchmark once (paid), the plan's Deviations, tag `milestone-m16`.
+
+### The benchmark, once, at the end of M16
+
+At `2eb5164`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $35.52 (M15: $36.32).
+
+| Brief | Runs passed | Cost per run | Calls per run | What failed | M15 |
+|---|---|---|---|---|---|
+| 1 Landing + export | 2 / 3 | $2.38, $2.37, $1.92 | 38, 28, 31 | run 3: 46.1 % of 306 boxes within 1 px (≥ 95 %) | 3 / 3 |
+| 2 Five-screen flow | 3 / 3 | $2.47, $1.79, $2.21 | 25, 19, 22 | | 3 / 3 |
+| 3 18 s launch video | 1 / 3 | $2.05, $1.60, $1.76 | 45, 32, 33 | run 1: 45 calls (≤ 40); run 3: 4 `klein_job` calls (≤ 3) | 2 / 3 |
+| 4 Design-system sheet | 1 / 3 | $1.61, $1.68, $1.72 | 24, 33, 28 | runs 1, 3: no `resolved` reads | 1 / 3 |
+| 5 Edit someone's file | 0 / 3 | $2.86, $2.35, $2.19 | 63, 67, 49 | dark theme through a mode, in 46 to 51 ops (≤ 20) | 0 / 3 |
+| 6 Launch video with music | 3 / 3 | $1.06, $1.14, $0.99 | 32, 36, 35 | | 3 / 3 |
+| 7 Import and HTML | 3 / 3 | $0.45, $0.49, $0.43 | 12, 15, 14 | | 3 / 3 |
+
+Per pass (briefs 1 to 5): 195, 179 and 163 calls, $11.38, $9.79 and $9.81. Pass 3 is the first single pass to
+meet both limits (170 calls, $10) since M12; the benchmark still fails on passes 1 and 2. 0 non-Klein tool calls
+in 21 runs. Brief 1's run 3 is a codegen bug, not the agent: measured again after the run, the page frame is
+3,506 px tall in Klein and 3,502 in Chrome, so every box below the drift is off by 4 px, and the icons swapped
+into an instance's slot are missing from the export (24 by 24 boxes with no element). Both go to M17's fix list.
+Brief 5's op count and brief 4's `resolved` reads are unchanged from M15: brand kits did not reach them, because
+neither brief starts from a kit.
 
 ## Deviations
 
@@ -411,3 +433,10 @@ Filled in as each task is built.
 - **Left out:** the timeline's label column (`--tl-label`, 248 px) and the lane's agent column stay at the Design
   width when the layers are resized, so they line up only in Design; resizing the lane; a "fold this panel"
   palette command (the edge does it). Floating and docking windows are cut in the product plan.
+- **Task 7:** every check ran on the merged branch (M16, the audit of `docs/audit-2026-12.md` and its fixes, at
+  `dbb08fc`): `npm run check` 1,152 tests; untimed e2e 177 of 177; timed e2e 6 of 6; the encoder's 15 unit and 5
+  end-to-end tests (at `2eb5164`). One-`set` apply at 49,898 nodes, seven runs each, alternating, load 1.4 to 2.8:
+  set_p50 without rules 82.4 to 87.6 (median 86.8, limit 92); with brand rules 94.0 to 101.9 (median 95.8), so
+  brand lint costs +9.0 ms against its 10 ms budget. The commit before the audit's fixes measured the same with
+  rules (94.2 to 98.6), so the deny hardening of Task 5, not the fixes, set the cost; it is within budget by little.
+  One layout e2e read a panel's width once before the preset had drawn under load; it now waits (`2eb5164`).
