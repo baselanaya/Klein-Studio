@@ -92,6 +92,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function closeClients(): Promise<void> {
   for (const c of clients.splice(0)) await c.close();
 }
+/** Removes a test's folder. On Windows the shared daemon may still watch an open document's folder, which locks
+ * it, so a folder that stays busy is left in the temp directory there rather than failing the test. */
+function removeDir(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+  } catch (e) {
+    if (process.platform !== "win32" || (e as NodeJS.ErrnoException).code !== "EBUSY") throw e;
+  }
+}
 
 beforeAll(() => {
   run = mkdtempSync(join(tmpdir(), "klein-run-"));
@@ -873,7 +882,7 @@ describe("personas (klein mcp --as)", () => {
   });
   afterAll(async () => {
     await closeClients();
-    rmSync(team, { recursive: true, force: true, maxRetries: 10 });
+    removeDir(team);
   });
 
   test("reviewer: lists the review tools and klein_apply, comments and undoes its own steps, nothing else", async () => {
@@ -1094,7 +1103,7 @@ describe("personas (klein mcp --as)", () => {
       await expect(raw("nobody", shop)).rejects.toThrow(/no persona named nobody/);
     } finally {
       await closeClients();
-      rmSync(shop, { recursive: true, force: true, maxRetries: 10 });
+      removeDir(shop);
     }
   });
 });
@@ -1120,7 +1129,7 @@ describe("approval without an editor: the client asks the person (input_required
   });
   afterAll(async () => {
     await closeClients();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    removeDir(dir);
   });
 
   test("the person answers in the client: yes applies, no refuses as the editor's no does", async () => {

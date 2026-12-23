@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -390,7 +391,8 @@ test("export code writes the same files as klein_export, into a new folder only"
     ]);
     expect([r.status, r.stderr]).toEqual([0, ""]);
     const tool = await callTool(
-      { actor: { kind: "user", id: "t" }, roots: [dir], workspace },
+      // roots are real paths, as checkRoot makes them (macOS temp folders sit behind a /var link)
+      { actor: { kind: "user", id: "t" }, roots: [realpathSync(dir)], workspace },
       "klein_export",
       { doc: "settings-system.klein", target: "n_6lxnp4", format, save_as: `tool-${format}` },
     );
