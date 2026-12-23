@@ -348,7 +348,7 @@ Filled in as each task is built.
   | Timeline scrub | 60 fps at 1080p | 920 redrawn frames in every run, median 16.7 ms, p95 16.8 (16.7 to 16.8), none over 20 ms; playback of the same scene: median 16.7, p95 16.7 (16.7 to 16.8) | yes | new in `stage.spec.ts`'s 1080p test: the playhead dragged there and back with 1,200 pointer moves, counting the frames in which the stage drew again, held to the playback's limits |
   | Export 1080p60 | at least 30 frames/s end to end | 10 s clip in 10.5 s (10.4 to 10.9) with `h264_nvenc`, 57 frames/s; with `libx264` 11.2 s (10.9 to 11.2); 4K60 32.2 s (31.8 to 32.4) | yes | `export.spec.ts`, with the encoder built in the clone (the packaged LGPL encoder has no x264) |
   | 2D still through MCP | under 300 ms | the landing template's page: 38.3 ms (38.0 to 38.5), p95 39.4; a 100-layer grid frame: 44.7 (44.3 to 46.9), p95 57.3 | yes | `scripts/bench-m17.ts`: `klein_render_image` from a real MCP client over stdio to `klein mcp` and its daemon, 15 calls after one that loads CanvasKit and the fonts |
-  | MCP read tools | default under 2,000 tokens, cap 20,000 | largest on the templates and the 49,898-node board: outline 1,338 (launch-kit), find_nodes 1,802 (landing), get_nodes with one id 359 and with 50 ids 2,368, list_documents 350, check 7, history 17, editor state 6, render_image's text 12. **get_schema:** `frame` 2,794, the `ops` topic 2,490, `["frame", "text"]` (its description's example) 3,630. **check on the board: refused**, "about 605,400 tokens" | **no**: `klein_check` on the board, and `klein_get_schema` | `scripts/bench-m17.ts`, each read tool with only its required arguments, bytes / 3; the same in all 10 runs |
+  | MCP read tools | default under 2,000 tokens, cap 20,000 | largest on the templates and the 49,898-node board: outline 1,338 (launch-kit), find_nodes 1,802 (landing), get_nodes with one id 359 and with 50 ids 2,368, list_documents 350, check 7, history 17, editor state 6, render_image's text 12. **get_schema:** `frame` 2,794, the `ops` topic 2,490, `["frame", "text"]` (its description's example) 3,630. **check on the board: refused**, "about 605,400 tokens"; after the read budget fix below, 130 | **yes** after the read budget fix: `klein_check` 130 on the board; `klein_get_schema` is a reference read, held to the cap and not the default (architecture §11) | `scripts/bench-m17.ts`, each read tool with only its required arguments, bytes / 3; the same in all 10 runs |
   | Editor JavaScript before first paint | under 600 kB gzip, without the WASM | 358.8 kB: the 7 scripts Chrome fetched before the first paint (the entry and its 6 preloads), none in the 2 s after | yes | the built editor opened on `grid-5000.klein`, its requests recorded, each file gzipped at level 9 |
   | `tools/list` | under 5,000 tokens, every mode and persona, with the preview | largest 4,987 (all/full, all/designer), smallest 2,093 (review/exporter); 4,953 without the preview | yes | `packages/mcp/test/preview.test.ts` and `mcp.test.ts` |
 
@@ -372,6 +372,7 @@ Filled in as each task is built.
      `schemaOf` lists every property with its default (`packages/host/src/tools.ts:1307`), and the topic is one text
      (`packages/host/src/docs.ts:61`). Its description asks for it "all in one call" before the first apply, so
      it is a reference read by design, under the cap. Whether §11's 2,000 applies to it is the owner's call.
+  Both are settled by the read budget fix below.
   - `klein_get_nodes` with 50 ids (2,368) is not counted as a failure: the default is one id at depth 0 (359),
     and 50 ids is the most a caller may ask for, held to 15,000 tokens (`NODES_BUDGET`).
 
@@ -384,3 +385,13 @@ Filled in as each task is built.
   `stage.spec.ts`'s 1080p test also scrubs. `docs/release.md` now has the repository made public (done), the
   Codeberg mirror's force-push, and the launch video, each with a checklist line. Still to come in Task 7: the
   paid benchmark and the tag.
+- **Task 7, the read budget fix.** `klein_check` lists every error, then advisories grouped by code and message
+  (a count and the first 5 ids) in lint order until about 4,800 bytes, with a `summary` of counts per code and
+  severity, the total and `left_out`, and a `more` line that says to narrow the target or fix and check again.
+  No new argument, so `tools/list` is unchanged (4,987 at most). Pass or fail is unchanged: the errors listed are
+  lint's failures, one entry each. On the 49,898-node board, before: refused, about 605,400 tokens; after: 130
+  (`scripts/bench-m17.ts`, the largest `klein_check` answer on the templates and the board; nothing refused).
+  10,000 small-text labels and 3 errors: 337 tokens; 110 advisories that all differ: 1,704, 87 left out. The MCP
+  `too-large` hint now names what tools take (a narrower target, fewer ids or props, a smaller limit or depth).
+  `klein_get_schema` keeps its content: architecture §11 now holds reference reads (it and `klein://docs`) to the
+  20,000 cap, not the 2,000 default. The MCP read tools budget is met.

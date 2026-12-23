@@ -316,9 +316,19 @@ in:  { doc; target: Id /* page, frame or scene */; t?: number; boxes_for?: Id[] 
 out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | "missing-font" | "orphan-override"
                        | "orphan-block" | "low-contrast" | "unbound-color"
                        | "brand-colour" | "brand-type" | "brand-grid" | "brand-contrast" /* with brand rules, §20 */;
-                 id; name; message; hint }[];
+                 id; name; message; hint; advisory?: true;
+                 count?: number; ids?: Id[] /* a group of advisories: how many, and the first 5 */ }[];
+       summary: { total; errors; advisories; by_code: Record<code, { error?: number; advisory?: number }>;
+                  left_out /* advisories counted but not listed */ };
+       more?: string /* how to see what was left out */;
        boxes?: Record<Id, { x; y; w; h; lines?: number }> }
 ```
+The answer stays near the 2,000-token default (architecture §11) on any document. Every error is listed, one
+entry each, so the check passes exactly when `summary.errors` is 0 and no listed issue lacks `advisory`. Then
+advisories follow in lint order, those with the same code and message as one entry with `count` and the first 5
+`ids` (a board whose 10,000 labels are all 10 px gives one `small-text` entry), until the listed issues reach
+about 4,800 bytes. What does not fit is counted in `summary` and `left_out`, and `more` says how to see it: check
+a frame or a smaller node as the target, or fix what is listed and check again.
 
 **`klein_render_image`**: a picture the agent can look at. Read-only: it writes nothing (exports are `klein_export`).
 ```ts

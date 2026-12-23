@@ -642,6 +642,11 @@ Measured on the owner's laptop (RTX 4070, Chrome) with generated fixtures; CI tr
 | MCP read tools | default response under 2,000 tokens, hard cap 20,000 |
 | Editor JavaScript before first paint | under 600 kB gzip, excluding the CanvasKit WASM |
 
+Reference reads, `klein_get_schema` and the `klein://docs` resources, are held to the 20,000 cap but not to the
+2,000 default: an agent reads them once, in one call, before it works (one large kind, the `ops` topic and two
+kinds pass 2,000 by design). Every other read stays under 2,000 by default; `klein_check` lists every error and
+counts the advisories it has no room for (mcp.md §5.4).
+
 A budget that fails is a bug with a profile attached, not a reason to rewrite.
 
 ## 12. Testing strategy
