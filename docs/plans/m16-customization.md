@@ -80,7 +80,7 @@ logos (fonts and colours stay).
 
 ### Task 6: Templates
 
-- [ ] `template:` `mobile-app`, `landing`, `launch-video` (with a music slot), `social-square`, `social-story`,
+- [x] `template:` `mobile-app`, `landing`, `launch-video` (with a music slot), `social-square`, `social-story`,
   `design-system` and `launch-kit`, built by a script from fictional content, on M12 to M15 features. Each passes
   `klein_check` with no issues and has a golden still.
 
@@ -218,6 +218,63 @@ Filled in as each task is built.
   A scene of 200 layers and 50 fill blocks, lint and brandLint on a fresh document: 34 ms without rules, 31 with
   palette and sizes (the value checks cost nothing measurable), 57 with `contrast` (about 0.5 ms per block end
   sampled). `tools/list` is unchanged: no description was touched.
+- **Task 6, templates.** `klein_create_document template: <name>`, an enum of the seven, copies a whole `.klein`
+  file from `packages/host/templates/` (beside `dist/` in the package, as the fonts are: `copy-assets.ts` copies
+  them and `templates` is in `files`). The copy is Task 4's `fromKit` with `whole: true` (every node, no extra
+  empty page) under new random ids; `page` in the answer is now the first page rather than the first child. `from`
+  with `template` is `bad-value` before any file exists. Templates hold no asset files (logos are paths, text is in
+  the bundled fonts; a test holds it), so nothing is copied into `.assets`.
+- **Task 6, one script, one product.** `scripts/make-templates.ts` builds each template through `callTool` in a
+  temporary workspace, as an agent would (so icons and staggers are lowered by the daemon's own code), runs
+  `klein_check` on every page and scene and stops on any issue, advisories included, then copies the document with
+  `fromKit(..., { whole: true, mint })` numbering ids `t_0`, `t_1`, ... in tree order: the same bytes on every run.
+  `node scripts/make-templates.ts [names] [--look=<dir>]` writes the files (and a PNG per screen to look at). All
+  seven are one fictional product, Tessel, a meal planner for a household (its people are first names only),
+  sharing one design system: a `Colour` collection of twelve colours in light and dark, eleven text styles in Hanken
+  Grotesk and Commit Mono, a `Raised` effect style, four radius variables, and five components on a `Components`
+  page: Button (style primary, secondary, quiet; size md, sm; label and icon properties), Tag, Avatar, Meal row and
+  Tab (each with variants and text properties). The logo is four path tiles; on a background of a tile's colour that
+  tile turns white.
+- **Task 6, what each holds:** `mobile-app`: Plan (the week, tonight's dish, coming up, a tab bar) and List screens,
+  and Plan again with `mode: "dark"`. `landing`: a 1440 page as a component with `axes: { width: ["1440", "390"] }`
+  and an instance at 390, seventeen variant overrides (nav links hidden, rows to columns, smaller styles).
+  `launch-video`: the screens, and a 1920 by 1080, 9 s scene: a phone on the stage showing Plan, a camera and a
+  phone turn as blocks, the title split into lines by a stagger, a line and an end card, the days on the phone's
+  screen staggered in, `reducedMotion` naming a still 4 s scene, and the music slot. `social-square`: two 1080 posts.
+  `social-story`: two 1080 by 1920 stories. `design-system`: a Foundations sheet (logo, both palettes, the type
+  ramp, every component's variants, a `logos` frame, so `from: design-system.klein` brings the logo) and `brand`
+  rules. `launch-kit`: the one-file story, the design system, the screens, the launch video and a still Hero shot
+  scene with both screens on two phones, and `brand` rules. Sizes: mobile-app 59,768 bytes (258 nodes), landing
+  33,178 (146), launch-video 69,182 (308), social-square 17,921 (82), social-story 27,314 (125), design-system
+  59,538 (288), launch-kit 117,964 (552).
+- **Task 6, the music slot:** an `audio` with no `asset` is an empty slot: silent, shown in the timeline, and
+  skipped by video export (one line in `klein_export`), so png-seq and gif, which refuse a scene with sound, take a
+  scene with only a slot. The templates' slot is `Music slot` (start 0, fades 0.5 s and 2 s, -6 dB); an agent
+  imports a track and sets `asset` on it.
+- **Task 6, decided differently:** the brand grid is 2 px, not 4: a phone screen is 390 wide, and `brand-grid`
+  reads `w` (everything else in the templates is on 4). The launch-kit's video is built before its hero shot: a
+  stagger on a screen goes to the first scene whose device shows it (M14's `shortcut:`), and the hero shot would
+  have taken the days' blocks and needed a calmer scene. A split title's lines rise 24 px into place, and `overflow`
+  in a scene reads every moment where a line shows, so the frame that hugs the lines at rest is set 24 px taller;
+  any rising entrance of a split text in a hugging frame meets this (lint, not the template, is the place to fix
+  it). The `code` manifest of v1-product §13.5 does not exist in the document model yet: `launch-kit` has none
+  (`shortcut:` in the script) and M17 adds it with `klein pack`.
+- **Task 6, tools/list (bytes / 3):** `template` costs 45 tokens, paid by a shorter `suggest_camera` field ("Camera
+  poses per view; a number: height to fill (0.8)": the camera topic has the rest), `klein_apply`'s "Fix the lint
+  issues it returns", its markup example without a ref, and `klein_create_document`'s description in one sentence
+  that names templates. Plain: 4,953 in `all` (full and designer), design 4,665, motion 4,776, review 2,258,
+  reviewer 3,570, exporter 2,939. With the preview's `_meta`: all/full and all/designer 4,987, design 4,700, motion
+  4,811, review 2,275, reviewer 3,605, exporter 2,956. 12 tokens are left.
+- **Task 6, tests:** `packages/host/test/templates.test.ts`: each committed file equals a fresh build; each copy,
+  made through the tool, has new ids and as many nodes, no asset, and no `klein_check` issue on any page or scene;
+  the kits' brand rules, launch-video's calmer scene and empty slot; `from` with `template` and an unknown name are
+  refused with no file; the main 2D frame of each matches its golden byte for byte (`fixtures/templates/*.png`:
+  Plan, Landing, Announcement, Question, Foundations; launch-video's Plan and launch-kit's Foundations are drawn by
+  the same code and held to the same stills). `e2e/templates.spec.ts`: the first frame of launch-video's scene and
+  launch-kit's hero shot, painted in the daemon's browser, at the stage's tolerance (5 pixels), skipped in CI as
+  `stage.spec.ts` is. `tools.test.ts`: an empty slot exports as png-seq.
+- **Task 6, left out:** templates are English only and have no prototype links; the stories have no scene; the
+  slot holds no track (Klein ships no music); `klein pack` and the `code` manifest are M17.
 
 ### Task 1: Settings file and accents
 

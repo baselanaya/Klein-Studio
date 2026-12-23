@@ -205,7 +205,7 @@ and show me a still."*
 
 | Tool | |
 |---|---|
-| `klein_list_documents`, `klein_create_document` | find and make `.klein` files; `from: "brand.klein"` starts one with a brand kit's variables, styles, components, fonts and logos |
+| `klein_list_documents`, `klein_create_document` | find and make `.klein` files; `from: "brand.klein"` starts one with a brand kit's variables, styles, components, fonts and logos; `template: "launch-kit"` starts from a whole template |
 | `klein_get_outline`, `klein_get_nodes`, `klein_find_nodes` | read the tree, paginated and bounded |
 | `klein_get_schema` | properties, defaults and layout rules, generated from the same table that validates files |
 | `klein_apply` | the only way to change a document: one atomic batch of `create`, `set`, `move`, `copy`, `delete`, with dry run, lint of what it touched and an optional still |
@@ -221,6 +221,18 @@ main stay as they were. Several agents can each work their own branch at once. `
 brings a branch into main as one transaction; a property both sides changed is listed in `conflicts` and kept as
 main has it unless `"prefer":"theirs"`. In the editor, the branch menu in the header shows up to four branches
 side by side, each with a Merge button that lists its conflicts; Undo takes a merge back.
+
+**Templates.** `klein_create_document` with `template:` copies a whole starting file under new ids: `mobile-app`
+(a plan screen, a list screen and the plan in dark mode), `landing` (a 1440 page with its 390 phone width as one
+responsive set), `launch-video` (a phone on the stage, the title in by lines, an end card, a calmer scene for
+reduced motion, and an empty `Music slot`), `social-square` and `social-story` (posts at 1080 by 1080 and 1080 by
+1920), `design-system` (colours in light and dark, type, components with variants, the logo, and brand rules) and
+`launch-kit` (all of it in one file: the design system, the screens, a stage with two phones and the launch video).
+All of them are one fictional product, Tessel, a meal planner for a household. They pass `klein_check` with no
+issue and are made by `scripts/make-templates.ts`, so change the script and run it rather than editing the files.
+To give a video its music, import a track and set it on the slot: `klein_import_asset` a WAV or MP3, then
+`{"op":"set","id":"<Music slot id>","props":{"asset":"<hash>"}}`. Until then the slot is silent and every export
+format takes the scene.
 
 All sixteen definitions together are under 5,000 tokens, and no answer exceeds 20,000. The design is in
 [docs/mcp.md](docs/mcp.md).
