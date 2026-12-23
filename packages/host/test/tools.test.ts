@@ -1847,6 +1847,46 @@ test("get_nodes resolved: an instance with an overridden binding, after variable
   expect(plain.missing).toEqual([`${refs.$i}/${refs.$t}`]);
 });
 
+describe("the code manifest", () => {
+  const manifest = async () => (await ok("klein_get_nodes", { doc, ids: ["doc"] })).nodes[0].props.code;
+  test("a code export adds the frame's entry as one undoable transaction; the same export again adds nothing", async () => {
+    const r = await ok("klein_get_nodes", { doc, ids: ["doc"] });
+    expect(r.nodes[0].props.code).toBeUndefined();
+    await ok("klein_export", { doc, target: "n_home", format: "react", save_as: "app" });
+    expect(await manifest()).toEqual([{ frame: "n_home", target: "react", options: {} }]);
+    const { entries } = await ok("klein_get_history", { doc });
+    expect(entries[0]).toMatchObject({ label: "Export Home as react", mine: true });
+    const rev = (await ok("klein_get_history", { doc })).rev;
+    await ok("klein_export", { doc, target: "n_home", format: "react", save_as: "app2" });
+    expect((await ok("klein_get_history", { doc })).rev).toBe(rev);
+    // another target for the same frame updates its entry, in place
+    await ok("klein_export", { doc, target: "n_home", format: "html", save_as: "page" });
+    expect(await manifest()).toEqual([{ frame: "n_home", target: "html", options: {} }]);
+    expect(JSON.parse(disk()).nodes[0].props.code).toEqual(await manifest()); // saved
+    await ok("klein_revert", { doc, steps: 2 });
+    expect(await manifest()).toBeUndefined();
+  });
+  test("a persona that does not change documents exports and leaves the manifest be", async () => {
+    const exporter = { ...ctx, persona: PERSONAS.exporter as Persona };
+    const r = await ok("klein_export", { doc, target: "n_home", format: "react", save_as: "app" }, exporter);
+    expect(r.warnings).toContainEqual(expect.stringContaining("persona exporter does not change documents"));
+    expect(await manifest()).toBeUndefined();
+  });
+  test("a plain set on the root may write it; the schema holds its shape and caps", async () => {
+    const set = (code: unknown) =>
+      codes("klein_apply", { doc, label: "m", ops: [{ op: "set", id: "doc", props: { code } }] });
+    expect(await set([{ frame: "n_home", target: "html", options: { motion: "css" } }])).toEqual(["ok"]);
+    expect(await set([{ frame: "n_home", target: "vue", options: {} }])).toEqual(["bad-value"]);
+    expect(await set([{ frame: "n_home", target: "react", options: { minify: true } }])).toEqual([
+      "bad-value",
+    ]);
+    const twice = { frame: "n_home", target: "react", options: {} };
+    expect(await set([twice, twice])).toEqual(["bad-value"]);
+    const many = Array.from({ length: 65 }, (_, i) => ({ frame: `n_${i}`, target: "react", options: {} }));
+    expect(await set(many)).toEqual(["bad-value"]);
+  });
+});
+
 describe("klein_export react", () => {
   beforeEach(() => cpSync("fixtures/settings-system.klein", join(root, "settings.klein")));
   test("writes React and Tailwind files for a frame into klein-out/<save_as>/", async () => {

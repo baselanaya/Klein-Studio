@@ -383,10 +383,12 @@ test("every tool answers through the client, and its answer matches its output s
   expect(
     (await call(client, "klein_export", { doc, target: frame, format: "react", save_as: "c" })).files,
   ).toContain("index.ts");
-  expect((await call(client, "klein_get_history", { doc })).entries[0]).toMatchObject({
-    label: "Screen",
-    mine: true,
-  });
+  // the react export added the frame to the code manifest, one transaction of its own
+  const { entries } = await call(client, "klein_get_history", { doc });
+  expect(entries.slice(0, 2)).toMatchObject([
+    { label: "Export Screen as react", mine: true },
+    { label: "Screen", mine: true },
+  ]);
   expect((await call(client, "klein_revert", { doc, steps: 1 })).reverted).toHaveLength(1);
   cpSync("fixtures/stills/photo.klein.assets", join(root, "pics"), { recursive: true });
   const png = readdirSync(join(root, "pics"))[0] as string;

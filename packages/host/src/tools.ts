@@ -25,6 +25,7 @@ import {
   brandOf,
   CHILD_KINDS,
   type Change,
+  type CodeEntry,
   childrenOf,
   DEFAULTS,
   type Doc,
@@ -937,8 +938,41 @@ async function intoPlace(dir: string, fill: (part: string) => void | Promise<voi
   }
 }
 
-/** `klein_export` to react: a frame or an instance as React + Tailwind files. */
+/**
+ * A frame's code export, every file with its bytes: what klein_export writes and klein pack copies, so the two are
+ * the same. A font file is copied by its bytes as the store reads them: checked, and named by their own hash.
+ */
+export async function codeFiles(
+  doc: Doc,
+  id: Id,
+  assetsDir: string,
+  format: "react" | "html",
+  motion: "none" | MotionTarget = "none",
+): Promise<{ files: { path: string; bytes: string | Uint8Array }[]; warnings: string[] }> {
+  const warnings: string[] = [];
+  const env = await stillEnv(assetsDir, doc);
+  const store = assetStore(assetsDir);
+  const fontExt = (hash: string) => {
+    const ext = store.read(hash)?.ext;
+    return ext === "ttf" || ext === "otf" || ext === "woff2" ? ext : undefined;
+  };
+  const opts = { warnings, fontExt, motion };
+  const made = format === "html" ? generateHtml(doc, id, env, opts) : generate(doc, id, env, opts);
+  const files = made.map((f) => {
+    const bytes = f.asset === undefined ? f.text : store.read(f.asset)?.bytes;
+    if (bytes === undefined)
+      throw new Refused("bad-asset", `the font file ${f.asset} is not beside the document`);
+    return { path: f.path, bytes };
+  });
+  return { files, warnings };
+}
+
+/**
+ * `klein_export` to react or html: a frame, an instance or a scene (motion) as files, and the frame's entry in the
+ * root's `code` manifest added or updated, as one transaction of the caller's: in history, and undone by undo.
+ */
 async function exportCode(
+  ctx: Ctx,
   o: OpenDoc & { root: string },
   node: Node,
   save_as: string,
@@ -955,26 +989,35 @@ async function exportCode(
     throw new Refused("bad-value", "motion comes from a scene's blocks: give the scene as target");
   if (motion === "framer-motion" && format === "html")
     throw new Refused("bad-value", "framer-motion is React: use format react, or motion css or waapi");
-  const warnings: string[] = [];
-  const env = await stillEnv(o.assetsDir, d);
-  const store = assetStore(o.assetsDir);
-  // a font file is copied by its bytes as the store reads them: checked, and named by their own hash
-  const fontExt = (hash: string) => {
-    const ext = store.read(hash)?.ext;
-    return ext === "ttf" || ext === "otf" || ext === "woff2" ? ext : undefined;
-  };
-  const opts = { warnings, fontExt, motion };
-  const files = format === "html" ? generateHtml(d, node.id, env, opts) : generate(d, node.id, env, opts);
+  const { files, warnings } = await codeFiles(d, node.id, o.assetsDir, format, motion);
   const dir = exportPath(o.root, save_as);
   await intoPlace(dir, (part) => {
     for (const f of files) {
-      const bytes = f.asset === undefined ? f.text : store.read(f.asset)?.bytes;
-      if (bytes === undefined)
-        throw new Refused("bad-asset", `the font file ${f.asset} went missing during the export`);
       mkdirSync(dirname(join(part, f.path)), { recursive: true });
-      writeFileSync(join(part, f.path), bytes, { flag: "wx" });
+      writeFileSync(join(part, f.path), f.bytes, { flag: "wx" });
     }
   });
+  // read again: the document may have changed while the files were made
+  const now = o.session.doc;
+  const entry: CodeEntry = { frame: node.id, target: format, options: motion === "none" ? {} : { motion } };
+  const code = (now.nodes.get(now.root)?.props.code ?? []) as CodeEntry[];
+  const at = code.findIndex((e) => e.frame === node.id);
+  const same = (e: CodeEntry | undefined) =>
+    e?.target === entry.target && e.options?.motion === entry.options.motion;
+  // a persona that may not change the document (the exporter, a reviewer) exports and leaves the manifest be
+  const p = ctx.persona;
+  const writes =
+    !p || (p.tools.includes("klein_apply") && (!p.only_kinds || p.only_kinds.includes("document")));
+  if (!same(code[at]) && !writes)
+    warnings.push(`not added to the code manifest: persona ${p?.name} does not change documents`);
+  else if (!same(code[at])) {
+    const r = o.session.apply({
+      actor: ctx.actor,
+      label: `Export ${cut(node.name, 80)} as ${format}`,
+      ops: [{ op: "set", id: now.root, props: { code: at < 0 ? [...code, entry] : code.with(at, entry) } }],
+    });
+    if (!r.ok) warnings.push(`not added to the code manifest: ${r.problems[0]?.message ?? "refused"}`);
+  }
   return {
     structured: {
       path: posix(relative(o.root, dir)),
@@ -2300,7 +2343,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           ...(args.codec ? { codec: args.codec } : {}),
         });
       if (args.format === "react" || args.format === "html")
-        return exportCode(o, node, args.save_as, args.format, args.motion);
+        return exportCode(ctx, o, node, args.save_as, args.format, args.motion);
       if (args.format === "lottie") return exportLottie(o, node, args.save_as);
       if (args.format === "replay") return exportReplay(ctx, o, node, args);
       for (const n of nodes)
