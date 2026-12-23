@@ -54,7 +54,7 @@ logos (fonts and colours stay).
 
 ### Task 2: Shortcuts
 
-- [ ] Every editor shortcut goes through one action table; the panel lists actions and keys, records a new key,
+- [x] Every editor shortcut goes through one action table; the panel lists actions and keys, records a new key,
   and refuses a conflict (naming the action that has it) and browser-reserved keys. Stored as differences from the
   defaults. e2e: rebind, reload, use; a conflict is refused.
 
@@ -159,3 +159,56 @@ Filled in as each task is built.
 - **Left out:** the render tab does not load the settings (stills paint the document, not the chrome). Opening the
   View menu already logged a CSP report before this task (Radix's scroll lock adds a `<style>`), so the e2e spec
   opens the panel from the palette.
+
+### Task 2: Shortcuts
+
+- **One table, in `@klein/tokens`** (`packages/tokens/src/keys.ts`), so the daemon checks editor.json against the
+  same table the tab runs from, as the accents are shared. Each command has an id, a label, a group, a context
+  and its default keys, today's keys unchanged: the 47 commands of the palette (all but "Edit text"), the
+  palette itself (`Ctrl K`), "Back to now" (`B`, while looking at an earlier revision) and, in a second context,
+  Bold, Italic and Underline while typing in a text (`Ctrl B`, `I`, `U`). Commands with no key today are in the
+  table with none, so a person can give one a key. A conflict is two commands with one key in the same context;
+  bold while typing and a canvas command may share a key.
+- **Every handler asks the keymap** (`apps/editor/src/keymap.ts`): the canvas's own keys (Delete and Backspace,
+  select all, back to now), the canvas commands, the window's undo, redo and palette, and the text editor's
+  styles. The palette, the toolbar's tooltips and `aria-keyshortcuts`, and the top bar's Undo, Redo and Commands
+  tooltips show the person's key. `keysOf` moved into the table's module; it now leaves Shift out of a key whose
+  character already has it, so `+` is `+` and not `Shift++`, which let zoom in and out leave their special case.
+- **Typing never runs a command.** Canvas commands are heard only on the canvas. Undo and redo are not run from an
+  input, a textarea, a select or a contenteditable, as before; the palette key is, but only if it has Ctrl,
+  so a palette bound to a plain letter does not open while typing.
+- **The file holds only the differences:** `"keys": { "tool-rect": "J", "tool-hand": null }`. A key replaces all
+  of a command's defaults (redo given `Ctrl Y` has only that); setting a command back to its one default key
+  removes its entry. Ids this Klein does not know are kept, never looked at, and survive Reset all. The host
+  schema refuses a conflict, a reserved key or a string that is not a key, with the reason in the 400; a
+  hand-edited file with one loses only `keys`, and the notice names the conflict.
+- **Reserved** (Ctrl also means Cmd), refused with "belongs to the browser": `Ctrl` with `W`, `T`, `N`, `Q`, `R`
+  (each also with Shift), `L`, `H`, `J`, `P`, `F`, `M`, `C`, `V`, `=`, `+`, `-`, `0` and `1` to `9`;
+  `Ctrl Shift I`, `J`, `C`, `B` and `Delete`; `Alt F4`, `Alt Home`; `F5`, `F11` and `F12` with any modifiers.
+  Refused with "moves around the editor": Tab, Escape, Enter, Space, Page Up, Page Down and the arrows, with any
+  modifiers. `Ctrl D`, `Ctrl K` and `Alt D` stay allowed: they are defaults today and the page can keep them.
+- **What stays fixed:** the keys for moving around above (Escape leaves, Enter goes in or types, the arrows
+  move, nudge, resize and rotate, Page Up and Down step through layers, Tab leaves the canvas), Space held to pan
+  and tapped to play or pause, Shift to constrain, Alt to duplicate while dragging, Escape to cancel a drag or a
+  scrub, Escape and `Ctrl Enter` to end typing, and the keys of a focused control (the layers list's
+  `Alt` arrows, a timeline block's arrows, `[` and `]`, the toolbar's arrows, segmented controls, menus).
+  "Edit text" shows Enter and is the canvas's own Enter.
+- **Changed with the defaults, on purpose:** undo, redo and the palette now go by where the key is, as every
+  other shortcut already did, so on AZERTY `Ctrl Z` is the key where QWERTY has Z (it was the key labelled Z).
+  Matching is exact: `Ctrl Shift A` no longer selects all, `Shift Delete` no longer deletes, `Ctrl Shift Y` no
+  longer redoes (`Ctrl Y` and `Ctrl Shift Z` do). The settings command reads "Settings: accent, backdrop and
+  shortcuts".
+- **The panel:** a Shortcuts section in the settings dialog, a scrolled table grouped as the palette is. Each
+  key is a button named "Duplicate: Ctrl+D"; Enter or a click starts recording, the next key is taken
+  (modifiers alone wait for the key), Escape cancels without closing the dialog, Tab leaves and stops. A refusal
+  keeps recording and says why in a status line ("V is already Move tool's. Press another key, or Escape."),
+  which also announces each recording, cancel and reset. A changed row has Reset; Reset all is above the table.
+- **Tests:** `packages/tokens/test/keys.test.ts` (the table, keysOf, the key form, reserved keys, the differences,
+  conflicts per context), two more in `packages/host/test/settings.test.ts` (kept, refused, a hand-edited
+  conflict), `apps/editor/test/keymap.test.ts` (every palette command is in the table; a rebinding reaches the
+  palette and the handlers), and `e2e/shortcuts.spec.ts`: rebind from the keyboard, Escape cancels, axe on the
+  dialog, the file holds the difference, after a reload the new key works and the old one does nothing, the
+  palette and toolbar show it, Reset; a conflict and a reserved key are refused with the reason, and the daemon
+  refuses the same conflict sent directly.
+- **Left out:** removing a command's key from the panel (`null` by hand in editor.json works); a command with
+  several keys gets one in the panel. The present view's Escape and the agent lane's keys stay fixed.

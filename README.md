@@ -138,6 +138,13 @@ reads and writes the file for the editor tab only, behind the tab's own checks, 
 file over 64 kB, or one that is not JSON, gives you the defaults and a notice; the next save keeps it as
 `editor.json.bad`.
 
+**Shortcuts.** Settings lists every command with its key. Choose a key's button and press the new key (Escape
+cancels); Reset puts one back, Reset all puts every one back. A key another command already has is refused with
+that command's name, and so are the browser's own keys (`Ctrl W`, `T`, `N`, `Q`, `R`, `F5` and the rest) and
+the keys for moving around (Tab, Escape, Enter, Space, the arrows, Page Up and Down). The file keeps only what you
+changed, as `"keys": { "tool-rect": "J", "tool-hand": null }` (`null`: no key); a hand-edited conflict puts
+the keys back to the defaults with a notice. Ctrl also means Cmd.
+
 ## Connect an agent
 
 The server speaks MCP over stdio and must be started **in your project folder**: that folder is the only place it
