@@ -11,6 +11,8 @@ export default defineConfig({
   testDir: "e2e",
   workers: 1, // one daemon and one browser at a time: the numbers measured are not disturbed
   timeout: 60_000,
+  // CI draws in software and runs three workers on two cores: a file write after a click can take over 5 s there
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   forbidOnly: !!process.env.CI,
   reporter: "list",
   outputDir: "test-results",
