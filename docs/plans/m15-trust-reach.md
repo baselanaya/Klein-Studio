@@ -97,7 +97,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 9: Branches through the tools and the editor
 
-- [ ] `branch` on reads, applies and renders; `compare_to: "branch:<name>"`; three clients in parallel each see
+- [x] `branch` on reads, applies and renders; `compare_to: "branch:<name>"`; three clients in parallel each see
   their branch; the editor shows up to four branches side by side; e2e compare, merge, revert.
 
 ### Task 10: Phase acceptance
@@ -354,3 +354,50 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   and its tokens, telling the editor about branch commits (a branch session's events go to its file only, not to
   `workspace.watch`), personas, leases and approvals on a branch's applies (each must be run against the branch's
   session, not main's), a remove op, and the editor.
+- **Task 9:** **Shape.** `branch` is not an argument: any `doc` may be `<path>.klein#<name>`, parsed once in
+  `openDoc` (the last `#` after a `.klein`), which then hands every tool the branch's session instead of main's.
+  So reads, `klein_apply`, `klein_render_image`, `klein_export`, `klein_check`, `klein_get_history` and
+  `klein_revert` take a branch with no schema bytes; an argument on eight tools would not have fitted. It is
+  documented in the server's instructions (free) and the ops topic. A branch's stage, clip or scene video is
+  refused (`bad-value`): the browser paints main's live document (a shortcut: send the render tab a branch's
+  document if wanted); replay draws in CanvasKit and works. `klein_list_documents` lists `branches` (its output
+  schema is not in tools/list). **Ops:** `{op:"branch", name}`, `{op:"branch", name, remove: true}` (new in core's
+  `readBranchOp`) and `{op:"merge", branch, pick?, prefer?}` go alone in `klein_apply`. Making a branch adds no
+  revision; the answer is a `changes` line `branched` or `removed`. A merge is not a separate path: one `trial`
+  dry run (the transaction, or `Branches.merge` with `dryRun`) feeds the persona op rules, the delete approval and
+  the lease check, then the merge runs; its `conflicts` come back in the result (`conflicts: unknown[]` in the
+  output schema), `base_rev` is checked, `key` is not (a shortcut: a retried merge brings nothing new). Merging
+  into another branch is a merge op on `file.klein#other`. **Leases** are keyed by document and branch
+  (`<path>#<name>`), as v1-product §13.1 puts it (leases handle the parallel case within one branch): a frame
+  claimed on main does not hold the branch's copy, and a merge into main is refused while another connection holds
+  a frame it reaches. Approval keys carry the branch, so an answer for main is never one for a branch. A branch
+  apply does not take main's save conflict or unsaved notice. **After review:** removing a branch with
+  transactions deletes them past any undo, so it now asks under the persona's `delete` policy ("Delete branch
+  <name> and its N changes"), is refused `locked` under another connection's lease on that branch, is
+  `approval-stale` if the branch moved while the person decided, and drops the branch's leases; a persona with op
+  rules may not remove one. Each branch now has a random `id` in its header line (in `BranchInfo` too), part of
+  the approval key and compared again after the wait, since name, fork and rev repeat for a branch removed and
+  made again with as many transactions (tested: that second removal is asked anew). **Notifying:** `openBranches` takes a `changed` callback, and the workspace tells its
+  watchers `{path, branch}` on each commit, making and removal (a new `WatchEvent`). **Editor server:** each tab
+  gets `{type:"branches", list}` on connecting and on every such event; it asks `{type:"branch", name}` for a
+  branch's document (as `at`) and `{type:"merge", name, prefer?}`, merged into main as the person (not bound by
+  leases, never asked), so the header's Undo takes the merge back in one step. **Editor:** a branch menu in the
+  header (shown once the document has one) picks up to four; they are shown side by side over the canvas, each a
+  read-only still of the current page drawn by the tab's `stillPng` (stage included), refetched when its rev
+  moves, with a Merge button that lists conflicts ("Card width: main 300, green 200") and a "Take <name>'s"
+  button (`prefer: "theirs"`). Shortcut: stills, not canvases, so pan, zoom and playhead are not synced; give each
+  column a CanvasView if wanted. **tools/list:** the apply line `{"op":"branch"|"merge"}`, `branch:<name>` in
+  `compare_to` and the `conflicts` field, paid for by shorter apply and klein_revert wording and a shorter
+  `conflict` field: all and full and designer 4,953 (was 4,959), design 4,666, motion 4,777, review 2,307,
+  reviewer 3,642, exporter 2,987; with the preview all 4,988, reviewer 3,677, exporter 3,005. **Tests:** host
+  (`branch-tools.test.ts`): reads, apply, render, compare both ways, history and revert on a branch with main and
+  its file untouched; names and placement; merge conflicts, `prefer`, dry run, a bad `pick`, the merge undone in
+  one revert; a reviewer refused on a branch and on a merge, leases per branch, a script on a branch; watch events;
+  removal's approvals, leases and staleness; a merge deleting a page refused under `deny`. Editor server: the
+  branch list, a branch's document, a merge with its conflict, `prefer`, undo. Contract (`mcp.test.ts`): three SDK
+  clients make a branch each and apply 10 transactions each in parallel; each one's reads and history show only its
+  own; main and the file are byte for byte unchanged until one is merged (10 created, no conflicts), and the other
+  branches stay. e2e (`branches.spec.ts`): three branches side by side, each picture holding its branch's colour,
+  axe clean; merging one shows its conflict and the notice above the pictures; one Undo takes the merge back.
+  **Bench:** set_p50 at 49,898 nodes, six runs each alternating with the previous commit (Task 8): median 88.4 ms (85.0 to 91.7) against 88.2 (83.0 to 93.8); main's apply gained one `lastIndexOf` in `openDoc` and one pass over the ops for a branch or merge op.
+

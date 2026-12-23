@@ -189,6 +189,13 @@ and show me a still."*
 | `klein_export`, `klein_job` | export a still, code, Lottie, a video or a replay to `klein-out/`; follow or cancel a long export |
 | `klein_open_in_editor`, `klein_get_editor_state` | show a document in the person's browser; ask what they have selected and where they are looking |
 
+**Branches.** An agent forks a document with `{"op":"branch","name":"dark"}` and then names the branch as
+`app.klein#dark` in any call: reads, applies, renders, exports and reverts see only that branch, while the file and
+main stay as they were. Several agents can each work their own branch at once. `{"op":"merge","branch":"dark"}`
+brings a branch into main as one transaction; a property both sides changed is listed in `conflicts` and kept as
+main has it unless `"prefer":"theirs"`. In the editor, the branch menu in the header shows up to four branches
+side by side, each with a Merge button that lists its conflicts; Undo takes a merge back.
+
 All sixteen definitions together are under 5,000 tokens, and no answer exceeds 20,000. The design is in
 [docs/mcp.md](docs/mcp.md).
 

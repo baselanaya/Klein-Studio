@@ -259,6 +259,23 @@ not move `id` (`bad-value`). A failure (a throw, a syntax error, a limit, a resu
 under the chip, and the history log keeps them across a restart. The security review is
 [security/script-op.md](security/script-op.md).
 
+**Branches** (M15 Explorations). Any `doc` may be `<path>.klein#<name>`: branch `name` of that document. Every
+read, `klein_apply`, `klein_render_image`, `klein_export` (not the scene video formats, which a browser paints
+from main) and `klein_revert` then works on the branch alone, with its own revisions, history and undo; the
+`.klein` file and main are untouched until a merge. Branches live in the daemon's private journal folder, one
+file each (a fork revision and one line per transaction), not in the `.klein` file. `{op:"branch", name}` forks
+main at its current revision (names: `a-z0-9`, then up to 31 of `a-z0-9-`; 16 per document; `exists`, `limit`);
+`{op:"branch", name, remove: true}` deletes a branch and its work. `{op:"merge", branch, pick?, prefer?}` brings
+what the branch changed since its fork into the doc the call names (main, or another branch) as one transaction,
+undone by `klein_revert steps: 1`. It works on cells (a node, its name, its place, each prop): a cell only the
+branch changed takes the branch's value; one both sides changed differently is reported in the answer's
+`conflicts` (`{id, cell, ours, theirs, kept, reason?}`) and kept as ours, unless `prefer: "theirs"`; `pick` takes
+only those revisions of the branch (cherry-pick). Each goes alone in its call. A merge passes the same checks as
+any apply, read from its dry run: persona op rules, other connections' leases on the target, the approval for a
+deleted page or scene, lint. Leases are held per document and branch, so a frame claimed on main does not hold
+the branch's copy. `klein_render_image compare_to: "branch:<name>"` draws the call's document against that branch;
+`klein_list_documents` lists each document's `branches`. Personas: one with op rules may not remove a branch.
+
 **`klein_import_asset`**: register an image or font from the workspace so nodes can reference it. The file type is
 checked by signature; anything else is refused.
 ```ts
@@ -306,7 +323,7 @@ in:  { doc; target: Id /* node, frame, page or scene */; t?: number /* seconds, 
        frames?: number | number[] /* a filmstrip of the scene: n frames start to end, or these seconds (max 24) */;
        columns?: number /* filmstrip, default 4 */;
        suggest_camera?: boolean | number /* camera poses per view; a number is the part of the frame height to fill */;
-       compare_to?: number | string /* a rev, or another .klein path: the image is before, after and a heat map */ }
+       compare_to?: number | string /* a rev, another .klein path, or "branch:<name>": before, after and a heat map */ }
 out: content: [image]; structuredContent: { width; height; rev; t?; times?; duration?; fps?;
        changed?: [x, y, w, h][] /* with compare_to, in the target's coordinates */;
        cameras?: Record<"front" | "hero-left" | "hero-right" | "top-down" | "close-up", { position; lookAt; fov }>;
