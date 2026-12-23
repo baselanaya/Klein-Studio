@@ -316,6 +316,8 @@ export async function connectDaemon(opts: {
   as?: string;
   /** Starts a detached daemon process. Called when there is no discovery file. */
   spawn: () => void;
+  /** A front end's session id (rpc.ts), given again on every reconnect. */
+  session?: string;
   /** What the daemon tells this connection unasked (rpc.ts): after a reconnect, the new daemon's. */
   onEvent?: (event: unknown) => void;
 }): Promise<DaemonClient> {
@@ -333,6 +335,7 @@ export async function connectDaemon(opts: {
             name: opts.name,
             roots,
             ...(opts.as === undefined ? {} : { as: opts.as }),
+            ...(opts.session === undefined ? {} : { session: opts.session }),
             ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
           });
         } catch (e) {

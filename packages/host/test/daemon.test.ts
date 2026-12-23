@@ -385,6 +385,39 @@ test("a client reconnects when its daemon has gone", async () => {
   expect(await c.call("hello", 2)).toMatchObject({ params: 2 });
 });
 
+test("a session id names the same actor after a restart; another name or persona is another actor (M18)", async () => {
+  const first = await start();
+  const session = "0123456789abcdef0123456789abcdef";
+  const c = await client({ session, spawn: () => void start() });
+  const before = (await c.call("who", null)) as { conn: { id: string; session: string } };
+  // a digest, never the id itself: the id is what makes a connection that actor
+  expect(before.conn.session).toMatch(/^[0-9a-f]{16}$/);
+  expect(session).not.toContain(before.conn.session);
+  await first?.close();
+  await sleep(20);
+  const after = (await c.call("who", null)) as typeof before;
+  expect(after.conn.session).toBe(before.conn.session);
+  expect(after.conn.id).not.toBe(before.conn.id);
+  const sessionOf = async (opts: Parameters<typeof client>[0]) =>
+    ((await (await client(opts)).call("who", null)) as typeof before).conn.session;
+  expect(await sessionOf({ session, name: "other" })).not.toBe(before.conn.session);
+  expect(await sessionOf({ session, as: "reviewer" })).not.toBe(before.conn.session);
+  expect(await sessionOf({ session: "f".repeat(32) })).not.toBe(before.conn.session);
+  expect(await sessionOf({})).toBeUndefined();
+  // not 32 hex digits: refused at the handshake
+  for (const bad of ["", "abc", "g".repeat(32), "A".repeat(32), "0".repeat(33)])
+    await expect(client({ session: bad })).rejects.toMatchObject({ code: "bad-session" });
+});
+
+test("a call the daemon never answered says daemon-restarted", async () => {
+  const d = await start({ handler: () => new Promise(() => {}) });
+  const c = await client();
+  const waiting = c.call("wait", null);
+  await sleep(20);
+  await d?.close();
+  await expect(waiting).rejects.toMatchObject({ code: "daemon-restarted" });
+});
+
 test("klein daemon started twice at once leaves one process", async () => {
   const cli = resolve("packages/mcp/src/cli.ts");
   const env = { ...process.env, KLEIN_RUNTIME_DIR: dir, KLEIN_STATE_DIR: root, KLEIN_IDLE_MS: "60000" };

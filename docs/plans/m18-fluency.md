@@ -170,7 +170,7 @@ is left whole for the next milestone.
 
 ### Task 7: The daemon restarts and the session goes on
 
-- [ ] A front end keeps one session id (128 random bits) for its life and gives it in the handshake. The daemon
+- [x] A front end keeps one session id (128 random bits) for its life and gives it in the handshake. The daemon
   keys the actor by it, with the client's name and persona. After a restart (a crash, an upgrade, idle exit)
   the next call reconnects as the same actor: `klein_get_history` shows its transactions and `klein_revert`
   `steps` undoes them. A call in flight when the daemon went answers `daemon-restarted`, with what to read
@@ -449,3 +449,15 @@ Filled in as each task is built.
   layer already handed the SDK an abort signal, and Task 6 gave it somewhere to go).
   **Not tested:** a slow body. The server's 30 s request timeout is Node's own and a test of it would take
   30 s.
+- **Task 7, the session goes on.** As planned, with one thing added: the daemon keeps a digest of the session
+  id with the client's name and persona (16 hex digits of SHA-256), never the id. The digest is in the actor's
+  id, which the history file, the editor and other agents' `klein_get_history` all show, and whoever holds
+  the id itself is that actor. Tests: after the daemon is killed, the client's next call starts one, its
+  earlier transaction is `mine` and `klein_revert steps: 1` undoes it (refused before); a second client under
+  the same name is another actor; an id that is not 32 lower-case hex digits is refused at the handshake;
+  eight clients make 40 edits to one file with revs 1 to 40 and nothing lost.
+  - A call in flight answers `daemon-restarted` with the hint to read `klein_get_history` first. A job id from
+    before the restart answers "there is no job" with the hint to export again.
+  - **Not carried across a restart:** leases (a claim ends with its daemon, as it ends with its connection)
+    and which schema notes and issues a connection was already given (they are said again, which is the safe
+    side).

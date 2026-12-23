@@ -164,3 +164,20 @@ test("an event from the daemon is checked before it is believed", () => {
   expect(jobEvent({ job: { id: "j".repeat(65), state: "running", frame: 1, frames: 2 } })).toBeUndefined();
   expect(jobEvent({ job: { id: "j", state: "running", frame: "1", frames: 2 } })).toBeUndefined();
 });
+
+test("a call the daemon never answered is a problem that says what to read before trying again (M18)", async () => {
+  const d = daemon();
+  const lost = Object.assign(new Error("the Klein daemon stopped while this call ran"), {
+    code: "daemon-restarted",
+  });
+  const client = await connect({ ...d, call: () => Promise.reject(lost) });
+  const r = await client.callTool({ name: "klein_job", arguments: { id: "j1" } });
+  expect(r.isError).toBe(true);
+  const text = (r.content as { type: string; text: string }[])[0]?.text ?? "";
+  expect(JSON.parse(text).problems).toEqual([
+    expect.objectContaining({
+      code: "daemon-restarted",
+      hint: expect.stringContaining("klein_get_history"),
+    }),
+  ]);
+});

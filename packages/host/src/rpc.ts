@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import { type Persona, personaOf } from "./personas.ts";
 import { checkRoot } from "./sandbox.ts";
@@ -18,7 +18,12 @@ import { checkRoot } from "./sandbox.ts";
  * daemon first, so a stale file that points at some other program's port leaks nothing. `as` names the
  * connection's persona (`klein mcp --as`), read here from its first root and fixed for the connection's life.
  */
-export type Conn = { id: string; name: string; roots: string[]; persona: Persona };
+/**
+ * `session` is there when the front end gave a session id: the same for every connection that front end makes
+ * under this name and persona, so the daemon knows it again after a restart (M18). It is a digest: the id
+ * itself is kept nowhere, since whoever holds it is that actor.
+ */
+export type Conn = { id: string; name: string; roots: string[]; persona: Persona; session?: string };
 /**
  * Sent with a call when the front end's client can put a question to the person itself (MCP `input_required`).
  * `answer` is the person's reply on the retry, to the question `token` named. It travels beside the tool's
@@ -120,11 +125,22 @@ export function accept(
       try {
         const roots = (Array.isArray(m.roots) ? m.roots : []).map((r) => checkRoot(String(r)));
         const persona = personaOf(roots[0], m.as === undefined ? undefined : String(m.as));
+        const name = String(m.name ?? "client").slice(0, 64);
+        if (m.session !== undefined && !(typeof m.session === "string" && /^[0-9a-f]{32}$/.test(m.session)))
+          throw new Rejected("bad-session", "a session id is 32 hex digits");
         conn = {
           id: randomBytes(4).toString("hex"),
-          name: String(m.name ?? "client").slice(0, 64),
+          name,
           roots,
           persona,
+          ...(typeof m.session === "string"
+            ? {
+                session: createHash("sha256")
+                  .update(JSON.stringify([m.session, name, persona.name]))
+                  .digest("hex")
+                  .slice(0, 16),
+              }
+            : {}),
         };
       } catch (e) {
         send(socket, { error: { code: (e as { code?: unknown }).code, message: (e as Error).message } });
@@ -192,6 +208,8 @@ export function dial(
     name: string;
     roots: readonly string[];
     as?: string;
+    /** 32 hex digits, random, the same for the life of this front end: who it is to a daemon that restarted. */
+    session?: string;
     /** What the daemon tells this connection unasked. Whatever it is, the receiver checks its shape. */
     onEvent?: (event: unknown) => void;
   },
@@ -215,7 +233,9 @@ export function dial(
       clearTimeout(timer);
       closed = true;
       reject(new Error("the connection closed during the handshake"));
-      for (const p of pending.values()) p.reject(new Error("the Klein daemon closed the connection"));
+      // a call the daemon did not answer: it may have committed or not, and the caller is told which to read
+      for (const p of pending.values())
+        p.reject(new Rejected("daemon-restarted", "the Klein daemon stopped while this call ran"));
       pending.clear();
     });
     lines(socket, MAX_RESPONSE, (m) => {
@@ -230,6 +250,7 @@ export function dial(
           name: opts.name,
           roots: opts.roots,
           as: opts.as,
+          session: opts.session,
         });
       } else if (stage === "proof") {
         clearTimeout(timer);

@@ -322,6 +322,14 @@ export function createServer(
         // the client's cancel, or its going, ends a wait on the daemon at once
         r = (await call(name, args, client, askOf(server, ctx), ctx.mcpReq.signal)) as Answer;
       } catch (e) {
+        // the daemon went while the call ran (a crash, an upgrade): the next call starts it again as the same
+        // actor, and whether this one committed is in the history
+        if ((e as { code?: unknown }).code === "daemon-restarted")
+          return one(
+            "daemon-restarted",
+            `${(e as Error).message}; the next call starts it again`,
+            "Before trying again, read klein_get_history: a change that committed is there, with its rev. An export job is gone: run klein_export again.",
+          );
         return one("internal", (e as Error).message, "Read the document again before retrying.");
       } finally {
         stop?.();

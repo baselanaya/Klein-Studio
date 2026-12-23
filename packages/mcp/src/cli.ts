@@ -224,10 +224,14 @@ const spawnDaemon = () =>
     cwd: homedir(),
   }).unref();
 
-/** One actor per connection: the CLI is a person at a terminal; every other front end is an agent client. */
+/**
+ * One actor per front end: the CLI is a person at a terminal; every other front end is an agent client. A front
+ * end that gave a session id is the same actor on every connection it makes, so its history and its undo
+ * steps are still its own after the daemon restarts (M18).
+ */
 const actorOf = (conn: Conn): Actor => {
   const kind = conn.name === CLI_NAME ? "user" : "agent";
-  return { kind, id: `${kind}:${conn.name}:${conn.id}`, name: conn.name };
+  return { kind, id: `${kind}:${conn.name}:${conn.session ?? conn.id}`, name: conn.name };
 };
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {
@@ -674,6 +678,7 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
     // a discovery file that cannot be trusted: the first call says so
   }
   let client: Promise<DaemonClient> | undefined;
+  const session = randomBytes(16).toString("hex");
   // what the daemon says unasked: a job's progress, to whoever follows that job
   const following = new Set<(job: JobEvent) => void>();
   const onEvent = (event: unknown) => {
@@ -688,6 +693,7 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
       roots: [root],
       ...(as === undefined ? {} : { as }),
       spawn: spawnDaemon,
+      session,
       onEvent,
     });
     client.catch(() => {

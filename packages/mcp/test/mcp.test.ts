@@ -80,6 +80,56 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   expect(checked.error?.message, name).toBeUndefined();
   return { ...r.structuredContent, text, image: r.content.find((c: Answer) => c.type === "image") };
 }
+test("the daemon restarts and the client is the same actor: its history and its undo steps are its own (M18)", async () => {
+  cpSync("fixtures/hello.klein", join(root, "again.klein"));
+  const client = await connect("agent-a");
+  const made = await call(client, "klein_apply", {
+    doc: "again.klein",
+    label: "before the restart",
+    ops: [{ op: "create", kind: "rect", name: "Kept", at: { parent: "n_home" } }],
+  });
+  const pid = readDiscovery(run)?.pid as number;
+  process.kill(pid);
+  for (let i = 0; i < 100 && alive(pid); i++) await sleep(50);
+  expect(alive(pid)).toBe(false);
+  // the next call starts a daemon; the transaction from before is this client's, and steps undoes it
+  const history = await call(client, "klein_get_history", { doc: "again.klein" });
+  expect(history.entries.find((e: Answer) => e.rev === made.rev)).toMatchObject({ mine: true });
+  expect(readDiscovery(run)?.pid).not.toBe(pid);
+  const undone = await call(client, "klein_revert", { doc: "again.klein", steps: 1 });
+  expect(undone.reverted).toEqual([expect.objectContaining({ label: "Undo: before the restart" })]);
+  // another client is another actor, as before
+  const other = await connect("agent-a");
+  const theirs = await call(other, "klein_get_history", { doc: "again.klein" });
+  expect(theirs.entries.every((e: Answer) => !e.mine)).toBe(true);
+});
+
+test("eight clients on one file: no edit lost and no rev skipped (M18)", async () => {
+  cpSync("fixtures/hello.klein", join(root, "eight.klein"));
+  const all = await Promise.all(Array.from({ length: 8 }, (_, i) => connect(`agent-${i}`)));
+  const results = await Promise.all(
+    all.flatMap((client, who) =>
+      Array.from({ length: 5 }, (_, i) =>
+        call(client, "klein_apply", {
+          doc: "eight.klein",
+          label: `${who} ${i}`,
+          ops: [{ op: "create", kind: "rect", name: `r ${who} ${i}`, at: { parent: "n_home" } }],
+        }),
+      ),
+    ),
+  );
+  expect(results.map((r) => r.rev).sort((x, y) => x - y)).toEqual(
+    Array.from({ length: 40 }, (_, i) => i + 1),
+  );
+  const found = await call(all[0] as Client, "klein_find_nodes", {
+    doc: "eight.klein",
+    where: { kind: "rect", name: "r " },
+    limit: 200,
+  });
+  expect(found.total).toBe(40);
+  expect(readDiscovery(run)).toBeDefined(); // one daemon served them all
+});
+
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
