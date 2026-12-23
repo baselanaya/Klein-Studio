@@ -40,10 +40,14 @@ import {
   type DaemonClient,
   doctor,
   type EditorServer,
+  exportToFigma,
   type FrameSpec,
+  figmaKey,
   findEncoder,
   type Headless,
   headlessChrome,
+  importFromApi,
+  importFromJson,
   journalDir,
   openWorkspace,
   PERSON,
@@ -90,6 +94,13 @@ const USAGE = `usage:
                                            an MP4 in klein-out/ beside the file
   klein export code <file> --node <id> --format react|html -o <dir>
                                            a frame as React + Tailwind or HTML + CSS files in a new folder
+  klein import figma <link|key|export.json> [-o <out.klein>] [--node <id>]...
+                                           a Figma file as a new document: through Figma's REST API with a
+                                           personal access token in FIGMA_TOKEN (scope file_content:read), or
+                                           from the Klein Figma plugin's export (no token); what Klein cannot
+                                           hold is listed as warnings
+  klein export figma <file> [--node <id>] -o <out.json>
+                                           the document in Figma's file shape, for the Klein Figma plugin
   klein pack <file> -o <dir> [--force]     a folder that needs no server: a viewer (index.html), an MP4 per
                                            scene, the code of each frame of the document's code manifest, and
                                            pack.json with a SHA-256 per file; --force replaces a folder that is
@@ -566,6 +577,65 @@ async function exportCode(file: string, id: string, format: "react" | "html", ou
 }
 
 /**
+ * `klein import figma`: a new document from a Figma link or key (Figma's REST API, the token from FIGMA_TOKEN) or
+ * from a file the plugin exported. Never over an existing file; the images go in `<out>.assets` beside it.
+ */
+async function importFigma(source: string, out: string | undefined, nodes: string[]): Promise<void> {
+  const local = /\.json$/i.test(source) && existsSync(source);
+  let result: Awaited<ReturnType<typeof importFromApi>>;
+  let target = out;
+  const assetsFor = (o: string) => `${o}.assets`;
+  try {
+    if (local) {
+      target ??= `${basename(source).replace(/(\.figma)?\.json$/i, "")}.klein`;
+      if (existsSync(target)) throw new Failure(1, `${target}: exists; name a new file with -o`);
+      result = importFromJson(readJson(source), { nodes, assetsDir: assetsFor(target) });
+    } else {
+      const link = figmaKey(source);
+      const token = process.env.FIGMA_TOKEN;
+      if (!token)
+        throw new Failure(
+          2,
+          "klein import figma: set FIGMA_TOKEN to a Figma personal access token with the file_content:read scope (Figma: Settings, Security, Personal access tokens), or import the Klein plugin's export file",
+        );
+      target ??= `${link.key}.klein`;
+      if (existsSync(target)) throw new Failure(1, `${target}: exists; name a new file with -o`);
+      result = await importFromApi(link.key, {
+        token,
+        nodes: nodes.length ? nodes : link.nodes,
+        assetsDir: assetsFor(target),
+      });
+    }
+  } catch (e) {
+    if (e instanceof Failure) throw e;
+    // the client's and the translator's messages never hold the token (client.ts)
+    throw new Failure(1, `klein import figma: ${(e as Error).message}`);
+  }
+  writeFileSync(target, serialize(result.doc), { flag: "wx" });
+  for (const w of result.warnings) console.error(`warning: ${w}`);
+  const pages = [...result.doc.nodes.values()].filter((n) => n.kind === "page").length;
+  console.log(
+    `${target}: ${result.doc.nodes.size} nodes on ${pages} page${pages === 1 ? "" : "s"}, ${result.images} image${result.images === 1 ? "" : "s"}, ${result.warnings.length} kind${result.warnings.length === 1 ? "" : "s"} of warning`,
+  );
+}
+
+/** `klein export figma`: the document in Figma's file shape, for the plugin's "From Klein". */
+async function exportFigma(file: string, node: string | undefined, out: string): Promise<void> {
+  const doc = load(file);
+  if (node) nodeIn(doc, node);
+  const { file: figmaFile, warnings } = await exportToFigma(
+    doc,
+    `${file}.assets`,
+    node as Id | undefined,
+  ).catch((e: unknown) => {
+    throw new Failure(1, `klein export figma: ${(e as Error).message}`);
+  });
+  writeFileSync(out, JSON.stringify(figmaFile), { flag: "wx" });
+  for (const w of warnings) console.error(`warning: ${w}`);
+  console.log(`${out}: for the Klein Figma plugin (From Klein)`);
+}
+
+/**
  * A front end's workspace root and persona, and its calls to the daemon, connected on the first call (when the
  * client has said who it is) and again after a failure. The workspace root is `--root`, else the folder it was
  * started in; MCP roots are not used (deprecated in 2026-07-28).
@@ -710,7 +780,8 @@ async function main(argv: string[]): Promise<void> {
     options: {
       "dry-run": { type: "boolean" },
       name: { type: "string" },
-      node: { type: "string" },
+      // repeatable for import figma; every other command takes the last
+      node: { type: "string", multiple: true },
       out: { type: "string", short: "o" },
       scale: { type: "string" },
       scene: { type: "string" },
@@ -731,6 +802,7 @@ async function main(argv: string[]): Promise<void> {
     },
   });
   if (values.help) return console.log(USAGE);
+  const node = values.node?.at(-1);
   if (values.version) return console.log(pkg.version);
   const [command, file, txFile, ...rest] = positionals;
   const expected = {
@@ -745,6 +817,7 @@ async function main(argv: string[]): Promise<void> {
     daemon: 1,
     doctor: 1,
     export: 3,
+    import: 3,
     diff: 3,
     skill: 2,
     pack: 2,
@@ -784,11 +857,19 @@ async function main(argv: string[]): Promise<void> {
     if (!values.out) throw new Failure(2, USAGE);
     return packFile(file, values.out, values.force ?? false);
   }
-  if (command === "diff") return diff(file, txFile as string, values.node, values.out);
+  if (command === "diff") return diff(file, txFile as string, node, values.out);
   if (command === "export" && file === "code") {
-    if (!txFile || !values.node || !values.out || (values.format !== "react" && values.format !== "html"))
+    if (!txFile || !node || !values.out || (values.format !== "react" && values.format !== "html"))
       throw new Failure(2, USAGE);
-    return exportCode(txFile, values.node, values.format, values.out);
+    return exportCode(txFile, node, values.format, values.out);
+  }
+  if (command === "import") {
+    if (file !== "figma" || !txFile) throw new Failure(2, USAGE);
+    return importFigma(txFile, values.out, values.node ?? []);
+  }
+  if (command === "export" && file === "figma") {
+    if (!txFile || !values.out) throw new Failure(2, USAGE);
+    return exportFigma(txFile, node, values.out);
   }
   if (command === "export") {
     if (file !== "video" || !txFile || !values.scene || !values.out) throw new Failure(2, USAGE);
@@ -808,9 +889,9 @@ async function main(argv: string[]): Promise<void> {
   } else if (command === "render") {
     const format = values.out?.match(/\.(png|svg)$/)?.[1] as "png" | "svg" | undefined;
     const scale = Number(values.scale ?? 1);
-    if (!values.node || !format || !(scale > 0 && scale <= 4)) throw new Failure(2, USAGE);
+    if (!node || !format || !(scale > 0 && scale <= 4)) throw new Failure(2, USAGE);
     const doc = load(file);
-    const target = nodeIn(doc, values.node);
+    const target = nodeIn(doc, node);
     const still = await renderStill(doc, target, { assetsDir: `${file}.assets`, format, scale }).catch(
       (e) => {
         throw new Failure(1, `klein render: ${(e as Error).message}`);
@@ -819,8 +900,8 @@ async function main(argv: string[]): Promise<void> {
     writeFileSync(values.out as string, still);
   } else if (command === "check") {
     const doc = load(file);
-    const targets = values.node
-      ? [nodeIn(doc, values.node)]
+    const targets = node
+      ? [nodeIn(doc, node)]
       : [...doc.nodes.values()].filter((n) => n.kind === "page").map((n) => n.id);
     for (const target of targets)
       for (const issue of await check(doc, target, `${file}.assets`)) {

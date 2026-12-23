@@ -2,27 +2,79 @@
 <meta charset="utf-8" />
 <style>
   body { font: 12px/1.4 system-ui, sans-serif; margin: 12px; color: #1f2937; }
+  h2 { font-size: 12px; margin: 14px 0 6px; }
   ul { list-style: none; padding: 0; margin: 8px 0; }
-  li { margin: 6px 0; }
+  li { margin: 4px 0; }
   a { color: #4338ca; }
-  button { margin-top: 4px; }
+  button, select { margin: 2px 4px 2px 0; }
+  #out { border-top: 1px solid #e5e7eb; margin-top: 12px; padding-top: 8px; }
+  .error { color: #b91c1c; }
 </style>
-<p>Save each file, then import it in Klein: <code>klein_import_asset</code> and the <code>markup</code> op.</p>
-<ul id="files"></ul>
+<h2>To Klein</h2>
+<button id="svg" type="button">Selection as SVG</button>
+<div>
+  <select id="scope" aria-label="What to export">
+    <option value="selection">Selection</option>
+    <option value="page">This page</option>
+    <option value="file">Whole file</option>
+  </select>
+  <button id="json" type="button">Export for Klein</button>
+</div>
+<p>Then <code>klein import figma &lt;file.json&gt; -o design.klein</code>.</p>
+<h2>From Klein</h2>
+<label>A .klein file, or <code>klein export figma</code>'s .json: <input id="file" type="file" accept=".klein,.json" /></label>
+<div id="out" role="status"></div>
 <button id="close" type="button">Close</button>
 <script>
-  // Downloads are made here from Blobs: nothing leaves the machine.
+  // Files are made and read here, from Blobs and the file picker: nothing leaves the machine.
+  const out = document.getElementById("out");
+  const send = (m) => parent.postMessage({ pluginMessage: m }, "*");
+  const show = (text, cls) => {
+    out.replaceChildren();
+    const p = document.createElement("p");
+    p.textContent = text;
+    if (cls) p.className = cls;
+    out.append(p);
+  };
+  document.getElementById("svg").onclick = () => { show("Exporting…"); send({ kind: "svg" }); };
+  document.getElementById("json").onclick = () => { show("Exporting…"); send({ kind: "json", scope: document.getElementById("scope").value }); };
+  document.getElementById("file").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    show(`Reading ${f.name}…`);
+    send({ kind: "import", name: f.name, text: await f.text() });
+  };
+  document.getElementById("close").onclick = () => send({ kind: "close" });
   window.addEventListener("message", (event) => {
-    const list = document.getElementById("files");
-    for (const file of event.data.pluginMessage.files) {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([file.text], { type: "image/svg+xml" }));
-      a.download = file.name;
-      a.textContent = file.name;
-      const li = document.createElement("li");
-      li.append(a);
-      list.append(li);
+    const m = event.data.pluginMessage;
+    if (m.error) return show(m.error, "error");
+    if (m.files) {
+      show("Save each file:");
+      const list = document.createElement("ul");
+      for (const file of m.files) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([file.text], { type: file.type }));
+        a.download = file.name;
+        a.textContent = file.name;
+        const li = document.createElement("li");
+        li.append(a);
+        list.append(li);
+      }
+      out.append(list);
+    }
+    if (m.done) {
+      show(m.done);
+      if (m.warnings.length) {
+        const p = document.createElement("p");
+        p.textContent = "What Figma could not take:";
+        const list = document.createElement("ul");
+        for (const w of m.warnings) {
+          const li = document.createElement("li");
+          li.textContent = w;
+          list.append(li);
+        }
+        out.append(p, list);
+      }
     }
   });
-  document.getElementById("close").onclick = () => parent.postMessage({ pluginMessage: "close" }, "*");
 </script>
