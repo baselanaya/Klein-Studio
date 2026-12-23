@@ -37,7 +37,7 @@ const FIXTURES = [
   { fixture: "fixtures/tidewell-landing.klein", target: "n_nmo7wd", name: "TidewellLanding", share: 0.95 },
 ];
 for (const { fixture, target, name, share } of FIXTURES)
-  test(`${fixture}: ${share === 1 ? "each" : `${share * 100} % of`} exported element boxes within 1 px of Klein's`, async ({
+  test(`${fixture}: ${share === 1 ? "each exported element's box is" : `${share * 100} % of the exported element boxes are`} within 1 px of Klein's`, async ({
     page,
   }) => {
     const SCREEN = target as Id;
