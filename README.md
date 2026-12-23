@@ -128,6 +128,16 @@ node scripts/demo-m2.ts       # the agent session that drew the picture above
 | `klein daemon` | the background process that owns open documents; `klein mcp` starts it |
 | `klein doctor` | checks Node, Chrome and its WebGL2, `klein-encode` and its encoders, fonts and the daemon's folder and port; prints a fix for each missing piece and exits 1 if one is missing |
 
+### Your settings
+
+The editor keeps your accent (ultramarine, teal, azure or violet) and canvas backdrop (dark, black or grey) in
+`editor.json` in your config directory: `$XDG_CONFIG_HOME/klein`, else `~/.config/klein`;
+`~/Library/Application Support/klein` on macOS; `%APPDATA%\klein` on Windows. `KLEIN_CONFIG_DIR` overrides it.
+Pick them with "Settings" in the command palette (`Ctrl K`) or the View menu. No document holds them. The daemon
+reads and writes the file for the editor tab only, behind the tab's own checks, and keeps keys it does not know. A
+file over 64 kB, or one that is not JSON, gives you the defaults and a notice; the next save keeps it as
+`editor.json.bad`.
+
 ## Connect an agent
 
 The server speaks MCP over stdio and must be started **in your project folder**: that folder is the only place it

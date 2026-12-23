@@ -48,7 +48,7 @@ logos (fonts and colours stay).
 
 ### Task 1: Settings file and accents
 
-- [ ] `editor.json` in the user config directory, read and written by the editor server (schema, size cap, bad
+- [x] `editor.json` in the user config directory, read and written by the editor server (schema, size cap, bad
   file falls back). A settings panel picks one of four accents and one of three backdrops; the choice applies at
   once and survives a reload. One test renders each accent and checks AA contrast on the dark surfaces, not pixels.
 
@@ -119,3 +119,43 @@ Filled in as each task is built.
   through `klein_render_image`, checks its brand green and compares it pixel for pixel with the kit's own render,
   and shows that without the copied font file the word draws differently; editing the kit afterwards leaves the
   copy's file byte for byte the same; six refusals leave no file and no asset folder.
+
+### Task 1: Settings file and accents
+
+- **Four accents, ultramarine among them.** The panel offers ultramarine (the default, unchanged), teal, azure
+  and violet: the four "you" colours, so a person can go back. All sit in the blue-green to blue-violet arc that
+  no other role uses (rose and its tints are agents at OKLCH hue 311 to 3, gold is time, red, orange and green are
+  status). Each new ramp keeps ultramarine's OKLCH lightness and chroma at every step (300 text, 400 lines and
+  marks, 500 to 600 fills behind white) at another hue: teal 192, azure 240, violet 295.
+
+  | Accent | 300 / 400 / 500 | Label on fill | Text on panel / overlay | Handle on white | Readout on mark | Tightest pair |
+  |---|---|---:|---:|---:|---:|---|
+  | Ultramarine | #8AA2FF / #5B7CFF / #3358F0 | 5.53 | 6.75 / 5.45 | 3.64 | 5.11 | readout, 5.11 of 4.5 |
+  | Teal | #18C1BC / #059E9A / #057D7B | 4.97 | 7.30 / 5.89 | 3.30 | 5.63 | handle, 3.30 of 3 |
+  | Azure | #47B3F6 / #0A92D6 / #0675AC | 5.06 | 7.03 / 5.68 | 3.45 | 5.39 | label on fill, 5.06 of 4.5 |
+  | Violet | #AF96F6 / #9569F2 / #7C3DE1 | 5.81 | 6.62 / 5.34 | 3.76 | 4.94 | readout, 4.94 of 4.5 |
+
+- **The accent is one ramp, not one CSS variable.** tokens.css spells the "you" colour as 16 variables (`user-*`,
+  `focus-ring` and the canvas selection, handle, marquee, guide, measure and selected-keyframe colours), all from
+  ultramarine's ramp. `schemeFor(accent, backdrop)` in `@klein/tokens` swaps that ramp and the pasteboard and
+  nothing else (a test checks that only those variables change). The tab sets the variables that differ from
+  tokens.css on `<html>`, and the canvas, which paints from the token values and not from CSS, reads the same
+  scheme. The default overrides nothing, so the built page and every baseline are untouched.
+- **Backdrops:** dark `#121316` (default, neutral 950), black `#000000` and grey `#2E3037` (neutral 750).
+  The tightest pair on the pasteboard is the agent outline: 4.68, 5.29 and 3.32 of 3.
+- **The whole contract, not a subset.** The test (`packages/tokens/test/accents.test.ts`) measures all 110 pairs
+  of `contrastPairs` for each of the 12 accent and backdrop pairs, so text on surfaces, the selected-row tints and
+  labels on fills are covered wherever the token is used. The measuring code moved from `scripts/build.ts` into
+  the tokens source so the build, the test and the tab share it. The generated tokens.css is byte for byte the same.
+- **How it opens:** "Settings" in the command palette and in the View menu, not a top-bar button: a button
+  changed the top bar in two visual baselines, and they stay on the default. The panel is a `k-dialog` with two
+  segmented controls; each option shows a swatch next to its name.
+- **The file.** `packages/host/src/settings.ts`: one zod schema per field, so a bad field costs only that field.
+  Tasks 2 and 3 add `keys` and `layout` as two more fields. Unknown keys are kept on write, a write is a temp file
+  and a rename, and a file that could not be used is kept as `editor.json.bad` on the next save rather than lost.
+  `GET` and `POST /settings` pass the same Host, Origin, Sec-Fetch-Site and cookie checks as every other request;
+  a `POST` must carry an Origin, and its body is capped at 64 kB. `KLEIN_CONFIG_DIR` overrides the directory;
+  the e2e harness sets it to the test's own temp dir.
+- **Left out:** the render tab does not load the settings (stills paint the document, not the chrome). Opening the
+  View menu already logged a CSP report before this task (Radix's scroll lock adds a `<style>`), so the e2e spec
+  opens the panel from the palette.
