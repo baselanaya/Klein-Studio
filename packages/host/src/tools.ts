@@ -2138,7 +2138,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_revert: {
     title: "Revert",
     description:
-      "Undo work. Exactly one of: steps undoes your own last transactions, leaving what others changed since (listed in skipped); to_rev returns the whole document to that revision, others' later work included. to_rev may need the person's approval (approval-denied, approval-pending).",
+      "Undo work. One of: steps undoes your last transactions, leaving others' later changes (in skipped); to_rev restores that whole revision, others' later work included, and may need the person's approval (approval-denied, approval-pending).",
     input: {
       doc,
       steps: z.number().int().min(1).max(20).optional(),
