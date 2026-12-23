@@ -245,3 +245,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   stays text, `tools/call` carries the right arguments for the compare and the revert, a refused revert says why.
   Not done: the manual check in Claude Desktop with a screenshot (v1-product §8), host theme from `hostContext`
   (the page follows `prefers-color-scheme`), and `visibility` (both tools stay visible to model and app).
+  **After review:** Revert first sent `klein_revert {to_rev: rev - 1}`, a restore that also takes everyone's later
+  work. It now undoes this transaction alone (`steps: 1`), and only while `klein_get_history` shows it is still
+  the agent's newest; otherwise the page refuses and points to the editor. A race with the agent's own next apply
+  remains (a shortcut: a `klein_revert` argument naming the rev to undo would close it, at about 10 tokens).

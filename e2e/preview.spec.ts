@@ -83,6 +83,7 @@ test("a change: the label as text, before and after from the server, and revert 
     { content: [image, text(applied)], structuredContent: applied },
     {
       klein_render_image: { content: [image, text({ width: 2, height: 2, rev: 7, changed: [] })] },
+      klein_get_history: { content: [text({ rev: 7, entries: [{ rev: 7, mine: true }] })] },
       klein_revert: { content: [text({ rev: 8, reverted: [{ rev: 7, label }], skipped: [] })] },
     },
   );
@@ -99,18 +100,20 @@ test("a change: the label as text, before and after from the server, and revert 
   ]);
 
   await app.getByRole("button", { name: "Revert" }).click();
-  await expect(app.getByRole("status")).toHaveText("Reverted to revision 6.");
-  expect((await calls(page))[1]).toEqual({
-    name: "klein_revert",
-    arguments: { doc: "design/app.klein", to_rev: 6 },
-  });
+  await expect(app.getByRole("status")).toHaveText("Reverted.");
+  expect((await calls(page)).slice(1)).toEqual([
+    { name: "klein_get_history", arguments: { doc: "design/app.klein" } },
+    { name: "klein_revert", arguments: { doc: "design/app.klein", steps: 1 } },
+  ]);
   await expect(app.getByRole("button", { name: "Approve" })).toBeDisabled();
   expect(
     await page.evaluate(() => (window as unknown as { protocol: string[] }).protocol.slice(0, 2)),
   ).toEqual(["ui/initialize", "ui/notifications/initialized"]);
 });
 
-test("a refused revert says why; approve only acknowledges", async ({ page }) => {
+test("a revert is refused once the change is not the agent's newest, or when the server says no", async ({
+  page,
+}) => {
   const applied = {
     rev: 3,
     applied: true,
@@ -118,19 +121,33 @@ test("a refused revert says why; approve only acknowledges", async ({ page }) =>
     summary: { created: 0, updated: 1, moved: 0, deleted: 0 },
   };
   const refusal = {
-    problems: [{ code: "not-allowed", message: "persona designer may not restore a whole revision" }],
+    problems: [{ code: "not-allowed", message: "klein_revert is not one of this persona's tools" }],
   };
+  const history = (rev: number) => ({ content: [text({ rev, entries: [{ rev, mine: true }] })] });
   let app = await host(
     page,
     { doc: "a.klein", label: "Tweak", ops: [] },
     { content: [text(applied)] },
-    { klein_revert: { isError: true, content: [text(refusal)] } },
+    { klein_get_history: history(3), klein_revert: { isError: true, content: [text(refusal)] } },
   );
   await expect(app.getByRole("figure")).toHaveCount(0); // no render asked: no picture, and no call for one
   await app.getByRole("button", { name: "Revert" }).click();
   await expect(app.getByRole("status")).toHaveText(
-    "Not reverted: persona designer may not restore a whole revision",
+    "Not reverted: klein_revert is not one of this persona's tools",
   );
+
+  // the agent changed the document again since: undoing its newest would undo the wrong change
+  app = await host(
+    page,
+    { doc: "a.klein", label: "Tweak", ops: [] },
+    { content: [text(applied)] },
+    {
+      klein_get_history: history(4),
+    },
+  );
+  await app.getByRole("button", { name: "Revert" }).click();
+  await expect(app.getByRole("status")).toContainText("no longer this agent's newest change");
+  expect((await calls(page)).map((c) => (c as { name: string }).name)).toEqual(["klein_get_history"]);
 
   app = await host(page, { doc: "a.klein", label: "Tweak", ops: [] }, { content: [text(applied)] });
   await app.getByRole("button", { name: "Approve" }).click();

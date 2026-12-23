@@ -97,11 +97,26 @@ function show(r) {
     status.textContent = text;
   };
   approve.onclick = () => done("Approved.");
+  // undo this transaction only (steps), never a restore to rev - 1, which would also take everyone's later work;
+  // and only while it is still this agent's newest, since steps undoes the newest
   revert.onclick = async () => {
-    done("Reverting to revision " + (s.rev - 1) + "...");
+    done("Reverting...");
     try {
-      const d = await request("tools/call", { name: "klein_revert", arguments: { doc: input.doc, to_rev: s.rev - 1 } });
-      status.textContent = d.isError ? "Not reverted: " + problemsOf(d) : "Reverted to revision " + (s.rev - 1) + ".";
+      const h = await request("tools/call", { name: "klein_get_history", arguments: { doc: input.doc } });
+      if (h.isError) {
+        status.textContent = "Not reverted: " + problemsOf(h);
+        return;
+      }
+      const newest = ((dataOf(h).entries || []).find((e) => e.mine) || {}).rev;
+      if (newest !== s.rev) {
+        status.textContent = "Not reverted: this is no longer this agent's newest change. Undo it from the editor's history.";
+        return;
+      }
+      const d = await request("tools/call", { name: "klein_revert", arguments: { doc: input.doc, steps: 1 } });
+      const left = (dataOf(d).skipped || []).length;
+      status.textContent = d.isError
+        ? "Not reverted: " + problemsOf(d)
+        : "Reverted." + (left ? " " + left + " later change(s) by others were left as they are." : "");
     } catch (e) {
       status.textContent = "Not reverted: " + e.message;
     }

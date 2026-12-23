@@ -472,9 +472,10 @@ over `postMessage`: the page asks `ui/initialize`, says `ui/notifications/initia
 - a render: the still, the filmstrip of a scene with its times, or the `compare_to` sheet (before, after, heat map);
 - a change: its label, revision and counts, and, when the apply named `render`, the before and after, which the
   page asks for with `tools/call klein_render_image {doc, target, compare_to: rev - 1}` (else the still the apply
-  returned). Approve only acknowledges, in the page. Revert sends `tools/call klein_revert {doc, to_rev: rev - 1}`,
-  so it is a restore: work done after the change is undone too, the editor or the client asks the person as for any
-  `to_rev`, and a persona with op rules (`designer`, `reviewer`) is refused, which the page shows.
+  returned). Approve only acknowledges, in the page. Revert undoes this transaction only: it reads
+  `klein_get_history` and, if the change is still this agent's newest, sends `klein_revert {doc, steps: 1}`, which
+  leaves others' later work as it is (and says how much it left). If the agent has changed the document since, the
+  page refuses and points to the editor's history, rather than undo the wrong change or restore over later work.
 
 Everything from the result is put in the page as text (`textContent`), never as HTML. `tools/list` with the
 preview stays under 5,000 tokens in every mode and persona (all 4,998; asserted in `packages/mcp/test/preview.test.ts`);
