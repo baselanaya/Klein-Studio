@@ -99,6 +99,13 @@ jobs:
           name: packages
           path: target/npm/*.tgz
           if-no-files-found: error
+      # the Claude Desktop bundle, validated and packed by the official mcpb CLI; the owner attaches it to the release
+      - run: node scripts/release/mcpb.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mcpb
+          path: target/mcpb/*.mcpb
+          if-no-files-found: error
 
   # Each platform's clean install with its own encoder package: doctor must find the packaged klein-encode
   verify:
