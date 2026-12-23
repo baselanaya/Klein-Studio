@@ -16,21 +16,13 @@ import {
   type Vec3,
 } from "@klein/core";
 import type { Renderer } from "@klein/render";
-import {
-  agentTint,
-  alpha,
-  colors,
-  type Hex,
-  canvasMetrics as M,
-  motion,
-  springs,
-  springValue,
-} from "@klein/tokens";
+import { agentTint, alpha, type Hex, canvasMetrics as M, motion, springs, springValue } from "@klein/tokens";
 import type { Canvas, CanvasKit, Image, Paragraph, SkPicture, Surface } from "canvaskit-wasm";
 import type { Assets } from "./assets.ts";
 import { orbit, type Pose } from "./camera.ts";
 import { type ClientGesture, type DocClient, rewriting } from "./doc-client.ts";
 import { fitLabels, labelCache } from "./labels.ts";
+import { scheme } from "./look.ts";
 import {
   type CreateKind,
   createOp,
@@ -601,7 +593,7 @@ export function createCanvas(
   function paint() {
     if (!surface) return;
     const began = performance.now();
-    const t = colors;
+    const t = scheme();
     const c = t.canvas;
     const canvas: Canvas = surface.getCanvas();
     canvas.restoreToCount(1); // a paint that threw must not leave its clip and scale on every later one

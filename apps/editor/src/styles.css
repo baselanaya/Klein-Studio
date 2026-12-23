@@ -2066,3 +2066,18 @@ dialog.ex-dialog {
   top: 6px;
   right: 6px;
 }
+
+/* --- M16: settings. A swatch shows each accent and backdrop as it is; the label says its name. */
+dialog.st-dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+.st-dialog .k-seg button {
+  gap: 6px;
+}
+.st-swatch {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: var(--k-radius-full);
+  box-shadow: inset 0 0 0 1px var(--k-border-default);
+}

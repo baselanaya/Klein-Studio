@@ -9,7 +9,9 @@ import { actions, copy, keysOf, paste, presentedFrame } from "../actions.ts";
 import type { Assets } from "../assets.ts";
 import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
+import { applyLook } from "../look.ts";
 import { agents, touchedBy, undoable } from "../model.ts";
+import { type Settings, saveSettings } from "../settings.ts";
 import { type Store, useUi } from "../store.ts";
 import { ApprovalPrompt } from "./approval.tsx";
 import { BranchCompare, BranchPicker } from "./branches.tsx";
@@ -18,6 +20,7 @@ import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
 import { Present } from "./present.tsx";
+import { SettingsDialog } from "./settings.tsx";
 import { Timeline } from "./timeline.tsx";
 import { Tip, tip } from "./tip.tsx";
 import { Tools } from "./tools.tsx";
@@ -55,6 +58,9 @@ export function App(props: {
   renderer: Renderer;
   env: Env;
   assets: Assets;
+  settings: Settings;
+  /** Said once on opening: the settings file held something that could not be used. */
+  notice?: string | undefined;
 }) {
   const { store } = props;
   const client = useClient(props.client);
@@ -68,7 +74,7 @@ export function App(props: {
   const [presenting, setPresenting] = useState<Id | null>(null);
   const [now, setNow] = useState(() => Date.now());
   /** Something the person asked for that could not be done, said once and then put away. */
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(props.notice ?? "");
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 6000);
@@ -112,6 +118,15 @@ export function App(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const [palette, setPalette] = useState(false);
+  const [settings, setSettings] = useState(props.settings);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const changeSettings = (change: Partial<Settings>) => {
+    const next = { ...settings, ...change };
+    setSettings(next);
+    applyLook(next);
+    canvas?.invalidate();
+    void saveSettings(change).then((problem) => problem && setNotice(problem));
+  };
   /** The branches compared side by side, by name: a removed one drops out by itself. */
   const [compared, setCompared] = useState<string[]>([]);
   const shown = compared.filter((n) => client.branches?.some((b) => b.name === n));
@@ -219,7 +234,15 @@ export function App(props: {
           ? "Opening"
           : `Saved to ${client.name}`;
   const zooms = [0.25, 0.5, 1, 2, 4];
-  const ctx = { client: props.client, store, canvas, travel, onError: setNotice, present: setPresenting };
+  const ctx = {
+    client: props.client,
+    store,
+    canvas,
+    travel,
+    onError: setNotice,
+    present: setPresenting,
+    settings: () => setSettingsOpen(true),
+  };
   const selected = useUi(store, (s) => s.selection);
   const presented = doc ? presentedFrame(doc, selected[0] ?? null, page) : null;
 
@@ -338,6 +361,10 @@ export function App(props: {
                     <Check className="i" aria-hidden="true" />
                   </Menu.ItemIndicator>
                 </Menu.CheckboxItem>
+                <Menu.Separator className="k-menu-sep" />
+                <Menu.Item className="k-menu-item" onSelect={() => setSettingsOpen(true)}>
+                  Settings…
+                </Menu.Item>
               </Menu.Content>
             </Menu.Portal>
           </Menu.Root>
@@ -436,6 +463,13 @@ export function App(props: {
       </main>
 
       <Inspector client={client} store={store} canvas={canvas} actions={ctx} />
+      {settingsOpen && (
+        <SettingsDialog
+          settings={settings}
+          onChange={changeSettings}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(false)} />
       {presenting && doc?.nodes.has(presenting) && (
         <Present

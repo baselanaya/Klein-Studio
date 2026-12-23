@@ -11,6 +11,8 @@ import { createAssets } from "./assets.ts";
 import { type FramesHook, type RenderHook, recording, remoteDoc } from "./doc-client.ts";
 import { createDocFonts } from "./fonts.ts";
 import type { Told } from "./frame-poster.ts";
+import { applyLook } from "./look.ts";
+import { loadSettings } from "./settings.ts";
 import { framePixels, stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
 import { App, Stopped } from "./ui/app.tsx";
@@ -23,6 +25,7 @@ const renderMode = params.get("render") === "1";
 
 async function start(doc: string) {
   const bytes = (url: string) => fetch(url).then((r) => r.arrayBuffer());
+  const settings = renderMode ? undefined : loadSettings(); // a render tab paints stills, not the person's chrome
   const [ck, ...data] = await Promise.all([
     CanvasKitInit({ locateFile: () => wasm }),
     bytes(hanken),
@@ -102,7 +105,20 @@ async function start(doc: string) {
     const s = store.get();
     return s.recording && !s.playing && s.page ? { scene: s.page, t: s.t } : null;
   });
-  root.render(<App client={client} store={store} ck={ck} renderer={renderer} env={env} assets={assets} />);
+  const mine = await (settings ?? loadSettings());
+  applyLook(mine.settings);
+  root.render(
+    <App
+      client={client}
+      store={store}
+      ck={ck}
+      renderer={renderer}
+      env={env}
+      assets={assets}
+      settings={mine.settings}
+      notice={mine.notice}
+    />,
+  );
 }
 
 if (!key) {

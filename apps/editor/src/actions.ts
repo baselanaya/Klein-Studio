@@ -31,6 +31,8 @@ export type ActionContext = {
   onError(message: string): void;
   /** Shows a frame in Present, its prototype links live. */
   present(frame: Id): void;
+  /** Opens the person's settings: accent and backdrop. */
+  settings(): void;
 };
 
 const SHAPES: ReadonlySet<string> = new Set(["rect", "ellipse", "line", "path"]);
@@ -392,6 +394,13 @@ export function actions(ctx: ActionContext): Action[] {
       group: "View",
       enabled: !!presented,
       run: () => presented && ctx.present(presented),
+    },
+    {
+      id: "settings",
+      title: "Settings: accent and canvas backdrop",
+      group: "View",
+      enabled: true,
+      run: () => ctx.settings(),
     },
     {
       id: "zoom-fit",

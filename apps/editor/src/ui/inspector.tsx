@@ -115,7 +115,7 @@ const withAlpha = (hex: string, percent: number) =>
 /** One of several: a radio group whose arrows move the choice, as a native one's do. */
 export function Seg<T extends string>(props: {
   label: string;
-  options: readonly (readonly [T, string])[];
+  options: readonly (readonly [T, ReactNode])[];
   value: T | null;
   onChange(v: T): void;
 }) {
