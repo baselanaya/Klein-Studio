@@ -476,7 +476,13 @@ export function applyBatch(
         values = {
           ...values,
           properties: Object.fromEntries(
-            Object.entries(values.properties).map(([k, v]) => [k, refOf(v, `props.properties.${k}`)]),
+            // a property's value may be text: "$0" and "$9 a month" are refs only if the batch made one so named
+            Object.entries(values.properties).map(([k, v]) => [
+              k,
+              typeof v === "string" && (refs.has(v) || failedRefs.has(v))
+                ? refOf(v, `props.properties.${k}`)
+                : v,
+            ]),
           ),
         };
       const key =

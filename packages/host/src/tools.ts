@@ -242,13 +242,60 @@ class Problems extends Error {
     this.problems = problems;
   }
 }
+/** Refusals whose code's hint would send the agent the wrong way: what to do next, by what the message says. */
+const SAID: [RegExp, string][] = [
+  [
+    /^a script goes in a call of its own/,
+    "Send the script alone in one klein_apply, then the other ops in the next call.",
+  ],
+  [
+    /^a branch or merge op goes in a call of its own/,
+    "Send the branch or merge op alone in one klein_apply, then the other ops in the next call.",
+  ],
+  [
+    /^a variant cannot set /,
+    'A variant holds overrides of its component\'s layers only. Which variant an instance shows is "variant" on the instance; a component\'s axes are "axes" on the component.',
+  ],
+  [
+    /^there is no Lucide icon/,
+    "Use one of the close names, or read the resource klein://icons?q=<word> for more, and send the batch again.",
+  ],
+  [
+    /^cursor is not one this tool returned/,
+    "A cursor belongs to the call that returned it: call again with the same arguments and no cursor, or keep every argument but cursor the same.",
+  ],
+  [
+    / holds nothing at "/,
+    "Address a layer of a component as <component id>#<variant>/<layer id>, with ids from klein_get_nodes of the component (depth 3); a $ref is only for a node made in this call.",
+  ],
+  [
+    /^no earlier op in this batch creates \$/,
+    "A $name is a ref where a node is named, and the op that makes it (with \"ref\") must come earlier in this call. In a text's content and an instance's properties, text may start with $.",
+  ],
+];
 const problem = (code: string, message: string, path = "", op_index = -1): ToolProblem => ({
   op_index,
   code,
   path,
   message,
-  hint: HINTS[code] ?? "",
+  hint: SAID.find(([said]) => said.test(message))?.[1] ?? HINTS[code] ?? "",
 });
+/**
+ * One entry for a problem said many times (a script that makes the same mistake in each of 100 ops): the first,
+ * with how many more. An agent reads the answer again on every later turn.
+ */
+function once(problems: ToolProblem[]): ToolProblem[] {
+  const seen = new Map<string, { first: ToolProblem; more: number }>();
+  for (const p of problems) {
+    const key = `${p.code}\n${p.path}\n${p.message}`;
+    const had = seen.get(key);
+    if (had) had.more++;
+    else seen.set(key, { first: p, more: 0 });
+  }
+  return [...seen.values()].map(({ first, more }) =>
+    more ? { ...first, message: `${first.message} (and in ${more} more ops)` } : first,
+  );
+}
 const fromCore = (p: Problem): ToolProblem => problem(p.code, p.message, p.path, p.opIndex);
 
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -432,7 +479,13 @@ async function scripted(ctx: Ctx, doc: string, ops: Record<string, unknown>[]) {
   if (!root) throw new Problems([problem("unknown-node", `node "${id}" does not exist`, "id", 0)]);
   const { runScript } = await import("./script.ts");
   const made = await runScript(o.path, { src, seed, snapshot: treeOf(o.session.doc, root) });
-  return { ops: made as Op[], root: root.id, ran: { src, seed } };
+  // a script that writes ref: null for "no ref" means none
+  const plain = (made as Record<string, unknown>[]).map((op) => {
+    if (op?.ref !== null) return op;
+    const { ref: _, ...rest } = op;
+    return rest;
+  });
+  return { ops: plain as Op[], root: root.id, ran: { src, seed } };
 }
 /** What a script changed outside its node: it may change that node and what is inside it, never move it. */
 function outside(root: Id, docs: Doc[], changes: readonly Change[]): ToolProblem[] {
@@ -2773,6 +2826,18 @@ async function mediaInfo(encoder: string, media: "audio" | "video", bytes: Uint8
  * Runs one tool for one connection. Arguments are checked here, whoever checked them before. With `ask`, the
  * person must first answer `message` in the client (`ctx.client`): call again with their answer naming `token`.
  */
+/** What to do about an argument the schema refused: what that argument takes, in the tool's own words. */
+export function argumentHint(tool: string, argument: unknown): string {
+  const input = Object.hasOwn(TOOLS, tool) ? TOOLS[tool]?.input : undefined;
+  const known = Object.keys(input ?? {});
+  if (!input || typeof argument !== "string" || !Object.hasOwn(input, argument))
+    return `${tool} takes: ${known.join(", ")}.`;
+  const says = (input[argument] as z.ZodType | undefined)?.description;
+  return says
+    ? `${argument}: ${says}.`
+    : `${tool} takes: ${known.join(", ")}. tools/list gives each one's type.`;
+}
+
 export async function callTool(
   ctx: Ctx,
   name: string,
@@ -2786,11 +2851,16 @@ export async function callTool(
     return { problems: [problem("too-large", "a call is at most 256 kB; split it into several")] };
   const parsed = z.strictObject(tool.input).safeParse(args);
   if (!parsed.success)
-    return { problems: parsed.error.issues.map((i) => problem("bad-value", i.message, i.path.join("."))) };
+    return {
+      problems: parsed.error.issues.map((i) => ({
+        ...problem("bad-value", i.message, i.path.join(".")),
+        hint: argumentHint(name, i.path[0]),
+      })),
+    };
   try {
     return await tool.run(ctx, parsed.data);
   } catch (e) {
-    if (e instanceof Problems) return { problems: e.problems };
+    if (e instanceof Problems) return { problems: once(e.problems) };
     if (e instanceof Asking)
       return {
         problems: [

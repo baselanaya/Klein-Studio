@@ -1,5 +1,6 @@
 import {
   type Ask,
+  argumentHint,
   type Persona,
   TOKEN_CAP,
   TOOLS,
@@ -272,7 +273,7 @@ export function createServer(
               .map((k, n) => (typeof k === "number" ? `[${k}]` : n ? `.${String(k)}` : String(k)))
               .join(""),
             message: i.message,
-            hint: "The tool's input schema (tools/list) gives each argument's type and limits.",
+            hint: argumentHint(name, i.path[0]),
           })),
         );
       const client = clientName(server, ctx);

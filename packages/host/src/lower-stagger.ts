@@ -170,5 +170,12 @@ LOWERINGS.stagger = (op, ctx): LowerResult => {
     to: op.to,
     rest,
   };
-  return { ops: [...made, ...staggerOps(ctx.doc, scene.id, targets, start, options)] };
+  const blocks = staggerOps(ctx.doc, scene.id, targets, start, options);
+  // without to a layer ends at its own value; one made in this call, or with none set, has no value to end at
+  if (blocks.some((b) => b.op === "create" && b.props && "to" in b.props && b.props.to === undefined))
+    return problem(
+      "to",
+      `a layer has no "${String(op.prop)}" of its own to end at: give to, as in "prop":"opacity","from":0,"to":1`,
+    );
+  return { ops: [...made, ...blocks] };
 };

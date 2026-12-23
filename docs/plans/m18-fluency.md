@@ -101,7 +101,7 @@ is left whole for the next milestone.
 
 ### Task 2: Refusals an agent fixes in one try
 
-- [ ] The refusals of the M17 benchmark, by shape (Deviations, "Baseline"), each either no longer refused or
+- [x] The refusals of the M17 benchmark, by shape (Deviations, "Baseline"), each either no longer refused or
   refused with a hint that names the next action. Briefs 1, 2, 4, 5, 6.
   - A string that starts with `$` is a ref only where a node is named. In a text, a component property's value
     or any other string prop, `"$0"` and `"$9 a month"` are text (3 refusals, every run of brief 1).
@@ -338,3 +338,20 @@ Filled in as each task is built.
     (`max_px: 2048`); the client scales them, so the cost is bytes on a local pipe, not tokens.
   - A first-run template picker and folding panels for narrow windows (audit 12, 14): each is a day or more
     and neither moves an agent or the accessibility numbers; they go to the next plan.
+- **Task 2, refusals.** `packages/host/test/refusals.test.ts`, 11 tests, one per shape.
+  - **No longer refused:** a string that starts with `$` in an instance's `properties` is text unless an op of
+    the same call made a ref of that name (a text's `content` never was a ref). A script's `ref: null` means no
+    ref.
+  - **Hints by what the message says** (`SAID` in `packages/host/src/tools.ts`), ahead of the hint of the code:
+    a script, or a branch or merge, beside other ops; a variant setting `variant`; an unknown icon; a cursor
+    past the end of the list; an address inside a component that holds nothing; a `$ref` nobody made.
+  - **A stagger without `to`** is refused only when a layer has no value of its own to end at (a layer made in
+    the same call, a property with no default), as one problem on `to` with an example. The plan said "needs
+    `to`"; `to` is optional by design (each layer ends where it is), and that stays.
+  - **One entry for a problem many ops share**, with "(and in N more ops)": 40 ops with the same mistake answer
+    in under 4,800 characters.
+  - **An argument the schema refuses** answers with that argument's own description (`render: Id or $ref to
+    return a still of.`), or the tool's argument names for one it does not take; the front end and the daemon
+    say the same (`argumentHint`).
+  - **Left as it was:** an unknown icon still refuses the whole batch (atomic by design; the message already
+    lists close names); an invented id and an unknown property already said what to do.
