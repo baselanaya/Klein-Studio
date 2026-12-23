@@ -7,6 +7,7 @@ import {
   type Node,
   type Op,
   POSE_EASE,
+  resolveDoc,
   sampleScene,
   snapTime,
   splitTextOps,
@@ -56,7 +57,7 @@ export function timelineRows(doc: Doc, scene: Id): Row[] {
     .sort((a, b) => (place.get(a.t.target) ?? 0) - (place.get(b.t.target) ?? 0) || a.i - b.i)
     .map(({ t }) => ({
       target: t.target,
-      name: doc.nodes.get(t.target)?.name ?? "",
+      name: resolveDoc(doc).nodes.get(t.target)?.name ?? "", // resolved: a layer inside an instance too
       prop: t.prop,
       label: trackLabel(t.prop),
       blocks: t.blocks,

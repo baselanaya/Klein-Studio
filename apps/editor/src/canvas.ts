@@ -2181,7 +2181,8 @@ export function createCanvas(
       const animated = new Set<Id>();
       if (next.nodes.get(nextPage)?.kind === "scene")
         for (const track of tracksOf(next, nextPage)) {
-          const top = topAncestor(next, track.target, nextPage);
+          // a layer inside an instance is an address, not a node: the instance is the layer that changes
+          const top = topAncestor(next, track.target.split("/")[0] as Id, nextPage);
           if (top) animated.add(top);
         }
       // a clip's picture changes with time though no block moves it

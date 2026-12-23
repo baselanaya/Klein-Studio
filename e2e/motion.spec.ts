@@ -172,6 +172,69 @@ test("the timeline lists a row per layer and property, and scrubbing shows the s
   }
 });
 
+test("a block on a layer inside an instance plays on the canvas, and its row is named after that layer", async ({
+  page,
+}) => {
+  const agent = await klein.agent("claude-code");
+  const { $card, $label } = (
+    await agent.apply(doc, "A card", [
+      {
+        op: "create",
+        ref: "$card",
+        kind: "frame",
+        name: "Card",
+        at: { parent: "p1" },
+        props: { w: 400, h: 200, component: true, fills: white },
+      },
+      {
+        op: "create",
+        ref: "$label",
+        kind: "text",
+        name: "Label",
+        at: { parent: "$card" },
+        props: { content: "Tide", x: 40, y: 60, size: 64, fills: [{ kind: "solid", color: "#14161A" }] },
+      },
+    ])
+  ).refs as Record<"$card" | "$label", string>;
+  const { $scene, $hero } = (
+    await agent.apply(doc, "The card fades in", [
+      {
+        op: "create",
+        ref: "$scene",
+        kind: "scene",
+        name: "Launch",
+        at: { parent: "doc" },
+        props: { w: 1280, h: 720, duration: 1, fps: 60, background: "#14161A" },
+      },
+      {
+        op: "create",
+        ref: "$hero",
+        kind: "instance",
+        name: "Hero",
+        at: { parent: "$scene" },
+        props: { component: $card },
+      },
+    ])
+  ).refs as Record<"$scene" | "$hero", string>;
+  await agent.apply(doc, "Label fades in", [
+    {
+      op: "create",
+      kind: "block",
+      name: "Label fade",
+      at: { parent: $scene },
+      props: { target: `${$hero}/${$label}`, prop: "opacity", from: 0, to: 1, t0: 0, t1: 0.5 },
+    },
+  ]);
+  await show(page, agent);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  await expect(timeline.getByRole("group", { name: "Label" })).toBeVisible();
+  const ruler = timeline.getByRole("slider", { name: "Playhead" });
+  await ruler.focus();
+  const start = await frame(page);
+  await page.keyboard.press("End");
+  expect((await frame(page)).equals(start)).toBe(false); // the label has come in
+});
+
 test("a block is moved by dragging its body and trimmed by dragging an end, one undo step each; keys do the same", async ({
   page,
 }) => {
