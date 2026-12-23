@@ -1,8 +1,11 @@
 name: CI
-# Private repo minutes: macOS bills 10x and Windows 2x. CI runs once per finished milestone, on demand
-# (gh workflow run CI), with the full three-OS matrix, the encoder and e2e. Between milestones, agents run
-# npm run check and the e2e suite locally before pushing.
+# Every push to main and every pull request: the three-OS checks, the encoder, e2e and the package. Node is the
+# lowest version `engines` allows, so a call that exists only in a newer Node fails here and not for a user.
+# Development runs a newer Node with matching @types/node, which the type check alone cannot catch.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
@@ -25,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: "22.18"
           cache: npm
       - run: npm ci
       - run: npm run check
@@ -58,7 +61,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: "22.18"
           cache: npm
       # the ffmpeg binary decodes the golden-frame videos. No GPU here: the sidecar falls back to libx264.
       - name: FFmpeg libraries and tools
@@ -84,6 +87,8 @@ jobs:
         run: npx playwright test
         env:
           KLEIN_CHROME_GPU: "0"
+      - name: The package installs as a user would get it
+        run: npm pack --workspace packages/mcp --pack-destination "$RUNNER_TEMP"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

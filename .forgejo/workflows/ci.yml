@@ -1,6 +1,5 @@
-# Runs on the owner's own machine through a Forgejo runner (label klein-local, host mode), never on
-# Codeberg's shared runners: their fair-use rules exclude LLM-driven projects. One run per finished
-# milestone: push a tag milestone-<name>, or start it by hand. Linux only (no other machine).
+# The Linux job of .github/workflows/ci.yml, for a Forgejo mirror with a self-hosted runner (label klein-local,
+# host mode). One run per milestone tag milestone-<name>, or by hand. It uses the runner's own Node and toolchain.
 name: CI
 on:
   workflow_dispatch:
@@ -11,9 +10,12 @@ jobs:
     runs-on: klein-local
     timeout-minutes: 90
     steps:
-      # the machine is also in use: wait while another program runs, so no run contends with it
+      # a shared host: the runner's KLEIN_CI_WAIT_FOR variable names a process (a pgrep -f pattern) to wait out,
+      # so the timed tests never contend with it
       - name: Wait for an idle machine
-        run: while pgrep -f "$KLEIN_CI_WAIT_FOR" >/dev/null; do echo "busy, waiting"; sleep 60; done
+        env:
+          BUSY: ${{ vars.KLEIN_CI_WAIT_FOR }}
+        run: while [ -n "$BUSY" ] && pgrep -f "$BUSY" >/dev/null; do echo "$BUSY is running, waiting"; sleep 60; done
       # actions/checkout creates a SHA-1 repository and cannot fetch this SHA-256 one, so fetch by hand
       - name: Checkout
         env:
@@ -36,7 +38,7 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           cargo test
           cargo build --release
-      - name: klein doctor
+      - name: Every piece Klein needs is here
         run: node packages/mcp/dist/cli.mjs doctor
       - name: The editor in Chrome, driven by a scripted agent
         run: npx playwright test --workers=2

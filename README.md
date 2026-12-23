@@ -40,8 +40,8 @@ stills, code and video from it.
 
 ## Quick start
 
-You need **Node 22.18 or later**, and **Chrome, Chromium or Edge** for the editor and 3D pictures. Klein Studio
-is installed from source:
+You need **Node 22.18 or later** (CI tests on 22.18 itself), and **Chrome, Chromium or Edge** for the editor and
+3D pictures. Klein Studio is installed from source:
 
 ```bash
 git clone https://github.com/baselanaya/Klein-Studio.git klein-studio

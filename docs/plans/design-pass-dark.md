@@ -23,7 +23,7 @@ axe-core, vitest, biome.
 - `npm run check` is green before every commit. axe-core reports zero violations.
 - Playwright runs with `--workers=1`. Nothing is changed because a perf test failed.
 - Baselines are regenerated once, at the end, after each image has been looked at.
-- Demo recordings and the M6 fps re-measure run only when `pgrep -f "$KLEIN_CI_WAIT_FOR"` finds nothing.
+- Demo recordings and the M6 fps re-measure run only when no other heavy program is running.
 - Commits are local. No push, no rewriting of commits on origin.
 - Item 10 (panel resize, eyedropper, document colours) is out of scope.
 
