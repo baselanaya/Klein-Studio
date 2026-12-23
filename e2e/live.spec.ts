@@ -167,11 +167,23 @@ test("with reduced motion an agent's edit is shown and then removed, without the
   await page.emulateMedia({ reducedMotion: "reduce" });
   const agent = await klein.agent();
   await show(page, agent);
+  // timed in the page, frame by frame: the test's own round trips to the browser are not in the number
+  const held = page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        let shown = 0;
+        const look = (now: number) => {
+          const on = window.__klein.highlighted.length > 0;
+          if (on && !shown) shown = now;
+          if (!on && shown) return done(now - shown);
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
   await agent.apply("hello.klein", "Add badge", [rect("Badge", 24, 300)]);
-  await page.waitForFunction(() => window.__klein.highlighted.length === 1);
-  const start = Date.now();
-  await page.waitForFunction(() => window.__klein.highlighted.length === 0);
-  expect(Date.now() - start).toBeLessThan(1000); // the hold (600 ms) without the 900 ms fade
+  // the hold is 600 ms and the fade would add 900; CI's software frames come late, but not 900 ms late
+  expect(await held).toBeLessThan(process.env.CI ? 1300 : 1000);
   await expect(page.getByLabel("Agent lane").getByRole("button", { name: /Add badge/ })).toBeVisible();
 });
 
