@@ -117,7 +117,7 @@ order.
    gh run watch
    ```
 
-   For each tarball, the job runs `npm publish <tarball> --provenance --access public`.
+   For each tarball, the job runs `npm publish ./<tarball> --provenance --access public` (the `./` makes npm read it as a file, never as a package name).
 3. Check the result:
 
    ```sh
@@ -137,7 +137,7 @@ the tarballs of a release run that passed (`gh run download <run-id> -D tarballs
 
 ```sh
 for t in tarballs/klein-studio-encode-*.tgz tarballs/klein-studio-core-*.tgz tarballs/klein-studio-[0-9]*.tgz; do
-  npm publish "$t" --access public --provenance=false --otp <code>
+  npm publish "./$t" --access public --provenance=false --otp <code>
 done
 ```
 
