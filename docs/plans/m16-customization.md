@@ -196,8 +196,9 @@ Filled in as each task is built.
 - **Changed with the defaults, on purpose:** with Ctrl (or Cmd) a Latin letter is the one typed, for every
   command, as the browser reads its own Ctrl keys; other keys go by where they are. Before, canvas commands with
   Ctrl went by position and undo by the letter. Going by position for undo would have made the key labelled Z on
-  AZERTY do nothing, and the one at QWERTY's Z is Chrome's Ctrl W (found in review). Matching is exact: `Ctrl Shift A` no longer selects all, `Shift Delete` no longer deletes, `Ctrl Shift Y` no
-  longer redoes (`Ctrl Y` and `Ctrl Shift Z` do). The settings command reads "Settings: accent, backdrop and
+  AZERTY do nothing, and the one at QWERTY's Z is Chrome's Ctrl W (found in review). Matching is exact, so
+  today's accidental extras are kept as listed defaults (`Ctrl Shift Y` redoes, `Shift Delete` and `Shift
+  Backspace` delete, `Ctrl Shift A` selects all) and other stray modifiers, such as `Ctrl Delete`, no longer match. The settings command reads "Settings: accent, backdrop and
   shortcuts".
 - **The panel:** a Shortcuts section in the settings dialog, a scrolled table grouped as the palette is. Each
   key is a button named "Duplicate: Ctrl+D"; Enter or a click starts recording, the next key is taken
