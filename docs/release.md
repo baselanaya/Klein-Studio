@@ -183,8 +183,8 @@ disagree. `mcp-publisher validate` asks the registry itself to check the file, w
 
 `node scripts/release/mcpb.ts` (after `npm run build`) stages `klein-studio` with its runtime dependencies in
 `target/mcpb/klein-studio/`, writes `manifest.json` (manifest_version 0.3, a `node` server, the 16 tools, the
-editor's mark as `icon.png`) and has the official CLI, `@anthropic-ai/mcpb@2.1.2` run with npx from an empty
-folder, validate and pack it as `target/mcpb/klein-studio-<version>.mcpb`. The `packages` job of `release.yml`
+editor's mark as `icon.png`) and has the official CLI (`@anthropic-ai/mcpb` 2.1.2, an exact devDependency, so the lockfile pins its whole tree)
+validate and pack it as `target/mcpb/klein-studio-<version>.mcpb`. The `packages` job of `release.yml`
 builds it too, as the artifact `mcpb`. Measured 2026-12-23: 24.9 MB packed, 69.9 MB unpacked, 1,219 files.
 
 - **Settings.** *Design folder* (required) is passed as `--root`, the only folder the server reads and writes.

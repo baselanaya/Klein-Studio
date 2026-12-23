@@ -8,21 +8,18 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLS } from "@klein/host";
 import CanvasKitInit from "canvaskit-wasm";
 
 /** The official CLI, pinned: 2.1.2 (2025-12-04), which writes and checks manifest_version 0.3. */
-export const MCPB_CLI = "@anthropic-ai/mcpb@2.1.2";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const from = join(repo, "packages/mcp");
@@ -153,19 +150,11 @@ writeFileSync(join(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\
 const gpl = files(dir).filter((f) => /klein-encode|encode-(linux|darwin|win32)/.test(f));
 if (gpl.length) throw new Error(`the bundle must not carry the GPL encoder: ${gpl.join(", ")}`);
 
-// in an empty folder, so npx resolves the CLI from the registry and not from this workspace
-const tmp = mkdtempSync(join(tmpdir(), "klein-mcpb-"));
+// the CLI from this workspace's lockfile (devDependencies, exact), so its whole tree is pinned by integrity hash
 const bundle = join(out, `klein-studio-${cli.version}.mcpb`);
+const bin = join(repo, "node_modules", ".bin", process.platform === "win32" ? "mcpb.cmd" : "mcpb");
 const mcpb = (...args: string[]) =>
-  execFileSync("npx", ["--yes", MCPB_CLI, ...args], {
-    cwd: tmp,
-    stdio: ["ignore", "inherit", "inherit"],
-    shell: process.platform === "win32",
-  });
-try {
-  mcpb("validate", join(dir, "manifest.json"));
-  mcpb("pack", dir, bundle);
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
+  execFileSync(bin, args, { stdio: ["ignore", "inherit", "inherit"], shell: process.platform === "win32" });
+mcpb("validate", join(dir, "manifest.json"));
+mcpb("pack", dir, bundle);
 console.log(bundle);
