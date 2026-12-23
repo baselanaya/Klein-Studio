@@ -30,6 +30,13 @@ jobs:
         with:
           node-version: "22.18"
           cache: npm
+      # the bench scorer's brief 6 tests make and probe an MP4 with ffmpeg; elsewhere they are skipped, as Homebrew's
+      # and Chocolatey's ffmpeg would add minutes to every run
+      - name: ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci
       - run: npm run check
       - run: npm run build
@@ -92,10 +99,12 @@ jobs:
           node-version: "22.18"
           cache: npm
       # the ffmpeg binary decodes the golden-frame videos. No GPU here: the sidecar falls back to libx264.
+      # The -dev packages are the libraries crates/klein-encode's ffmpeg-next features link: codec, filter, format,
+      # software-scaling and software-resampling.
       - name: FFmpeg libraries and tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg libavcodec-dev libavformat-dev libavutil-dev libswscale-dev clang pkg-config
+          sudo apt-get install -y --no-install-recommends ffmpeg libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev clang pkg-config
       - name: klein-encode
         run: |
           cargo clippy --all-targets -- -D warnings
