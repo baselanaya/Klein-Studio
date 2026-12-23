@@ -1289,7 +1289,7 @@ printf video > "$out"; echo '{"done":1}'
         ["gif", "f.gif"],
       ])
         expect(await codes("klein_export", { doc, target: id, format, save_as }, c)).toEqual(["bad-value"]);
-      await ok("klein_export", { doc, target: id, format: "webm", save_as: "a.webm" }, c);
+      const webm = await ok("klein_export", { doc, target: id, format: "webm", save_as: "a.webm" }, c);
       const many = Array.from({ length: 16 }, (_, i) => ({ ...audio({ asset: sound.hash }), ref: `$m${i}` }));
       const made = await ok("klein_apply", { doc, label: "more", ops: many }, c);
       expect(await codes("klein_export", { doc, target: id, format: "mp4", save_as: "b.mp4" }, c)).toEqual([
@@ -1301,6 +1301,16 @@ printf video > "$out"; echo '{"done":1}'
       expect(await codes("klein_export", { doc, target: id, format: "mp4", save_as: "c.mp4" }, c)).toEqual([
         "missing-asset",
       ]);
+      // an audio without an asset is an empty slot (a template's music): silent, so even png-seq takes the scene
+      const quiet = await scene();
+      await ok(
+        "klein_apply",
+        { doc, label: "slot", ops: [{ ...audio({ start: 0 }), at: { parent: quiet } }] },
+        c,
+      );
+      await until(c, webm.job, ["done", "failed"]);
+      const seq = await ok("klein_export", { doc, target: quiet, format: "png-seq", save_as: "slot" }, c);
+      expect((await until(c, seq.job, ["done", "failed"])).state).toBe("done");
     });
 
     test("export mp4 starts a job of the scene's frames at an even size; klein_job follows it to the file", async () => {

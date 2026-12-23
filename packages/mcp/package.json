@@ -20,7 +20,8 @@
     "editor",
     "fonts",
     "icons",
-    "skills"
+    "skills",
+    "templates"
   ],
   "scripts": {
     "build": "tsdown && node scripts/copy-assets.ts"

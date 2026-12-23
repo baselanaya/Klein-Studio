@@ -13,8 +13,9 @@ const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
  * collections and variables with their modes, styles and fonts; every component with the frames, pages or scenes
  * around it (but none of their other layers); and every frame named "logos" placed directly on a page, whole. The
  * kit's root props come too, for its brand rules. Every reference names the copy, and nothing names the kit.
+ * `whole`: every node of the kit and no empty page (a template). `mint`: the new ids, random by default.
  */
-export function fromKit(kit: Doc, name: string): Doc {
+export function fromKit(kit: Doc, name: string, opts: { whole?: boolean; mint?: () => Id } = {}): Doc {
   const keep = new Set<Id>();
   const whole = (n: Node) => {
     keep.add(n.id);
@@ -25,20 +26,23 @@ export function fromKit(kit: Doc, name: string): Doc {
     for (let up = n.parent; up !== null && up !== kit.root; up = kit.nodes.get(up)?.parent ?? null)
       keep.add(up);
   };
-  for (const n of childrenOf(kit, kit.root)) if (SYSTEM.has(n.kind)) whole(n);
-  for (const n of kit.nodes.values()) {
+  for (const n of childrenOf(kit, kit.root)) if (opts.whole || SYSTEM.has(n.kind)) whole(n);
+  for (const n of opts.whole ? [] : kit.nodes.values()) {
     if (n.kind === "frame" && n.props.component === true) withParents(n);
     const parent = n.parent === null ? undefined : kit.nodes.get(n.parent);
     if (n.kind === "frame" && parent?.kind === "page" && n.name.toLowerCase() === "logos") withParents(n);
   }
 
   const base = emptyDoc(name);
+  const page = base.nodes.get("p1" as Id) as Node;
   const twins = new Map<Id, Id>([[kit.root, base.root]]);
-  const taken = new Set<Id>(base.nodes.keys());
+  const taken = new Set<Id>(opts.whole ? [base.root] : base.nodes.keys());
+  const next =
+    opts.mint ??
+    (() => `n_${Array.from({ length: 6 }, () => BASE32[Math.floor(Math.random() * 32)]).join("")}` as Id);
   const mint = (): Id => {
     for (;;) {
-      const id =
-        `n_${Array.from({ length: 6 }, () => BASE32[Math.floor(Math.random() * 32)]).join("")}` as Id;
+      const id = next();
       if (kit.nodes.has(id) || taken.has(id)) continue;
       taken.add(id);
       return id;
@@ -47,12 +51,13 @@ export function fromKit(kit: Doc, name: string): Doc {
   for (const id of keep) twins.set(id, mint());
 
   const nodes = new Map(base.nodes);
+  if (opts.whole) nodes.delete(page.id);
   const root = base.nodes.get(base.root) as Node;
   // the root's props are its brand rules, which name no node, so they come whole
   nodes.set(root.id, { ...root, props: rewire(kit.nodes.get(kit.root)?.props ?? {}, twins) });
   // the kit's top-level nodes keep their order, after the new first page
   const top = new Map<Id, string>();
-  let last = (base.nodes.get("p1" as Id) as Node).order;
+  let last = opts.whole ? null : page.order;
   for (const n of childrenOf(kit, kit.root)) {
     last = orderBetween(last, null);
     top.set(n.id, last);

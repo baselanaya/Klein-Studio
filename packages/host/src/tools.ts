@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { generate, generateHtml, type MotionTarget } from "@klein/codegen";
 import {
@@ -860,6 +861,25 @@ function brandKit(ctx: Ctx, from: string, name: string): { doc: Doc; assets: Uin
   });
   return { doc, assets };
 }
+/** What `template` names: files in packages/host/templates, made by scripts/make-templates.ts. */
+export const TEMPLATES = [
+  "mobile-app",
+  "landing",
+  "launch-video",
+  "social-square",
+  "social-story",
+  "design-system",
+  "launch-kit",
+] as const;
+/** `../templates/` from this module, in the sources and in the published bundle alike (as fonts are). */
+export const templateUrl = (name: (typeof TEMPLATES)[number]): URL =>
+  new URL(`../templates/${name}.klein`, import.meta.url);
+/** Document `name` as a copy of a whole template, under new ids. Templates hold no asset files (a test holds it). */
+function fromTemplate(name: (typeof TEMPLATES)[number], docName: string): Doc {
+  const r = parse(JSON.parse(readFileSync(fileURLToPath(templateUrl(name)), "utf8")));
+  if (!r.ok) throw new Error(`the template ${name} is not a valid document`);
+  return fromKit(r.doc, docName, { whole: true });
+}
 const image = (bytes: Uint8Array) => ({ data: Buffer.from(bytes).toString("base64"), mimeType: "image/png" });
 
 // ------------------------------------------------------------------------------------------------------------
@@ -1145,6 +1165,8 @@ function exportScene(
   for (const n of childrenOf(o.session.doc, scene.id)) {
     if (n.kind !== "audio") continue;
     const p: Record<string, unknown> = { ...DEFAULTS.audio, ...n.props };
+    // an audio without an asset is an empty slot (a template's music): silent until a file is set
+    if (p.asset === undefined) continue;
     const file = typeof p.asset === "string" ? store.pathOf(p.asset) : null;
     if (!file)
       throw new Refused("missing-asset", `the sound "${n.name}" has no imported file: ${String(p.asset)}`);
@@ -1391,26 +1413,42 @@ export const TOOLS: Record<string, Tool> = {
   klein_create_document: {
     title: "Create document",
     description:
-      "Create a .klein document with one empty page. Fails if the file exists. from: a .klein kit whose design system it copies.",
+      "Create a .klein document: one empty page, a .klein kit's design system (from) or a whole template. Fails if the file exists.",
     input: {
       doc,
       name: z.string().max(200).optional().describe("Default: the file name"),
       from: z.string().optional(),
+      template: z.enum(TEMPLATES).optional(),
     },
     output: { doc: z.string(), root: z.string(), page: z.string(), rev: z.number() },
     annotations: ADD,
-    async run(ctx, args: { doc: string; name?: string; from?: string }) {
+    async run(
+      ctx,
+      args: { doc: string; name?: string; from?: string; template?: (typeof TEMPLATES)[number] },
+    ) {
       const { real } = resolveInside(ctx.roots, args.doc);
       if (!real.endsWith(".klein")) throw new Refused("bad-path", "a document path ends in .klein");
+      if (args.from !== undefined && args.template !== undefined)
+        throw new Refused("bad-value", "give from or template, not both: each is the whole starting point");
       const name = args.name ?? basename(real, ".klein");
       // the kit is checked whole before the new file exists: a refusal leaves nothing behind
-      const kit = args.from === undefined ? undefined : brandKit(ctx, args.from, name);
+      const kit =
+        args.template !== undefined
+          ? { doc: fromTemplate(args.template, name), assets: [] }
+          : args.from === undefined
+            ? undefined
+            : brandKit(ctx, args.from, name);
       const { session, assetsDir } = ctx.workspace.create(real, name, kit?.doc);
       const store = assetStore(assetsDir);
       for (const bytes of kit?.assets ?? []) store.add(bytes);
       const root = session.doc.root;
       return {
-        structured: { doc: args.doc, root, page: childrenOf(session.doc, root)[0]?.id, rev: session.rev },
+        structured: {
+          doc: args.doc,
+          root,
+          page: childrenOf(session.doc, root).find((n) => n.kind === "page")?.id,
+          rev: session.rev,
+        },
       };
     },
   },
@@ -1688,12 +1726,12 @@ Ops:
 {"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}}
 {"op":"delete","id":"<id>"}
 {"op":"icon","name":"search","at":{...},"props":{...}} (Lucide; names: klein://icons?q=)
-{"op":"markup","ref":"$hero","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
+{"op":"markup","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
 {"op":"stagger","children_of":"<id>"} (topic motion)
 {"op":"script","id":"<id>","src":"<JS>"}, {"op":"branch"|"merge"} (alone; topic ops)
 "at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
-The result lists lint issues in what was touched: fix them. klein_revert undoes deletes; deleting a page or scene may ask the person first (approval-denied, approval-pending). ${DATA}`,
+Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or scene may ask the person first (approval-denied, approval-pending). ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -2041,9 +2079,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       suggest_camera: z
         .union([z.boolean(), z.number().min(0.05).max(1)])
         .optional()
-        .describe(
-          "Camera poses per view, framing the target device or all; a number: height to fill, default 0.8",
-        ),
+        .describe("Camera poses per view; a number: height to fill (0.8)"),
       compare_to: z
         .union([z.number().int().min(0), z.string()])
         .optional()

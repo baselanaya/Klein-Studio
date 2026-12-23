@@ -5,6 +5,7 @@ packages/mcp/dist/
 packages/mcp/fonts/
 packages/mcp/LICENSE
 packages/mcp/icons/
+packages/mcp/templates/
 klein-out/
 *.tgz
 packages/mcp/editor/
