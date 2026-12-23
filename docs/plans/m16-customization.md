@@ -177,6 +177,47 @@ Filled in as each task is built.
   found none in run 1. The file has no type variables, so no type rule.
 - **Task 5, left out:** a person's own edits are not marked (the lane shows agents); variable values in other
   modes are not checked, only what is drawn; spacing (`gap`, `padding`) is not on the grid rule; no `ask` for brand.
+- **Task 5, after review.** A security review found nine ways past `approvals.brand: "deny"`; each is closed
+  with a test that failed first (`brand-guard.test.ts`, `brand.test.ts`).
+  1. *The rules could be changed in the same transaction* (`set` on the root's `brand`, removing them too), so the
+     gate read the looser rules or none. Under deny any transaction, merge or revert that changes `brand` is now
+     `not-allowed` ("the brand rules are the person's"), checked before anything else, so `after` is always read
+     against `before`'s rules.
+  2. *Only the screens holding the changed nodes were linted*, yet a variable, a style, a font, a page, the root or a
+     component changes screens elsewhere. Under deny, a changed node outside every screen and scene, or in a
+     component, has every screen and scene linted (`reachOf` in `tools.ts`); otherwise the narrow path stays.
+  3. *The rules and the fonts were read before the approval wait.* The vet now compares them with the document it
+     reads (`brandKey`: the rules and the font nodes) and answers `approval-stale` if they differ, for every persona.
+  4. *Contrast was capped at 5,000 layers on apply.* Under deny the cap is gone, which costs time only for that
+     persona.
+  5. *A scene was read at t = 0 only*, so a block could take a fill or a text size off brand later. Colour and type
+     are now read from each block's own `from` and `to` (`brandOfValue` in `brand.ts`), not sampled: a tween
+     between two palette colours is on brand, though halfway it is a blend nobody chose. This is in `klein_check`
+     and every apply's lint too.
+  6. *A later block on the same track could hide an earlier one's end* when sampled at its `t1`. Reading the values
+     closes that; contrast, which needs what is under the text, is sampled at each block's own ends, just before a
+     later block takes the track over.
+  7. *A layer on a frame a device shows was never read*, as it is not in the scene's layers. The values of every
+     block are read whatever its target (when the scene itself is checked). `shortcut:` contrast is read only for a
+     block's own target, not for texts over a background a block recolours, nor on a device's screen.
+  8. *`klein_revert` restored or undid without the gate.* `session.undo`, `redo` and `restore` take the same `vet`
+     as `apply`, run before anything is committed (a refused undo stays on the stack), and `klein_revert` uses the
+     same gate (`brandGate`): no restore to looser rules, no undo or restore that adds an issue. With `steps`, a
+     refused step stops the run and the steps before it stand. The other paths a connection writes by are apply,
+     merge and revert; `klein_import_asset` adds a font node, which no brand check reads.
+  9. *A text hidden at t = 0 was never read for contrast*, as the check started from its t = 0 layer. Whether a
+     target is a text is now read from its node, and the ends of `visible` and `opacity` blocks on a text are
+     sampled too, so a text is read when it is first drawn.
+  Cost: `bench-m10 49900`, alternating, six each, load 2.2 falling to 1.3 from another agent: set_p50 without rules
+  89.0, 87.8, 85.4, 88.7, 92.8, 87.3 (median 88.3); with rules 93.8, 93.4, 96.0, 94.0, 93.0, 94.4 (median 93.9,
+  +5.6). The base commit on the same machine just before, three each: 86.0, 84.2, 92.1 and 96.7, 93.6, 95.2
+  (+7.7), so the change adds nothing measurable; the machine is slower today than when the 0.9 above was taken.
+  After items 6 to 9, interleaved with the commit before them at load 1.1 to 1.6, three each: before, plain 86.3,
+  90.5, 88.7 and with rules 95.2, 95.0, 92.5; after, plain 86.3, 91.2, 86.2 and with rules 91.4, 99.7, 94.6. A
+  six-each run at load 3.4 to 7.9 gave rules a median of 102 against 87; that run is not counted.
+  A scene of 200 layers and 50 fill blocks, lint and brandLint on a fresh document: 34 ms without rules, 31 with
+  palette and sizes (the value checks cost nothing measurable), 57 with `contrast` (about 0.5 ms per block end
+  sampled). `tools/list` is unchanged: no description was touched.
 
 ### Task 1: Settings file and accents
 
