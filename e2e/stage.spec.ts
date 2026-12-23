@@ -318,9 +318,49 @@ test("a two-shot camera move plays at 60 fps at 1080p", async ({ page }) => {
     gl: window.__klein.gl,
   }));
   const frame = stats(r.frames);
+
+  // Scrubbing (architecture §11: 60 fps at 1080p): the playhead dragged there and back across the ruler, the
+  // pointer moved more often than the screen refreshes. Only frames in which the stage drew again are counted.
+  const ruler = await page
+    .getByRole("region", { name: "Timeline" })
+    .getByRole("slider", { name: "Playhead" })
+    .boundingBox();
+  if (!ruler) throw new Error("no ruler");
+  const y = ruler.y + ruler.height / 2;
+  await page.mouse.move(ruler.x + ruler.width * 0.05, y);
+  await page.mouse.down();
+  await page.evaluate(() => {
+    const rec = { frames: [] as number[], on: true };
+    (window as unknown as { rec: typeof rec }).rec = rec;
+    let last = 0;
+    let seen = window.__klein.stage.renders;
+    const tick = (now: number) => {
+      if (last && window.__klein.stage.renders !== seen) rec.frames.push(now - last);
+      seen = window.__klein.stage.renders;
+      last = now;
+      if (rec.on) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  for (let i = 0; i < 1200; i++)
+    await page.mouse.move(ruler.x + ruler.width * (0.5 - 0.45 * Math.cos((i / 600) * Math.PI * 2)), y);
+  const scrubbed = await page.evaluate(() => {
+    const rec = (window as unknown as { rec: { frames: number[]; on: boolean } }).rec;
+    rec.on = false;
+    return rec.frames;
+  });
+  await page.mouse.up();
+  const scrub = stats(scrubbed);
+
   const report = {
     renderer: r.gl,
     gpu: !process.env.CI,
+    scrub: {
+      frames_measured: scrub.n,
+      frame_ms: scrub,
+      fps_median: Math.round(1000 / scrub.median),
+      over_20ms: scrubbed.filter((f) => f > 20).length,
+    },
     stage_px: [r.stage.w, r.stage.h],
     stage_renders: r.stage.renders,
     frames_measured: frame.n,
@@ -335,8 +375,11 @@ test("a two-shot camera move plays at 60 fps at 1080p", async ({ page }) => {
   writeFileSync("test-results/perf-stage.json", `${JSON.stringify(report, null, 2)}\n`);
   test.info().annotations.push({ type: "perf", description: JSON.stringify(report) });
   expect([r.stage.w, r.stage.h]).toEqual([1920, 1080]);
+  expect(scrub.n).toBeGreaterThanOrEqual(240);
   if (!process.env.CI) {
-    expect(frame.median).toBeLessThan(17.5);
-    expect(frame.p95).toBeLessThan(20);
+    for (const f of [frame, scrub]) {
+      expect(f.median).toBeLessThan(17.5);
+      expect(f.p95).toBeLessThan(20);
+    }
   }
 });

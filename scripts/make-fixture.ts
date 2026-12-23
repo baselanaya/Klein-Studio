@@ -1,7 +1,8 @@
 // Writes fixtures/grid-5000.klein: 50 frames of 100 layers each, the document the editor's pan and zoom
-// are measured on (roadmap M3).
+// are measured on (roadmap M3). With a count of frames and a path it writes a larger grid (M17 Task 7: 100 frames
+// for the 10,000-node budget).
 //
-//   node scripts/make-fixture.ts
+//   node scripts/make-fixture.ts [frames out.klein]
 import { writeFileSync } from "node:fs";
 import { emptyDoc, type Id, type Op, openSession, serialize, type TempRef } from "@klein/core";
 
@@ -12,7 +13,10 @@ const INK = ["#14161AFF", "#002FA7FF", "#E0447CFF", "#6B7280FF", "#0F766EFF"];
 const W = 640;
 const H = 480;
 
-for (let f = 0; f < 50; f++) {
+const frames = Number(process.argv[2] ?? 50);
+const out = process.argv[3] ?? "fixtures/grid-5000.klein";
+
+for (let f = 0; f < frames; f++) {
   const frame = "$frame" as TempRef;
   const ops: Op[] = [
     {
@@ -73,5 +77,5 @@ for (let f = 0; f < 50; f++) {
   const result = session.apply({ actor, label: `Frame ${f + 1}`, ops });
   if (!result.ok) throw new Error(JSON.stringify(result.problems));
 }
-writeFileSync("fixtures/grid-5000.klein", serialize(session.doc));
-console.log(`fixtures/grid-5000.klein: ${session.doc.nodes.size} nodes`);
+writeFileSync(out, serialize(session.doc));
+console.log(`${out}: ${session.doc.nodes.size} nodes`);

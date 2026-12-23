@@ -2,19 +2,24 @@
 // The numbers are printed and written to test-results/perf.json on every run. They are held to the budget
 // only where a GPU draws the canvas: CI has none, and software WebGL is not what a person's machine does.
 import { mkdirSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { expect, test } from "@playwright/test";
 import { type Klein, ready, startKlein, stats } from "./harness.ts";
 
+// Another grid in its place, for the 10,000-node budget (at least 30 fps): `node scripts/make-fixture.ts 100 <file>`.
+// Its numbers are reported; only the 5,000-node grid is held to 60 fps.
+const fixture = process.env.KLEIN_PERF_FIXTURE ?? "fixtures/grid-5000.klein";
+const file = basename(fixture);
 let klein: Klein;
 test.beforeEach(async () => {
-  klein = await startKlein("fixtures/grid-5000.klein");
+  klein = await startKlein(fixture);
 });
 test.afterEach(() => klein.stop());
 
 test("pan and zoom on 5,000 nodes", async ({ page }) => {
   const agent = await klein.agent();
   const started = Date.now();
-  await page.goto(await agent.open("grid-5000.klein"));
+  await page.goto(await agent.open(file));
   await page.waitForFunction(ready, undefined, { timeout: 30_000 });
   const load = Date.now() - started;
   // A person cannot begin to pan in the tenth of a second after the page appears; a script can, and then it
@@ -100,7 +105,7 @@ test("pan and zoom on 5,000 nodes", async ({ page }) => {
 
   expect(probe.layers).toBeGreaterThanOrEqual(5000);
   expect(close.pan.pictures_drawn.max).toBeLessThan(probe.pictures); // culling
-  if (!process.env.CI) {
+  if (!process.env.CI && !process.env.KLEIN_PERF_FIXTURE) {
     // 60 fps: the usual frame is one refresh (16.7 ms) and no more than a few in 240 are missed
     for (const r of [fit.pan, fit.zoom, close.pan]) {
       expect(r.frame_ms.median).toBeLessThan(17.5);
