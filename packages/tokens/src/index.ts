@@ -837,3 +837,4 @@ export const cssColor = (h: Hex) =>
 /** A scheme as the CSS custom properties tokens.css declares, by name. */
 export const cssVariables = (scheme: ColorScheme): Record<string, string> =>
   Object.fromEntries(leaves(scheme).map(([p, v]) => [`--k-${p.map(kebab).join("-")}`, cssColor(v as Hex)]));
+export * from "./keys.ts";
