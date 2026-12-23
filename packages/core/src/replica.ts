@@ -27,6 +27,7 @@ export const txOf = (e: SessionEvent): ReplicaMessage => ({
   ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
   ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
   ...(e.skipped ? { skipped: e.skipped } : {}),
+  ...(e.script ? { script: e.script } : {}),
   ops: e.ops,
 });
 

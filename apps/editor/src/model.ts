@@ -9,6 +9,7 @@ import {
   type Mat2D,
   type Op,
   type Place,
+  type Script,
   type Skipped,
 } from "@klein/core";
 import { apply, invert } from "./view.ts";
@@ -65,6 +66,8 @@ export type Chip = {
   state: "applied" | "accepted" | "reverted";
   /** What taking it back left alone, because something else wrote there since. */
   kept: readonly Skipped[];
+  /** The script that made it: the lane shows its source. */
+  script?: Script;
 };
 /**
  * What a chip's comparison draws: the screen holding the first changed node that exists after the change (or,
@@ -112,6 +115,7 @@ export function chips(history: readonly HistoryEntry[], accepted: ReadonlySet<nu
       first: before?.agent !== a.index,
       state: kept ? "reverted" : accepted.has(h.rev) ? "accepted" : "applied",
       kept: kept ?? [],
+      ...(h.script ? { script: h.script } : {}),
     });
   }
   return out;

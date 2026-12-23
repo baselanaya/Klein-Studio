@@ -17,6 +17,8 @@ const entry = z.strictObject({
   no_delete: z.array(z.union([kind, z.literal("component")])).optional(),
   /** `delete`: deleting a page or a scene; `restore`: klein_revert to_rev. */
   approvals: z.strictObject({ delete: policy, restore: policy }).partial().optional(),
+  /** Only `false`: the file can take the script op away, never give it. */
+  script: z.literal(false).optional(),
 });
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const file = z.strictObject({
@@ -29,6 +31,8 @@ export type Persona = {
   only_kinds?: readonly Kind[] | undefined;
   no_delete: readonly (Kind | "component")[];
   approvals: { delete: z.infer<typeof policy>; restore: z.infer<typeof policy> };
+  /** May run the script op (v1-product.md M15): a permission of its own, since a script writes many ops at once. */
+  script: boolean;
 };
 
 const ALL = Object.keys(TOOLS);
@@ -40,20 +44,22 @@ const DENY = { delete: "deny", restore: "deny" } as const;
  * klein_revert only undoes its own steps (its own comments), since restoring a revision is denied.
  */
 export const PERSONAS: Readonly<Record<string, Persona>> = {
-  full: { name: "full", tools: ALL, no_delete: [], approvals: ASK },
-  designer: { name: "designer", tools: ALL, no_delete: ["page", "component"], approvals: ASK },
+  full: { name: "full", tools: ALL, no_delete: [], approvals: ASK, script: true },
+  designer: { name: "designer", tools: ALL, no_delete: ["page", "component"], approvals: ASK, script: true },
   reviewer: {
     name: "reviewer",
     tools: [...READS, "klein_apply", "klein_revert"],
     only_kinds: ["comment"],
     no_delete: [],
     approvals: DENY,
+    script: false,
   },
   exporter: {
     name: "exporter",
     tools: [...READS, "klein_export", "klein_job"],
     no_delete: [],
     approvals: DENY,
+    script: false,
   },
 };
 
@@ -112,6 +118,7 @@ export function personaOf(root: string | undefined, name = "full"): Persona {
       delete: stricter(base.approvals.delete, own?.approvals?.delete),
       restore: stricter(base.approvals.restore, own?.approvals?.restore),
     },
+    script: base.script && own?.script !== false,
   };
 }
 

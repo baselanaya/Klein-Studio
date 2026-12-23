@@ -220,6 +220,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     inverse: e.inverse,
     ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
     ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
+    ...(e.script ? { script: e.script } : {}),
   });
   /** Appends a saved transaction to the document's history log; cuts the log back to the last 500 at 1,000. */
   const logHistory = (real: string, e: Logged, hash: string) => {

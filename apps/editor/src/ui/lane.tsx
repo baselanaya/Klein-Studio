@@ -287,6 +287,15 @@ export function Lane(props: {
                               ))}
                             </Menu.Group>
                           )}
+                          {c.script && (
+                            <Menu.Group>
+                              <Menu.Separator className="k-menu-sep" />
+                              <Menu.Label className="k-menu-label">
+                                Made by this script, seed {c.script.seed}
+                              </Menu.Label>
+                              <pre className="lane-script">{c.script.src}</pre>
+                            </Menu.Group>
+                          )}
                         </Menu.Content>
                       </Menu.Portal>
                     </Menu.Root>

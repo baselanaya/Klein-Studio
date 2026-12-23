@@ -21,7 +21,11 @@ export interface Transaction {
   key?: string;
   /** If given, the transaction fails with `stale-rev` unless the session is at this revision. */
   baseRev?: number;
+  /** The script that made these ops (the host's script op): kept in the history so a person can see what ran. */
+  script?: Script;
 }
+/** A script op's source and seed, as it ran. */
+export type Script = { src: string; seed: number };
 export type TxResult =
   | {
       ok: true;
@@ -48,6 +52,8 @@ export type HistoryEntry = {
   unreverts?: number;
   /** What taking it back left alone, because something else wrote there since. At most 50. */
   skipped?: readonly Skipped[];
+  /** The script that made this transaction's ops. */
+  script?: Script;
 };
 export type SessionEvent = {
   rev: number;
@@ -58,6 +64,7 @@ export type SessionEvent = {
   reverts?: number;
   unreverts?: number;
   skipped?: readonly Skipped[];
+  script?: Script;
   changes: readonly Change[];
   /** What was applied, in order: replaying these on the document before gives the document after. */
   ops: readonly ResolvedOp[];
@@ -309,7 +316,7 @@ export function openSession(
     changes: readonly Change[],
     ops: readonly ResolvedOp[],
     inverse: readonly ResolvedOp[],
-    more: Pick<HistoryEntry, "reverts" | "unreverts" | "skipped"> = {},
+    more: Pick<HistoryEntry, "reverts" | "unreverts" | "skipped" | "script"> = {},
   ): number => {
     doc = next;
     rev++;
@@ -327,6 +334,7 @@ export function openSession(
     changes: readonly Change[],
     ops: readonly ResolvedOp[],
     inverse: readonly ResolvedOp[],
+    script?: Script,
   ): number => {
     const entry: Entry = {
       label,
@@ -338,7 +346,7 @@ export function openSession(
     s.undo.push(entry);
     if (s.undo.length > HISTORY) s.undo.shift();
     s.redo.length = 0;
-    const at = commit(next, actor, label, changes, ops, inverse);
+    const at = commit(next, actor, label, changes, ops, inverse, script ? { script } : {});
     entry.of = at;
     (log.at(-1) as (typeof log)[number]).entry = entry;
     return at;
@@ -395,7 +403,7 @@ export function openSession(
       if (e.reverts === undefined && e.unreverts === undefined) {
         const next = new Map(doc.nodes);
         const changes = e.ops.flatMap((op) => step(next, op)?.changes ?? []);
-        record({ ...doc, nodes: next }, e.actor, e.label, changes, e.ops, e.inverse);
+        record({ ...doc, nodes: next }, e.actor, e.label, changes, e.ops, e.inverse, e.script);
       } else {
         const of = (e.reverts ?? e.unreverts) as number;
         const entry = e.reverts === undefined ? backs.get(of) : log.find((x) => x.rev === of)?.entry;
@@ -466,7 +474,7 @@ export function openSession(
       if (!r.ok) return r;
       if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes, preview: r.doc };
       // a transaction that changes nothing is a revision all the same, as it has been since M0
-      const at = record(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse);
+      const at = record(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse, tx.script);
       const result: TxResult = { ok: true, rev: at, applied: true, refs: r.refs, changes: r.changes };
       if (key !== undefined) {
         results.set(key, result);

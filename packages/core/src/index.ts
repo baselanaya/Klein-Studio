@@ -60,6 +60,7 @@ export type {
   Gesture,
   HistoryEntry,
   Logged,
+  Script,
   Session,
   SessionEvent,
   Skipped,

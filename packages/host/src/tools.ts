@@ -178,7 +178,9 @@ const HINTS: Record<string, string> = {
     "Images: PNG, JPEG, WebP up to 32 MiB and 8192 px a side. Sounds: WAV, MP3, FLAC, OGG, M4A up to 32 MiB and 10 minutes.",
   "too-large": "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
   "missing-asset": "Import the file with klein_import_asset and use the hash it returns.",
-  busy: "Wait for that job with klein_job (or cancel it there), then export again.",
+  busy: "Wait for it to end (an export job: klein_job shows or cancels it), then try again.",
+  "script-failed":
+    "Fix the script: it gets snapshot and emit(op), and returns or emits at most 2,000 ops within 2 s and 64 MB.",
   "approval-denied": "Do not retry. Tell the person what you wanted to do and why, and go on without it.",
   "approval-stale":
     "Read the document again, then make the call again: the person will be asked about what it does now.",
@@ -365,6 +367,60 @@ function leaseProblems(docs: Doc[], held: Map<Id, Actor>, me: Actor, ids: Iterab
         if (doc) hit.set(frame, locked(doc, frame, who));
       }
   return [...hit.values()];
+}
+const SCRIPT_OP = z.strictObject({
+  op: z.literal("script"),
+  id: z.string(),
+  src: z.string(),
+  seed: z
+    .number()
+    .int()
+    .min(0)
+    .max(2 ** 32 - 1)
+    .optional(),
+});
+/** A node and everything below it as plain data: what a script sees. */
+const treeOf = (doc: Doc, n: Node): Record<string, unknown> => ({
+  id: n.id,
+  kind: n.kind,
+  name: n.name,
+  props: n.props,
+  children: childrenOf(doc, n.id).map((c) => treeOf(doc, c)),
+});
+/**
+ * A call's script op (M15): the ops it made, the node they may change, and what ran. QuickJS is loaded only
+ * here, so an apply without a script never pays for it.
+ */
+async function scripted(ctx: Ctx, doc: string, ops: Record<string, unknown>[]) {
+  if (ops.length !== 1)
+    throw new Problems([problem("bad-value", "a script goes in a call of its own", "op")]);
+  if (ctx.persona && !ctx.persona.script)
+    throw new Problems([problem("not-allowed", `persona ${ctx.persona.name} may not run scripts`, "op", 0)]);
+  const parsed = SCRIPT_OP.safeParse(ops[0]);
+  if (!parsed.success)
+    throw new Problems(parsed.error.issues.map((i) => problem("bad-value", i.message, i.path.join("."), 0)));
+  const { id, src, seed = 0 } = parsed.data;
+  const o = openDoc(ctx, doc);
+  const root = o.session.doc.nodes.get(id as Id);
+  if (!root) throw new Problems([problem("unknown-node", `node "${id}" does not exist`, "id", 0)]);
+  const { runScript } = await import("./script.ts");
+  const made = await runScript(o.path, { src, seed, snapshot: treeOf(o.session.doc, root) });
+  return { ops: made as Op[], root: root.id, ran: { src, seed } };
+}
+/** What a script changed outside its node: it may change that node and what is inside it, never move it. */
+function outside(root: Id, docs: Doc[], changes: readonly Change[]): ToolProblem[] {
+  const out = new Set<Id>();
+  for (const c of changes) {
+    // an override inside an instance is named "<instance>/<layer>": it is where its instance is
+    const id = docs.some((d) => d.nodes.has(c.id)) ? c.id : (c.id.split("/")[0] as Id);
+    const inside = docs.every((d) => !d.nodes.has(id) || within(d, id, root));
+    if (!inside || (id === root && c.change === "moved")) out.add(id);
+  }
+  return [...out]
+    .slice(0, 20)
+    .map((id) =>
+      problem("bad-value", `a script changes only ${root} and what is inside it, not ${id}`, "src", 0),
+    );
 }
 /**
  * A call of claims and releases (M15 leases). The holder is the calling connection, never an argument. Leases
@@ -1397,8 +1453,9 @@ Ops:
 {"op":"markup","ref":"$hero","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
 {"op":"stagger","children_of":"<id>"} (topic motion)
+{"op":"script","id":"<id>","src":"<JS>"} (alone; topic ops)
 "at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
-The result lists lint issues in what was touched: fix them. klein_revert undoes deletes; deleting a page or scene with the editor open asks the person first (else approval-denied or approval-pending). ${DATA}`,
+The result lists lint issues in what was touched: fix them. klein_revert undoes deletes; deleting a page or scene may ask the person first (approval-denied, approval-pending). ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -1451,30 +1508,40 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           throw new Problems([problem("not-allowed", `persona ${ctx.persona.name} may not claim frames`)]);
         return lease(ctx, args, ops);
       }
+      const script = ops.some(({ op }) => op === "script") ? await scripted(ctx, args.doc, ops) : undefined;
       const tx = {
         actor: ctx.actor,
         label: args.label,
-        ops: args.ops as Op[],
+        ops: script?.ops ?? (args.ops as Op[]),
         ...(args.base_rev === undefined ? {} : { baseRev: args.base_rev }),
+        ...(script ? { script: script.ran } : {}),
       };
       // loaded before the approval below: nothing awaits between the person's answer and the apply
       const opened = openDoc(ctx, args.doc);
       const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
       const rules = ctx.persona?.only_kinds || ctx.persona?.no_delete.length ? ctx.persona : undefined;
-      /** Refuses what the persona forbids, read from a dry run so no way of writing the ops hides it. */
+      /**
+       * Refuses what the persona forbids, and a script's ops outside its node, read from a dry run so no way of
+       * writing the ops hides it.
+       */
       const allow = (o: OpenDoc) => {
-        if (!rules) return;
+        if (!rules && !script) return;
         const now = o.session.doc;
         const dry = o.session.apply(tx, { dryRun: true, lower });
-        const refused = dry.ok
-          ? forbidden(
-              rules,
-              now,
-              dry.preview ?? now,
-              dry.changes.map((c) => c.id),
-            )
-          : [];
-        if (refused.length) throw new Problems(refused);
+        if (!dry.ok) return;
+        const after = dry.preview ?? now;
+        const refused = [
+          ...(script ? outside(script.root, [now, after], dry.changes) : []),
+          ...(rules
+            ? forbidden(
+                rules,
+                now,
+                after,
+                dry.changes.map((c) => c.id),
+              )
+            : []),
+        ];
+        if (refused.length) throw new Problems(refused.slice(0, 20));
       };
       /**
        * The destructive part of this transaction on the document as it is now: a line per page it deletes,
@@ -1515,7 +1582,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         allow(first); // never ask the person about what the persona refuses anyway
         const asked = effect(first);
         const verdict = asked
-          ? await approved(ctx, "delete", first.path, args.label, asked.lines, [args.ops, asked.digest])
+          ? await approved(ctx, "delete", first.path, args.label, asked.lines, [tx.ops, asked.digest])
           : "none";
         // the person allowed what they were shown. Checked again here, with no await before the apply below
         if (verdict === "allowed" && effect(openDoc(ctx, args.doc))?.digest !== asked?.digest) throw stale();
@@ -2046,6 +2113,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
           label: z.string(),
           at: z.string(),
           mine: z.boolean(),
+          script: z.object({ src: z.string(), seed: z.number() }).optional(),
         }),
       ),
       ...pageOut,
@@ -2060,6 +2128,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         label: cut(e.label, 200),
         at: new Date(e.at).toISOString(),
         mine: e.actor.id === ctx.actor.id,
+        // shortcut: the source is cut to keep a page of history in the token cap; the file's history log has all
+        ...(e.script ? { script: { src: cut(e.script.src, 4000), seed: e.script.seed } } : {}),
       }));
       return { structured: { rev: session.rev, entries, ...page } };
     },
@@ -2068,7 +2138,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
   klein_revert: {
     title: "Revert",
     description:
-      "Undo work. Exactly one of: steps undoes your own last transactions, leaving what others changed since (listed in skipped); to_rev returns the whole document to that revision, others' later work included. With the editor open, to_rev needs the person's approval (approval-denied, approval-pending).",
+      "Undo work. Exactly one of: steps undoes your own last transactions, leaving what others changed since (listed in skipped); to_rev returns the whole document to that revision, others' later work included. to_rev may need the person's approval (approval-denied, approval-pending).",
     input: {
       doc,
       steps: z.number().int().min(1).max(20).optional(),

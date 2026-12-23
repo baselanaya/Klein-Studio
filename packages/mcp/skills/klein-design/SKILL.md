@@ -57,6 +57,12 @@ as a problem listing close names. Only for a mark Lucide lacks (a logo), draw a 
 `html`) builds auto-layout frames from JSX + Tailwind or HTML + inline CSS. An `.svg` file:
 `klein_import_asset { doc, path: "logo.svg" }`, then `{ "op": "markup", "at": {...}, "svg": "<hash>" }`.
 
+**Many alike: the `script` op.** For a grid or a list of generated items, one
+`{ "op": "script", "id": "<frame id>", "src": "...", "seed": 0 }` alone in a call runs JavaScript in a sandbox:
+it reads `snapshot` (that frame and its tree) and calls `emit(op)` per op, up to 2,000, in 2 s. Its ops change
+only that frame and what is inside it, and are one transaction to review and revert. `Math.random` is seeded;
+there is no `Date`, network or file (`klein://docs/ops`).
+
 **Components.** A frame with `component: true`; an instance is kind `instance` with
 `props: { component: "<frame id>" }`. Override a node inside an instance with a `set` on the address
 `"<instance id>/<node id>"` (a real id after the slash, not a `$ref`); `null` takes an override away.

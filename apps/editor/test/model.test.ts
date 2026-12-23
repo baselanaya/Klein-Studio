@@ -104,6 +104,14 @@ test("one chip per agent transaction, oldest first, marked where the agent chang
   expect(chips([entry(1, cc, "a"), entry(2, cc, "b")]).map((c) => c.first)).toEqual([true, false]);
 });
 
+test("a chip made by a script carries its source and seed, for the person to read", () => {
+  const script = { src: "emit({ op: 'delete', id: snapshot.id })", seed: 3 };
+  expect(chips([{ ...entry(1, cc, "a"), script }, entry(2, cc, "b")]).map((c) => c.script)).toEqual([
+    script,
+    undefined,
+  ]);
+});
+
 test("a layer is marked with the agent that changed it last, until a person changes it", () => {
   expect(Object.fromEntries(touchedBy(history))).toEqual({ n_card: 0, n_home: 1 }); // n_title is the person's again
   // accepting a change makes what it touched the person's: rose marks only what still waits

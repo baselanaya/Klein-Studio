@@ -1297,6 +1297,15 @@ input.k-range:focus-visible {
   font: var(--k-text-caption);
 }
 /* a chip's comparison, at the top of its menu: before, after and what changed */
+.k-menu .lane-script {
+  max-width: 360px;
+  max-height: 240px;
+  margin: 0 8px 6px;
+  overflow: auto;
+  font-family: var(--k-font-mono);
+  font-size: 11px;
+  white-space: pre;
+}
 .k-menu .lane-diff-item {
   outline: none;
 }

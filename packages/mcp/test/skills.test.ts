@@ -63,7 +63,7 @@ test.each(SKILLS)("%s: frontmatter, length, and every tool, argument and guide i
     expect(Object.keys(TOPICS)).toContain(topic);
   for (const [, topic] of text.matchAll(/topic: "([a-z]+)"/g)) expect(Object.keys(TOPICS)).toContain(topic);
   // ops, and the top-level keys of every props object: each is a property of some kind
-  const ops = ["create", "set", "copy", "move", "delete", ...Object.keys(LOWERINGS)];
+  const ops = ["create", "set", "copy", "move", "delete", "script", ...Object.keys(LOWERINGS)];
   for (const [, op] of text.matchAll(/"op": ?"([a-z]+)"/g)) expect(ops, `${name}: op ${op}`).toContain(op);
   const props = new Set(Object.values(PROPS).flatMap((p) => Object.keys(p.shape)));
   for (const m of text.matchAll(/"?props"?: \{/g))
