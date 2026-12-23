@@ -59,6 +59,9 @@ The words Klein uses, each with one meaning. No implementation detail belongs he
 | **Workspace root** | A folder the daemon is allowed to read and write. | |
 | **Agent lane** | The editor strip listing agent transactions for review. | |
 | **Chip** | One agent transaction in the lane. It is applied, accepted or reverted. | |
+| **Agent cursor** | The pointer and tag on the canvas that show where an agent is working and what it is doing. | Presence |
+| **Build-in** | How what an agent made arrives on the canvas: part by part, in document order, in under a second. | |
+| **Activity** | What the daemon tells a tab about an agent's tool calls: one began, the last in flight ended, the agent left. | |
 | **Accept** | A person marks a chip as reviewed. Changes nothing in the document. | Approval |
 | **Revert** | To take back one past transaction, out of order, leaving alone whatever was changed after it. | Undo (the actor's own latest), Restore (the whole document) |
 | **Kept** | What a revert left alone because a later transaction wrote it. Listed on the chip. | |

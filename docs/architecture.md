@@ -515,6 +515,11 @@ fake for unit tests).
 **Launch:** people and agents on one machine. All of them send transactions to the daemon's Session, which orders
 them; editor tabs are read replicas fed by the daemon's ordered ops. Nothing merges, so nothing can diverge.
 
+**What an agent is doing.** Beside the ordered ops, the daemon tells a document's tabs when an agent's tool call
+begins and when its last call in flight ends (`{type:"activity", agent, name, state, tool, ids}`, host
+`activity.ts`). It is told and forgotten: nothing is stored, no tool reads it, and a tab that misses it loses only
+the cursor's words. The editor shows it as the agent's cursor ([plans/agent-presence.md](plans/agent-presence.md)).
+
 **v1, people on different machines:** the same single-writer protocol does not survive network latency, so each
 client gets its own Session: a relay orders resolved ops and broadcasts them, and each client resolves conflicts last-writer-wins per `(id, prop)`, ignoring incoming values for cells it has
 unacknowledged changes to. This is Figma's published design [R-F1], and the op rules in section 4.2 were chosen so it
