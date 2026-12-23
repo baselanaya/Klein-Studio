@@ -29,6 +29,7 @@ import {
   DEFAULTS,
   type Doc,
   type Env,
+  emptyDoc,
   evaluate,
   fromKit,
   type Id,
@@ -1443,6 +1444,15 @@ export const TOOLS: Record<string, Tool> = {
           : args.from === undefined
             ? undefined
             : brandKit(ctx, args.from, name);
+      // a new document is made of nodes like any apply: a persona may make only one of the kinds it changes
+      const kinds = ctx.persona?.only_kinds;
+      const odd =
+        kinds && [...(kit?.doc ?? emptyDoc(name)).nodes.values()].find((n) => !kinds.includes(n.kind));
+      if (kinds && odd)
+        throw new Refused(
+          "not-allowed",
+          `persona ${ctx.persona?.name} changes only ${kinds.join(", ")}; this document holds a ${odd.kind}`,
+        );
       const { session, assetsDir } = ctx.workspace.create(real, name, kit?.doc);
       const store = assetStore(assetsDir);
       for (const bytes of kit?.assets ?? []) store.add(bytes);

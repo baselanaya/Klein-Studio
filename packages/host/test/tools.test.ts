@@ -19,7 +19,7 @@ import { sniff } from "../src/assets.ts";
 import type { Verdict } from "../src/editor.ts";
 import { createJobs } from "../src/jobs.ts";
 import { PERSONAS, type Persona } from "../src/personas.ts";
-import { type Ctx, callTool, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
+import { type Ctx, callTool, TEMPLATES, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
 import { decodePng, solidPng } from "./png.ts";
 
@@ -709,6 +709,33 @@ describe("fonts", () => {
     expect(italic.family).toBe("Noto Serif");
     expect(disk()).toContain('"licence":"OFL-1.1"');
     expect(disk().match(/"kind":"font"/g)).toHaveLength(3);
+  });
+
+  test("a persona whose kinds leave out font cannot import one, nor make a document of other kinds (audit S3)", async () => {
+    cpSync("fixtures/fonts", join(root, "fonts"), { recursive: true });
+    const commenter = {
+      ...ctx,
+      persona: { ...(PERSONAS.full as Persona), name: "c", only_kinds: ["comment" as const] },
+    };
+    const before = disk();
+    expect(
+      await codes("klein_import_asset", { doc, path: "fonts/NotoSerif-Regular.ttf" }, commenter),
+    ).toEqual(["not-allowed"]);
+    expect(disk()).toBe(before);
+    expect(existsSync(join(root, "hello.klein.assets"))).toBe(false);
+    expect(
+      await codes("klein_create_document", { doc: "t.klein", template: TEMPLATES[0] }, commenter),
+    ).toEqual(["not-allowed"]);
+    expect(existsSync(join(root, "t.klein"))).toBe(false);
+    const typist = {
+      ...ctx,
+      persona: { ...(PERSONAS.full as Persona), name: "t", only_kinds: ["font" as const] },
+    };
+    expect(
+      await ok("klein_import_asset", { doc, path: "fonts/NotoSerif-Regular.ttf" }, typist),
+    ).toMatchObject({
+      kind: "font",
+    });
   });
 
   test("export react: a free font is copied beside the CSS; a restricted one is only named", async () => {
