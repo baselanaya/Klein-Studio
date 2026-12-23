@@ -38,7 +38,8 @@ export function stopEncoders(): void {
 
 /** `KLEIN_ENCODE`, else the first of `candidates` that can be run, else `klein-encode` on PATH. */
 export function findEncoder(env: NodeJS.ProcessEnv, candidates: readonly string[]): string | undefined {
-  if (env.KLEIN_ENCODE) return env.KLEIN_ENCODE;
+  // a host may hand over an unfilled template such as Claude Desktop's `${user_config.klein_encode}`: not a path
+  if (env.KLEIN_ENCODE && !env.KLEIN_ENCODE.startsWith("${")) return env.KLEIN_ENCODE;
   const onPath = (env.PATH ?? "")
     .split(delimiter)
     .filter(Boolean)

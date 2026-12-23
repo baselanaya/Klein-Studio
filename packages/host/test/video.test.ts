@@ -100,6 +100,7 @@ sh("aborting kills the encoder and leaves no file, also over an older file of th
 
 test("the encoder is KLEIN_ENCODE, else the first candidate that exists", () => {
   expect(findEncoder({ KLEIN_ENCODE: "/x/klein-encode" }, [fake])).toBe("/x/klein-encode");
+  expect(findEncoder({ KLEIN_ENCODE: "${user_config.klein_encode}", PATH: "" }, [fake])).toBe(fake);
   expect(findEncoder({ PATH: "" }, [join(dir, "missing"), fake])).toBe(fake);
   expect(findEncoder({ PATH: dir }, [])).toBeUndefined();
   expect(existsSync(fake)).toBe(true);
