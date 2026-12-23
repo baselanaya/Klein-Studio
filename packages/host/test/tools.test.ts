@@ -289,7 +289,7 @@ describe("read tools", () => {
     expect(s.summary.left_out).toBe(110 - listed.length);
     expect(s.issues.filter((i: { advisory?: boolean }) => !i.advisory)).toHaveLength(3);
     expect(s.more).toMatch(/target/);
-  });
+  }, 120_000); // 10,000 nodes built and linted: more than 20 s on a CI runner
 
   test("refusals: unknown document, outside the root, dot-path, not a document, unknown tool, bad arguments", async () => {
     expect(await codes("klein_get_outline", { doc: "missing.klein" })).toEqual(["not-found"]);
