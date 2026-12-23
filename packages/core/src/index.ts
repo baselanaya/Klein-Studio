@@ -56,7 +56,7 @@ export type {
   TextRun,
   Vec3,
 } from "./scene.ts";
-export type { Brand, Link, Paint, Shadow } from "./schema.ts";
+export type { Brand, CodeEntry, Link, Paint, Shadow } from "./schema.ts";
 export {
   BIND_PATH,
   BLENDS,

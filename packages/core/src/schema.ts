@@ -224,8 +224,27 @@ const brand = z
   })
   .partial();
 export type Brand = z.infer<typeof brand>;
+/** At most this many entries in a document's `code` manifest. */
+export const MAX_CODE_ENTRIES = 64;
+/**
+ * The `code` manifest (M17): which frames export as code, as what. `klein_export` to react or html writes the
+ * frame's entry, and `klein pack` exports each one. One entry per frame.
+ */
+const code = z
+  .array(
+    z.strictObject({
+      frame: id, // a frame, an instance or a scene; one that is gone is skipped by klein pack
+      target: z.enum(["react", "html"]),
+      options: z.strictObject({ motion: z.enum(["css", "waapi", "framer-motion"]) }).partial(),
+    }),
+  )
+  .max(MAX_CODE_ENTRIES)
+  .refine((all) => new Set(all.map((e) => e.frame)).size === all.length, {
+    message: "one entry per frame",
+  });
+export type CodeEntry = z.infer<typeof code>[number];
 const table = {
-  document: z.strictObject({ brand }).partial(),
+  document: z.strictObject({ brand, code }).partial(),
   page: z.strictObject({ background: color }).partial(),
   frame: z
     .strictObject({

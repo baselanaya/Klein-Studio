@@ -910,8 +910,8 @@ function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: s
 /**
  * A copied node's props, with every id that names a node of the copied subtree naming its twin: a block's target,
  * a slot, a link, a device's screen, an instance's component, its override paths and swaps, a component's
- * property nodes and variants, a variable binding or alias, a style, a comment's node and a calmer scene. An id
- * outside the copy is kept.
+ * property nodes and variants, a variable binding or alias, a style, a comment's node, a calmer scene and the
+ * root's code manifest. An id outside the copy is kept.
  */
 export function rewire(
   props: Readonly<Record<string, unknown>>,
@@ -935,6 +935,8 @@ export function rewire(
     if (k === "values") return record(v, alias);
     if (k === "variants") return record(v, (layer) => all(layer as Record<string, unknown>));
     if (k === "link" && v && typeof v === "object" && "to" in v) return { ...v, to: ref(v.to) };
+    if (k === "code" && Array.isArray(v))
+      return v.map((e) => (e && typeof e === "object" && "frame" in e ? { ...e, frame: ref(e.frame) } : e));
     // a component's definition names a node; an instance's value is text, a switch or a component id, and
     // minted ids look like no text a person writes
     if (k === "properties")
