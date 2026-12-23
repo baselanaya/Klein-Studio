@@ -1,0 +1,335 @@
+# M18 Fluency Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** an agent gets its work done in fewer calls, fewer tokens and less waiting; a client that restarts,
+cancels or drops loses nothing; and the person watching can tell what the agent is doing and steer with a
+keyboard. The owner's words: "much better handling of the client MCP, faster MCP responses, better UI, more
+features."
+
+**The name.** [v1-product.md](v1-product.md) §11 and decision 10 gave "M18" to live person-to-person
+collaboration. The owner asked for this upgrade first, so this plan takes the number and live collaboration
+moves to M19 unchanged (Deviations, "The name").
+
+**What the measurements say** (the M17 benchmark's 21 transcripts, `scripts/bench-m17.ts`, the new
+`scripts/bench-m18.ts`, and an audit of the editor driven with Playwright and axe; the method and the raw numbers
+are in Deviations, "Baseline"):
+
+- A warm tool call is already fast: every read answers in under 3 ms p95, a one-`set` apply in 4.6 ms p95 and a
+  still in 38 ms p95, through a real stdio client. Of 6,623 s of wall time in the benchmark, 557 s (8 %) is tool
+  time, and 394 s of that is `klein_job` waiting. Shaving milliseconds off warm calls would change nothing an
+  agent or a person can notice. What costs is **the first call** (547 ms to the first image, 262 ms of it the
+  daemon starting inside the first tool call), **tokens** (the answers an agent re-reads on every later turn)
+  and **round trips** (refused batches sent again, stills exported one per call, export waits).
+- `klein_get_schema` is 32 calls and 180,100 tokens of answers: 17.2 % of all input tokens once re-reading is
+  counted. `klein_apply`'s `changes` and `issues` are 7.0 %; 45 % of the issue text repeats an issue the agent
+  was already given.
+- 32 calls were refused, 31 of them `klein_apply`. A refused batch is sent again whole: about 38,000 output
+  tokens (5.4 % of all output) and 614 s of model time (9 % of wall). About half were Klein's doing: a text that
+  starts with `$` read as a ref (3), and messages that do not say what to do next.
+- Brief 3 fails on arithmetic, not on the agent: the export takes 91 to 108 s, a wait is at most 25 s, and the
+  scorer allows 3 `klein_job` calls. Every run made the fewest calls possible (4). While an agent waits, the
+  front end asks the daemon for the job every 500 ms (166 daemon calls for 4 agent calls in one run).
+- 76 PNG exports went one per call; 47 of them were more times or targets of the same export.
+- Brief 5 spends 28 to 51 ops on a dark theme (13 to 18 `set values`, 9 to 28 `set bind`) and 37 reads (57,000
+  tokens) to learn which node uses which variable. Brief 4's agents never read `resolved` (1 of 39
+  `klein_get_nodes` calls in 21 runs): nothing in any answer points at it.
+- No read was repeated with the same arguments without a write between, in any run. A render or lint cache
+  would never be hit, so none is built (Deviations, "Not built").
+- In the editor: a refused agent call reads "applied changes"; the agent's cursor shows on a page it did not
+  touch; an agent change far away re-fits the person's view to 2 %; an agent's export shows no progress; after
+  the daemon restarts the tab says "Reconnecting" for ever; Tab in the command palette drops focus to the page;
+  the palette cannot switch pages, export or open settings. axe finds 5 violations in two states and none in
+  eight others.
+
+**Order.** Measurement and fixes first, because they are cheap and every later number is read against them.
+Then speed (the first call, then answer sizes, then round trips), then client handling (cancel, drop, restart),
+then the editor, then features. Each task ends in a check that can fail. The emergency cut order: Task 8 first,
+then Task 12, then Task 10's palette entries. A task that is started is finished and tested; a task not started
+is left whole for the next milestone.
+
+**Architecture:**
+
+- **No new tool.** `tools/list` is at 4,953 of 5,000 tokens. Every new argument is paid for by a shorter
+  description elsewhere, in the same commit, and the tests that hold the budget do not change.
+- **The first call.** `klein mcp` starts the daemon when it starts itself, not inside the first tool call, and
+  the daemon loads CanvasKit and the fonts once it listens. Node's compile cache is kept in the state directory
+  (private, mode 0700), never in a shared temp directory: cached code is run as it is.
+- **Answers.** `klein_get_schema` says its general notes once per connection and leaves out what it already
+  gave. `klein_apply` counts an issue it already gave this connection, unchanged, and does not list it again.
+- **Push, not poll.** The daemon's RPC gains one message from daemon to front end, `{ event }`, used for job
+  progress. `klein_job` and the Tasks extension follow a job without asking again.
+- **Cancel.** The RPC gains `{ cancel: <id> }` from the front end. A cancelled or dropped `tools/call` ends a
+  wait at once (a job wait, an approval); a change that already committed stays committed and is in history.
+- **Resume.** A front end names its session with a random id it keeps for its life. After the daemon restarts,
+  the same session is the same actor: its undo stack and history are its own again. The id is honoured only
+  with the same client name and persona, so one persona cannot take another's undo stack.
+- **Theme ops** are lowered ops (M13): the daemon turns them into core ops under their own `op_index`, so the
+  file format does not change and the call stays one atomic, undoable transaction.
+- **Presence tells the truth.** The daemon's `activity` message (agent-presence plan) gains how a call ended
+  (`ok`, `refused`) and, for a job, its frame count. The editor draws from that and from nothing else, so the
+  screen still never says more than the document and the daemon know.
+
+## Global Constraints
+
+- Everything in the M0 to M17 plans' Global Constraints still holds.
+- `tools/list` stays under 5,000 tokens in every mode and persona, the preview's `_meta` included (4,953 plain
+  and 4,987 with the preview at the start). No new tool.
+- Architecture §11 budgets hold or get better. A one-`set` apply at 49,898 nodes stays within M17's numbers
+  (p50 89.4 ms, p95 126.1); compare with the commit before, alternating runs.
+- No paid model run. The owner runs the benchmark once, at the end. Each task names the briefs it should move.
+- No new dependency. No new network access. The token handling in `packages/host/src/editor.ts` and
+  `packages/mcp/src/http.ts` is not loosened.
+- Every new input is validated where it enters, with a cap on its size, count and depth.
+- The machine is shared: Chrome-heavy tests with at most 3 workers, timed tests with 1, a measurement script in
+  about a minute.
+- No look-alike UI (risks R9): ultramarine is the person, rose is agents, gold is time; sentence case, mono
+  numerics; no gradients, glows, emoji or uppercase tracked labels. Visual baselines change only where a task
+  says so.
+- Each task ends with `npm run check` passing, the e2e specs it touches passing, a Deviations entry and its box
+  ticked.
+
+## M18a: measure, then fix what agents trip on
+
+### Task 1: The baseline
+
+- [ ] `scripts/bench-m18.ts`: through a real stdio client on the built CLI, the cold start in five fresh runtime
+  directories (connect, `tools/list`, the first call, the first apply, the first still, their sum), each common
+  tool 30 times warm (p50, p95, slowest, answer tokens), and `tools/list` in tokens. Under a minute. The numbers
+  before any change go into Deviations, with the transcript and audit findings, and every later task reports
+  against them.
+
+### Task 2: Refusals an agent fixes in one try
+
+- [ ] The refusals of the M17 benchmark, by shape (Deviations, "Baseline"), each either no longer refused or
+  refused with a hint that names the next action. Briefs 1, 2, 4, 5, 6.
+  - A string that starts with `$` is a ref only where a node is named. In a text, a component property's value
+    or any other string prop, `"$0"` and `"$9 a month"` are text (3 refusals, every run of brief 1).
+  - A script mixed with other ops: the hint says to send the script in its own `klein_apply` (4).
+  - `a variant cannot set variant`: the message says what selects a variant and the hint what to set (3).
+  - A stagger with `prop` and `from` and no `to`: one problem, not three, that says `to` is needed (3).
+  - An unknown icon: the hint names `klein://icons?q=`, not `$ref` (6).
+  - A cursor from a call with other arguments: the hint says to call again without `cursor` (1).
+  - The same problem many times in one answer (a script's 100 copies of one line, 10,000 characters): one entry
+    with a count.
+  - An argument the schema refuses: the hint names what the argument takes (its description), not "the tool's
+    input schema".
+  - **Acceptance:** `packages/host/test/refusals.test.ts` replays each shape and asserts the code, the path and
+    that the hint names a tool, an argument or a value to use.
+
+## M18b: faster
+
+### Task 3: The first call
+
+- [ ] `klein mcp` and `klein serve --http` start the daemon as they start. The daemon loads CanvasKit and the
+  fonts after it listens, off the path of any call. The CLI turns on Node's compile cache in
+  `<state dir>/compile-cache` (0700, the user's own). Briefs: all, by under a second each.
+  - **Targets** (`scripts/bench-m18.ts`, median of 5, before in brackets): connect ≤ 140 ms (164); the first
+    call ≤ 40 ms when it comes 500 ms after connect (262), which is every real agent; the first still ≤ 55 ms
+    (89); to the first image, back to back, ≤ 440 ms (547, -20 %).
+  - A front end that starts and exits without a call leaves a daemon that exits when idle, as today.
+
+### Task 4: Smaller answers
+
+- [ ] The answers agents re-read on every turn. Briefs: all (cost per run); 5 most.
+  - `klein_get_schema`: the general notes once per connection; a kind or topic asked for again in the same
+    connection answers with its name and "as before"; `stage`, `block` and `camera` come with the `motion`
+    topic and `variable` and `collection` with `variables`, so the second schema call 12 of 21 runs made is not
+    needed; `component`, `icon`, `vector` and `document` answer with where each really lives.
+  - `klein_apply`: an issue this connection was already given for the same node, code and message is counted in
+    `issues_repeated`, not listed; `klein_check` still lists everything.
+  - `klein_get_history` defaults to the 20 newest (1,873 tokens at 50, the largest default read after the
+    schema).
+  - **Targets:** the same schema call a second time ≤ 10 % of its tokens; `klein_get_history` default ≤ 800
+    tokens (1,873); an apply that leaves 10 old issues and adds 1 lists 1. `scripts/bench-m18.ts` reports each.
+
+### Task 5: Fewer round trips for exports
+
+- [ ] Briefs 3 and 6 (the job limit), 1 and 3 (calls).
+  - `klein_export` `wait_seconds` (mp4, webm, gif, png-seq): the answer waits for the job that long and carries
+    its state, so a short export is one call and a long one saves a call.
+  - `wait_seconds` is at most 45 on both tools (25 today): inside the 60 s tool timeout of the common clients.
+  - `klein_export` `t` takes a list (png, svg, at most 24): one still per time into the folder `save_as`.
+  - Job progress is pushed from the daemon (Architecture): no 500 ms poll, and one progress notification per
+    change of the frame count, at most 4 a second.
+  - **Targets:** brief 3's export (1,080 frames, 91 to 108 s) needs at most 2 `klein_job` calls (4); a client
+    that waits makes 1 daemon call per wait (2 a second); six stills of one scene are 1 call (6).
+    `packages/mcp/test/jobs.test.ts` counts the daemon's calls.
+  - **Budget:** the arguments cost about 30 tokens; `klein_export`'s and `klein_job`'s descriptions pay.
+
+## M18c: clients that cancel, drop and come back
+
+### Task 6: Cancel and drop
+
+- [ ] A client that cancels a call (`notifications/cancelled`), closes its pipe or drops its HTTP request while
+  the call waits: the wait ends at once on the daemon and nothing is left waiting for a reader that has gone.
+  The job itself runs on unless the call was `cancel: true`. A change that committed stays committed.
+  - **Acceptance:** `packages/mcp/test/mcp.test.ts`: a cancelled 45 s `klein_job` wait is gone from the daemon
+    within 100 ms and the job still finishes. `packages/host/test/daemon.test.ts`: `cancel` for an unknown or
+    finished id is ignored, and a connection cancels only its own calls.
+
+### Task 7: The daemon restarts and the session goes on
+
+- [ ] A front end keeps one session id (128 random bits) for its life and gives it in the handshake. The daemon
+  keys the actor by it, with the client's name and persona. After a restart (a crash, an upgrade, idle exit)
+  the next call reconnects as the same actor: `klein_get_history` shows its transactions and `klein_revert`
+  `steps` undoes them. A call in flight when the daemon went answers `daemon-restarted`, with what to read
+  before trying again (`klein_get_history`: the change is there or it is not). A job from before the restart
+  answers with the hint to export again.
+  - **Acceptance:** `packages/mcp/test/mcp.test.ts`: apply, stop the daemon, `klein_revert steps: 1` undoes
+    the apply (refused today: a new actor has no steps). `packages/host/test/daemon.test.ts`: a session id that
+    is not 32 hex digits is refused at the handshake; the same id under another name or persona is another
+    actor.
+  - Several clients at once already work (one actor each, M3); a test holds 8 clients applying to one document
+    with no lost transaction and revs without a gap.
+
+### Task 8: Streamable HTTP under strain
+
+- [ ] `packages/mcp/test/http.test.ts`: 32 calls in parallel all answer, each with its own rev; a request
+  dropped mid-body, a slow body and a body longer than it said are refused without a daemon call; a dropped
+  response ends its wait (Task 6); every refusal keeps its exact status and says nothing about the token. Fix
+  what fails. The token checks are not changed.
+
+## M18d: the editor
+
+### Task 9: Presence that tells the truth
+
+- [ ] From the audit (Deviations, "Baseline", findings 1 to 4, 10, 11, 15). Briefs: none; this is for the person.
+  - A refused call says so: the cursor's tag and the top bar read "was refused" in the past tense, not
+    "applied changes"; the live region announces it once. The reason stays with the agent.
+  - The cursor is drawn only on the page the call touched. On another page the Pages list marks that page with
+    the agent's rose dot.
+  - An agent's change never moves the person's view. When the agent works outside it, a marker at the nearest
+    edge of the canvas carries the agent's monogram; Enter or a click on it goes there (the same as the lane
+    chip's "Show what it changed", which now moves the view too).
+  - A job shows its progress: "exporting, 52 of 270 frames" in the top bar and on the cursor's tag, in mono
+    numerics, from the pushed job events (Task 5).
+  - The top bar and the cursor say the same thing at the same time.
+  - After the daemon stops, the tab says "Klein stopped. Run klein open again." once it has failed for 5 s; it
+    does not promise a reconnect it cannot make (a new daemon has a new port and a new secret; the tab is not
+    given either, by design).
+  - **Acceptance:** `e2e/presence.spec.ts`: each bullet as a test; reduced motion keeps every state without
+    movement; axe finds nothing new.
+
+### Task 10: Keyboard, palette and small repairs
+
+- [ ] Findings 5 to 9, 13, 16, 17.
+  - The palette keeps focus on Tab; it lists pages ("Go to page …"), "Export…", "Settings…", "Zoom to
+    selection" and "Keyboard shortcuts"; `?` opens the shortcuts list.
+  - The Pages list is one tab stop with arrow keys, as the layers tree is; Escape in either returns to the
+    canvas; a row's name and its count or kind are separate in the accessible name.
+  - The View menu and the blank document pass axe (5 violations today).
+  - An entry the inspector cannot read says why beside the field ("a number, or a sum like 100+50") and
+    Escape restores; the min and max fields have tooltips.
+  - Menus set no inline style the page's own policy blocks; a scene does not ask for a device manifest that is
+    not there.
+  - **Acceptance:** `e2e/a11y.spec.ts` and `e2e/shortcuts.spec.ts`: each bullet; no console error on opening a
+    menu or a scene; zero axe violations in the ten audited states.
+
+## M18e: features
+
+### Task 11: A dark theme in ten ops
+
+- [ ] Brief 5 (28 to 51 theme ops against 20; 37 reads).
+  - `{"op":"mode","collection":"<id>","name":"dark","values":{"<variable>":<value>,…}}`: makes the mode if the
+    collection has none of that name and gives many variables their value in it. At most 200 variables.
+  - `{"op":"rebind","within":"<id>","from":"<variable>","to":"<variable>","prop"?:"fills"}`: every binding to
+    `from` in the subtree, optionally only on one property, now binds `to`. Its `changes` say how many.
+  - `klein_find_nodes` `where.bound: "<variable>"`: the nodes bound to a variable, so "which node uses which
+    variable" is one read.
+  - Both ops are in the `variables` topic, not in `tools/list`.
+  - **Acceptance:** `packages/host/test/theme-ops.test.ts`: the benchmark's landing fixture gets a dark copy
+    through a mode in at most 10 theme ops and 3 reads, bindings and components shared; each call is undone by
+    one revert; a variable of another collection, a missing one and a value of the wrong type are refused with
+    a hint.
+
+### Task 12: Checking what instances show
+
+- [ ] Brief 4 (no `resolved` reads). When an apply changes a variable's value, a component or an override, the
+  server instructions and the `klein-design` skill's checking recipe say to read what the instances now show
+  with `klein_get_nodes` `resolved: true`, and the apply's answer counts the nodes that now show something else
+  (`affected`).
+  - **Acceptance:** a test changes a colour variable bound by several nodes: `affected` is their count, and a
+    `resolved` read of one shows the new colour. No argument is added.
+
+### Task 13: Acceptance
+
+- [ ] `npm run check`, `npm run build`, the untimed e2e at 3 workers and the timed e2e at 1; `scripts/bench-m18.ts`
+  and `scripts/bench-m10.ts 49900` after, beside before; the budgets table in Deviations; `docs/mcp.md` §23 "As
+  built in M18", `docs/architecture.md` §11 and `CHANGELOG.md`; the benchmark once (paid, the owner's).
+
+## Deviations
+
+Filled in as each task is built.
+
+- **The name.** v1-product §11, §12.1 and decisions 6 and 10 planned M18 as live person-to-person
+  collaboration. This milestone takes the number at the owner's request; live collaboration keeps its plan and
+  its size and becomes M19. Nothing here changes the replica protocol it will build on.
+- **Baseline** (measured before any change, on the built CLI, the machine otherwise idle):
+  - **`scripts/bench-m18.ts`**, cold start, 5 fresh daemons, median (range): connect 163.7 ms (162.1 to 164.8);
+    `tools/list` 2.2 (1.8 to 5.6); the first call 261.7 (258.9 to 273.8); the first apply 27.6 (25.7 to 29.3);
+    the first still 88.7 (88.2 to 94.7); to the first image 546.9 (538.9 to 560.0). The CLI alone takes 150 ms
+    to print its version; bare Node 24 ms.
+  - **Warm, 30 calls each on the landing template**, p50 / p95 ms and the answer in tokens:
+
+    | Tool | p50 | p95 | Tokens |
+    |---|---|---|---|
+    | `klein_list_documents` | 1.7 | 2.9 | 52 |
+    | `klein_get_outline` | 0.5 | 0.8 | 929 |
+    | `klein_get_nodes`, 1 id | 0.5 | 0.7 | 359 |
+    | `klein_get_nodes`, resolved | 0.5 | 0.9 | 362 |
+    | `klein_find_nodes` | 0.5 | 0.9 | 1,150 |
+    | `klein_get_schema`, frame | 1.2 | 1.5 | 2,794 |
+    | `klein_apply`, one set | 3.5 | 4.6 | 70 |
+    | `klein_apply`, dry run | 2.9 | 3.4 | 150 |
+    | `klein_apply`, set and render | 36.2 | 37.3 | 70 |
+    | `klein_check` | 0.9 | 1.6 | 32 |
+    | `klein_render_image`, page | 36.8 | 38.1 | 12 |
+    | `klein_render_image`, frame | 33.2 | 34.3 | 12 |
+    | `klein_get_history` | 0.4 | 0.6 | 1,873 |
+    | `klein_get_editor_state` | 0.3 | 0.3 | 6 |
+
+    `tools/list`: 4,953 tokens.
+  - **`scripts/bench-m17.ts`**, unchanged from M17 within its spread: a 200-op batch in core 8.0 ms p50, as one
+    `klein_apply` 26.5; the landing page's still 38.4 ms p50, 40.3 p95.
+  - **The M17 benchmark's transcripts** (21 runs, 674 Klein calls, 33.2 million input tokens, 705,000 output
+    tokens, 6,623 s; read for analysis only, nothing of them is in the repository). Tokens are characters / 4;
+    a result is weighted by the calls left in its run, since an agent reads it again on each.
+
+    | Tool | Calls | Answer tokens | Refused | Tool time, s | Share of input |
+    |---|---|---|---|---|---|
+    | `klein_get_schema` | 32 | 180,100 | 0 | 0.3 | 17.2 % |
+    | `klein_apply` | 275 | 105,200 text, about 47,100 images | 31 | 14.7 | 7.0 % text, 2.5 % images |
+    | `klein_render_image` | 127 | 3,200 text, about 119,200 images | 0 | 72.1 | 6.8 % |
+    | `klein_get_nodes` | 39 | 47,300 | 0 | 0.4 | 5.5 % |
+    | `klein_get_outline` | 17 | 22,000 | 1 | 1.4 | 2.8 % |
+    | `klein_export` | 95 | 2,700 | 0 | 69.8 | |
+    | `klein_job` | 21 | 800 | 0 | 394.3 | |
+    | `klein_check`, `klein_find_nodes` | 42 | 11,500 | 0 | 0.7 | |
+
+    The refusals, by shape: an unknown icon name 6; a script beside other ops 4; a text starting with `$` read
+    as a ref 3; a variant setting `variant` 3; an address inside a variant or instance 3; a stagger without `to`
+    3; an unknown property 3; an id that does not exist 3; errors inside a script 2 (one answer of 10,000
+    characters, one line over 100 times); a `create` without `at` 1; an outline cursor from other arguments 1.
+    26 were fixed on the next call, 3 took two tries, 3 were dry-run probes.
+  - **The editor audit** (Playwright on Chrome at 1440 × 900, axe, the launch-kit and landing documents and a
+    blank one; the findings this plan acts on, numbered as its tasks cite them): 1 the tab never reconnects
+    after the daemon restarts and says it is reconnecting; 2 the agent's cursor shows on a page it did not
+    touch; 3 a refused call reads "applied changes"; 4 an agent change far away re-fits the view (18 % to 2 %);
+    5 every dropdown logs a blocked inline style; 6 a scene asks for a device manifest that is not there (404);
+    7 Tab in the palette drops focus to the page; 8 an entry the inspector cannot read stays with no message;
+    9 axe: 4 violations with the View menu open, 1 on a blank document, 0 in eight other states; 10 no sign of
+    where the agent is when it works out of view; 11 an agent's export shows no progress; 13 the palette finds
+    nothing for "export", "page", "settings" or "help", and `?` opens nothing; 15 the top bar says "working"
+    while the cursor says "applied changes"; 16 each page is its own tab stop; 17 the min and max fields have
+    no tooltip. Held up: focus rings on every stop reached, the layers tree's roving focus and levels, focus
+    traps and returns in dialogs, no unnamed control, reduced motion.
+- **Not built, and why.**
+  - A render or lint cache: no run repeated a read with the same arguments without a write between.
+  - Faster warm calls: they are 8 % of wall time with the export waits in, 2.5 % without.
+  - The Events extension (`@modelcontextprotocol/server/ext/events`): experimental in SDK 2.6.0 and its
+    webhooks are new network access. Job progress uses plain progress notifications and the Tasks extension.
+  - Smaller images: 70 of 200 stills were over 1,568 px on the long edge, but agents asked for that size
+    (`max_px: 2048`); the client scales them, so the cost is bytes on a local pipe, not tokens.
+  - A first-run template picker and folding panels for narrow windows (audit 12, 14): each is a day or more
+    and neither moves an agent or the accessibility numbers; they go to the next plan.
