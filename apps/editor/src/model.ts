@@ -12,6 +12,7 @@ import {
   type Script,
   type Skipped,
 } from "@klein/core";
+import { type Activity, doing, LINGER_MS } from "./presence.ts";
 import { apply, invert } from "./view.ts";
 
 /** Two letters that stand for an agent wherever its colour alone would not say which one it is. */
@@ -49,6 +50,62 @@ export function agents(history: readonly HistoryEntry[]): Agent[] {
     found.set(h.actor.id, a);
   }
   return [...found.values()];
+}
+
+/** An agent there is something to say about, and what the daemon last told of it, if it told anything. */
+export type Present = Agent & { activity?: Activity };
+/**
+ * The agents that changed the document, as `agents` numbers them, then those that have only read it so far: each
+ * of those takes the next tint, which is the one its first change will give it.
+ */
+export function present(history: readonly HistoryEntry[], activity: readonly Activity[]): Present[] {
+  const out: Present[] = agents(history).map((a) => {
+    const heard = activity.find((x) => x.agent === a.id);
+    return heard ? { ...a, activity: heard } : a;
+  });
+  for (const x of activity)
+    if (!out.some((a) => a.id === x.agent))
+      out.push({
+        id: x.agent,
+        name: displayName(x.name),
+        mono: monogram(x.name),
+        index: out.length,
+        changes: 0,
+        last: 0,
+        activity: x,
+      });
+  return out;
+}
+/** An agent that changed something this recently is "working", whatever else is known of it. */
+export const WORKING_MS = 4000;
+/**
+ * What the top bar says of an agent: the call in flight, else that it just changed something, else the last
+ * thing it did, for as long as its cursor rests on the canvas. `until`: when that will next read differently.
+ */
+export function statusOf(a: Present, now: number): { text: string; until: number } {
+  const said = a.activity ? doing(a.activity, now) : "";
+  if (a.activity && a.activity.tool !== null) return { text: said, until: Number.POSITIVE_INFINITY };
+  const rests = a.activity && said ? a.activity.at + LINGER_MS : Number.POSITIVE_INFINITY;
+  if (now - a.last < WORKING_MS) return { text: "working", until: Math.min(a.last + WORKING_MS, rests) };
+  return { text: said || "idle", until: rests };
+}
+
+/**
+ * Looking back, a step forward: the canvas showed the document before revision `from` and now shows the one
+ * before `to` (undefined: the live one). When the step passes over one agent's transaction and it comes first,
+ * the canvas replays it: that transaction, and every id the step changed. Null: the step is simply shown.
+ */
+export function replayed(
+  history: readonly HistoryEntry[],
+  from: number,
+  to: number | undefined,
+): { tx: HistoryEntry; ids: Id[] } | null {
+  const passed = history.filter((h) => h.rev >= from && (to === undefined || h.rev < to));
+  const [first, ...rest] = passed;
+  // the history a tab holds is the latest few hundred changes: a step from before them has nothing to replay
+  if (first?.rev !== from || first.actor.kind !== "agent") return null;
+  if (rest.some((h) => h.actor.kind === "agent")) return null;
+  return { tx: first, ids: [...new Set(passed.flatMap((h) => h.ids))] };
 }
 
 export type Chip = {

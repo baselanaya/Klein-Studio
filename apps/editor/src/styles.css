@@ -2223,3 +2223,87 @@ dialog.st-dialog {
 .ed[data-collapsed~="timeline"] .tl-body {
   visibility: hidden;
 }
+
+/* An agent's cursor on the canvas: where it is working, who it is and what it is doing. Moved by the canvas. */
+.ed-cursors {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ed-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  opacity: 0;
+  transition: opacity 240ms var(--k-ease-out);
+  will-change: transform;
+}
+.ed-cursor.is-shown {
+  opacity: 1;
+}
+.ed-cursor svg {
+  flex: none;
+  /* the tip of the pointer is the point the canvas places */
+  margin: -2px 0 0 -3px;
+  fill: var(--tint-mark, var(--k-agent-mark));
+  stroke: var(--k-surface-canvas);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+}
+.ed-cursor .tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  margin: 16px 0 0 -3px;
+  padding: 0 7px;
+  border-radius: var(--k-radius-sm) var(--k-radius-md) var(--k-radius-md) var(--k-radius-md);
+  background: var(--tint-mark, var(--k-agent-mark));
+  color: var(--tint-on, var(--k-agent-on-solid));
+  font: var(--k-text-caption);
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+}
+.ed-cursor .tag b {
+  font-weight: 600;
+}
+.ed-cursor .tag span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ed-cursor .tag span:empty {
+  display: none;
+}
+/* a call in flight: three dots after what it is, one after the other */
+.ed-cursor.is-busy .tag span::after {
+  content: "";
+  width: 14px;
+  height: 4px;
+  background: radial-gradient(circle 2px, currentColor 95%, transparent) 0 0 / 5px 4px repeat-x;
+  mask: linear-gradient(90deg, #000 40%, rgb(0 0 0 / 0.25) 60%) 0 0 / 250% 100%;
+  animation: ed-cursor-dots 1.2s linear infinite;
+}
+@keyframes ed-cursor-dots {
+  from {
+    mask-position: 100% 0;
+  }
+  to {
+    mask-position: -66% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-cursor {
+    transition: none;
+  }
+  .ed-cursor.is-busy .tag span::after {
+    animation: none;
+    mask: none;
+  }
+}

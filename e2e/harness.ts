@@ -59,6 +59,7 @@ export async function startKlein(...fixtures: string[]) {
       return r.structuredContent;
     };
     return {
+      client,
       call,
       /** The whole answer, for a tool whose result is more than its structured part (an image). */
       raw: (tool: string, args: Record<string, unknown>): Promise<Answer> =>
@@ -78,6 +79,11 @@ export async function startKlein(...fixtures: string[]) {
     root,
     run,
     agent,
+    /** An agent goes away: its connection to the daemon closes. */
+    async leave(a: { client: Client }) {
+      clients.splice(clients.indexOf(a.client), 1);
+      await a.client.close();
+    },
     async stop() {
       await Promise.all(clients.map((c) => c.close().catch(() => {})));
       // the daemon this harness's clients started: its pid is in the temp runtime dir's discovery file
@@ -118,6 +124,9 @@ export type Probe = {
   recorded: number;
   layers: number;
   highlighted: string[];
+  building: number;
+  assembled: number;
+  cursors: { name: string; said: string; shown: boolean; busy: boolean; x: number; y: number }[];
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   handles: { handle: string; x: number; y: number }[];
   drag: string | null;

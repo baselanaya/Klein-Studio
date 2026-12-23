@@ -12,13 +12,15 @@ import { type CanvasView, createCanvas } from "../canvas.ts";
 import type { DocChange, DocClient } from "../doc-client.ts";
 import { ariaKeysFor, commandOf, keyFor, setKeys } from "../keymap.ts";
 import { applyLook } from "../look.ts";
-import { agents, touchedBy, undoable } from "../model.ts";
+import { agents, present, replayed, touchedBy, undoable } from "../model.ts";
+import type { Activity } from "../presence.ts";
 import { type Settings, saveSettings } from "../settings.ts";
 import { type Store, useUi } from "../store.ts";
+import { AgentStatus } from "./agents.tsx";
 import { ApprovalPrompt } from "./approval.tsx";
 import { BranchCompare, BranchPicker } from "./branches.tsx";
 import { Inspector } from "./inspector.tsx";
-import { Lane, tintStyle } from "./lane.tsx";
+import { Lane } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
 import { Present } from "./present.tsx";
@@ -36,12 +38,18 @@ const gridOf = (layout: Layout, win: { w: number; h: number }): CSSProperties & 
 const foldedOf = (layout: Layout) =>
   (Object.keys(layout) as Panel[]).filter((k) => layout[k].collapsed).join(" ");
 
-/** Re-renders when the document, its history or the connection changes. */
+const whatOf = ({ tool, last, ids, at }: Activity) => ({ tool, last, ids, at });
+
+/**
+ * Re-renders when the document, its history or the connection changes. Not for what agents are doing: that comes
+ * with every tool call, and a render of the whole editor then stood between a transaction and its frame.
+ */
 function useClient(client: DocClient) {
   const version = useRef(0);
   useSyncExternalStore(
     (fn) =>
-      client.subscribe(() => {
+      client.subscribe((change) => {
+        if (change.activity) return;
         version.current++;
         fn();
       }),
@@ -49,8 +57,6 @@ function useClient(client: DocClient) {
   );
   return client;
 }
-
-const WORKING_MS = 4000; // an agent that changed something this recently is "working"
 
 export function App(props: {
   client: DocClient;
@@ -78,7 +84,6 @@ export function App(props: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvas, setCanvas] = useState<CanvasView | null>(null);
   const [presenting, setPresenting] = useState<Id | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   /** Something the person asked for that could not be done, said once and then put away. */
   const [notice, setNotice] = useState(props.notice ?? "");
   useEffect(() => {
@@ -199,6 +204,7 @@ export function App(props: {
     view.onError = (message) => setNotice(message);
     let shown: Id | null = null;
     let peeked: unknown;
+    let peekedRev: number | undefined;
     let drawn: unknown;
     const sync = (change: DocChange) => {
       // looking back at an earlier revision replaces the live document on the canvas, and nothing else
@@ -218,25 +224,51 @@ export function App(props: {
       // an agent working on another page takes the view there only if nothing is shown yet
       const touched =
         change.tx || change.ids ? [...(change.tx?.ids ?? []), ...(change.ids ?? [])] : undefined;
-      view.setDoc(d, current, same ? touched : undefined);
+      const history = props.client.history;
+      const whoOf = (id: string) => agents(history).find((a) => a.id === id);
+      // an agent's own transaction, on the live document: the canvas shows it arriving
+      const tx = change.tx?.actor.kind === "agent" && !peek ? change.tx : undefined;
+      const who = tx && whoOf(tx.actor.id);
+      // a step forward while looking back: the transaction stepped over arrives again
+      const rev = store.get().peek?.rev;
+      const step =
+        shown === current && peeked !== peek && peekedRev !== undefined && (rev ?? Infinity) > peekedRev
+          ? replayed(history, peekedRev, rev)
+          : null;
+      const again = step && whoOf(step.tx.actor.id);
+      if (step && again) view.setDoc(d, current, step.ids, { tx: step.tx, who: again, replay: true });
+      else view.setDoc(d, current, same ? touched : undefined, tx && who ? { tx, who } : undefined);
       shown = current;
       peeked = peek;
+      peekedRev = rev;
       drawn = d;
       // a layer inside an instance (a NodeAddr) lives as long as the instance still shows it
       const live = store.get().selection.filter((id) => (id.includes("/") ? resolveDoc(d) : d).nodes.has(id));
       if (live.length !== store.get().selection.length) store.set({ selection: live });
-      if (change.tx?.actor.kind === "agent") {
-        const who = agents(props.client.history).find((a) => a.id === change.tx?.actor.id);
-        if (who) view.flash(change.tx, who.index, who.mono);
-      }
     };
-    const offClient = props.client.subscribe(sync);
+    /** What agents are doing, for their cursors: told only when it has changed, as most messages are about something else. */
+    let heardOf: unknown;
+    const tellPresence = () => {
+      if (props.client.activity === heardOf) return;
+      heardOf = props.client.activity;
+      view.presence(
+        present(props.client.history, props.client.activity).flatMap((a) =>
+          // the agent's name as the lane writes it; of the activity, what the cursor shows
+          a.activity ? [{ id: a.id, index: a.index, name: a.name, mono: a.mono, ...whatOf(a.activity) }] : [],
+        ),
+      );
+    };
+    const offClient = props.client.subscribe((change) => {
+      sync(change);
+      tellPresence();
+    });
     const offStore = store.subscribe(() => {
       if (store.get().page !== shown || store.get().peek?.doc !== peeked) sync({});
       later();
     });
     document.addEventListener("visibilitychange", report);
     sync({});
+    tellPresence();
     setCanvas(view);
     (window as unknown as { __klein: unknown }).__klein = view.probe;
     return () => {
@@ -248,16 +280,7 @@ export function App(props: {
     };
   }, [props.client, props.ck, props.renderer, props.env, props.assets, store]);
 
-  // "working" goes quiet by itself
   const who = agents(client.history);
-  const latest = Math.max(0, ...who.map((a) => a.last));
-  useEffect(() => {
-    const left = latest + WORKING_MS - Date.now();
-    if (left <= 0) return;
-    const t = setTimeout(() => setNow(Date.now()), left + 20);
-    return () => clearTimeout(t);
-  }, [latest]);
-  const working = who.filter((a) => Math.max(now, Date.now()) - a.last < WORKING_MS);
 
   useEffect(() => {
     document.title = client.name ? `${client.name} · Klein` : "Klein";
@@ -418,16 +441,7 @@ export function App(props: {
               </Menu.Content>
             </Menu.Portal>
           </Menu.Root>
-          {who.length > 0 && <span className="vr" />}
-          {who.map((a) => (
-            <span key={a.id} className="k-agent" style={{ marginRight: 6, ...tintStyle(a.index) }}>
-              <span className="k-agent-mono">{a.mono}</span>
-              {a.name}
-              <span className="c-3" style={{ fontWeight: 400 }}>
-                {working.includes(a) ? "working" : "idle"}
-              </span>
-            </span>
-          ))}
+          <AgentStatus client={props.client} />
         </div>
       </header>
 
@@ -478,6 +492,9 @@ export function App(props: {
         {peek && (
           <output className="ed-peek">
             The document before “{peek.label}”. Nothing can be changed here.
+            <span className="c-3">
+              <kbd className="k-kbd">←</kbd> <kbd className="k-kbd">→</kbd> step through the lane
+            </span>
             <button
               type="button"
               className="k-btn k-btn--link k-btn--sm"

@@ -336,3 +336,20 @@ test("a connection lost while a change is on its way fails the change and drops 
   expect([x("n_card")(client), client.busy]).toEqual([undefined, false]);
   expect(await client.apply("Move Card", moveCard(1))).toMatchObject({ ok: false }); // offline: said at once
 });
+
+test("what agents are doing is kept as the daemon tells it, and forgotten when the connection goes", () => {
+  const client = connect();
+  const socket = FakeSocket.all[0];
+  const told: unknown[] = [];
+  client.subscribe((change) => told.push(change));
+  socket?.onopen?.();
+  const a = { type: "activity", agent: "agent:claude-code:1", name: "claude-code" };
+  socket?.receive({ ...a, state: "start", tool: "klein_get_schema" });
+  expect(client.activity).toMatchObject([{ agent: a.agent, tool: "klein_get_schema", last: null }]);
+  socket?.receive({ ...a, state: "end", tool: "klein_get_schema" });
+  expect(client.activity).toMatchObject([{ tool: null, last: "klein_get_schema" }]);
+  expect(told).toEqual([{ activity: true }, { activity: true }]); // so the panels are not drawn again for it
+  socket?.onclose?.();
+  expect(client.activity).toEqual([]);
+  client.close();
+});

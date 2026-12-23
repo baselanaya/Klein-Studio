@@ -21,11 +21,16 @@ import {
   keyMove,
   monogram,
   moveTo,
+  present,
+  replayed,
   rows,
+  statusOf,
   touchedBy,
   treeKey,
   undoable,
+  WORKING_MS,
 } from "../src/model.ts";
+import { LINGER_MS } from "../src/presence.ts";
 
 const doc = ((): Doc => {
   const r = parse(JSON.parse(readFileSync("fixtures/hello.klein", "utf8")));
@@ -428,4 +433,51 @@ test("removing a paint drops its bindings and moves the ones above it down, so e
   });
   expect(r.ok).toBe(true);
   expect(resolveDoc(s.doc).nodes.get(id)?.props.fills).toEqual([{ kind: "solid", color: "#00FF00" }]);
+});
+
+test("agents that have only read take the next tints, and the top bar says what each is doing", () => {
+  const history = [entry(1, cc, "Add card", "a")];
+  const reading = {
+    agent: "agent:codex:2",
+    name: "codex",
+    tool: "klein_get_outline",
+    last: null,
+    ids: [],
+    at: 5000,
+  };
+  const list = present(history, [reading]);
+  expect(list.map((a) => [a.name, a.index, a.changes])).toEqual([
+    [agents(history)[0]?.name, 0, 1],
+    ["Codex", 1, 0],
+  ]);
+  const [first, second] = list;
+  if (!first || !second) throw new Error("two agents");
+  const at = history[0]?.at ?? 0;
+  // a change just made reads "working"; then nothing was heard of this agent, so it is idle
+  expect(statusOf(first, at + 100)).toEqual({ text: "working", until: at + WORKING_MS });
+  expect(statusOf(first, at + WORKING_MS).text).toBe("idle");
+  // a call in flight is said for as long as it runs
+  expect(statusOf(second, 9e9)).toEqual({ text: "reading the outline", until: Number.POSITIVE_INFINITY });
+  // between calls, what it last did, until its cursor leaves the canvas
+  const rested = { ...second, activity: { ...reading, tool: null, last: "klein_get_outline" } };
+  expect(statusOf(rested, 6000)).toEqual({ text: "read the outline", until: 5000 + LINGER_MS });
+  expect(statusOf(rested, 5000 + LINGER_MS).text).toBe("idle");
+});
+
+test("a step forward while looking back replays the one agent transaction it passes", () => {
+  const history = [
+    entry(1, cc, "Add card", "a"),
+    entry(2, me, "Move card", "a"),
+    entry(3, cc, "Add badge", "b"),
+    entry(4, cc, "Add tag", "c"),
+  ];
+  // from before 1 to before 3: the agent's change and the person's after it
+  expect(replayed(history, 1, 3)).toEqual({ tx: history[0], ids: ["a"] });
+  expect(replayed(history, 3, 4)).toEqual({ tx: history[2], ids: ["b"] });
+  // from before the newest to now
+  expect(replayed(history, 4, undefined)).toEqual({ tx: history[3], ids: ["c"] });
+  // two of an agent's at once, a person's first, or a step from before what the tab remembers: no replay
+  expect(replayed(history, 3, undefined)).toBeNull();
+  expect(replayed(history, 2, 3)).toBeNull();
+  expect(replayed(history.slice(1), 1, 3)).toBeNull();
 });

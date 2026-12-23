@@ -15,6 +15,7 @@ import {
   type UndoResult,
 } from "@klein/core";
 import { recordOps } from "./motion.ts";
+import { type Activity, type ActivityMessage, heard } from "./presence.ts";
 
 /** What this tab shows, for `klein_get_editor_state`. The same shape the daemon keeps. */
 export type EditorState = {
@@ -48,6 +49,8 @@ export type DocChange = {
   tx?: HistoryEntry;
   /** What a preview touched (shown, hidden or replaced), beside whatever `tx` touched. */
   ids?: readonly Id[];
+  /** Set when only `activity` changed: the document, its history and the connection are as they were. */
+  activity?: true;
 };
 /** The person at this editor. The daemon decides this for a remote document; a local one uses the same. */
 const PERSON: Actor = { kind: "user", id: "editor", name: "You" };
@@ -88,6 +91,8 @@ export interface DocClient {
   setApprovals(value: "ask" | "auto"): void;
   /** What agents are waiting to be allowed, oldest first. */
   readonly requests: readonly ApprovalRequest[];
+  /** What each agent the daemon has told of is doing: a call in flight, or the last one it made. */
+  readonly activity: readonly Activity[];
   answer(id: string, allow: boolean): void;
   /**
    * An export tool on the daemon, as the person, on this document (the export dialog). Absent where there is no
@@ -291,6 +296,7 @@ export function remoteDoc(
   let approvals: "ask" | "auto" = "ask";
   let requests: ApprovalRequest[] = [];
   let branches: readonly Branch[] = [];
+  let activity: Activity[] = [];
   const say = (m: unknown) => {
     if (open) socket?.send(JSON.stringify(m));
   };
@@ -335,6 +341,7 @@ export function remoteDoc(
         | ({ type: "approval" } & ApprovalRequest)
         | { type: "approval-done"; id: string }
         | { type: "branches"; list: Branch[] }
+        | ({ type: "activity" } & ActivityMessage)
         | ({ type: "render" } & RenderAsk)
         | ({ type: "frames" } & FramesAsk)
         | { type: "result"; n: number; result: Wire };
@@ -379,6 +386,10 @@ export function remoteDoc(
         branches = Array.isArray(m.list) ? m.list : [];
         return tell();
       }
+      if (m.type === "activity") {
+        activity = heard(activity, m, Date.now());
+        return tell({ activity: true });
+      }
       if (m.type === "gone") {
         status = "gone";
         message = String(m.message);
@@ -399,6 +410,7 @@ export function remoteDoc(
       for (const done of waiting.values()) done(undefined); // whether they were applied is not known: say no
       waiting.clear();
       requests = []; // the daemon sends again whatever still waits
+      activity = []; // and says what agents do from their next call on
       if (closed) return;
       if (e?.code === 4401) {
         // the session ended (editor.ts): trying again cannot help, signing in again does
@@ -444,6 +456,9 @@ export function remoteDoc(
     },
     get requests() {
       return requests;
+    },
+    get activity() {
+      return activity;
     },
     tool: (name, args) => ask({ type: "tool", name, args }),
     get branches() {
@@ -525,6 +540,7 @@ export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Se
     approvals: "auto", // nobody else is here to ask
     setApprovals() {},
     requests: [],
+    activity: [], // no daemon, so no agent's calls to hear of
     answer() {},
     get rev() {
       return session.rev;

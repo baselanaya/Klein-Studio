@@ -1,5 +1,13 @@
 // The person's accent and backdrop (M16), applied to the chrome and to the canvas the moment they pick one.
-import { type Accent, type Backdrop, type ColorScheme, colors, cssVariables, schemeFor } from "@klein/tokens";
+import {
+  type Accent,
+  agentTint,
+  type Backdrop,
+  type ColorScheme,
+  colors,
+  cssVariables,
+  schemeFor,
+} from "@klein/tokens";
 
 export type Look = { accent: Accent; backdrop: Backdrop };
 
@@ -15,4 +23,20 @@ export function applyLook(look: Look) {
   for (const [name, value] of Object.entries(cssVariables(current)))
     if (value === base[name]) style.removeProperty(name);
     else style.setProperty(name, value);
+}
+
+/**
+ * The custom properties the design system's agent components read, for agent number `index`. They point at the
+ * tokens' own variables.
+ */
+export function tintVars(index: number): Record<string, string> {
+  const name = agentTint(index).name;
+  const v = (part: string, rose: string) =>
+    name === "rose" ? `var(--k-agent-${rose})` : `var(--k-agent-tints-${name}-${part})`;
+  return {
+    "--tint-mark": v("mark", "mark"),
+    "--tint-on": v("on-mark", "on-solid"),
+    "--tint-text": v("text", "text"),
+    "--tint": v("tint", "tint"),
+  };
 }

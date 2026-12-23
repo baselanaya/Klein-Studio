@@ -23,7 +23,7 @@ import { orbit, type Pose } from "./camera.ts";
 import { type ClientGesture, type DocClient, rewriting } from "./doc-client.ts";
 import { pressed } from "./keymap.ts";
 import { fitLabels, labelCache } from "./labels.ts";
-import { scheme } from "./look.ts";
+import { scheme, tintVars } from "./look.ts";
 import {
   type CreateKind,
   createOp,
@@ -54,6 +54,18 @@ import {
   smooth,
   toD,
 } from "./pen.ts";
+import {
+  aimed,
+  BUILD,
+  corner,
+  doing,
+  easeOut,
+  glide,
+  LINGER_MS,
+  progress,
+  type Schedule,
+  schedule,
+} from "./presence.ts";
 import type { Run } from "./runs.ts";
 import { type Distance, distances, type Guide, snapMove, snapPoint } from "./snap.ts";
 import { stagePainter } from "./stage.ts";
@@ -88,7 +100,61 @@ type Top = {
   image?: { pixels: Image; scale: number };
 };
 /** An agent's transaction, shown on what it touched: it holds, then fades. */
-type Flash = { rev: number; ids: readonly Id[]; agent: number; label: string; start: number };
+type Flash = {
+  rev: number;
+  ids: readonly Id[];
+  agent: number;
+  label: string;
+  start: number;
+  /** What it made, when that builds in: those get the edge without the wash, which would colour them as they arrive. */
+  made?: ReadonlySet<Id>;
+};
+/** An agent as the canvas shows it: `index` picks its tint. */
+export type Who = { id: string; index: number; name: string; mono: string };
+/** One agent's transaction as it builds in: one clock and one schedule for every top-level layer it reached. */
+type Effect = {
+  who: Who;
+  start: number;
+  plan: Schedule;
+  /** Where the agent's cursor goes as each unit starts, in schedule order: the far corner of its last layer. */
+  points: Point[];
+  /** Where the cursor goes for a transaction that made nothing new: beside what it changed. */
+  point?: Point;
+};
+/**
+ * A run of a top-level layer's layers, recorded apart while a transaction builds in. `unit`: its place in the
+ * schedule, or -1 for layers that were there already. One new layer alone is written (a text) or grows from
+ * its corner (a shape); several fade in together.
+ */
+type Part = { picture: SkPicture; unit: number; rect: Rect; bounds: Rect; kind: "text" | "shape" | "run" };
+/** A top-level layer while an agent's transaction builds in on it. When it is over, the layer's one picture is drawn again. */
+type Build = {
+  fx: Effect;
+  /** Empty: nothing new here, only something changed. */
+  parts: Part[];
+  /** The picture from before the transaction, and the boxes over which it is wiped away. */
+  old?: { picture: SkPicture; rects: Rect[] };
+};
+/** An agent's cursor: an element over the canvas, moved by the canvas's own frames. */
+type Cursor = {
+  who: Who;
+  el: HTMLElement;
+  said: HTMLElement;
+  /** What it says once nothing of its own is building in. */
+  text: string;
+  /** Where it is and where it is going, on the page. Null until it is first shown. */
+  at: Point | null;
+  to: Point | null;
+  /** A tool call is in flight. */
+  busy: boolean;
+  /** When the agent last did anything, on this tab's clock. */
+  seen: number;
+  /** What the call in flight names. */
+  focus: readonly Id[];
+  shown: boolean;
+  /** The daemon speaks for this agent: when it stops being listed, it has left. */
+  listed: boolean;
+};
 
 /** What tests and the performance overlay read. Numbers only; nothing here changes the editor. */
 export type Probe = {
@@ -106,6 +172,12 @@ export type Probe = {
   layers: number;
   /** The layers drawn with an agent's highlight in the last frame. */
   highlighted: string[];
+  /** The top-level layers on which an agent's transaction is still building in. */
+  building: number;
+  /** How many times a part was drawn part of the way in, over all frames: that a build-in was seen at all. */
+  assembled: number;
+  /** The agents' cursors: what each says, whether it shows, and where its tip is, in CSS pixels. */
+  cursors: { name: string; said: string; shown: boolean; busy: boolean; x: number; y: number }[];
   /** The agent labels drawn in the last frame, in CSS pixels, and the top-level layer each sits above. */
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   /** The selection's handles as drawn in the last frame, in CSS pixels from the canvas's top left. */
@@ -142,13 +214,15 @@ export type Probe = {
 };
 
 export interface CanvasView {
-  /** `changed`: the ids a transaction touched, so only their top-level layers are evaluated again. */
-  setDoc(doc: Doc, page: Id, changed?: readonly Id[]): void;
-  /** Shows an agent's transaction on the canvas. `at`: when the daemon committed it. */
-  flash(
-    tx: { rev: number; ids: readonly Id[]; label: string; at: number },
-    agent: number,
-    mono: string,
+  /**
+   * `changed`: the ids a transaction touched, so only their top-level layers are evaluated again. `by`: the
+   * agent whose committed transaction this is; what it made builds in and what it changed is wiped over.
+   * `replay`: it is an old one shown again (a step through the lane), not one that has just landed.
+   */
+  setDoc(doc: Doc, page: Id, changed?: readonly Id[], by?: { tx: AgentTx; who: Who; replay?: boolean }): void;
+  /** What each agent is doing now (presence.ts): its cursor shows it, where it is working. */
+  presence(
+    list: readonly (Who & { tool: string | null; last: string | null; ids: readonly string[]; at: number })[],
   ): void;
   layerOf(id: Id): ResolvedLayer | undefined;
   /** Stores an image file with the document and puts it on the page, at a screen point or the middle of the view. */
@@ -169,6 +243,10 @@ export interface CanvasView {
   readonly probe: Probe;
   destroy(): void;
 }
+
+const REPLAY_REST_MS = 2500;
+/** An agent's committed transaction. `at`: when the daemon committed it. */
+export type AgentTx = { rev: number; ids: readonly Id[]; label: string; at: number };
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -210,6 +288,15 @@ export function createCanvas(
   let fittedTo = "";
   const flashes: Flash[] = [];
   const monos = new Map<number, string>();
+  const builds = new Map<Id, Build>();
+  let effects: Effect[] = [];
+  const cursors = new Map<string, Cursor>();
+  /** The element the cursors are in, made with the first of them. */
+  let cursorLayer: HTMLElement | null = null;
+  /** When the person last took the canvas: a cursor resting since before then has stepped aside. */
+  let tookOver = 0;
+  let lingerTimer = 0;
+  let lastPaint = 0;
   let pending: number[] = []; // commit times of transactions not painted yet
   let marquee: { x0: number; y0: number; x1: number; y1: number } | null = null;
   let labelRects: { id: Id; x: number; y: number; w: number; h: number }[] = [];
@@ -225,6 +312,20 @@ export function createCanvas(
     recorded: 0,
     layers: 0,
     highlighted: [],
+    get building() {
+      return builds.size;
+    },
+    assembled: 0,
+    get cursors() {
+      return [...cursors.values()].map((c) => ({
+        name: c.who.name,
+        said: c.said.textContent ?? "",
+        shown: c.shown,
+        busy: c.busy,
+        x: c.at ? (c.at.x - view.x) * view.zoom : 0,
+        y: c.at ? (c.at.y - view.y) * view.zoom : 0,
+      }));
+    },
     labels: [],
     handles: [],
     points: [],
@@ -380,6 +481,20 @@ export function createCanvas(
   };
 
   // --- the document -----------------------------------------------------------------------------------
+  /** What a picture of these layers may cover: their boxes and whatever spills out of them (shadows, blur, strokes). */
+  const covered = (layers: readonly ResolvedLayer[], rect: Rect): Rect => {
+    const spill = Math.max(
+      2,
+      ...layers.map((l) =>
+        Math.max(
+          l.style.blur,
+          l.style.strokeWidth,
+          ...l.style.shadows.map((s) => s.blur + Math.abs(s.x) + Math.abs(s.y)),
+        ),
+      ),
+    );
+    return { x: rect.x - spill, y: rect.y - spill, w: rect.w + 2 * spill, h: rect.h + 2 * spill };
+  };
   /** Evaluates and records one top-level layer. Null if it is hidden or has nothing to draw. */
   const build = (id: Id): Top | null => {
     const node = doc?.nodes.get(id);
@@ -391,19 +506,8 @@ export function createCanvas(
       return null; // hidden
     }
     if (!layers.length) return null;
-    // what the picture may cover: the layers and whatever spills out of them (shadows, blur, strokes)
-    const spill = Math.max(
-      2,
-      ...layers.map((l) =>
-        Math.max(
-          l.style.blur,
-          l.style.strokeWidth,
-          ...l.style.shadows.map((s) => s.blur + Math.abs(s.x) + Math.abs(s.y)),
-        ),
-      ),
-    );
     const rect = union(layers.map((l) => l.rect));
-    const bounds = { x: rect.x - spill, y: rect.y - spill, w: rect.w + 2 * spill, h: rect.h + 2 * spill };
+    const bounds = covered(layers, rect);
     const own = layers.find((l) => l.addr === id)?.rect ?? rect;
     probe.recorded++;
     return {
@@ -480,12 +584,26 @@ export function createCanvas(
       background: string;
     };
   };
-  /** Evaluates these top-level layers again and records their pictures. */
-  const rebuild = (ids: Iterable<Id>) => {
+  /** Ends a build-in where it is: the layer is drawn as it will stay from the next frame on. */
+  const endBuild = (id: Id) => {
+    const b = builds.get(id);
+    if (!b) return;
+    for (const part of b.parts) part.picture.delete();
+    b.old?.picture.delete();
+    builds.delete(id);
+  };
+  /**
+   * Evaluates these top-level layers again and records their pictures. `keep`: the layers whose old picture
+   * the caller takes over, to wipe it away; it is put there in place of being deleted.
+   */
+  const rebuild = (ids: Iterable<Id>, keep?: Map<Id, SkPicture | null>) => {
     for (const id of ids) {
+      // whoever changes a layer that is building in, a person or the next transaction, sees it as it is
+      endBuild(id);
       const old = tops.get(id);
       if (old) dropImage(old);
-      old?.picture.delete();
+      if (old && keep?.has(id)) keep.set(id, old.picture);
+      else old?.picture.delete();
       tops.delete(id);
       const built = order.includes(id) ? build(id) : null;
       if (built) tops.set(id, built);
@@ -638,6 +756,11 @@ export function createCanvas(
     canvas.translate(-view.x, -view.y);
     const seen = visible(view, size.w, size.h);
     const inMotion = performance.now() < movingUntil;
+    // a build-in that has run its time is over, in sight or not: from here on the layer is its one picture,
+    // exactly as without the build-in
+    for (const [id, b] of builds)
+      if (began - b.fx.start >= Math.max(b.fx.plan.total, b.old ? BUILD.sweepMs : 0)) endBuild(id);
+    let assembling = false;
     let drawn = 0;
     const shown: Top[] = [];
     const scene = sceneNow();
@@ -665,7 +788,11 @@ export function createCanvas(
       // Mid-zoom every glyph and curve would be rasterised again at each new scale. Mid-pan the scale is the
       // same, but with the whole of a big page in view replaying every layer takes most of a frame (5,000
       // layers: about 9 ms to replay and up to 7 to flush), and a pan through that view dropped frames.
-      if (inMotion && top.image) {
+      const build = builds.get(id);
+      if (build) {
+        drawBuild(canvas, top, build, began - build.fx.start);
+        assembling = true;
+      } else if (inMotion && top.image) {
         const { pixels, scale } = top.image;
         const same = scale === view.zoom * dpr;
         canvas.drawImageRectOptions(
@@ -757,11 +884,15 @@ export function createCanvas(
           if (touched.has(n.parent)) return true;
         return false;
       };
-      const rects = f.ids.flatMap((id) => (inside(id) ? [] : (rectOf(id) ?? [])));
-      if (!rects.length) return;
-      for (const r of rects) {
+      const outer = f.ids.filter((id) => !inside(id) && rectOf(id));
+      if (!outer.length) return;
+      for (const id of outer) {
+        const r = rectOf(id) as Rect;
         const s = onScreen(r);
-        wash(s, alpha(tint.mark as Hex, 0.1), strength);
+        const made = f.made?.has(id);
+        // a star three pixels wide would be all edge: something made that small builds in and is left alone
+        if (made && Math.max(r.w, r.h) * view.zoom < 12) continue;
+        if (!made) wash(s, alpha(tint.mark as Hex, 0.1), strength);
         outline(s, tint.mark, M.agentEditStrokeWidth, strength);
       }
       // one label, for the newest transaction on screen. It sits on the label row above the top-level layer
@@ -799,6 +930,71 @@ export function createCanvas(
     // the hovered chip's transaction stays for as long as the pointer does
     const hovered = state.hoverChip === null ? undefined : state.hoverFlash;
     if (hovered) show({ ...hovered, start: now }, 1, true);
+
+    // what is building in: each new part's place in the agent's tint, which gives way as the part arrives;
+    // and the front of each wipe over what changed
+    for (const b of builds.values()) {
+      const tint = agentTint(b.fx.who.index);
+      const elapsed = began - b.fx.start;
+      for (const part of b.parts) {
+        const p = part.unit < 0 || part.kind === "run" ? 1 : progress(b.fx.plan, part.unit, elapsed);
+        if (p <= 0 || p >= 1) continue;
+        wash(onScreen(part.rect), alpha(tint.mark as Hex, 0.14), 1 - p);
+        outline(onScreen(part.rect), tint.mark, 1, 1 - p);
+      }
+      if (!b.old || !stroke || elapsed >= BUILD.sweepMs) continue;
+      const k = easeOut(elapsed / BUILD.sweepMs);
+      stroke.setColor(color(tint.mark, 1 - k ** 4)); // it is gone as it reaches the far edge
+      stroke.setStrokeWidth(2);
+      for (const r of b.old.rects) {
+        const x = (r.x + r.w * k - view.x) * view.zoom;
+        canvas.drawLine(x, (r.y - view.y) * view.zoom, x, (r.y + r.h - view.y) * view.zoom, stroke);
+      }
+    }
+    // each cursor follows its transaction, part by part, and then stays on the last
+    const running = effects.filter((fx) => began - fx.start < Math.max(fx.plan.total, BUILD.sweepMs));
+    const ended = running.length < effects.length;
+    effects = running;
+    if (ended) for (const c of cursors.values()) dress(c);
+    for (const fx of effects) {
+      const c = cursors.get(fx.who.id);
+      const to = fx.points[aimed(fx.plan, began - fx.start)] ?? fx.point;
+      if (c && to) c.to = to;
+      assembling = true; // a wipe draws no part: it is the clock that keeps its frames coming
+    }
+    const dt = Math.min(32, lastPaint ? began - lastPaint : 0); // a canvas that sat idle did not sit gliding
+    lastPaint = began;
+    for (const c of cursors.values()) {
+      if (!c.shown) continue;
+      // with nowhere to be yet (it has only read so far), it waits a little under the middle of the view
+      c.to ??= toPage(view, size.w / 2, size.h / 2 + 96);
+      c.at ??= c.to;
+      if (c.at.x !== c.to.x || c.at.y !== c.to.y) {
+        c.at = still ? c.to : glide(c.at, c.to, dt);
+        if (c.at !== c.to) assembling = true;
+      }
+      const x = Math.round((c.at.x - view.x) * view.zoom * 10) / 10;
+      const y = Math.round((c.at.y - view.y) * view.zoom * 10) / 10;
+      c.el.style.transform = `translate(${x}px, ${y}px)`;
+      // what a call in flight names (a still's target, the layers being read): held in the corners of a viewfinder
+      const looked = c.busy ? c.focus.flatMap((id) => rectOf(id) ?? []) : [];
+      if (!looked.length || !stroke) continue;
+      const r = union(looked);
+      const [x0, y0] = [(r.x - view.x) * view.zoom - 4, (r.y - view.y) * view.zoom - 4];
+      const [x1, y1] = [x0 + r.w * view.zoom + 8, y0 + r.h * view.zoom + 8];
+      const arm = Math.min(14, (x1 - x0) / 3, (y1 - y0) / 3);
+      stroke.setColor(color(agentTint(c.who.index).mark));
+      stroke.setStrokeWidth(M.agentEditStrokeWidth);
+      for (const [cx, cy, dx, dy] of [
+        [x0, y0, 1, 1],
+        [x1, y0, -1, 1],
+        [x1, y1, -1, -1],
+        [x0, y1, 1, -1],
+      ] as const) {
+        canvas.drawLine(cx, cy, cx + dx * arm, cy, stroke);
+        canvas.drawLine(cx, cy, cx, cy + dy * arm, stroke);
+      }
+    }
 
     // the selection: yours, so ultramarine, with a halo that survives any artwork
     const toScreen = (p: Point): Point => ({ x: (p.x - view.x) * view.zoom, y: (p.y - view.y) * view.zoom });
@@ -1011,8 +1207,123 @@ export function createCanvas(
       for (const at of pending) probe.latencies.push(Date.now() - at);
       pending = [];
     }
-    if (moving) invalidate();
+    if (moving || assembling) invalidate();
   }
+
+  const fade = new ck.Paint();
+  /**
+   * A top-level layer while a transaction builds in on it: what was there, and each new part as far as it has
+   * come. Under the boxes of what changed, the picture from before, until the wipe has passed.
+   * shortcut: a part is drawn into a layer of its own to fade, so a blend mode inside it meets the page only
+   * once the build-in has settled; blend the parts in place if that flicker is ever seen.
+   */
+  function drawBuild(canvas: Canvas, top: Top, b: Build, elapsed: number) {
+    const now = () => {
+      if (!b.parts.length) return canvas.drawPicture(top.picture);
+      for (const part of b.parts) {
+        const p = part.unit < 0 ? 1 : progress(b.fx.plan, part.unit, elapsed);
+        if (p <= 0) continue;
+        if (p >= 1) {
+          canvas.drawPicture(part.picture);
+          continue;
+        }
+        probe.assembled++;
+        const { x, y, w, h } = part.bounds;
+        fade.setAlphaf(Math.min(1, p * 1.6));
+        canvas.saveLayer(fade, ck.XYWHRect(x, y, w, h));
+        // a text is written from its first letter; a shape grows from its corner, as a drag would draw it
+        if (part.kind === "text") canvas.clipRect(ck.XYWHRect(x, y, w * p, h), ck.ClipOp.Intersect, false);
+        else if (part.kind === "shape") {
+          const k = 0.9 + 0.1 * p;
+          canvas.translate(part.rect.x * (1 - k), part.rect.y * (1 - k));
+          canvas.scale(k, k);
+        }
+        canvas.drawPicture(part.picture);
+        canvas.restore();
+      }
+    };
+    const k = b.old && elapsed < BUILD.sweepMs ? easeOut(elapsed / BUILD.sweepMs) : 1;
+    if (!b.old || k >= 1) return now();
+    // left of the front the layer as it is now; right of it, as it was
+    const waiting = b.old.rects.map((r) => ck.XYWHRect(r.x + r.w * k, r.y, r.w * (1 - k), r.h));
+    canvas.save();
+    for (const r of waiting) canvas.clipRect(r, ck.ClipOp.Difference, false);
+    now();
+    canvas.restore();
+    for (const r of waiting) {
+      canvas.save();
+      canvas.clipRect(r, ck.ClipOp.Intersect, false);
+      canvas.drawPicture(b.old.picture);
+      canvas.restore();
+    }
+  }
+
+  // --- the agents' cursors: elements over the canvas, so one that rests costs no frames ---------------------
+  const POINTER =
+    '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2 17 9.2l-6.3 1.7L8.2 17Z"/></svg>';
+  const cursorOf = (who: Who): Cursor => {
+    const had = cursors.get(who.id);
+    if (had) return had;
+    if (!cursorLayer) {
+      cursorLayer = document.createElement("div");
+      cursorLayer.className = "ed-cursors";
+      cursorLayer.setAttribute("aria-hidden", "true"); // the top bar says the same in words
+      el.after(cursorLayer);
+    }
+    const node = document.createElement("div");
+    node.className = "ed-cursor";
+    node.innerHTML = `${POINTER}<span class="tag"><b></b><span></span></span>`;
+    for (const [name, value] of Object.entries(tintVars(who.index))) node.style.setProperty(name, value);
+    (node.querySelector("b") as HTMLElement).textContent = who.name;
+    cursorLayer.append(node);
+    const c: Cursor = {
+      who,
+      el: node,
+      said: node.querySelector(".tag span") as HTMLElement,
+      text: "",
+      at: null,
+      to: null,
+      busy: false,
+      seen: 0,
+      focus: [],
+      shown: false,
+      listed: false,
+    };
+    cursors.set(who.id, c);
+    return c;
+  };
+  /** What a cursor says: while its agent's transaction is still building in, that; then what the daemon last told. */
+  const dress = (c: Cursor) => {
+    const building = effects.some((fx) => fx.who.id === c.who.id);
+    c.said.textContent = building ? doing({ tool: "klein_apply", last: null, at: 0 }, 0) : c.text;
+    c.el.classList.toggle("is-busy", building || c.busy);
+  };
+  /**
+   * Which cursors show: an agent with a call in flight, or one that did something a short while ago and has
+   * not been waved aside since. A resting cursor stays to say where the agent is while it writes its next call.
+   */
+  const syncCursors = () => {
+    const now = Date.now();
+    let next = Number.POSITIVE_INFINITY;
+    for (const c of cursors.values()) {
+      const resting = c.seen > tookOver && now - c.seen < LINGER_MS;
+      c.shown = c.busy || resting;
+      c.el.classList.toggle("is-shown", c.shown);
+      dress(c);
+      if (!c.shown) c.at = null; // next time it appears where it is wanted, it does not fly in from where it left
+      if (resting && !c.busy) next = Math.min(next, c.seen + LINGER_MS - now);
+    }
+    clearTimeout(lingerTimer);
+    if (next < Number.POSITIVE_INFINITY) lingerTimer = window.setTimeout(syncCursors, next + 20);
+    invalidate();
+  };
+  /** The person is working on the canvas: the agents' resting cursors step out of their way. */
+  const takeOver = () => {
+    following = false; // and the view stays where they put it
+    if (![...cursors.values()].some((c) => c.shown && !c.busy)) return;
+    tookOver = Date.now();
+    syncCursors();
+  };
 
   function invalidate() {
     if (frame) return;
@@ -1107,6 +1418,11 @@ export function createCanvas(
       start ||= now;
       const t = (now - start) / 1000;
       const k = t > 1.2 ? 1 : springValue(springs.canvas, t);
+      // the spring passes its target before it rests: there the view is the fit itself, not a hair past it
+      if (k >= 1) {
+        setView(target);
+        return false;
+      }
       // zoom moves in ratios, so the spring acts on its logarithm
       const zoom = from.zoom * (target.zoom / from.zoom) ** k;
       const cx =
@@ -1230,7 +1546,7 @@ export function createCanvas(
   };
   /** One transaction by the person, from a key. */
   const act = (label: string, ops: Op[]) => {
-    following = false;
+    takeOver();
     if (ops.length) client.apply(label, ops).then(said);
   };
 
@@ -1348,7 +1664,7 @@ export function createCanvas(
       return;
     }
     if (!doc || !page) return;
-    following = false; // the person is working here: the view stays where they put it
+    takeOver(); // the person is working here
     const at = textAt(p);
     if (at !== null) {
       // in the text being typed: the caret goes there, and a drag selects
@@ -2170,8 +2486,70 @@ export function createCanvas(
   deps.assets.onLoad = () => {
     if (doc && page) api.setDoc(doc, page); // an image arrived: record the pictures again, with it
   };
+  /**
+   * Starts the build-in of an agent's transaction on the top-level layers it reached, just recorded again:
+   * its new layers in runs, in the order the page draws them, and the old picture of each layer it changed.
+   */
+  const buildIn = (
+    who: Who,
+    tx: AgentTx,
+    stale: ReadonlySet<Id>,
+    made: ReadonlySet<Id>,
+    was: ReadonlyMap<Id, Rect[]>,
+    kept: ReadonlyMap<Id, SkPicture | null>,
+  ) => {
+    const fresh = (l: ResolvedLayer) => made.has(l.addr.split("/")[0] as Id); // inside a new instance too
+    const reached = order.flatMap((id) => (stale.has(id) ? (tops.get(id) ?? []) : []));
+    const count = reached.reduce((n, top) => n + top.layers.filter(fresh).length, 0);
+    const fx: Effect = { who, start: performance.now(), plan: schedule(count), points: [] };
+    let seen = 0; // new layers so far: which unit the next is in
+    for (const top of reached) {
+      const parts: Part[] = [];
+      let run: ResolvedLayer[] = [];
+      let unit = -1;
+      const close = () => {
+        const [first] = run;
+        if (!first) return;
+        const rect = union(run.map((l) => l.rect));
+        const bounds = covered(run, rect);
+        const kind = unit < 0 || run.length > 1 ? "run" : first.kind === "text" ? "text" : "shape";
+        parts.push({ picture: renderer.record(run, bounds), unit, rect, bounds, kind });
+        if (unit >= 0) fx.points[unit] = corner((run.at(-1) ?? first).rect);
+        run = [];
+      };
+      if (top.layers.some(fresh))
+        for (const l of top.layers) {
+          const u = fresh(l) ? Math.floor(seen++ / fx.plan.size) : -1;
+          if (u !== unit) close();
+          unit = u;
+          run.push(l);
+        }
+      close();
+      const picture = kept.get(top.id);
+      const now = tx.ids.flatMap((id) =>
+        topOf.get(id) === top.id && !made.has(id) ? (rectOf(id) ?? []) : [],
+      );
+      // a hair wider than the boxes: an edge drawn half outside its box is wiped with it
+      const grown = [...(was.get(top.id) ?? []), ...now].map((r) => ({
+        x: r.x - 2,
+        y: r.y - 2,
+        w: r.w + 4,
+        h: r.h + 4,
+      }));
+      // shortcut: past a dozen changed layers on one top-level layer one wipe crosses them all; wipe each
+      // when a transaction that restyles many layers at once should read layer by layer
+      const rects = grown.length > 12 ? [union(grown)] : grown;
+      if (picture && rects[0]) fx.point ??= { x: rects[0].x + rects[0].w, y: rects[0].y + rects[0].h / 2 };
+      if (parts.length || picture)
+        builds.set(top.id, { fx, parts, ...(picture ? { old: { picture, rects } } : {}) });
+    }
+    // a layer that was changed and is no longer on the page has nothing to be wiped over
+    for (const [id, picture] of kept) if (!builds.get(id)?.old) picture?.delete();
+    if (fx.plan.units || fx.point) effects.push(fx);
+  };
+
   const api: CanvasView = {
-    setDoc(next, nextPage, changed) {
+    setDoc(next, nextPage, changed, by) {
       const samePage = page === nextPage && doc !== null;
       const before = doc;
       doc = next;
@@ -2222,7 +2600,36 @@ export function createCanvas(
       }
       const s = sceneNow();
       if (s && time > s.duration) time = s.duration; // the scene got shorter under the playhead
-      rebuild(stale);
+      // An agent's transaction on the page shown builds in. Not one that reaches everywhere (a variable), not
+      // under reduced motion, and not in a tab nobody sees: there it is simply there.
+      const shows = by && samePage && before && changed && !wide && !reducedMotion() && !document.hidden;
+      const made = new Set<Id>();
+      const was = new Map<Id, Rect[]>();
+      const kept = new Map<Id, SkPicture | null>();
+      if (shows)
+        for (const id of by.tx.ids) {
+          if (!before.nodes.has(id)) made.add(id);
+          const top = before.nodes.has(id) ? topOf.get(id) : undefined;
+          const rect = top && stale.has(top) ? rectOf(id) : undefined;
+          if (!top || !rect) continue;
+          was.set(top, [...(was.get(top) ?? []), rect]);
+          kept.set(top, null);
+        }
+      rebuild(stale, kept);
+      if (by && shows) buildIn(by.who, by.tx, stale, made, was, kept);
+      if (by) {
+        monos.set(by.who.index, by.who.mono);
+        flashes.push({ ...by.tx, agent: by.who.index, start: performance.now(), ...(shows ? { made } : {}) });
+        if (flashes.length > 12) flashes.shift();
+        if (!by.replay) pending.push(by.tx.at);
+        const c = cursorOf(by.who);
+        // it goes to the last thing the transaction touched on this page; a build-in takes it there part by part
+        const last = samePage ? by.tx.ids.findLast((id) => rectOf(id)) : undefined;
+        if (last) c.to = corner(rectOf(last) as Rect);
+        // after a replay it rests a moment and goes: the agent is not there now
+        c.seen = Math.max(c.seen, Date.now() - (by.replay ? LINGER_MS - REPLAY_REST_MS : 0));
+        syncCursors();
+      }
       syncClock();
       // the first content is fitted to the view, unless the person is the one putting it there
       if (!fitted && tops.size && size.w > 1 && !following) fitted = true;
@@ -2231,12 +2638,29 @@ export function createCanvas(
       settleSoon();
       invalidate();
     },
-    flash(tx, agent, mono) {
-      monos.set(agent, mono);
-      flashes.push({ rev: tx.rev, ids: tx.ids, agent, label: tx.label, start: performance.now() });
-      if (flashes.length > 12) flashes.shift();
-      pending.push(tx.at);
-      invalidate();
+    presence(list) {
+      const now = Date.now();
+      const here = new Set(list.map((a) => a.id));
+      for (const [id, c] of cursors)
+        if (c.listed && !here.has(id)) {
+          c.el.remove(); // it has left
+          cursors.delete(id);
+        }
+      for (const a of list) {
+        const c = cursorOf(a);
+        c.listed = true;
+        c.busy = a.tool !== null;
+        c.seen = Math.max(c.seen, a.at);
+        c.focus = c.busy ? (a.ids as readonly Id[]) : [];
+        c.text = doing(a, now);
+        // it goes to what the call names, if that is on this page; else it stays where it last worked
+        const looked = c.focus.flatMap((id) => rectOf(id) ?? []);
+        if (looked.length) {
+          const r = union(looked);
+          c.to = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+        }
+      }
+      syncCursors();
     },
     layerOf: (id) => layerById.get(id),
     items: (ids) => itemsOf(ids, true),
@@ -2266,6 +2690,10 @@ export function createCanvas(
       frame = -1; // nothing is drawn any more: invalidate waits for a frame that never comes
       clearTimeout(settleTimer);
       clearTimeout(stageRetry);
+      clearTimeout(lingerTimer);
+      for (const id of [...builds.keys()]) endBuild(id);
+      fade.delete();
+      cursorLayer?.remove();
       observer.disconnect();
       unsubscribe();
       textEdit.destroy();

@@ -1,31 +1,19 @@
 import { type Doc, type Env, evaluate, type Id } from "@klein/core";
 import { type Renderer, SHEET } from "@klein/render";
-import { agentTint, springs } from "@klein/tokens";
+import { springs } from "@klein/tokens";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, Undo2 } from "lucide-react";
 import { AnimatePresence, type MotionStyle, motion, useReducedMotion } from "motion/react";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { DocClient } from "../doc-client.ts";
 import { propLabel } from "../labels.ts";
+import { tintVars } from "../look.ts";
 import { agents, type Chip, chips, collapsed, diffTarget } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 import { Tip, tip } from "./tip.tsx";
 
-/**
- * The custom properties the design system's agent components read, for agent number `index`. They point at the
- * tokens' own variables.
- */
-export function tintStyle(index: number): CSSProperties {
-  const name = agentTint(index).name;
-  const v = (part: string, rose: string) =>
-    name === "rose" ? `var(--k-agent-${rose})` : `var(--k-agent-tints-${name}-${part})`;
-  return {
-    "--tint-mark": v("mark", "mark"),
-    "--tint-on": v("on-mark", "on-solid"),
-    "--tint-text": v("text", "text"),
-    "--tint": v("tint", "tint"),
-  } as CSSProperties;
-}
+/** `tintVars` as a style: the agent components' colours for agent number `index`. */
+export const tintStyle = (index: number) => tintVars(index) as CSSProperties;
 
 /** The most the comparison takes in a chip's menu: its width, and the height of its pictures, in CSS pixels. */
 const THUMB = { w: 280, h: 160 };
@@ -140,6 +128,17 @@ export function Lane(props: {
     if (doc) store.set({ peek: { rev: c.rev, label: c.label, doc } });
     else props.onNotice("Klein no longer remembers the document that far back");
   };
+  /**
+   * Left and Right go from chip to chip. While looking back, the canvas goes with them: the document steps
+   * through what the agents did, and Right from the newest chip is back to now.
+   */
+  const step = (from: Chip, by: -1 | 1) => {
+    const shown = list.slice(unfolded ? 0 : folded); // a chip folded away is not a step
+    const next = shown[shown.indexOf(from) + by];
+    if (!next) return by > 0 && peek ? store.set({ peek: null }) : undefined;
+    scroller.current?.querySelector<HTMLElement>(`[data-rev="${next.rev}"]`)?.focus();
+    if (peek) before(next);
+  };
   const waiting = list.filter((c) => c.state === "applied");
   const nameOf = (id: Id) => client.doc?.nodes.get(id)?.name ?? "a deleted layer";
 
@@ -210,7 +209,7 @@ export function Lane(props: {
                           type="button"
                           className={`k-chip k-chip--${c.state}${peek?.rev === c.rev ? " is-current" : ""}`}
                           data-rev={c.rev}
-                          aria-keyshortcuts="Enter Backspace B"
+                          aria-keyshortcuts="Enter Backspace B ArrowLeft ArrowRight"
                           {...(c.count > 1 ? tip(`tip-chip-${c.rev}`) : {})}
                           onPointerEnter={() => point(c)}
                           onPointerLeave={() => point(null)}
@@ -219,7 +218,9 @@ export function Lane(props: {
                           onKeyDown={(e) => {
                             if (e.ctrlKey || e.metaKey || e.altKey) return;
                             const key = e.key.toLowerCase();
-                            if (key === "b") before(c);
+                            if (key === "arrowleft" || key === "arrowright")
+                              step(c, key === "arrowleft" ? -1 : 1);
+                            else if (key === "b") before(c);
                             else if (c.state === "reverted") return;
                             else if (e.key === "Enter") accept([c.rev]);
                             else if (e.key === "Backspace" || e.key === "Delete") revert(c);
