@@ -189,7 +189,8 @@ const HINTS: Record<string, string> = {
     "A document path ends in .klein; an export name is a file name with the format's extension, in klein-out/ or a sub-folder of it.",
   "bad-asset":
     "Images: PNG, JPEG, WebP up to 32 MiB and 8192 px a side. Sounds: WAV, MP3, FLAC, OGG, M4A up to 32 MiB and 10 minutes.",
-  "too-large": "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
+  "too-large":
+    "Ask for less, with what this tool takes: a narrower target, fewer ids or props, a smaller limit or depth.",
   "missing-asset": "Import the file with klein_import_asset and use the hash it returns.",
   busy: "Wait for it to end (an export job: klein_job shows or cancels it), then try again.",
   "script-failed":
@@ -737,6 +738,54 @@ const issuesOut = (doc: Doc, issues: readonly LintIssue[]) =>
     hint: LINT_HINTS[i.code] ?? "",
     ...(i.advisory ? { advisory: true } : {}),
   }));
+
+const CHECK_BYTES = 4_800; // of listed issues: the answer stays near architecture §11's 2,000-token default
+const CHECK_IDS = 5; // node ids kept on a grouped advisory
+type IssueOut = ReturnType<typeof issuesOut>[number];
+/**
+ * klein_check's answer: every error one by one, then advisories grouped by code and message (one entry, its
+ * count and first ids) in lint order until CHECK_BYTES, and counts of them all. A 50,000-node board raises
+ * thousands of advisories, an answer no agent can take in.
+ */
+function checked(all: readonly IssueOut[]) {
+  const by_code: Record<string, { error?: number; advisory?: number }> = {};
+  for (const i of all) {
+    const k = i.advisory ? "advisory" : "error";
+    by_code[i.code] = { ...by_code[i.code], [k]: (by_code[i.code]?.[k] ?? 0) + 1 };
+  }
+  // shortcut: errors are listed whole, so thousands of distinct errors still pass the 20,000-token cap and are
+  // refused; group or budget them too if a real document does that
+  const issues: (IssueOut & { count?: number; ids?: string[] })[] = all.filter((i) => !i.advisory);
+  const groups = new Map<string, IssueOut & { count: number; ids: string[] }>();
+  for (const i of all) {
+    if (!i.advisory) continue;
+    const key = `${i.code}\n${i.message}`;
+    const g = groups.get(key);
+    if (!g) groups.set(key, { ...i, count: 1, ids: [i.id] });
+    else {
+      g.count++;
+      if (g.ids.length < CHECK_IDS) g.ids.push(i.id);
+    }
+  }
+  const errors = issues.length;
+  let bytes = Buffer.byteLength(JSON.stringify(issues));
+  let left_out = 0;
+  for (const { count, ids, ...one } of groups.values()) {
+    const entry = count === 1 ? one : { ...one, count, ids };
+    bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+    if (left_out || bytes > CHECK_BYTES) left_out += count;
+    else issues.push(entry);
+  }
+  return {
+    issues,
+    summary: { total: all.length, errors, advisories: all.length - errors, by_code, left_out },
+    ...(left_out
+      ? {
+          more: `${left_out} advisory issues are counted in summary but not listed. To see them, check a frame or a smaller node as target, or fix the listed ones and check again.`,
+        }
+      : {}),
+  };
+}
 
 type Fit = "long-edge" | "width";
 async function still(
@@ -2073,7 +2122,23 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
     },
     output: {
       rev: z.number(),
-      issues: z.array(issue),
+      issues: z.array(
+        issue.extend({
+          count: z.number().optional().describe("Advisories with this code and message"),
+          ids: z.array(z.string()).optional().describe("The first of them"),
+        }),
+      ),
+      summary: z.object({
+        total: z.number(),
+        errors: z.number(),
+        advisories: z.number(),
+        by_code: z.record(
+          z.string(),
+          z.object({ error: z.number().optional(), advisory: z.number().optional() }),
+        ),
+        left_out: z.number().describe("Advisories counted but not listed"),
+      }),
+      more: z.string().optional().describe("How to see what was left out"),
       boxes: z
         .record(
           z.string(),
@@ -2095,7 +2160,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       const target = nodeIn(d, args.target, "target").id;
       const env = await stillEnv(o.assetsDir, d);
       try {
-        const issues = issuesOut(d, lint(d, target, env, { advisory: true }));
+        const answer = checked(issuesOut(d, lint(d, target, env, { advisory: true })));
         const layers = args.boxes_for ? evaluate(d, target, 0, env).layers : [];
         const boxes = Object.fromEntries(
           layers
@@ -2111,7 +2176,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
               },
             ]),
         );
-        return { structured: { rev: o.session.rev, issues, ...(args.boxes_for ? { boxes } : {}) } };
+        return { structured: { rev: o.session.rev, ...answer, ...(args.boxes_for ? { boxes } : {}) } };
       } catch (e) {
         throw new Refused("bad-value", (e as Error).message);
       }

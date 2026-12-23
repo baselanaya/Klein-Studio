@@ -18,7 +18,9 @@ reads, `klein_render_image`, `klein_get_history` and `klein_revert`. Read `klein
    gone), `export-limit` (a scene over 120 s), `spacer` (an empty frame used for space: the parent's gap or
    padding should do it), and accessibility: `contrast` (measured on the colours under
    the text), `target-size`, `small-text`, `flashing`, `reduced-motion`; those with `advisory: true` are worth
-   a look, not failures. `boxes_for: ["<id>"]` adds laid-out boxes to measure.
+   a look, not failures. Every failure is listed; advisories with the same code and message come as one entry
+   with `count` and the first `ids`, and when `summary.left_out` is above 0, check each frame as the target to
+   see the rest. `boxes_for: ["<id>"]` adds laid-out boxes to measure.
 3. Look at every screen: `klein_render_image { doc, target: "<screen id>", max_px: 1600, fit: "width" }`
    (`fit: "width"` keeps a long mobile page readable). Judge hierarchy, alignment, spacing rhythm, contrast,
    and consistency between screens.

@@ -51,7 +51,7 @@ function result(r: Answer): CallToolResult {
     return one(
       "too-large",
       `the answer would be about ${tokens(text)} tokens; the cap is ${TOKEN_CAP}`,
-      "Ask for less: a smaller limit or depth, fewer ids, or only some props.",
+      "Ask for less, with what this tool takes: a narrower target, fewer ids or props, a smaller limit or depth.",
     );
   return {
     content: [...(r.image ? [{ type: "image" as const, ...r.image }] : []), { type: "text" as const, text }],

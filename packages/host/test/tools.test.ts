@@ -13,14 +13,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Actor } from "@klein/core";
+import { type Actor, lint, parse } from "@klein/core";
 import { z } from "zod";
 import { sniff } from "../src/assets.ts";
 import type { Verdict } from "../src/editor.ts";
 import { createJobs } from "../src/jobs.ts";
 import { PERSONAS, type Persona } from "../src/personas.ts";
+import { stillEnv } from "../src/still.ts";
 import { type Ctx, callTool, TEMPLATES, TOOLS, type ToolResult, tokens } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
+import { smallTextBoard } from "./boards.ts";
 import { decodePng, solidPng } from "./png.ts";
 
 let root: string;
@@ -244,6 +246,49 @@ describe("read tools", () => {
     expect(r.boxes[frame.id]).toMatchObject({ x: 0, y: 0 });
     expect((await ok("klein_check", { doc, target: "n_home" })).issues).toEqual([]);
     expect(await codes("klein_check", { doc, target: "doc" })).toEqual(["bad-value"]);
+  });
+
+  test("check on 10,000 advisories: under 2,000 tokens, every error listed, the rest counted", async () => {
+    writeFileSync(join(root, "board.klein"), smallTextBoard(10_000));
+    const page = (await ok("klein_get_outline", { doc: "board.klein" })).nodes.find(
+      (n: { kind: string }) => n.kind === "page",
+    ).id;
+    const r = await ok("klein_check", { doc: "board.klein", target: page });
+    expect(tokens(JSON.stringify(r))).toBeLessThan(2000);
+    expect(r.summary).toEqual({
+      total: 10_003,
+      errors: 3,
+      advisories: 10_000,
+      by_code: { "small-text": { advisory: 10_000 }, "missing-font": { error: 3 } },
+      left_out: 0,
+    });
+    // pass or fail is what it was: the errors listed are core lint's failures, one entry each
+    const parsed = parse(JSON.parse(readFileSync(join(root, "board.klein"), "utf8")));
+    if (!parsed.ok) throw new Error("board.klein does not parse");
+    const d = parsed.doc;
+    const failures = lint(d, page, await stillEnv(join(root, "board.klein.assets"), d)).map((i) => i.id);
+    const errors = r.issues.filter((i: { advisory?: boolean }) => !i.advisory);
+    expect(errors.map((i: { id: string }) => i.id)).toEqual(failures);
+    expect(errors.map((i: { name: string }) => i.name)).toEqual(["Odd 0", "Odd 1", "Odd 2"]);
+    expect(r.issues.slice(3)).toEqual([
+      expect.objectContaining({ code: "small-text", advisory: true, count: 10_000, ids: expect.any(Array) }),
+    ]);
+    expect(r.issues[3].ids).toHaveLength(5);
+    expect(r.more).toBeUndefined();
+
+    // advisories that differ fill the budget in order; the rest are counted in left_out and named in more
+    writeFileSync(
+      join(root, "sizes.klein"),
+      smallTextBoard(110, (k) => 1 + k / 10),
+    );
+    const s = await ok("klein_check", { doc: "sizes.klein", target: page });
+    expect(tokens(JSON.stringify(s))).toBeLessThan(2000);
+    const listed = s.issues.filter((i: { advisory?: boolean }) => i.advisory);
+    expect(listed.length).toBeGreaterThan(5);
+    expect(listed[0]).not.toHaveProperty("count"); // one of a kind: a plain entry
+    expect(s.summary.left_out).toBe(110 - listed.length);
+    expect(s.issues.filter((i: { advisory?: boolean }) => !i.advisory)).toHaveLength(3);
+    expect(s.more).toMatch(/target/);
   });
 
   test("refusals: unknown document, outside the root, dot-path, not a document, unknown tool, bad arguments", async () => {

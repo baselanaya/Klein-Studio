@@ -19,6 +19,7 @@ import { Client, type ElicitResult, withInputRequired } from "@modelcontextproto
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
+import { smallTextBoard } from "../../host/test/boards.ts";
 import pkg from "../package.json" with { type: "json" };
 
 const cli = resolve("packages/mcp/src/cli.ts");
@@ -357,6 +358,15 @@ test.each([
     expect(JSON.parse(bad.text).problems[0]).toMatchObject({ path: "doc", hint: expect.stringMatching(/./) });
   },
 );
+
+test("klein_check on 10,000 advisories answers through the server, under the 2,000-token default", async () => {
+  writeFileSync(join(root, "board.klein"), smallTextBoard(10_000));
+  const r = await call(await connect(), "klein_check", { doc: "board.klein", target: "p1" });
+  expect(r.isError).toBeUndefined();
+  expect(tokens(r.text)).toBeLessThan(2000);
+  expect(r.summary).toMatchObject({ total: 10_003, errors: 3, advisories: 10_000, left_out: 0 });
+  expect(r.issues.filter((i: Answer) => !i.advisory)).toHaveLength(3);
+});
 
 test("every tool answers through the client, and its answer matches its output schema", async () => {
   const client = await connect();
