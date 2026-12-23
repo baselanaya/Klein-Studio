@@ -267,12 +267,11 @@ const ofLayers = new WeakMap<Doc, Map<Id, readonly LintIssue[]>>();
 /**
  * The last pass on each target, by rules: evaluate hands back the same layer object for a node that did not
  * change, so a layer at the same place keeps its answer (on a board of 50,000, checking every layer is 8 ms).
+ * The grid rule also reads the parent (auto layout places x and y), so its node must be the same object too.
  */
-// shortcut: a parent that turns its auto layout on or off without moving a child keeps the child's old grid
-// answer until the child changes; compare the parent's layout too if that is ever reported
 const lastPass = new WeakMap<
   Brand,
-  Map<Id, { layers: readonly ResolvedLayer[]; found: readonly Answer[] }>
+  Map<Id, { layers: readonly ResolvedLayer[]; ups: readonly unknown[]; found: readonly Answer[] }>
 >();
 /** One layer's brand issues. */
 type Answer = ReturnType<ReturnType<typeof brandCheck>>;
@@ -290,13 +289,17 @@ function brandOfLayers(
   lastPass.set(rules, passes);
   const last = passes.get(target);
   const found: Answer[] = [];
+  const ups: unknown[] = [];
   const out: LintIssue[] = [];
   layers.forEach((l, i) => {
-    const f = last?.layers[i] === l ? (last.found[i] as Answer) : brand(doc, l);
+    const parent = doc.nodes.get(l.addr as Id)?.parent;
+    const up = parent ? doc.nodes.get(parent) : undefined;
+    ups.push(up);
+    const f = last?.layers[i] === l && last.ups[i] === up ? (last.found[i] as Answer) : brand(doc, l);
     found.push(f);
     for (const b of f) out.push({ ...b, id: l.addr as Id, rect: l.rect });
   });
-  passes.set(target, { layers, found });
+  passes.set(target, { layers, ups, found });
   ofLayers.set(input, (ofLayers.get(input) ?? new Map<Id, readonly LintIssue[]>()).set(target, out));
   return out;
 }

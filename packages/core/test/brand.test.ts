@@ -189,3 +189,31 @@ test("without rules nothing is reported; each rule can stand alone; AA asks no m
   const wide = brandOnly(lint(fixture({ palette: RULES.palette, tolerance: 20 }), "screen" as Id, fakeEnv));
   expect(wide).not.toContain("textRun brand-colour");
 });
+
+test("a parent that turns its auto layout off is read again: the child's x and y count from then on", () => {
+  const rules: Brand = { grid: 8 };
+  const withRules = (doc: ReturnType<typeof docOf>) => {
+    const nodes = new Map(doc.nodes);
+    const root = nodes.get(doc.root);
+    if (root) nodes.set(root.id, { ...root, props: { brand: rules } });
+    return { ...doc, nodes };
+  };
+  // the row places its child where the child's own x and y would, so the child's layer need not change
+  const row = withRules(
+    docOf([
+      "frame",
+      "screen",
+      { w: 64, h: 64, layout: "row", padding: 3 },
+      [["rect", "child", { x: 3, y: 3, w: 8, h: 8 }]],
+    ]),
+  );
+  expect(brandLint(row, "screen" as Id, fakeEnv)).toEqual([]);
+  const nodes = new Map(row.nodes);
+  const screen = nodes.get("screen" as Id);
+  if (!screen) throw new Error("no screen");
+  nodes.set(screen.id, { ...screen, props: { ...screen.props, layout: "none" } });
+  const free = { ...row, nodes };
+  expect(brandLint(free, "screen" as Id, fakeEnv).map((i) => `${i.id} ${i.code}`)).toEqual([
+    "child brand-grid",
+  ]);
+});
