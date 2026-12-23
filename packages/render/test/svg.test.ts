@@ -195,3 +195,23 @@ test("runs split a line into styled tspans; masks, blend modes, joins and fill r
   expect(masked).toContain('fill-rule="evenodd"');
   expect(masked).toContain('stroke-linejoin="round"');
 });
+
+test("runs that overlap give each attribute once, the later run's value: the file stays XML", () => {
+  const text = {
+    content: "hello",
+    font: "Hanken Grotesk",
+    size: 16,
+    weight: 400,
+    align: "left" as const,
+    lineHeight: 1.3,
+    runs: [
+      { start: 0, end: 5, weight: 700, italic: true },
+      { start: 0, end: 3, weight: 300 },
+    ],
+    lines: [{ text: "hello", x: 0, baseline: 16, w: 40 }],
+  };
+  expect(svg([layer({ kind: "text", text })])).toContain(
+    '<tspan x="0" y="16"><tspan font-weight="300" font-style="italic">hel</tspan>' +
+      '<tspan font-weight="700" font-style="italic">lo</tspan></tspan>',
+  );
+});

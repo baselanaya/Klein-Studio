@@ -38,15 +38,17 @@ function textSpans(t: ResolvedText): string {
       ].sort((a, b) => a - b);
       const parts = cuts.slice(0, -1).map((a, i) => {
         const b = cuts[i + 1] as number;
+        // runs may overlap, the later one winning as it does on the canvas: one attribute each, or it is not XML
+        const r = Object.assign({}, ...runs.filter((r) => r.start <= a && r.end >= b)) as Partial<
+          (typeof runs)[number]
+        >;
         let attrs = "";
-        for (const r of runs.filter((r) => r.start <= a && r.end >= b)) {
-          if (r.weight) attrs += ` font-weight="${n(r.weight)}"`;
-          if (r.size) attrs += ` font-size="${n(r.size)}"`;
-          if (r.font) attrs += ` font-family="'${esc(r.font)}'"`;
-          if (r.italic !== undefined) attrs += ` font-style="${r.italic ? "italic" : "normal"}"`;
-          if (r.underline) attrs += ` text-decoration="underline"`;
-          if (r.color) attrs += colour("fill", r.color);
-        }
+        if (r.weight) attrs += ` font-weight="${n(r.weight)}"`;
+        if (r.size) attrs += ` font-size="${n(r.size)}"`;
+        if (r.font) attrs += ` font-family="'${esc(r.font)}'"`;
+        if (r.italic !== undefined) attrs += ` font-style="${r.italic ? "italic" : "normal"}"`;
+        if (r.underline) attrs += ` text-decoration="underline"`;
+        if (r.color) attrs += colour("fill", r.color);
         const text = esc(t.content.slice(a, b));
         return attrs ? `<tspan${attrs}>${text}</tspan>` : text;
       });
