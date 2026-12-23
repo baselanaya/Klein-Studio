@@ -8,3 +8,11 @@ publish = false
 
 [dependencies]
 ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec", "filter", "format", "software-scaling", "software-resampling"] }
+# ffmpeg-next does not pass NVENC's build switch through; same version as Cargo.lock has under ffmpeg-next
+ffmpeg-sys-next = { version = "=9.1.1", default-features = false, optional = true }
+
+# For the npm platform packages (scripts/release/build-encode.sh): FFmpeg built from source and linked in, with
+# x264, so the binary runs with no FFmpeg installed. x264 makes that build GPL-2.0-or-later (docs/release.md).
+[features]
+static = ["ffmpeg-next/build", "ffmpeg-next/build-license-gpl", "ffmpeg-next/build-lib-x264"]
+nvenc = ["dep:ffmpeg-sys-next", "ffmpeg-sys-next/build-nvenc"]

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# A klein-encode that needs nothing installed beside it, for the npm platform packages: x264 and the NVENC headers
+# built into a private prefix, then FFmpeg built from source and linked in statically (the `static` feature of
+# crates/klein-encode). x264 makes the binary GPL-2.0-or-later: docs/release.md, "The encoder packages".
+# Writes target/release/klein-encode(.exe) and target/release/klein-encode.sources (what was built, by commit).
+# Needs git, make, a C compiler, nasm, pkg-config and libclang (bindgen). On Windows it runs in MSYS2's MINGW64.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+deps="${KLEIN_DEPS:-$PWD/target/deps}"
+target="${CARGO_TARGET_DIR:-$PWD/target}"
+X264_BRANCH=stable
+NVCODEC_TAG=n12.2.72.0 # the oldest driver it needs is 550; newer headers would refuse older drivers
+mkdir -p "$deps/src"
+
+if [ ! -f "$deps/lib/libx264.a" ]; then
+  rm -rf "$deps/src/x264"
+  git clone -q --depth 1 --branch "$X264_BRANCH" https://code.videolan.org/videolan/x264.git "$deps/src/x264"
+  (cd "$deps/src/x264" && ./configure --prefix="$deps" --enable-static --enable-pic --disable-cli &&
+    make -j"$(getconf _NPROCESSORS_ONLN)" && make install)
+fi
+
+features=static
+if [ "$(uname -s)" != Darwin ]; then
+  if [ ! -f "$deps/lib/pkgconfig/ffnvcodec.pc" ]; then
+    rm -rf "$deps/src/nv-codec-headers"
+    git clone -q --depth 1 --branch "$NVCODEC_TAG" https://github.com/FFmpeg/nv-codec-headers "$deps/src/nv-codec-headers"
+    make -C "$deps/src/nv-codec-headers" install PREFIX="$deps"
+  fi
+  features=static,nvenc
+fi
+
+# only the prefix's x264, never a shared one the system has
+export PKG_CONFIG_PATH="$deps/lib/pkgconfig"
+export PKG_CONFIG_ALL_STATIC=1
+cargo build --release -p klein-encode --features "$features"
+
+ffmpeg_src="$(find "$target/release/build" -maxdepth 3 -type d -name 'ffmpeg-[0-9]*' | head -n 1)"
+{
+  echo "klein-encode $(git rev-parse HEAD) https://github.com/baselanaya/Klein-Studio (crates/klein-encode)"
+  echo "FFmpeg $(git -C "$ffmpeg_src" rev-parse HEAD) https://github.com/FFmpeg/FFmpeg ($(basename "$ffmpeg_src"))"
+  echo "x264 $(git -C "$deps/src/x264" rev-parse HEAD) https://code.videolan.org/videolan/x264 ($X264_BRANCH)"
+  [ -d "$deps/src/nv-codec-headers" ] &&
+    echo "nv-codec-headers $NVCODEC_TAG https://github.com/FFmpeg/nv-codec-headers"
+  echo "features: $features"
+} >"$target/release/klein-encode.sources"
+cp "$ffmpeg_src/COPYING.GPLv2" "$target/release/COPYING.GPLv2"
+cp "$deps/src/x264/COPYING" "$target/release/COPYING.x264"
+cat "$target/release/klein-encode.sources"
