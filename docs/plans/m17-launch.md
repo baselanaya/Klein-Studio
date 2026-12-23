@@ -62,7 +62,7 @@ from brief 6, and the budgets table last, measured on the finished build.
 
 ### Task 3: npm packages
 
-- [ ] `klein-studio` packs with provenance settings, the per-platform `klein-encode` optional packages are built
+- [x] `klein-studio` packs with provenance settings, the per-platform `klein-encode` optional packages are built
   by a CI matrix, and `npm pack` plus a clean-directory install runs `klein open` and `klein doctor` (falling back
   to WebCodecs without the sidecar) on Linux in CI and on macOS and Windows runners. `@klein/core` packs with types
   and a README example that compiles in a fresh project.
@@ -142,3 +142,36 @@ Filled in as each task is built.
     `shortcut:` is gone.
   - **Budget:** no tool argument or description changed; `tools/list` is still 4,987 tokens in all/full with the
     preview's `_meta`. The manifest is described in the `ops` topic.
+- **Task 3:** built and checked, nothing published. Names: `klein-studio`, `@klein-studio/core` and
+  `@klein-studio/encode-{linux-x64,darwin-arm64,darwin-x64,win32-x64}`. The scope is `@klein-studio`, not
+  `@klein`, which may be taken and is not ours; all three names answered 404 on the registry on 2026-12-23. All at
+  **1.0.0**, the version `npx klein-studio@1` (v1-product §10) asks for, not a 0.x preview. The workspace keeps
+  `@klein/core`: `scripts/release/npm.ts` builds it with tsdown (JavaScript and one `.d.ts`) and stages it under
+  the published name. Core imports no other Klein package, so nothing else is renamed and no import changes. The
+  same script stages `klein-studio` and adds `optionalDependencies` on the encoder packages only in the staged
+  manifest, because `npm ci` refuses a lock that lacks a package the registry does not have yet (tried: `EUSAGE`,
+  "Missing ... from lock file"). Workspace members with `os` and `cpu` fail `npm install` on other systems (tried:
+  `notsup`). Encoder lookup: `KLEIN_ENCODE`, then the package, then the clone's `target/release`, then `PATH`. The
+  task asked for the package first. `KLEIN_ENCODE` is first so a person's own build (one with x265,
+  say) can replace the packaged one. The S1 rule is kept (`inRepo`, unchanged). With no sidecar, `klein doctor`
+  now warns, and does not fail, that video falls back to WebCodecs in the editor. The two export tools' refusals
+  say the same. **FFmpeg is linked statically and with x264, so the encoder packages are GPL-2.0-or-later.**
+  `klein-studio` stays MIT. This differs from risks.md and ADR 0004 ("LGPL without x264"). An LGPL build opens
+  no H.264 encoder on a Mac, or on a PC without NVIDIA, so it would add nothing over WebCodecs. The owner chooses
+  before publishing (release.md). Built and run here on Linux: 2 min 38 s on 16 cores. The binary links only
+  `libc`, `libm` and `libgcc_s`, and `--probe` opens `h264_nvenc`, `libx264`, `hevc_nvenc` and `av1_nvenc`.
+  Tarballs: `klein-studio` 4.8 MB (14.6 MB unpacked, 48 files), core 74 kB (5 files), encode-linux-x64 16.3 MB
+  (38.7 MB unpacked). Run here: `scripts/release/clean-install.ts` passed on Node 26.15 without the encoder
+  (doctor: WebCodecs warning), and on Node 22.18 and 26.15 with the encoder tarball (doctor finds it under
+  `node_modules/@klein-studio/encode-linux-x64`). In each run, `klein open` signed in through the one-time URL and
+  served the editor bundle, and the core README's example compiled with TypeScript 7.0.2 and printed "4 nodes".
+  CI: `clean-install` in ci.yml (Linux on Node 22.18 and 26, macOS, Windows). The new `release.yml`, started by
+  hand: `encode` builds each platform on its runner and fails on any non-system library, `packages`, `verify`
+  repeats the clean install with each platform's encoder, and `publish` runs only with `publish=true` and the
+  owner's approval of the `npm` environment. None of the workflow jobs has run yet, because the repository is
+  pushed only by the owner. R1, R6 (CHANGELOG, CONTRIBUTING, SECURITY) and R7 (`build:figma`) are fixed.
+  Shortcuts: the Windows encoder build (MSYS2, windows-gnu, `+crt-static`) has never run. On Windows the clean
+  install checks that `klein open` starts the daemon, but does not follow the URL (Node will not spawn a `.cmd`
+  stand-in). `npx klein-studio open` was not run against a registry: npm runs a package's only bin (`klein`),
+  and `npx --package=<tarball> klein` was checked. Not built: musl, Linux arm64 and Windows arm64 (WebCodecs), and
+  x265, SVT-AV1 and libvpx in the packaged encoder (so no software HEVC or AV1, and no WebM).

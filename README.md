@@ -297,7 +297,7 @@ reasons behind the design are in [docs/architecture.md](docs/architecture.md) an
 ```bash
 npm ci
 npm run check        # lint (Biome), both type checks, and the unit tests (Vitest)
-npm run build        # the editor bundle, then packages/mcp/dist/cli.mjs
+npm run build        # the editor bundle, packages/mcp/dist/cli.mjs and the Figma plugin
 npm run e2e          # builds, then runs the Playwright suite in Chrome
 ```
 
@@ -316,7 +316,8 @@ cargo build --release          # target/release/klein-encode, which the CLI find
 ```
 
 Or set `KLEIN_ENCODE` to a binary you built elsewhere. It uses the GPU encoder (NVENC) when there is one and
-software encoders when there is not. CI builds it on Linux only.
+software encoders when there is not. CI builds it on Linux. The release workflow builds a self-contained one
+for each platform, published as `@klein-studio/encode-<platform>` ([docs/release.md](docs/release.md)).
 
 House rules for code: comments say why, not what. A known limit is marked `// shortcut: <the limit>, <when to
 upgrade>`. Biome forbids `any` and non-null assertions outside tests.

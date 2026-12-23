@@ -30,6 +30,8 @@ tags the stream BT.709 (risks R4), and writes an MP4 with `+faststart`.
 - At run time the sidecar uses the system's FFmpeg libraries. x264 is GPL; Klein does not ship it, it is linked
   dynamically from the system's FFmpeg (risks R7). Shipping the sidecar for macOS and Windows (M10) needs an LGPL
   FFmpeg build with NVENC or VideoToolbox, as architecture §9 says.
+  M17 (2026-12-23): the npm encoder packages are built with FFmpeg and x264 linked in statically, which is GPL;
+  [release.md](../release.md) says why, and what an LGPL build would need. The owner chooses before publishing.
 - CI has no GPU: it exercises the software path (`libx264`); NVENC is measured on the development machine.
 
 ## Rejected

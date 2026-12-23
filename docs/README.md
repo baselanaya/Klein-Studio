@@ -12,6 +12,7 @@ else is.
 | [security/README.md](security/README.md) | Every limit an agent, a browser tab and a network client is held to, and the server over HTTP |
 | [settings.md](settings.md) | The editor's settings file: accent and backdrop, shortcuts, panel layouts |
 | [security/script-op.md](security/script-op.md) | The `script` op: what the sandbox allows, its limits, and what was tried against it |
+| [release.md](release.md) | The npm packages: what each holds, how they are built and checked, and the owner's commands to publish them |
 | [devices.md](devices.md) | Using bought 3D device models in place of Klein's own |
 | [design-system.md](design-system.md) | The editor's design system: colour, type, space, motion and components. Its [preview page](design-system/preview.html) and [contrast table](design-system/contrast.md) are generated from `packages/tokens` |
 | [../GLOSSARY.md](../GLOSSARY.md) | One meaning for each word: frame, transaction, still, scene, block and the rest |
