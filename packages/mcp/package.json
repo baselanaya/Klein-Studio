@@ -1,6 +1,7 @@
 {
   "name": "klein-studio",
   "version": "1.0.0",
+  "mcpName": "io.github.baselanaya/klein-studio",
   "description": "A design tool agents can drive: the klein CLI, its MCP server and the browser editor, for UI and motion in plain .klein files.",
   "keywords": [
     "mcp",

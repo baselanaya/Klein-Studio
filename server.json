@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.baselanaya/klein-studio",
+  "title": "Klein Studio",
+  "description": "Design and motion tool agents drive: edit, lint, render and export plain .klein files on disk.",
+  "version": "1.0.0",
+  "websiteUrl": "https://github.com/baselanaya/Klein-Studio#readme",
+  "repository": {
+    "url": "https://github.com/baselanaya/Klein-Studio",
+    "source": "github",
+    "subfolder": "packages/mcp"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "klein-studio",
+      "version": "1.0.0",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" },
+        {
+          "type": "named",
+          "name": "--root",
+          "description": "The folder of .klein files the server may read and write. Default: the folder it starts in.",
+          "format": "filepath",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
