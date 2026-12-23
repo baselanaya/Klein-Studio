@@ -235,9 +235,11 @@ export function Lane(props: {
                           )}
                           <span className="sr-only">
                             , {c.count} {c.count === 1 ? "layer" : "layers"}, {c.state}
-                            {c.kept.length > 0 && ", "}
+                            {(c.kept.length > 0 || !!c.brand) && ", "}
                           </span>
                           {c.kept.length > 0 && <span className="kept">kept {c.kept.length}</span>}
+                          {c.kept.length > 0 && !!c.brand && <span className="sr-only">, </span>}
+                          {!!c.brand && <span className="kept">{c.brand} off brand</span>}
                         </button>
                       </Menu.Trigger>
                       <Menu.Portal>

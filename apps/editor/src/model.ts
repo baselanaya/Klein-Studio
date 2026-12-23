@@ -68,6 +68,8 @@ export type Chip = {
   kept: readonly Skipped[];
   /** The script that made it: the lane shows its source. */
   script?: Script;
+  /** How many brand issues it added. */
+  brand?: number;
 };
 /**
  * What a chip's comparison draws: the screen holding the first changed node that exists after the change (or,
@@ -116,6 +118,7 @@ export function chips(history: readonly HistoryEntry[], accepted: ReadonlySet<nu
       state: kept ? "reverted" : accepted.has(h.rev) ? "accepted" : "applied",
       kept: kept ?? [],
       ...(h.script ? { script: h.script } : {}),
+      ...(h.brand ? { brand: h.brand } : {}),
     });
   }
   return out;

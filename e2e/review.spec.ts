@@ -104,6 +104,28 @@ test("accepting a chip makes it the person's; before shows the document as it wa
   await expect(lane.getByRole("button", { name: "Accept all" })).toBeHidden();
 });
 
+test("a chip that adds brand issues is marked with their count", async ({ page }) => {
+  const agent = await klein.agent("claude-code");
+  await show(page, agent);
+  await agent.apply(doc, "Brand rules", [
+    { op: "set", id: "doc", props: { brand: { palette: ["#FFFFFF", "#0F2A33"], grid: 8 } } },
+  ]);
+  await agent.apply(doc, "Off brand badge", [
+    {
+      op: "create",
+      kind: "rect",
+      name: "Badge",
+      at: { parent: "n_home" },
+      props: { w: 41, h: 20, fills: [{ kind: "solid", color: "#C2410C" }] },
+    },
+  ]);
+  const lane = page.getByLabel("Agent lane");
+  const chip = lane.getByRole("button", { name: /Off brand badge/ });
+  await expect(chip).toHaveAccessibleName(/applied, 2 off brand/);
+  await expect(chip.getByText("2 off brand")).toBeVisible();
+  await expect(lane.getByRole("button", { name: /Brand rules/ })).not.toHaveAccessibleName(/off brand/);
+});
+
 test("a chip's menu shows its transaction compared: before, after and what changed", async ({ page }) => {
   const agent = await klein.agent("claude-code");
   await show(page, agent);
