@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Klein, ready, startKlein } from "./harness.ts";
 import { solid, stageScene } from "./stage-fixture.ts";
+import { pngRgb, probe, psnr, videoFrame } from "./video.ts";
 
 const doc = "hello.klein";
 let klein: Klein;
@@ -49,55 +50,6 @@ async function finished(agent: Agent, id: string, timeoutMs = 270_000) {
   }
   throw new Error(`the export did not end in time: ${JSON.stringify(job)}`);
 }
-const probe = (file: string, entries: string) =>
-  execFileSync(
-    "ffprobe",
-    ["-v", "error", "-count_frames", "-of", "csv=p=0", "-show_entries", entries, file],
-    {
-      encoding: "utf8",
-    },
-  ).trim();
-/** One decoded frame of the video, RGB. */
-const videoFrame = (file: string, n: number) =>
-  execFileSync(
-    "ffmpeg",
-    [
-      "-v",
-      "error",
-      "-i",
-      file,
-      "-vf",
-      `select=eq(n\\,${n})`,
-      "-frames:v",
-      "1",
-      "-f",
-      "rawvideo",
-      "-pix_fmt",
-      "rgb24",
-      "-",
-    ],
-    {
-      maxBuffer: 1 << 28,
-    },
-  );
-/** A PNG as RGB, by the same decoder. */
-const pngRgb = (png: Buffer) =>
-  execFileSync(
-    "ffmpeg",
-    ["-v", "error", "-f", "png_pipe", "-i", "-", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-    {
-      input: png,
-      maxBuffer: 1 << 28,
-    },
-  );
-const psnr = (a: Buffer, b: Buffer) => {
-  expect(a.length).toBe(b.length);
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += ((a[i] as number) - (b[i] as number)) ** 2;
-  const mse = sum / a.length;
-  return mse === 0 ? Infinity : 10 * Math.log10((255 * 255) / mse);
-};
-
 test("golden frames: the MP4 has every frame, the exact duration, and each frame is the preview's at 40 dB or better", async () => {
   test.setTimeout(330_000); // CI paints the stage with software GL: about 1 s a frame there
   const agent = await klein.agent();
