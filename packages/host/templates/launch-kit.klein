@@ -1,6 +1,6 @@
 {"format":"klein","version":3,"root":"doc",
 "nodes":[
-{"id":"doc","kind":"document","name":"Tessel launch kit","parent":null,"order":"a0","props":{"brand":{"contrast":"AA","grid":2,"palette":["#FBF7F0","#141413","#FFFFFF","#1F1E1C","#F2ECE2","#2A2926","#E6DED1","#38362F","#1D1B18","#F5F0E8","#625C53","#B4ADA2","#B9411F","#F08A62","#F4C15D","#E8B24F","#FBE7BE","#4A3B1C","#2E6A4E","#7CC39C","#DCEBDF","#1F3A2C"],"sizes":[12,14,16,20,28,40,72,120],"tolerance":2,"weights":[400,500,600,700]}}}
+{"id":"doc","kind":"document","name":"Tessel launch kit","parent":null,"order":"a0","props":{"brand":{"contrast":"AA","grid":2,"palette":["#FBF7F0","#141413","#FFFFFF","#1F1E1C","#F2ECE2","#2A2926","#E6DED1","#38362F","#1D1B18","#F5F0E8","#625C53","#B4ADA2","#B9411F","#F08A62","#F4C15D","#E8B24F","#FBE7BE","#4A3B1C","#2E6A4E","#7CC39C","#DCEBDF","#1F3A2C"],"sizes":[12,14,16,20,28,40,72,120],"tolerance":2,"weights":[400,500,600,700]},"code":[{"frame":"t_6o","options":{},"target":"react"},{"frame":"t_8t","options":{},"target":"html"}]}}
 ,{"id":"t_0","kind":"page","name":"Foundations","parent":"doc","order":"a0","props":{}}
 ,{"id":"t_1","kind":"frame","name":"Foundations","parent":"t_0","order":"a0","props":{"bind":{"fills[0].color":"t_ci"},"fills":[{"color":"#FFFFFF","kind":"solid"}],"gap":80,"h":"hug","layout":"column","padding":[80,80,96,80],"w":1440}}
 ,{"id":"t_2","kind":"frame","name":"Header","parent":"t_1","order":"a0","props":{"crossAlign":"end","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}

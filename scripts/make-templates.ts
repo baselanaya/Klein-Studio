@@ -1323,7 +1323,9 @@ const BUILDERS: Record<Template, Builder> = {
     // the video first: a stagger on the plan's days goes to the first scene whose device shows it
     await launchVideo(b);
     await hero(b);
-    // shortcut: the document has no `code` manifest yet (which frames export, as what); M17 adds it with klein pack
+    // the code manifest klein pack reads: each export adds its frame's entry
+    await b.call("klein_export", { target: b.ref("home"), format: "react", save_as: "plan" });
+    await b.call("klein_export", { target: b.ref("list"), format: "html", save_as: "list" });
     await rules(b);
   },
 };
