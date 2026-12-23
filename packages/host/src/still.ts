@@ -33,7 +33,7 @@ async function load() {
 }
 
 /** A document's font nodes: [family, asset hash] pairs, sorted, each once. */
-function facesOf(doc: Doc | undefined): [string, string][] {
+export function facesOf(doc: Doc | undefined): [string, string][] {
   const faces = new Map<string, [string, string]>();
   for (const n of doc ? childrenOf(doc, doc.root) : []) {
     const { family, asset } = n.props as { family?: unknown; asset?: unknown };

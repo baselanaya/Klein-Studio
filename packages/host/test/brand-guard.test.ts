@@ -199,3 +199,159 @@ test("a workspace file can make brand issues deny, and cannot make a denying per
   expect(personaOf(root, "designer").approvals.brand).toBe("deny");
   expect(personaOf(root, "reviewer").approvals.brand).toBe("deny");
 });
+
+const offChip = (parent: string) => ({
+  op: "create",
+  kind: "rect",
+  at: { parent },
+  props: { x: 8, y: 8, w: 16, h: 16, fills: solid("#E0447C") },
+});
+const problemsOf = (r: { problems?: { code: string; message: string }[] }) =>
+  (r.problems ?? []).map((p) => `${p.code}: ${p.message}`);
+
+test("with brand: deny the rules are the person's: a transaction or a merge that changes them is refused", async () => {
+  const screen = await setUp();
+  for (const brand of [{}, { ...RULES, palette: [...RULES.palette, "#E0447C"] }]) {
+    const r = await call(
+      "klein_apply",
+      { doc, label: "Loosen", ops: [{ op: "set", id: "doc", props: { brand } }, offChip(screen)] },
+      denying(),
+    );
+    expect(problemsOf(r)).toEqual([expect.stringMatching(/^not-allowed: .*brand rules/)]);
+  }
+  await ok("klein_apply", { doc, label: "Branch", ops: [{ op: "branch", name: "loose" }] });
+  await ok("klein_apply", {
+    doc: `${doc}#loose`,
+    label: "Loosen",
+    ops: [{ op: "set", id: "doc", props: { brand: {} } }, offChip(screen)],
+  });
+  const m = await call(
+    "klein_apply",
+    { doc, label: "Merge", ops: [{ op: "merge", branch: "loose" }] },
+    denying(),
+  );
+  expect(problemsOf(m)).toEqual([expect.stringMatching(/^not-allowed: .*brand rules/)]);
+  const root = await ok("klein_get_nodes", { doc, ids: ["doc"] });
+  expect(root.nodes[0].props.brand).toEqual(RULES);
+});
+
+test("with brand: deny a variable or a style that changes other screens is checked on every screen", async () => {
+  const screen = await setUp();
+  const made = await ok("klein_apply", {
+    doc,
+    label: "Tokens",
+    ops: [
+      { op: "create", ref: "$col", kind: "collection", name: "Colours", at: { parent: "doc" } },
+      {
+        op: "create",
+        ref: "$sea",
+        kind: "variable",
+        name: "sea",
+        at: { parent: "$col" },
+        props: { value: "#1F6F6B" },
+      },
+      {
+        op: "create",
+        ref: "$body",
+        kind: "style",
+        name: "Body",
+        at: { parent: "doc" },
+        props: { size: 16, weight: 400 },
+      },
+      {
+        op: "create",
+        kind: "rect",
+        at: { parent: screen },
+        props: { x: 8, y: 8, w: 16, h: 16, fills: solid("#000000"), bind: { "fills[0].color": "$sea" } },
+      },
+      {
+        op: "create",
+        kind: "text",
+        at: { parent: screen },
+        props: { x: 8, y: 32, w: 160, h: 40, content: "Hi", textStyle: "$body", fills: solid("#0F2A33") },
+      },
+    ],
+  });
+  expect(brandCodes(made.issues)).toEqual([]);
+  const sea = await call(
+    "klein_apply",
+    { doc, label: "Pink sea", ops: [{ op: "set", id: made.refs.$sea, props: { value: "#E0447C" } }] },
+    denying(),
+  );
+  expect(problemsOf(sea)).toEqual([expect.stringMatching(/^not-allowed: .*brand-colour: #E0447C/)]);
+  const body = await call(
+    "klein_apply",
+    { doc, label: "Smaller body", ops: [{ op: "set", id: made.refs.$body, props: { size: 15 } }] },
+    denying(),
+  );
+  expect(problemsOf(body)).toEqual([expect.stringMatching(/^not-allowed: .*brand-type: size 15px/)]);
+});
+
+test("rules set while the person decides on a delete are read: the apply is stale, not checked against none", async () => {
+  const { page } = await ok("klein_create_document", { doc });
+  const spare = (
+    await ok("klein_apply", {
+      doc,
+      label: "Spare",
+      ops: [{ op: "create", ref: "$p", kind: "page", name: "Spare", at: { parent: "doc" } }],
+    })
+  ).refs.$p;
+  const asking: Ctx = {
+    ...denying(),
+    editor: {
+      show: async () => ({ opened: false, attached: true }),
+      state: () => undefined,
+      approve: async () => {
+        await ok("klein_apply", {
+          doc,
+          label: "Rules",
+          ops: [{ op: "set", id: "doc", props: { brand: RULES } }],
+        });
+        return "allowed";
+      },
+    },
+  };
+  const r = await call(
+    "klein_apply",
+    { doc, label: "Trim", ops: [{ op: "delete", id: spare }, offChip(page)] },
+    asking,
+  );
+  expect(r.problems?.map((p: { code: string }) => p.code)).toEqual(["approval-stale"]);
+});
+
+test("with brand: deny contrast is checked on a screen of any size", async () => {
+  const screen = await setUp();
+  await ok("klein_apply", {
+    doc,
+    label: "AA",
+    ops: [{ op: "set", id: "doc", props: { brand: { ...RULES, contrast: "AA" } } }],
+  });
+  for (let i = 0; i < 10; i++)
+    await ok("klein_apply", {
+      doc,
+      label: "Dots",
+      ops: Array.from({ length: 500 }, () => ({
+        op: "create",
+        kind: "rect",
+        at: { parent: screen },
+        props: { x: 8, y: 400, w: 8, h: 8, fills: solid("#1F6F6B") },
+      })),
+    });
+  const r = await call(
+    "klein_apply",
+    {
+      doc,
+      label: "White on white",
+      ops: [
+        {
+          op: "create",
+          kind: "text",
+          at: { parent: screen },
+          props: { x: 8, y: 8, w: 160, h: 40, content: "Hello", size: 16, fills: solid("#FFFFFF") },
+        },
+      ],
+    },
+    denying(),
+  );
+  expect(problemsOf(r)).toEqual([expect.stringMatching(/^not-allowed: .*brand-contrast/)]);
+});

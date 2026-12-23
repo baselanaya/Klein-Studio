@@ -77,6 +77,7 @@ import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import { saveFile } from "./save.ts";
 import {
   drawing,
+  facesOf,
   MAX_FILMSTRIP_FRAMES,
   MAX_STILL_SIDE,
   renderDiff,
@@ -630,14 +631,50 @@ function screensOf(doc: Doc, ids: Iterable<Id>): Set<Id> {
   return screens;
 }
 /**
+ * What a change by a persona that denies brand issues may show on: its screens, or every screen and scene when a
+ * changed node is outside them (a variable, a style, a font, a page, the root) or in a component, since those draw
+ * elsewhere. Deleted nodes are found in `before`.
+ */
+function reachOf(before: Doc, after: Doc, ids: Iterable<Id>): Set<Id> {
+  const screens = new Set<Id>();
+  for (const id of ids) {
+    const d = after.nodes.has(id) ? after : before;
+    let inside = false;
+    for (let n = d.nodes.get(id); n; n = n.parent ? d.nodes.get(n.parent) : undefined) {
+      if (n.kind === "frame" && n.props.component === true) return everyScreen(after);
+      const up = n.parent ? d.nodes.get(n.parent) : undefined;
+      if (n.kind === "scene" || up?.kind === "page") {
+        inside = true;
+        screens.add(n.id);
+      }
+    }
+    if (!inside) return everyScreen(after);
+  }
+  return screens;
+}
+const everyScreen = (doc: Doc) => {
+  const screens = new Set<Id>();
+  for (const n of doc.nodes.values())
+    if (n.kind === "scene" || (n.parent && doc.nodes.get(n.parent)?.kind === "page")) screens.add(n.id);
+  return screens;
+};
+/** What brandEnv was loaded for: the rules and the fonts, which the document applied to must still have. */
+const brandKey = (doc: Doc) => JSON.stringify([brandOf(doc) ?? null, facesOf(doc)]);
+/**
  * The brand issues on `screens` in `after` that `before` did not have, by node and code. The apply that made
  * `before` read its issues already, and the lint after this finds `after`'s read (lint.ts keeps them by document).
  */
-function brandAdded(before: Doc, after: Doc, screens: Iterable<Id>, env: Env): LintIssue[] {
+function brandAdded(
+  before: Doc,
+  after: Doc,
+  screens: Iterable<Id>,
+  env: Env,
+  a11yUpTo = A11Y_ON_APPLY,
+): LintIssue[] {
   const out: LintIssue[] = [];
   const of = (d: Doc, id: Id) => {
     try {
-      return d.nodes.has(id) ? brandLint(d, id, env, { a11yUpTo: A11Y_ON_APPLY }) : [];
+      return d.nodes.has(id) ? brandLint(d, id, env, { a11yUpTo }) : [];
     } catch {
       return []; // hidden
     }
@@ -1682,11 +1719,25 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
       // with brand rules, what this adds is read before the commit, in the fonts the document has now
       const brandEnv = brandOf(opened.session.doc) && (await stillEnv(opened.assetsDir, opened.session.doc));
+      const loadedFor = brandKey(opened.session.doc);
       const denyBrand = ctx.persona?.approvals.brand === "deny";
       /** Brand issues `after` adds to `before`: refused if the persona denies them, else counted for the lane. */
       const vetBrand = (before: Doc, after: Doc, ids: Iterable<Id>) => {
+        // an approval or a load may have awaited since brandEnv was read: it must fit the document applied to
+        if (brandKey(before) !== loadedFor) throw stale();
+        if (denyBrand && JSON.stringify(brandOf(after) ?? null) !== JSON.stringify(brandOf(before) ?? null))
+          throw new Problems([
+            problem(
+              "not-allowed",
+              `persona ${ctx.persona?.name} may not change the brand rules: they are the person's; nothing was applied`,
+              before.root,
+            ),
+          ]);
         if (!brandEnv) return {};
-        const added = brandAdded(before, after, screensOf(after, ids), brandEnv);
+        // under deny: every screen a change may show on, and contrast at any size (it costs only that persona time)
+        const added = denyBrand
+          ? brandAdded(before, after, reachOf(before, after, ids), brandEnv, Number.POSITIVE_INFINITY)
+          : brandAdded(before, after, screensOf(after, ids), brandEnv);
         if (added.length && denyBrand)
           throw new Problems(
             added.slice(0, 20).map((i) => ({
@@ -1805,7 +1856,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         ]);
       // shortcut: a merge is refused for the brand issues it adds but not marked in the lane; pass the count
       // through branches.merge if merges should be
-      if (merge && brandEnv && denyBrand) {
+      if (merge && denyBrand) {
         const dry = trial(o);
         if (dry.ok && dry.preview)
           vetBrand(
