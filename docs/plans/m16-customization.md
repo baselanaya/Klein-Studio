@@ -193,9 +193,10 @@ Filled in as each task is built.
   scrub, Escape and `Ctrl Enter` to end typing, and the keys of a focused control (the layers list's
   `Alt` arrows, a timeline block's arrows, `[` and `]`, the toolbar's arrows, segmented controls, menus).
   "Edit text" shows Enter and is the canvas's own Enter.
-- **Changed with the defaults, on purpose:** undo, redo and the palette now go by where the key is, as every
-  other shortcut already did, so on AZERTY `Ctrl Z` is the key where QWERTY has Z (it was the key labelled Z).
-  Matching is exact: `Ctrl Shift A` no longer selects all, `Shift Delete` no longer deletes, `Ctrl Shift Y` no
+- **Changed with the defaults, on purpose:** with Ctrl (or Cmd) a Latin letter is the one typed, for every
+  command, as the browser reads its own Ctrl keys; other keys go by where they are. Before, canvas commands with
+  Ctrl went by position and undo by the letter. Going by position for undo would have made the key labelled Z on
+  AZERTY do nothing, and the one at QWERTY's Z is Chrome's Ctrl W (found in review). Matching is exact: `Ctrl Shift A` no longer selects all, `Shift Delete` no longer deletes, `Ctrl Shift Y` no
   longer redoes (`Ctrl Y` and `Ctrl Shift Z` do). The settings command reads "Settings: accent, backdrop and
   shortcuts".
 - **The panel:** a Shortcuts section in the settings dialog, a scrolled table grouped as the palette is. Each

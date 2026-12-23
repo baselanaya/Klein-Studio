@@ -22,11 +22,11 @@ const editor = (group: Command["group"], id: string, label: string, ...keys: str
 
 export const commands: readonly Command[] = [
   editor("Edit", "undo", "Undo", "Ctrl+Z"),
-  editor("Edit", "redo", "Redo", "Ctrl+Shift+Z", "Ctrl+Y"),
+  editor("Edit", "redo", "Redo", "Ctrl+Shift+Z", "Ctrl+Y", "Ctrl+Shift+Y"),
   editor("Edit", "duplicate", "Duplicate", "Ctrl+D"),
   editor("Edit", "cut", "Cut", "Ctrl+X"),
-  editor("Edit", "delete", "Delete", "Delete", "Backspace"),
-  editor("Edit", "select-all", "Select all on this page", "Ctrl+A"),
+  editor("Edit", "delete", "Delete", "Delete", "Backspace", "Shift+Delete", "Shift+Backspace"),
+  editor("Edit", "select-all", "Select all on this page", "Ctrl+A", "Ctrl+Shift+A"),
   editor("Edit", "new-scene", "New scene"),
   editor("Edit", "show-on-phone", "Show on a phone"),
   editor("Edit", "stagger", "Stagger in"),
@@ -82,7 +82,9 @@ const byId = new Map(commands.map((c) => [c.id, c]));
 
 /**
  * The key a keydown means. Letters and digits by where they are on the keyboard, so Alt and Shift do not change
- * them; any other character as typed, without the Shift that made it ("+", not "Shift+=").
+ * them; any other character as typed, without the Shift that made it ("+", not "Shift+="). With Ctrl, a Latin
+ * letter is the one typed, as the browser reads its own Ctrl keys: on AZERTY the key labelled Z undoes, and the
+ * one at QWERTY's Z, where Chrome closes the tab, is never heard as undo.
  */
 export function keysOf(e: {
   key: string;
@@ -92,18 +94,22 @@ export function keysOf(e: {
   altKey: boolean;
   shiftKey: boolean;
 }): string {
-  const typed = !e.code.startsWith("Key") && !e.code.startsWith("Digit") && e.key.length === 1;
-  const key = e.code.startsWith("Key")
-    ? e.code.slice(3)
-    : e.code.startsWith("Digit")
-      ? e.code.slice(5)
-      : e.key === " "
-        ? "Space"
-        : typed
-          ? e.key.toUpperCase()
-          : e.key;
+  const ctrl = e.ctrlKey || e.metaKey;
+  const letter = ctrl && /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : null;
+  const typed = !letter && !e.code.startsWith("Key") && !e.code.startsWith("Digit") && e.key.length === 1;
+  const key = letter
+    ? letter
+    : e.code.startsWith("Key")
+      ? e.code.slice(3)
+      : e.code.startsWith("Digit")
+        ? e.code.slice(5)
+        : e.key === " "
+          ? "Space"
+          : typed
+            ? e.key.toUpperCase()
+            : e.key;
   const shift = e.shiftKey && !(typed && key !== "Space");
-  return `${e.ctrlKey || e.metaKey ? "Ctrl+" : ""}${e.altKey ? "Alt+" : ""}${shift ? "Shift+" : ""}${key}`;
+  return `${ctrl ? "Ctrl+" : ""}${e.altKey ? "Alt+" : ""}${shift ? "Shift+" : ""}${key}`;
 }
 
 const NAMED =

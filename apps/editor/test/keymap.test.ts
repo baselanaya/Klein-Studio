@@ -41,3 +41,16 @@ test("a rebinding reaches the palette and the handlers, and the old key does not
   expect(commandOf(press("b", "KeyB", true), "text")).toBe("text-bold");
   expect(pressed("delete", press("Backspace", "Backspace"))).toBe(true);
 });
+
+test("with Ctrl a letter is the one printed on the key (AZERTY); plain tool keys stay by place", () => {
+  expect(commandOf(press("z", "KeyW", true))).toBe("undo");
+  expect(commandOf(press("w", "KeyZ", true))).toBeUndefined();
+  expect(commandOf(press("Z", "KeyW", true, true))).toBe("redo");
+  expect(commandOf(press("я", "KeyZ", true))).toBe("undo"); // no Latin letter: the place
+  expect(commandOf(press("a", "KeyQ"))).toBeUndefined();
+  expect(commandOf(press("q", "KeyA", false, true))).toBe("wrap");
+  // the looser matches of before
+  expect(commandOf(press("Y", "KeyY", true, true))).toBe("redo");
+  expect(pressed("delete", press("Delete", "Delete", false, true))).toBe(true);
+  expect(pressed("select-all", press("A", "KeyA", true, true))).toBe(true);
+});

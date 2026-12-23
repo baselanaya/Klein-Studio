@@ -26,11 +26,11 @@ test("the table: one entry per id, every default a key keysOf can make, none res
   // today's keys, unchanged
   const of = (id: string) => commands.find((c) => c.id === id)?.keys;
   expect(of("undo")).toEqual(["Ctrl+Z"]);
-  expect(of("redo")).toEqual(["Ctrl+Shift+Z", "Ctrl+Y"]);
+  expect(of("redo")).toEqual(["Ctrl+Shift+Z", "Ctrl+Y", "Ctrl+Shift+Y"]);
   expect(of("palette")).toEqual(["Ctrl+K"]);
   expect(of("tool-rect")).toEqual(["R"]);
   expect(of("zoom-in")).toEqual(["+", "="]);
-  expect(of("delete")).toEqual(["Delete", "Backspace"]);
+  expect(of("delete")).toEqual(["Delete", "Backspace", "Shift+Delete", "Shift+Backspace"]);
   expect(of("text-bold")).toEqual(["Ctrl+B"]);
 });
 
@@ -45,6 +45,16 @@ test("keysOf: letters and digits by position, Cmd as Ctrl, Shift only where it i
   expect(press(" ", "Space")).toBe("Space");
   expect(press("Delete", "Delete")).toBe("Delete");
   expect(press("F2", "F2", { alt: true })).toBe("Alt+F2");
+});
+
+test("keysOf: with Ctrl a Latin letter is the one typed, as the browser's own keys are", () => {
+  // AZERTY: the key labelled Z is at QWERTY's W, and the one labelled W at QWERTY's Z
+  expect(press("z", "KeyW", { ctrl: true })).toBe("Ctrl+Z");
+  expect(press("w", "KeyZ", { ctrl: true })).toBe("Ctrl+W");
+  expect(press("Z", "KeyW", { ctrl: true, shift: true })).toBe("Ctrl+Shift+Z");
+  // a layout without Latin letters, and letters without Ctrl, go by position
+  expect(press("я", "KeyZ", { ctrl: true })).toBe("Ctrl+Z");
+  expect(press("a", "KeyQ")).toBe("Q");
 });
 
 test("isKey takes what keysOf makes and nothing else", () => {
