@@ -11,6 +11,7 @@
     "@klein/codegen": "0.0.0",
     "@klein/core": "0.0.0",
     "@klein/render": "0.0.0",
+    "@klein/tokens": "0.0.0",
     "canvaskit-wasm": "0.42.0",
     "fontkit": "2.0.4",
     "quickjs-emscripten": "0.32.0",

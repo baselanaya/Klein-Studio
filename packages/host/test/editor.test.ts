@@ -37,7 +37,13 @@ beforeEach(async () => {
   writeFileSync(join(dir, "secret.txt"), "outside the bundle");
   symlinkSync(join(dir, "secret.txt"), join(dir, "static", "link.txt"));
   workspace = openWorkspace({ journalDir: join(dir, "journal") });
-  server = await startEditorServer({ workspace, staticDir: join(dir, "static"), codeTtlMs: 300, pollMs: 40 });
+  server = await startEditorServer({
+    workspace,
+    staticDir: join(dir, "static"),
+    codeTtlMs: 300,
+    pollMs: 40,
+    configDir: join(dir, "config"),
+  });
   origin = `http://127.0.0.1:${server.port}`;
 });
 afterEach(async () => {
@@ -547,6 +553,64 @@ describe("images, by hash and nothing else", () => {
       "POST",
     );
     expect(big.status).toBe(413);
+  });
+});
+
+describe("the person's settings", () => {
+  const settingsFile = () => join(dir, "config", "editor.json");
+  const save = (cookie: string, body: unknown, headers: Record<string, string> = { origin }) =>
+    get(
+      "/settings",
+      { cookie, "content-type": "application/json", ...headers },
+      "POST",
+      new TextEncoder().encode(JSON.stringify(body)),
+    );
+
+  test("are read and written by the tab, and kept in editor.json", async () => {
+    const { cookie } = await signIn();
+    const first = await get("/settings", { cookie });
+    expect(first.status).toBe(200);
+    expect(first.headers["content-type"]).toMatch(/^application\/json/);
+    expect(JSON.parse(first.body)).toEqual({ settings: { accent: "ultramarine", backdrop: "dark" } });
+    const r = await save(cookie, { accent: "teal", backdrop: "grey" });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ settings: { accent: "teal", backdrop: "grey" } });
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toEqual({ accent: "teal", backdrop: "grey" });
+    expect(JSON.parse((await get("/settings", { cookie })).body).settings.accent).toBe("teal");
+  });
+
+  test("a write from another origin, without an origin, or without the cookie is refused and writes nothing", async () => {
+    const { cookie } = await signIn();
+    expect((await save(cookie, { accent: "teal" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await save(cookie, { accent: "teal" }, { origin: "http://localhost:1" })).status).toBe(403);
+    expect((await save(cookie, { accent: "teal" }, {})).status).toBe(403);
+    expect((await save(cookie, { accent: "teal" }, { origin, "sec-fetch-site": "cross-site" })).status).toBe(
+      403,
+    );
+    expect((await save("", { accent: "teal" })).status).toBe(401);
+    expect((await get("/settings", { cookie, origin: "http://evil.example" })).status).toBe(403);
+    expect((await get("/settings", { cookie, host: "evil.test" })).status).toBe(421);
+    expect(() => readFileSync(settingsFile())).toThrow();
+  });
+
+  test("a value Klein does not know, a body that is not JSON, or too much of one is refused", async () => {
+    const { cookie } = await signIn();
+    expect((await save(cookie, { accent: "rose" })).status).toBe(400);
+    const notJson = await get("/settings", { cookie, origin }, "POST", new TextEncoder().encode("{"));
+    expect(notJson.status).toBe(400);
+    const big = await get("/settings", { cookie, origin, "content-length": String(65 * 1024) }, "POST");
+    expect(big.status).toBe(413);
+    expect((await get("/settings", { cookie, origin }, "PUT")).status).toBe(405);
+    expect(() => readFileSync(settingsFile())).toThrow();
+  });
+
+  test("a bad file is read as the defaults, with a notice for the tab", async () => {
+    const { cookie } = await signIn();
+    mkdirSync(join(dir, "config"), { recursive: true });
+    writeFileSync(settingsFile(), "{broken");
+    const r = JSON.parse((await get("/settings", { cookie })).body);
+    expect(r.settings).toEqual({ accent: "ultramarine", backdrop: "dark" });
+    expect(r.notice).toMatch(/editor\.json/);
   });
 });
 

@@ -9,6 +9,7 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import { lowerFor, lowerNow } from "./lower.ts";
 import "./lower-path.ts";
+import { configDir, MAX_SETTINGS_BYTES, readSettings, SettingsRefused, writeSettings } from "./settings.ts";
 import type { Workspace } from "./workspace.ts";
 
 /**
@@ -185,8 +186,11 @@ export async function startEditorServer(opts: {
    * the tab's own document (the daemon puts it in `args`), as the person.
    */
   tool?: (real: string, name: string, args: unknown) => Promise<unknown>;
+  /** Where the person's editor.json is (settings.ts); their config directory if absent. */
+  configDir?: string;
 }): Promise<EditorServer> {
   const { workspace } = opts;
+  const settingsDir = opts.configDir ?? configDir();
   const codes = new Map<string, { key: string; expires: number; render: boolean }>();
   /** Session cookie → whether it belongs to the daemon's own headless browser. */
   const sessions = new Map<string, { render: boolean }>();
@@ -393,6 +397,38 @@ export async function startEditorServer(opts: {
       else job.early.set(i, take);
     });
   };
+  /** The person's settings, the same for every document: read and written by a tab of theirs, as anything else is. */
+  const settings = (req: IncomingMessage, res: ServerResponse) => {
+    const json = (body: unknown) =>
+      answer(res, 200, { "Content-Type": "application/json" }, JSON.stringify(body));
+    if (req.method === "GET") return json(readSettings(settingsDir));
+    if (req.method !== "POST") return refuse(res, 405);
+    if (req.headers.origin === undefined) return refuse(res, 403); // see asset(): a form from elsewhere says nothing
+    const tooBig = () =>
+      res
+        .writeHead(413, { ...HEADERS, Connection: "close" })
+        .end("Refused: settings may be at most 64 kB.\n");
+    if (Number(req.headers["content-length"]) > MAX_SETTINGS_BYTES) return tooBig();
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_SETTINGS_BYTES) {
+        tooBig();
+        req.destroy();
+      } else chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (res.headersSent) return;
+      try {
+        json({ settings: writeSettings(settingsDir, JSON.parse(Buffer.concat(chunks).toString("utf8"))) });
+      } catch (e) {
+        if (e instanceof SettingsRefused || e instanceof SyntaxError)
+          return answer(res, 400, {}, `Refused: ${e.message}.\n`);
+        answer(res, 500, {}, `The settings could not be saved: ${(e as Error).message}\n`);
+      }
+    });
+  };
   /** Bought device models (docs/devices.md): files directly in the devices folder, read-only. */
   const device = (req: IncomingMessage, res: ServerResponse, name: string) => {
     if (req.method !== "GET") return refuse(res, 405);
@@ -432,6 +468,7 @@ export async function startEditorServer(opts: {
       return rendered(req, res, url.pathname.slice("/rendered/".length));
     if (url.pathname.startsWith("/frames/")) return frame(req, res, url.pathname.split("/").slice(2));
     if (url.pathname.startsWith("/devices/")) return device(req, res, url.pathname.slice("/devices/".length));
+    if (url.pathname === "/settings") return settings(req, res);
     if (req.method !== "GET") return refuse(res, 405);
     const file = bundled(url.pathname);
     if (!file)
