@@ -83,7 +83,7 @@ from brief 6, and the budgets table last, measured on the finished build.
 
 ### Task 6: Launch video
 
-- [ ] Made in Klein by an agent from brief 6, with sound: the transcript and the MP4 committed (from the M16
+- [x] Made in Klein by an agent from brief 6, with sound: the transcript and the MP4 committed (from the M16
   benchmark's brief 6 runs if one is good enough, so no extra spend).
 
 ### Task 7: Budgets and acceptance
@@ -312,3 +312,21 @@ Filled in as each task is built.
   - **e2e** (`--workers=3`, untimed set): 181 passed. 2 failed under load and passed alone: the stage still
     comparison in `stage.spec.ts` and the review screenshot in `visual.spec.ts`. An earlier run broke partway
     when the shared `node_modules` was reinstalled underneath it.
+- **Task 6:** from the M16 benchmark, so no extra spend: brief 6, run 2 ($1.14, 36 tool calls), the agent's
+  `landing.klein` unchanged. Its export had a faint line across the laptop's screen, which the agent reported and
+  M14's brief 6 notes had named ("the default floor (-10) cuts through the laptop"). Cause: the floor, a
+  shadow-catching plane at `stage.floor`, was placed there whatever the devices were
+  (`packages/render/src/stage/painter.ts`, `floor.position.y = stage.floor`). A laptop's origin is the middle of
+  its screen and its base lies about 14 cm below, so the plane passed through the lid 2.5 cm above the screen's
+  bottom edge, and the lid's contact shadow on it drew the line. It was not the screen's texture, which has no
+  tiles: widening the gaps between the screen, the glass and the lid moved the line with the screen, a flat page
+  with the shadow off had no line, and one with it on did. Now the floor is at the lower of `stage.floor` and the
+  lowest placed device's bounds (three.js `Box3.setFromObject`), so it lies under the laptop. Test first,
+  `e2e/stage.spec.ts`: a 1440 × 4000 flat page on a laptop, front on, the default floor and shadow; no row of the
+  screen may differ from its neighbours by 1.5 or more (25.0 before the fix). The phone golden is unchanged: a
+  phone reaches 7.5 cm below its middle, above -10. Re-exported through `klein_export` with the fix: the MP4
+  (1920 × 1080, 30 fps, 450 frames, H.264 by NVENC and AAC 48 kHz stereo, 15.0 s, 10.8 MB, 29.7 s to export) and
+  the four stills at the agent's times. Along the old line the dip in brightness went from -21.5 to 0.2 in the
+  hero still and from -21.7 to 0.2 in the MP4's frame at 2.6 s. The floor's shadow moved under the laptop, so
+  about 39,000 pixels differ from the agent's export there. Files: `docs/demo/launch/` (`tidewell-launch.mp4`,
+  `still-01-hero.png` to `still-04-title.png`, `transcript.md` as the run wrote it, `README.md`).
