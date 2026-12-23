@@ -270,7 +270,8 @@ describe("klein serve --http, against the daemon", () => {
     const gone = servers.at(-1);
     gone?.kill("SIGTERM");
     await new Promise((r) => gone?.once("exit", r));
-    expect(existsSync(reviewer.file)).toBe(false);
+    // Windows ends a killed process at once, with no exit handler, so there the stale file outlives it
+    if (process.platform !== "win32") expect(existsSync(reviewer.file)).toBe(false);
   });
 
   test("the contract over HTTP: tools/list, apply, render, export, and a persona's refusal", async () => {

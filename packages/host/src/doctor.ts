@@ -110,7 +110,7 @@ export async function doctor(p: DoctorProbes): Promise<Check[]> {
       status: "warn",
       detail:
         "the video encoder sidecar was not found, so video export falls back to WebCodecs in the editor (Export, This browser: MP4 only); `klein export video` and the agents' video export need the sidecar",
-      fix: "npm installs it with klein-studio on Linux x64, macOS and Windows x64 (@klein-studio/encode-<platform>); elsewhere build it with `cargo build --release -p klein-encode` (docs/adr/0004), or set KLEIN_ENCODE to its path",
+      fix: "npm installs it with klein-studio on Linux x64 and macOS (@klein-studio/encode-<platform>; Windows uses WebCodecs in the editor); elsewhere build it with `cargo build --release -p klein-encode` (docs/adr/0004), or set KLEIN_ENCODE to its path",
     });
   else {
     checks.push({ name: "klein-encode", status: "ok", detail: encoder });

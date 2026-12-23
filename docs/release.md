@@ -14,7 +14,13 @@ lock that lacks them), and `@klein/core` is published under another name.
 |---|---|---|---|
 | `klein-studio` | `dist/` (the CLI bundle and `THIRD_PARTY_NOTICES.md`), `editor/`, `fonts/` with their licences, `icons/LICENSE`, `skills/`, `templates/`, `README.md`, `LICENSE`. `optionalDependencies` on the four encoder packages, at the same version | MIT | 4.8 MB (14.6 MB), 48 files |
 | `@klein-studio/core` | `dist/index.js` and `dist/index.d.ts` (built by tsdown from `packages/core`), `README.md`, `LICENSE` | MIT | 74 kB (233 kB), 5 files |
-| `@klein-studio/encode-linux-x64`, `-darwin-arm64`, `-darwin-x64`, `-win32-x64` | `bin/klein-encode` (`.exe` on Windows), `SOURCES.md`, `LICENSE`, `COPYING.LGPLv2.1`. `os` and `cpu` set, and `libc: glibc` on Linux, so npm installs only the one for the machine | LGPL-2.1-or-later | linux-x64: 14.0 MB (33.7 MB), 6 files. The others are built only in CI |
+| `@klein-studio/encode-linux-x64`, `-darwin-arm64`, `-darwin-x64` (no Windows package in 1.0; see below) | `bin/klein-encode`, `SOURCES.md`, `LICENSE`, `COPYING.LGPLv2.1`. `os` and `cpu` set, and `libc: glibc` on Linux, so npm installs only the one for the machine | LGPL-2.1-or-later | linux-x64: 14.0 MB (33.7 MB), 6 files. The others are built only in CI |
+
+**No Windows encoder package in 1.0.** FFmpeg builds on the Windows runner under MSYS2, but ffmpeg-sys-next's
+generated bindings do not compile there: clang's AMX intrinsics headers, pulled in by the Windows headers, give
+one struct both packed and aligned (`__tile1024i_str`, E0587). The `encode` job still builds Windows as an
+experimental entry that cannot fail the run and is never packaged. On Windows, video export uses WebCodecs in
+the editor, as on Linux without an NVIDIA GPU; a person's own build works through `KLEIN_ENCODE`.
 
 The CLI finds the encoder in this order: `KLEIN_ENCODE`, the installed encoder package, the repository's
 `target/release` build (only when it runs from a clone, never from `node_modules`), then `PATH`. With none of

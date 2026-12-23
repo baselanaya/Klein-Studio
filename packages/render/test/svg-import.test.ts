@@ -260,19 +260,21 @@ describe("importSvg", () => {
 });
 
 describe("one work budget for the whole import", () => {
+  // shared CI runners are slower and noisier; a scan that is not linear still takes seconds there
+  const bound = process.env.CI ? 600 : 200;
   const longPath = `M0 0${" L1 1 L2 0".repeat(9_000)}`; // just under the longest path Klein keeps
 
   test("a long path drawn by many <use>s is read once and stops at the character budget", () => {
     const r = read(
       `<svg width="10" height="10"><defs><path id="p" d="${longPath}"/></defs>${uses(2_000, "p")}</svg>`,
     );
-    expect(r.ms).toBeLessThan(200);
+    expect(r.ms).toBeLessThan(bound);
     expect(r.spent.chars).toBeLessThanOrEqual(SVG_BUDGET.chars + longPath.length + 16);
     expect(r.warnings.some((w) => w.includes("(chars); the rest is dropped"))).toBe(true);
     // a path past the longest Klein keeps is never parsed
     const long = read(`<svg width="10" height="10"><path d="M0 0${" L1 1".repeat(30_000)}"/></svg>`);
     expect(long.kids).toEqual([]);
-    expect(long.ms).toBeLessThan(200);
+    expect(long.ms).toBeLessThan(bound);
     expect(long.warnings).toContain("a path longer than 100000 characters is dropped");
   });
 
@@ -286,7 +288,7 @@ describe("one work budget for the whole import", () => {
         ).join("") +
         `</svg>`,
     );
-    expect(r.ms).toBeLessThan(200);
+    expect(r.ms).toBeLessThan(bound);
     expect(r.warnings).toContain("a clipPath keeps its first 256 shapes");
     expect(r.warnings.some((w) => w.includes("the rest is dropped"))).toBe(true);
     expect(r.spent.visits).toBeLessThanOrEqual(SVG_BUDGET.visits + 4);
@@ -294,7 +296,7 @@ describe("one work budget for the whole import", () => {
 
   test("a long text is cut before it is shaped", () => {
     const r = read(`<svg width="10" height="10"><text>${"word ".repeat(200_000)}</text></svg>`);
-    expect(r.ms).toBeLessThan(200);
+    expect(r.ms).toBeLessThan(bound);
     expect(r.warnings).toContain("text longer than 10000 characters is cut there");
     expect(String(r.kids[0]?.props.content).length).toBeLessThanOrEqual(10_000);
   });
@@ -304,7 +306,7 @@ describe("one work budget for the whole import", () => {
     const r = read(
       `<svg width="10" height="10"><rect width="5" height="5" fill="${chain}"/><rect width="5" height="5" fill="url(#none) url(#x) red"/></svg>`,
     );
-    expect(r.ms).toBeLessThan(200);
+    expect(r.ms).toBeLessThan(bound);
     expect(r.warnings).toContain("a fill or stroke longer than 200 characters is dropped");
     expect(r.kids[1]?.props.fills).toEqual([]);
   });
@@ -319,7 +321,7 @@ describe("one work budget for the whole import", () => {
         Array.from({ length: 2_000 }, () => `<rect width="5" height="5" fill="url(#g)"/>`).join("") +
         `</svg>`,
     );
-    expect(r.ms).toBeLessThan(200);
+    expect(r.ms).toBeLessThan(bound);
     expect(r.warnings).toContain("gradients keep their first 64 stops");
     expect((r.kids[0]!.props.fills as { stops: unknown[] }[])[0]!.stops).toHaveLength(64);
     expect(r.spent.stops).toBeLessThanOrEqual(SVG_BUDGET.stops + 64);

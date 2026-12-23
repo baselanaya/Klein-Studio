@@ -30,7 +30,12 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const files = (root: string) =>
   readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((f) => f.isFile())
-    .map((f) => join(f.parentPath, f.name).slice(root.length + 1))
+    // pack.json and klein_export name files with "/" on every system
+    .map((f) =>
+      join(f.parentPath, f.name)
+        .slice(root.length + 1)
+        .replaceAll("\\", "/"),
+    )
     .sort();
 
 test("the launch kit packs: the viewer with the document inside, its code folders, and a hash per file", async () => {

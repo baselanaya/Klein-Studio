@@ -23,7 +23,8 @@ const common = {
   publishConfig: cli.publishConfig,
 };
 /** The platforms an encoder package is built for: `${process.platform}-${process.arch}`. */
-export const PLATFORMS = ["linux-x64", "darwin-arm64", "darwin-x64", "win32-x64"] as const;
+// shortcut: no win32-x64 yet, its build does not compile (release.yml, the encode job); Windows uses WebCodecs
+export const PLATFORMS = ["linux-x64", "darwin-arm64", "darwin-x64"] as const;
 
 /** A fresh staging folder for `name`, with the manifest written. */
 function stage(name: string, manifest: Record<string, unknown>): string {
