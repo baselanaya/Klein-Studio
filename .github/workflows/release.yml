@@ -1,9 +1,15 @@
 name: Release
 # The npm packages, built and checked: klein-encode for each platform on its own runner, packed as
 # @klein-studio/encode-<platform>; klein-studio and @klein-studio/core; then each platform's clean install with its
-# encoder package. Started by hand only. Nothing is published unless the owner starts it with `publish` set and
-# approves the `npm` environment (docs/release.md).
+# encoder package. Started by hand, and on a pull request that changes the encoder or its release scripts. Nothing
+# is published unless the owner starts it by hand with `publish` set and approves the `npm` environment
+# (docs/release.md); a pull request never publishes.
 on:
+  pull_request:
+    paths:
+      - crates/klein-encode/**
+      - scripts/release/**
+      - .github/workflows/release.yml
   workflow_dispatch:
     inputs:
       publish:
@@ -13,8 +19,8 @@ on:
 permissions:
   contents: read
 jobs:
-  # FFmpeg and x264 built from source and linked into the binary (scripts/release/build-encode.sh); about 10 min a
-  # platform, which is why this is not part of CI.
+  # FFmpeg built from source, LGPL with no x264, and linked into the binary (scripts/release/build-encode.sh); about
+  # 10 min a platform, which is why this is not part of CI.
   encode:
     strategy:
       fail-fast: false
@@ -37,10 +43,10 @@ jobs:
       - name: Build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install nasm pkg-config
-      # shortcut: the Windows build has not run yet. It uses MSYS2's MINGW64 toolchain (FFmpeg's configure needs a
-      # POSIX shell) and Rust's windows-gnu target; the DLL check below fails it if the exe needs MinGW's DLLs. If
-      # it cannot be made to pass, ship Windows without the sidecar (WebCodecs) and drop win32-x64 from PLATFORMS
-      # in scripts/release/npm.ts
+      # shortcut: the Windows build has not passed yet. It uses MSYS2's MINGW64 toolchain (FFmpeg's configure needs a
+      # POSIX shell), its Media Foundation headers, and Rust's windows-gnu target; the DLL check below fails it if
+      # the exe needs MinGW's DLLs. If it cannot be made to pass, ship Windows without the sidecar (WebCodecs) and
+      # drop win32-x64 from PLATFORMS in scripts/release/npm.ts
       - name: Build tools (Windows)
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
@@ -51,27 +57,53 @@ jobs:
             git make diffutils
             mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf mingw-w64-x86_64-clang
             mingw-w64-x86_64-rust
-      - name: klein-encode, FFmpeg and x264 linked in
+      - name: klein-encode, FFmpeg (LGPL) linked in
         if: runner.os != 'Windows'
         run: scripts/release/build-encode.sh
-      - name: klein-encode, FFmpeg and x264 linked in (Windows)
+      - name: klein-encode, FFmpeg (LGPL) linked in (Windows)
         if: runner.os == 'Windows'
         shell: msys2 {0}
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: scripts/release/build-encode.sh
-      - name: It needs only what the system has, and x264 opens
+      - name: It needs only what the system has, and it is LGPL
         shell: bash
         run: |
           case "$RUNNER_OS" in
             Linux) deps=$(ldd target/release/klein-encode | grep -vE 'linux-vdso|ld-linux|lib(c|m|gcc_s|pthread|dl|rt)\.so' || true) ;;
             macOS) deps=$(otool -L target/release/klein-encode | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/)' || true) ;;
-            Windows) deps=$(objdump -p target/release/klein-encode.exe | grep 'DLL Name' | grep -viE 'kernel32|user32|gdi32|advapi32|ole32|oleaut32|shell32|shlwapi|ws2_32|bcrypt|secur32|ntdll|msvcrt|api-ms-win|vfw32|strmiids|psapi|userenv|crypt32|ucrtbase' || true) ;;
+            Windows) deps=$(objdump -p target/release/klein-encode.exe | grep 'DLL Name' | grep -viE 'kernel32|user32|gdi32|advapi32|ole32|oleaut32|shell32|shlwapi|ws2_32|bcrypt|secur32|ntdll|msvcrt|api-ms-win|vfw32|strmiids|mfplat|psapi|userenv|crypt32|ucrtbase' || true) ;;
           esac
           if [ -n "$deps" ]; then echo "klein-encode needs libraries a clean machine lacks:"; echo "$deps"; exit 1; fi
+          cat target/release/klein-encode.sources
+          if grep -E -- '--enable-(gpl|nonfree|version3|libx264|libx265)' target/release/klein-encode.sources; then
+            echo "FFmpeg's configure line is not LGPL-2.1"; exit 1
+          fi
           probe=$(target/release/klein-encode --probe)
-          echo "$probe"
-          echo "$probe" | grep -q libx264
+          echo "--probe: $probe"
+          if echo "$probe" | grep -qE 'libx26[45]'; then echo "the packaged encoder opens x264 or x265"; exit 1; fi
+      # The system's H.264 encoder, end to end: 30 frames in, an MP4 that klein-encode reads back. No GPU on these
+      # runners, so NVENC is not tried; Linux has nothing else and is skipped. A macOS runner must pass (Apple's
+      # software encoder stands in where the VM has no hardware one). A Windows runner may lack an H.264 Media
+      # Foundation encoder, so there a failure is a warning: the package still falls back to WebCodecs
+      - name: A test clip through the system's encoder
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in macOS) want=h264_videotoolbox ;; Windows) want=h264_mf ;; esac
+          bin=target/release/klein-encode
+          clip() {
+            head -c $((256 * 256 * 4 * 30)) /dev/urandom >frames.rgba
+            "$bin" --width 256 --height 256 --fps 30 --frames 30 --out clip.mp4 <frames.rgba >progress.txt || return 1
+            grep -qx "{\"encoder\":\"$want\"}" progress.txt || { head -n 1 progress.txt; return 1; }
+            info=$("$bin" --video-info clip.mp4) || return 1
+            echo "$info"
+            echo "$info" | grep -q '"width":256,"height":256,"seconds":1.0000,"fps":30.000,"codec":"h264"'
+          }
+          if clip; then echo "$want made a valid H.264 MP4"
+          elif [ "$RUNNER_OS" = Windows ]; then echo "::warning::$want did not encode the test clip on this runner (no H.264 Media Foundation encoder?)"
+          else echo "$want did not encode the test clip"; exit 1
+          fi
       - name: The package
         run: node scripts/release/npm.ts encode
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -141,7 +173,7 @@ jobs:
   # The owner's step. Trusted publishing (OIDC): no token is stored, and npm records provenance for each package.
   # The encoder packages go first, so klein-studio's optionalDependencies resolve the moment it is published.
   publish:
-    if: inputs.publish
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [encode, packages, verify]
     runs-on: ubuntu-latest
     environment: npm
