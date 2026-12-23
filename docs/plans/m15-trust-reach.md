@@ -77,7 +77,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 6: The script op
 
-- [ ] `{op:"script", src, seed?}` runs in QuickJS (WASM) in a worker: a read-only snapshot of the target subtree
+- [x] `{op:"script", src, seed?}` runs in QuickJS (WASM) in a worker: a read-only snapshot of the target subtree
   and a seeded random, nothing else; 64 MB, 2 s CPU (terminated), 2,000 ops, 256 kB source, one at a time per
   document. The ops go through the normal path; the transaction stores the source. Escape and fuzz suite; 200
   cards from one script is one revertible transaction; same source, snapshot and seed give the same ops. A written
@@ -249,3 +249,41 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   work. It now undoes this transaction alone (`steps: 1`), and only while `klein_get_history` shows it is still
   the agent's newest; otherwise the page refuses and points to the editor. A race with the agent's own next apply
   remains (a shortcut: a `klein_revert` argument naming the rev to undo would close it, at about 10 tokens).
+- **Task 6:** the op is `{op:"script", id, src, seed?}`: `id` names the target, since the snapshot and the "inside
+  the target" rule need one. It goes alone in its call (as claims do), so its ops have no `$ref`s from around it and
+  the transaction is the script's. **Dependency:** `quickjs-emscripten` 0.32.0 (published 2026-02-16), pinned in
+  `@klein/host` and `klein-studio` (the bin bundles workspace code and keeps npm packages external); it brings its
+  own `quickjs-emscripten-core`, `@jitl/quickjs-ffi-types` and four `@jitl/quickjs-wasmfile-*` variants, of
+  which only `RELEASE_SYNC` is loaded. **Sandbox** (`host/src/script.ts`): one `worker_threads` worker per run,
+  given its source as text (`eval: true`, `process.getBuiltinModule`) because a function's text was rewritten by
+  the test runner and would be by a bundler, an empty `env` and V8 resource limits. In it, a QuickJS context with
+  no host function: the snapshot and source go in as strings and the seed as a number, a prelude in QuickJS
+  deletes them from the global, removes `Date`, `WeakRef`, `FinalizationRegistry` and `SharedArrayBuffer`,
+  defines `Math.random` as a seeded mulberry32 (non-writable), deep-freezes the snapshot, and runs `src` with
+  `new Function("snapshot", "emit", src)`; the ops leave as one JSON string made in QuickJS (getters, proxies and
+  `toJSON` run there), which the daemon parses and checks with zod (records with a string `op`, at most 2,000, no
+  `script`, `claim` or `release`). Promise jobs are never run, and there is no module loader. Limits: QuickJS's
+  interrupt handler at 2 s from the start of the script (after QuickJS loads, up to 10 s), the daemon's
+  `terminate()` at 2.3 s, stack 512 kB, source 256,000 bytes (`too-large`), one per document (`busy`, a Set in the
+  daemon). **Found:** quickjs-emscripten's builds have no `malloc_usable_size`, so QuickJS counts 8 bytes per
+  allocation and `setMemoryLimit` let a script take 600 MB (0.31.0 the same). The worker now hands QuickJS a
+  `WebAssembly.Memory` whose maximum is the 16 MB it starts with plus 64 MB, so `malloc` fails there; the snapshot
+  counts against it. **Path** (`tools.ts`): `scripted` checks the op, the persona and the node, then lazily imports
+  `script.ts`, so an apply without a script never loads QuickJS; the ops replace the call's, and from there it is
+  the normal path (persona op rules, leases, the approval for a deleted page, `applyBatch`, lint). The `allow` dry
+  run that op rules use also refuses (`bad-value`) any node created, set, moved or deleted that is not the target
+  or inside it, before and after, and a move of the target; an override is placed by its instance. Reading outside
+  (a copy source, a component) is allowed, as by hand. **Stored:** `Transaction.script` (`{src, seed}`) goes to
+  the history entry, the session event, the replica message, the daemon's history log (so a restart keeps it) and
+  `klein_get_history` (as `script`, the source cut at 4,000 characters; that output schema is not in tools/list).
+  The editor's lane shows "Made by this script, seed N" and the source in the chip's menu. **Personas:** a new
+  `script` field: `full` and `designer` true, `reviewer` and `exporter` false; `klein.agents.json` takes only
+  `"script": false`, so it narrows, and that is also the off switch. Problem codes: `script-failed` (new, with a
+  hint) and `busy` (its hint made general). **Review:** [docs/security/script-op.md](../security/script-op.md)
+  covers the threat model, each escape test and what it shows, and what is left (the WASM boundary is the wall; the
+  worker could be an OS-sandboxed process if scripts ever take outside input). The suite passes and nothing is
+  open, so the op is on by default. A worker costs about 20 ms to start. **tools/list:** the apply description
+  gains the script line; paid for by shorter klein_revert, klein_open_in_editor and approval wording: all 4,997
+  tokens (was 4,999), design 4,709, motion 4,820, review 2,343, full and designer 4,997, reviewer 3,678, exporter
+  2,998. **Bench:** set_p50 at 49,898 nodes, six runs each alternating with the previous commit: median 86.9 ms
+  (82.7 to 91.6) against 88.1 (81.6 to 89.0); the apply path gained only a test for a script op.

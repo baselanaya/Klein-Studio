@@ -190,7 +190,8 @@ type Op =
   | { op: "set"; id: Id | Ref | NodeAddr; name?: string; props?: Record<string, unknown> }  // null resets to default; name renames
   | { op: "move"; id: Id | Ref; at: { parent; after?; before? } }
   | { op: "copy"; id: Id; ref?: Ref; at: { parent; after?; before? } }              // duplicate a subtree
-  | { op: "delete"; id: Id | Ref };
+  | { op: "delete"; id: Id | Ref }
+  | { op: "script"; id: Id; src: string; seed?: number };                          // alone in its call (M15)
 out: {
   rev: number; applied: boolean;
   refs: Record<string, Id>;              // "$card" -> "n_4kq2"
@@ -242,6 +243,21 @@ Behaviour:
 - **Self-checking.** The result includes lint issues (overflow, clipped text, overlap, off-canvas) for what was
   touched, so many mistakes are caught without spending an image.
 - **Order.** The agent never computes sibling order values; it says `after` or `before`.
+
+**The script op** (M15). `{ op: "script", id, src, seed? }`, alone in its call, runs `src` as a JavaScript
+function body in QuickJS (WASM) in a worker thread and applies the ops it makes, for loops and generated grids.
+The script gets `snapshot` (the node `id` and its subtree as `{ id, kind, name, props, children }`, frozen) and
+`emit(op)`; it emits ops or returns a list of them. `Math.random` is seeded by `seed` (default 0; an integer up to
+2^32 - 1) and cannot be replaced; there is no `Date`, timer, `fetch`, module, file or host function, and promise
+callbacks never run. So the same source, snapshot and seed always make the same ops. Limits: 2,000 ops, 2 s (the
+worker is terminated), 64 MB, 256 kB of source, one script at a time per document (`busy`). The ops go through the
+same path as written ones (persona op rules, leases, approvals, validation, lint) as one transaction, one undo
+step; `op_index` in a problem counts the script's ops. They may change only `id` and what is inside it, and may
+not move `id` (`bad-value`). A failure (a throw, a syntax error, a limit, a result that is not ops, a nested
+`script`, `claim` or `release`) is `script-failed` with the reason. The history entry keeps `src` and `seed`:
+`klein_get_history` returns them as `script` (the source cut at 4,000 characters), the editor's lane shows them
+under the chip, and the history log keeps them across a restart. The security review is
+[security/script-op.md](security/script-op.md).
 
 **`klein_import_asset`**: register an image or font from the workspace so nodes can reference it. The file type is
 checked by signature; anything else is refused.
@@ -397,8 +413,8 @@ is refused `not-allowed` by the daemon; `--tools <mode>` narrows the list furthe
 |---|---|---|---|
 | `full` (default) | all | none | `ask`, `ask` |
 | `designer` | all | never deletes a page or a component (a frame with `component: true`), nor unmarks one | `ask`, `ask` |
-| `reviewer` | the `review` mode's tools and `klein_apply` | every node it creates, sets, moves or deletes is a `comment`; no claims | `deny`, `deny` |
-| `exporter` | the reads, `klein_export`, `klein_job` | (no writes) | `deny`, `deny` |
+| `reviewer` | the `review` mode's tools and `klein_apply` | every node it creates, sets, moves or deletes is a `comment`; no claims; no script | `deny`, `deny` |
+| `exporter` | the reads, `klein_export`, `klein_job` | (no writes, no script) | `deny`, `deny` |
 
 `ask` asks the person at the editor where a tab shows the document, else through the client where it can ask, else
 applies (§6 above); `deny` refuses `not-allowed`. A reviewer's `klein_revert` with `steps` undoes only its own
@@ -413,9 +429,9 @@ Op rules are checked on a dry run of the transaction, so no way of writing the o
 
 The file is in the workspace, where a cloned repository can put one, so it only narrows: a field it gives for a
 built-in takes fewer tools and kinds, adds to what may not be deleted, and keeps the stricter approval. A new
-persona starts from `full`. No file can grant `auto` (it only ever makes an approval stricter); `auto` is for a
+persona starts from `full`. `"script": false` takes the script op away (the file cannot give it). No file can grant `auto` (it only ever makes an approval stricter); `auto` is for a
 persona set up in code, as the tests do. Fields: `tools`, `only_kinds`, `no_delete` (kinds, or `component`),
-`approvals` (`delete`, `restore`: `ask` or `deny`).
+`approvals` (`delete`, `restore`: `ask` or `deny`), `script` (`false` only).
 The file is parsed strictly: a bad file or an unknown name stops `klein mcp` with the reason (exit 2), and the
 daemon refuses the connection. No Klein tool writes `klein.agents.json`; an agent with a shell can edit any file
 the person can, so personas bound what an agent does through Klein, not on the machine.

@@ -208,6 +208,12 @@ All sixteen definitions together are under 5,000 tokens, and no answer exceeds 2
   can ask (elicitation); a client that cannot ask lets it go ahead. Nothing an agent sends can change its persona,
   and no Klein tool writes that file. Out of scope: an agent with a shell can edit any file you can, that one
   included.
+- The `script` op runs an agent's JavaScript in QuickJS (WebAssembly) in a worker thread, with no access to
+  Node, files, the network or the clock: it reads the frame it was given and returns ops, at most 2,000, within
+  2 s and 64 MB. Those ops are checked and applied like any others, change only that frame, and are one
+  transaction you can revert; the lane shows the source. `reviewer` and `exporter` cannot run scripts, and
+  `"script": false` in `klein.agents.json` takes them from any persona
+  ([docs/security/script-op.md](docs/security/script-op.md)).
 - The daemon listens on loopback only. Its discovery file is private to your user (mode `0600` in a `0700`
   directory); a front end and the daemon prove to each other that they know its secret without sending it.
 - `klein serve --http` answers only on `127.0.0.1` unless `--listen` names an address, which needs TLS. Every
