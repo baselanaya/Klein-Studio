@@ -685,6 +685,46 @@ function brandAdded(
   }
   return out;
 }
+/**
+ * What every change by this connection passes through, before it is committed: the brand issues `after` adds to
+ * `before`, refused if the persona denies them, else counted for the lane. The rules and fonts are read from
+ * `opened` now, so nothing awaits between the vet and the commit; the document vetted must still have them.
+ */
+async function brandGate(ctx: Ctx, opened: Opened) {
+  const env = brandOf(opened.session.doc) && (await stillEnv(opened.assetsDir, opened.session.doc));
+  const loadedFor = brandKey(opened.session.doc);
+  const deny = ctx.persona?.approvals.brand === "deny";
+  const vet = (before: Doc, after: Doc, ids: Iterable<Id>): { brand?: number } => {
+    // an approval or a load may have awaited since env was read: it must fit the document changed
+    if (brandKey(before) !== loadedFor) throw stale();
+    if (deny && JSON.stringify(brandOf(after) ?? null) !== JSON.stringify(brandOf(before) ?? null))
+      throw new Problems([
+        problem(
+          "not-allowed",
+          `persona ${ctx.persona?.name} may not change the brand rules: they are the person's; nothing was applied`,
+          before.root,
+        ),
+      ]);
+    if (!env) return {};
+    // under deny: every screen a change may show on, and contrast at any size (it costs only that persona time)
+    const added = deny
+      ? brandAdded(before, after, reachOf(before, after, ids), env, Number.POSITIVE_INFINITY)
+      : brandAdded(before, after, screensOf(after, ids), env);
+    if (added.length && deny)
+      throw new Problems(
+        added.slice(0, 20).map((i) => ({
+          ...problem(
+            "not-allowed",
+            `persona ${ctx.persona?.name} may not add brand issues; nothing was applied. ${i.code}: ${i.message}`,
+            i.id,
+          ),
+          hint: LINT_HINTS[i.code] ?? "",
+        })),
+      );
+    return added.length ? { brand: added.length } : {};
+  };
+  return { deny, vet };
+}
 const issuesOut = (doc: Doc, issues: readonly LintIssue[]) =>
   issues.map((i) => ({
     code: i.code,
@@ -1718,39 +1758,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       const opened = openDoc(ctx, args.doc);
       const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
       // with brand rules, what this adds is read before the commit, in the fonts the document has now
-      const brandEnv = brandOf(opened.session.doc) && (await stillEnv(opened.assetsDir, opened.session.doc));
-      const loadedFor = brandKey(opened.session.doc);
-      const denyBrand = ctx.persona?.approvals.brand === "deny";
-      /** Brand issues `after` adds to `before`: refused if the persona denies them, else counted for the lane. */
-      const vetBrand = (before: Doc, after: Doc, ids: Iterable<Id>) => {
-        // an approval or a load may have awaited since brandEnv was read: it must fit the document applied to
-        if (brandKey(before) !== loadedFor) throw stale();
-        if (denyBrand && JSON.stringify(brandOf(after) ?? null) !== JSON.stringify(brandOf(before) ?? null))
-          throw new Problems([
-            problem(
-              "not-allowed",
-              `persona ${ctx.persona?.name} may not change the brand rules: they are the person's; nothing was applied`,
-              before.root,
-            ),
-          ]);
-        if (!brandEnv) return {};
-        // under deny: every screen a change may show on, and contrast at any size (it costs only that persona time)
-        const added = denyBrand
-          ? brandAdded(before, after, reachOf(before, after, ids), brandEnv, Number.POSITIVE_INFINITY)
-          : brandAdded(before, after, screensOf(after, ids), brandEnv);
-        if (added.length && denyBrand)
-          throw new Problems(
-            added.slice(0, 20).map((i) => ({
-              ...problem(
-                "not-allowed",
-                `persona ${ctx.persona?.name} may not add brand issues; nothing was applied. ${i.code}: ${i.message}`,
-                i.id,
-              ),
-              hint: LINT_HINTS[i.code] ?? "",
-            })),
-          );
-        return added.length ? { brand: added.length } : {};
-      };
+      const { deny: denyBrand, vet: vetBrand } = await brandGate(ctx, opened);
       const rules = ctx.persona?.only_kinds || ctx.persona?.no_delete.length ? ctx.persona : undefined;
       /** The transaction, or the merge, on `o` as a dry run: what every check below reads. */
       const trial = (o: Opened, dryRun = true): TxResult | MergeResult =>
@@ -2429,6 +2437,8 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         throw new Problems([problem("bad-value", "give exactly one of steps and to_rev")]);
       const to = args.to_rev;
       const p = ctx.persona;
+      // loaded before any approval below: nothing awaits between the person's answer and the revert
+      const gate = await brandGate(ctx, openDoc(ctx, args.doc));
       // a revision from before a page or a component was made would delete it, past the op rules: until a restore
       // is checked node by node, a persona with op rules does not restore. shortcut: compare session.at(to) with
       // the document and run the op rules on what differs, if such personas need to restore
@@ -2463,17 +2473,36 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         ([, who]) => who.id !== ctx.actor.id,
       );
       if (held) throw new Problems([locked(session.doc, ...held)]);
+      // shortcut: an undo or restore by a persona that allows brand issues is not counted in the lane; pass the
+      // vet's count through undo and restore if the lane should mark them
+      const vet = gate.deny
+        ? {
+            vet: (next: Doc, changes: readonly Change[]) =>
+              gate.vet(
+                session.doc,
+                next,
+                changes.map((c) => c.id),
+              ),
+          }
+        : {};
       const reverted: { rev: number; label: string }[] = [];
       const skipped: unknown[] = [];
       const done = (rev: number) =>
         reverted.push({ rev, label: cut(session.history().at(-1)?.label ?? "", 200) });
       if (args.to_rev !== undefined) {
-        const r = session.restore(ctx.actor, args.to_rev);
+        const r = session.restore(ctx.actor, args.to_rev, vet);
         if (!r.ok) throw new Problems(r.problems.map(fromCore));
         if (r.applied) done(r.rev);
       } else
         for (let i = 0; i < (args.steps as number); i++) {
-          const r = session.undo(ctx.actor);
+          // a refused step stops here: the steps before it stand, as their revs say
+          let r: ReturnType<typeof session.undo>;
+          try {
+            r = session.undo(ctx.actor, vet);
+          } catch (e) {
+            if (!reverted.length) throw e;
+            break;
+          }
           if (!r?.ok) break; // nothing of this actor's left to undo
           done(r.rev);
           for (const s of r.skipped) skipped.push({ ...s, ...brief(session.doc, s.id) });

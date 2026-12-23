@@ -355,3 +355,30 @@ test("with brand: deny contrast is checked on a screen of any size", async () =>
   );
   expect(problemsOf(r)).toEqual([expect.stringMatching(/^not-allowed: .*brand-contrast/)]);
 });
+
+test("with brand: deny klein_revert holds too: no restore loosens the rules, no undo or restore adds an issue", async () => {
+  const screen = await setUp();
+  const ruled = history().find((e) => e.label === "Rules")?.rev ?? 0;
+  const loose = await call("klein_revert", { doc, to_rev: ruled - 1 }, denying());
+  expect(problemsOf(loose)).toEqual([expect.stringMatching(/^not-allowed: .*brand rules/)]);
+  const chip = (await ok("klein_apply", { doc, label: "Red", ops: [{ ...offChip(screen), ref: "$c" }] })).refs
+    .$c;
+  const red = history().at(-1)?.rev ?? 0;
+  await ok(
+    "klein_apply",
+    { doc, label: "Fix", ops: [{ op: "set", id: chip, props: { fills: solid("#1F6F6B") } }] },
+    denying(),
+  );
+  const rev = history().at(-1)?.rev;
+  const undo = await call("klein_revert", { doc, steps: 1 }, denying());
+  expect(problemsOf(undo)).toEqual([expect.stringMatching(/^not-allowed: .*brand-colour: #E0447C/)]);
+  const back = await call("klein_revert", { doc, to_rev: red }, denying());
+  expect(problemsOf(back)).toEqual([expect.stringMatching(/^not-allowed: .*brand-colour: #E0447C/)]);
+  expect(history().at(-1)?.rev).toBe(rev);
+  // the refused undo is still there to take back once it is allowed
+  expect(
+    await ok("klein_revert", { doc, steps: 1 }, { ...denying(), persona: PERSONAS.full as Persona }),
+  ).toMatchObject({
+    reverted: [{ label: "Undo: Fix" }],
+  });
+});

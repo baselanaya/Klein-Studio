@@ -109,6 +109,8 @@ export interface Gesture {
   cancel(): void;
 }
 
+/** Reads the document as a change would leave it, before it is committed; throws to refuse it. */
+export type Vet = (next: Doc, changes: readonly Change[]) => Pick<HistoryEntry, "brand">;
 /** The single owner of a live document: applies transactions and keeps per-actor history. */
 export interface Session {
   readonly doc: Doc;
@@ -123,7 +125,7 @@ export interface Session {
     opts?: {
       dryRun?: boolean;
       lower?: Lower;
-      vet?: (next: Doc, changes: readonly Change[]) => Pick<HistoryEntry, "brand">;
+      vet?: Vet;
     },
   ): TxResult;
   /**
@@ -132,14 +134,17 @@ export interface Session {
    */
   commit(actor: Actor, label: string, ops: readonly ResolvedOp[], opts?: { dryRun?: boolean }): TxResult;
   gesture(actor: Actor, label: string): Gesture;
-  /** Undoes the actor's latest transaction; null if there is none. What it could not safely undo is in `skipped`. */
-  undo(actor: Actor): UndoResult | null;
-  redo(actor: Actor): UndoResult | null;
+  /**
+   * Undoes the actor's latest transaction; null if there is none. What it could not safely undo is in `skipped`.
+   * `vet`, as for `apply`: a refusal leaves the transaction on the stack.
+   */
+  undo(actor: Actor, opts?: { vet?: Vet }): UndoResult | null;
+  redo(actor: Actor, opts?: { vet?: Vet }): UndoResult | null;
   /**
    * One new transaction that makes the document what it was at `rev`, whoever changed it since. It is on the
    * actor's undo stack. Fails with `stale-rev` if the session no longer remembers that revision.
    */
-  restore(actor: Actor, rev: number): TxResult;
+  restore(actor: Actor, rev: number, opts?: { vet?: Vet }): TxResult;
   /**
    * Takes back one past transaction, whoever made it and whatever came after, as `actor`: what a later
    * transaction wrote is left alone and listed in `skipped`. It is on the actor's undo stack and off its
@@ -217,7 +222,7 @@ function stampAll(stamps: Stamps, doc: Doc, changes: readonly Change[], stamp: S
  * Stamps are judged as they are before the replay starts, so several inverse ops on one cell are judged alike.
  * Each cell taken back gets the stamp it had before the entry: its earlier writer can still take theirs back.
  */
-function revert(doc: Doc, stamps: Stamps, entry: Entry) {
+function revert(doc: Doc, stamps: Stamps, entry: Entry, vet?: Vet) {
   const nodes = new Map(doc.nodes);
   const steps: Step[] = [];
   const ops: ResolvedOp[] = [];
@@ -290,6 +295,10 @@ function revert(doc: Doc, stamps: Stamps, entry: Entry) {
   }
 
   const next = steps.length ? { ...doc, nodes } : doc;
+  vet?.(
+    next,
+    steps.flatMap((s) => s.changes),
+  ); // before any stamp moves, so a refusal leaves the session as it was
   for (const w of taken) put(stamps, w.id, w.cell, w.prior);
   const cells = new Map<string, Wrote>();
   for (const w of taken)
@@ -395,8 +404,8 @@ export function openSession(
     return at;
   };
   /** Takes an entry back (or puts it back) as one commit, and files the entry that reverses that. */
-  const take = (actor: Actor, entry: Entry, label: string, onto: Entry[]): UndoResult => {
-    const r = revert(doc, stamps, entry);
+  const take = (actor: Actor, entry: Entry, label: string, onto: Entry[], vet?: Vet): UndoResult => {
+    const r = revert(doc, stamps, entry, vet);
     onto.push(r.back);
     const of = log.find((e) => e.rev === entry.of);
     if (of) of.entry = r.back.stands ? r.back : undefined; // the lane reverts only what stands
@@ -406,13 +415,18 @@ export function openSession(
     });
     return { ok: true, rev: at, applied: true, refs: {}, changes: r.changes, skipped: r.skipped };
   };
-  const travel = (actor: Actor, from: "undo" | "redo"): UndoResult | null => {
+  const travel = (actor: Actor, from: "undo" | "redo", vet?: Vet): UndoResult | null => {
     const s = stacksOf(actor);
     if (s[from].length && rev >= last) return full();
     const entry = s[from].pop();
     if (!entry) return null;
     const label = `${from === "undo" ? "Undo" : "Redo"}: ${entry.label}`;
-    return take(actor, entry, label, s[from === "undo" ? "redo" : "undo"]);
+    try {
+      return take(actor, entry, label, s[from === "undo" ? "redo" : "undo"], vet);
+    } catch (e) {
+      s[from].push(entry);
+      throw e;
+    }
   };
   /** The node table as revision `to` left it: every later revision's inverse, newest first. Null if not remembered. */
   const rewind = (to: number) => {
@@ -557,9 +571,9 @@ export function openSession(
         changes,
       };
     },
-    undo: (actor) => travel(actor, "undo"),
-    redo: (actor) => travel(actor, "redo"),
-    restore(actor, to) {
+    undo: (actor, opts) => travel(actor, "undo", opts?.vet),
+    redo: (actor, opts) => travel(actor, "redo", opts?.vet),
+    restore(actor, to, opts) {
       if (rev >= last) return full();
       const back = rewind(to);
       if (!back) {
@@ -569,6 +583,7 @@ export function openSession(
       const { nodes, steps, ops } = back;
       if (!steps.length) return { ok: true, rev, applied: false, refs: {}, changes: [] };
       const changes = steps.flatMap((s) => s.changes);
+      opts?.vet?.({ ...doc, nodes }, changes);
       const inverse = steps.toReversed().flatMap((s) => s.inverse);
       const at = record({ ...doc, nodes }, actor, `Restore revision ${to}`, changes, ops, inverse);
       return { ok: true, rev: at, applied: true, refs: {}, changes };
