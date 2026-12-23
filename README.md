@@ -163,7 +163,8 @@ OS-chosen port or `--port <n>`. It prints the URL and the path of a private file
 the token itself, and the line to add it to Claude Code:
 
 ```bash
-claude mcp add --transport http klein http://127.0.0.1:<port>/mcp --header "Authorization: Bearer $(cat <token file>)"
+export KLEIN_TOKEN="$(cat <token file>)"   # a builtin: the token is in no process's arguments
+claude mcp add --transport http klein http://127.0.0.1:<port>/mcp --header 'Authorization: Bearer ${KLEIN_TOKEN}'
 ```
 
 Other clients take the same URL and an `Authorization: Bearer <token>` header in their config. Each server makes a

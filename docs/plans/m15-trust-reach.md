@@ -205,7 +205,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   whose server had stopped could hand it to whoever took the port. It is now new per server, in
   `http-<port>.token`, and removed when the server stops; the cost is re-adding the client after a restart.) A
   token lives as long as its server, so the persona comes from the token, never from a request. The server prints the URL and the token file, never the
-  token, and the `claude mcp add --transport http ... --header "Authorization: Bearer $(cat <file>)"` line.
+  token, and the `claude mcp add --transport http ... --header 'Authorization: Bearer ${KLEIN_TOKEN}'` line after `export KLEIN_TOKEN="$(cat <file>)"` (after review: `$(cat)` inside the command put the token in `claude`'s arguments, which other users can read).
   **Checks**, in order: `Host` (421, loopback mode only: behind `--listen` the tunnel picks the name and TLS stops
   rebinding), `Origin` if present must be the server's own (403), the bearer token through rpc.ts `sameHex` (shape
   first, then constant time; 401 with no OAuth metadata), the path (404), the body at most `MAX_REQUEST` (512,000

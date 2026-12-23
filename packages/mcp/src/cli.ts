@@ -597,8 +597,10 @@ async function serve(
   console.log(`Klein MCP over Streamable HTTP, as ${persona.name}, workspace ${root}
 url:   ${served.url}
 token: ${file} (send it as Authorization: Bearer <token>; a new one each time this server starts)
-For Claude Code:
-  claude mcp add --transport http klein ${served.url} --header "Authorization: Bearer $(cat ${file})"`);
+For Claude Code (export is a shell builtin, so the token is in no process's arguments; Claude Code expands the
+variable when it loads the config, so start it from the same shell):
+  export KLEIN_TOKEN="$(cat ${file})"
+  claude mcp add --transport http klein ${served.url} --header 'Authorization: Bearer \${KLEIN_TOKEN}'`);
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(
       signal,
