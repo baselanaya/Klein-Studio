@@ -77,6 +77,24 @@ test("not JSON and missing file", () => {
   noStack(missing);
 });
 
+test("--help prints the usage and --version the version, both on stdout with exit 0", () => {
+  for (const args of [["--help"], ["-h"], ["render", "--help"]]) {
+    const r = run(args);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^usage:/);
+    expect(r.stderr).toBe("");
+  }
+  const v = run(["--version"]);
+  expect(v.status).toBe(0);
+  expect(v.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+});
+
+test("serve refuses a certificate without its key: it would serve plain HTTP unasked", () => {
+  const r = run(["serve", "--http", "--cert", "cert.pem"]);
+  expect(r.status).toBe(2);
+  expect(r.stderr).toMatch(/--cert and --key/);
+});
+
 test("usage errors exit 2", () => {
   for (const args of [
     [],

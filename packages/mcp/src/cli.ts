@@ -71,6 +71,7 @@ import { InMemoryTaskStore } from "@modelcontextprotocol/server/ext/tasks";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pkg from "../package.json" with { type: "json" };
 import { serveHttp } from "./http.ts";
+import { inRepo } from "./repo.ts";
 import { createServer, MODES, type Mode } from "./server.ts";
 import { installSkills, SKILLS_DIR } from "./skills.ts";
 
@@ -100,7 +101,8 @@ const USAGE = `usage:
   klein skill install [--dir <path>] [--force]
                                            copy the Klein skills into ~/.claude/skills (or --dir) for Claude Code
   klein daemon                             the background process that owns open documents (started by klein mcp)
-  klein doctor                             checks this machine has what Klein needs, with a fix for each missing piece`;
+  klein doctor                             checks this machine has what Klein needs, with a fix for each missing piece
+  klein --help | --version`;
 
 // Exit codes: 0 done, 1 the document or the transaction has problems, 2 usage or I/O error.
 class Failure extends Error {
@@ -140,14 +142,12 @@ const CLI_NAME = "klein-cli";
 
 /** The sidecar: KLEIN_ENCODE, else the repository's release build (packages/mcp/{src,dist} → target), else PATH. */
 const encoder = () =>
-  findEncoder(process.env, [
-    fileURLToPath(
-      new URL(
-        `../../../target/release/klein-encode${process.platform === "win32" ? ".exe" : ""}`,
-        import.meta.url,
-      ),
+  findEncoder(
+    process.env,
+    [inRepo(`target/release/klein-encode${process.platform === "win32" ? ".exe" : ""}`)].filter(
+      (c) => c !== undefined,
     ),
-  ]);
+  );
 
 /**
  * A connection to the daemon that is already running, for a command on the file at a real path: null if there is none, or if
@@ -214,14 +214,13 @@ async function daemon(): Promise<void> {
   let server: Promise<EditorServer> | undefined;
   let serving: EditorServer | undefined;
   // bought device models (docs/devices.md): KLEIN_DEVICES_DIR, else the repository's gitignored assets/devices
-  const devices =
-    process.env.KLEIN_DEVICES_DIR ?? fileURLToPath(new URL("../../../assets/devices", import.meta.url));
+  const devices = process.env.KLEIN_DEVICES_DIR ?? inRepo("assets/devices");
   const serve = async () => {
     // beside this file in the sources and in the published bundle alike: packages/mcp/editor
     server ??= startEditorServer({
       workspace,
       staticDir: fileURLToPath(new URL("../editor", import.meta.url)),
-      ...(existsSync(devices) ? { devicesDir: devices } : {}),
+      ...(devices && existsSync(devices) ? { devicesDir: devices } : {}),
       // the export dialog: the person's own export of the tab's document, into klein-out/ beside it
       tool: async (real, name, args) => {
         let roots: string[];
@@ -566,6 +565,8 @@ async function serve(
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Failure(2, USAGE);
   if (o.listen !== undefined && (o.cert === undefined || o.key === undefined))
     throw new Failure(2, "klein serve: --listen needs TLS: give --cert and --key (PEM files)");
+  if ((o.cert === undefined) !== (o.key === undefined))
+    throw new Failure(2, "klein serve: --cert and --key go together (PEM files)");
   const { root, persona, call } = frontEnd("serve", dir, as);
   let tls: { cert: Buffer; key: Buffer } | undefined;
   try {
@@ -661,8 +662,12 @@ async function main(argv: string[]): Promise<void> {
       listen: { type: "string" },
       cert: { type: "string" },
       key: { type: "string" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean" },
     },
   });
+  if (values.help) return console.log(USAGE);
+  if (values.version) return console.log(pkg.version);
   const [command, file, txFile, ...rest] = positionals;
   const expected = {
     validate: 2,
