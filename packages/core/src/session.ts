@@ -1,6 +1,7 @@
 import {
   applyBatch,
   type Change,
+  checkNodes,
   contains,
   deepEqual,
   kids,
@@ -79,6 +80,18 @@ export type Logged = Omit<HistoryEntry, "ids" | "skipped"> & {
   ops: readonly ResolvedOp[];
   inverse: readonly ResolvedOp[];
 };
+/** What a log keeps of a committed transaction. */
+export const loggedOf = (e: SessionEvent): Logged => ({
+  rev: e.rev,
+  actor: e.actor,
+  label: e.label,
+  at: e.at,
+  ops: e.ops,
+  inverse: e.inverse,
+  ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
+  ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
+  ...(e.script ? { script: e.script } : {}),
+});
 
 /**
  * A drag: the person sees many previews and the document gets one transaction, so it is one undo step.
@@ -98,6 +111,11 @@ export interface Session {
   readonly rev: number;
   /** `lower` turns ops core does not know into core ops (apply.ts `Lower`); the host passes it. */
   apply(tx: Transaction, opts?: { dryRun?: boolean; lower?: Lower }): TxResult;
+  /**
+   * Applies resolved ops (a merge, a cherry-pick) as one transaction, if the nodes they write are valid and the
+   * document keeps its limits. Ops that change nothing are left out; if none is left, nothing is committed.
+   */
+  commit(actor: Actor, label: string, ops: readonly ResolvedOp[], opts?: { dryRun?: boolean }): TxResult;
   gesture(actor: Actor, label: string): Gesture;
   /** Undoes the actor's latest transaction; null if there is none. What it could not safely undo is in `skipped`. */
   undo(actor: Actor): UndoResult | null;
@@ -284,7 +302,8 @@ function revert(doc: Doc, stamps: Stamps, entry: Entry) {
  */
 export function openSession(
   initial: Doc,
-  opts: { mint?: () => Id; rev?: number; history?: readonly Logged[] } = {},
+  /** `last`: the session refuses to commit past this revision (a branch's bound). */
+  opts: { mint?: () => Id; rev?: number; history?: readonly Logged[]; last?: number } = {},
 ): Session {
   let doc = initial;
   let rev = opts.rev ?? 0;
@@ -301,6 +320,12 @@ export function openSession(
   const results = new Map<string, TxResult>();
   const listeners = new Set<(e: SessionEvent) => void>();
 
+  const last = opts.last ?? Number.POSITIVE_INFINITY;
+  const full = (): { ok: false; problems: Problem[]; skipped: [] } => ({
+    ok: false,
+    problems: [{ opIndex: -1, code: "limit", path: "rev", message: `this line goes up to revision ${last}` }],
+    skipped: [],
+  });
   const stacksOf = (actor: Actor) => {
     let s = stacks.get(actor.id);
     if (!s) {
@@ -365,6 +390,7 @@ export function openSession(
   };
   const travel = (actor: Actor, from: "undo" | "redo"): UndoResult | null => {
     const s = stacksOf(actor);
+    if (s[from].length && rev >= last) return full();
     const entry = s[from].pop();
     if (!entry) return null;
     const label = `${from === "undo" ? "Undo" : "Redo"}: ${entry.label}`;
@@ -466,6 +492,7 @@ export function openSession(
       const key = tx.key === undefined ? undefined : JSON.stringify([tx.actor.id, tx.key]);
       const first = dryRun || key === undefined ? undefined : results.get(key);
       if (first) return first;
+      if (!dryRun && rev >= last) return full();
       if (tx.baseRev !== undefined && tx.baseRev !== rev) {
         const message = `the document is at revision ${rev}, not ${tx.baseRev}`;
         return { ok: false, problems: [{ opIndex: -1, code: "stale-rev", path: "baseRev", message }] };
@@ -482,9 +509,36 @@ export function openSession(
       }
       return result;
     },
+    commit(actor, label, ops, { dryRun = false } = {}) {
+      if (!dryRun && rev >= last) return full();
+      const nodes = new Map(doc.nodes);
+      const steps: Step[] = [];
+      const forward: ResolvedOp[] = [];
+      for (const op of ops) {
+        const done = step(nodes, op);
+        if (!done) continue;
+        steps.push(done);
+        forward.push(op);
+      }
+      if (!steps.length) return { ok: true, rev, applied: false, refs: {}, changes: [] };
+      const next = { ...doc, nodes };
+      const changes = steps.flatMap((s) => s.changes);
+      const problems = checkNodes(doc, next, changes);
+      if (problems.length) return { ok: false, problems };
+      if (dryRun) return { ok: true, rev, applied: false, refs: {}, changes, preview: next };
+      const inverse = steps.toReversed().flatMap((s) => s.inverse);
+      return {
+        ok: true,
+        rev: record(next, actor, label, changes, forward, inverse),
+        applied: true,
+        refs: {},
+        changes,
+      };
+    },
     undo: (actor) => travel(actor, "undo"),
     redo: (actor) => travel(actor, "redo"),
     restore(actor, to) {
+      if (rev >= last) return full();
       const back = rewind(to);
       if (!back) {
         const message = `revision ${to} is not one of the last ${log.length} this session remembers (${rev - log.length} to ${rev})`;
@@ -501,6 +555,7 @@ export function openSession(
       const found = log.find((e) => e.rev === target);
       const entry = found?.entry;
       if (!found || !entry) return null;
+      if (rev >= last) return full();
       for (const s of stacks.values()) {
         s.undo = s.undo.filter((e) => e !== entry);
         s.redo = s.redo.filter((e) => e !== entry);

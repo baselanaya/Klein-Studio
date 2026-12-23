@@ -706,19 +706,7 @@ export function applyBatch(
   };
   for (const [id, opIndex] of blocks) {
     const block = nodes.get(id);
-    const issues =
-      block?.kind === "block"
-        ? blockIssues(nodes, block, inInstance)
-        : block?.kind === "instance"
-          ? instanceIssues(nodes, block)
-          : block?.kind === "device"
-            ? screenIssues(nodes, block)
-            : block?.kind === "comment"
-              ? onIssues(nodes, block)
-              : block
-                ? linkIssues(nodes, block)
-                : [];
-    for (const issue of issues)
+    for (const issue of block ? refIssues(nodes, block, inInstance) : [])
       problems.push({
         opIndex,
         code: "bad-value",
@@ -765,6 +753,73 @@ export function oddValue(value: unknown, path = ""): { path: string; message: st
       if (why) return why;
     }
   return;
+}
+
+/** What is wrong with what a node names (a block's target, an instance's component, a comment's node, a link). */
+function refIssues(
+  nodes: ReadonlyMap<Id, Node>,
+  node: Node,
+  inInstance: (addr: Id) => Node | undefined,
+): { path: string; message: string }[] {
+  return node.kind === "block"
+    ? blockIssues(nodes, node, inInstance)
+    : node.kind === "instance"
+      ? instanceIssues(nodes, node)
+      : node.kind === "device"
+        ? screenIssues(nodes, node)
+        : node.kind === "comment"
+          ? onIssues(nodes, node)
+          : linkIssues(nodes, node);
+}
+
+/**
+ * What resolved ops (a merge, a cherry-pick) broke, going from `before` to `after`: each node they wrote must
+ * sit under a parent that takes it and hold valid props and references, and the document keeps a page and its
+ * limits. Only what was fine before and is not after is reported, so a file's own old faults block nothing.
+ */
+export function checkNodes(before: Doc, after: Doc, changes: readonly Change[]): Problem[] {
+  const problems: Problem[] = [];
+  const expanded = new Map<Doc, Doc>();
+  const issues = (doc: Doc, id: Id): string[] => {
+    const n = doc.nodes.get(id);
+    if (!n) return [];
+    const out: string[] = [];
+    const parent = n.parent === null ? undefined : doc.nodes.get(n.parent);
+    if (n.parent !== null && !parent) out.push(`parent: "${n.parent}" does not exist`);
+    else if (parent && !CHILD_KINDS[parent.kind].includes(n.kind))
+      out.push(`parent: a ${n.kind} cannot be inside a ${parent.kind}`);
+    const props = validateProps(n.kind, n.props);
+    if (!props.ok) for (const i of props.issues) out.push(`props${i.path ? `.${i.path}` : ""}: ${i.message}`);
+    const inInstance = (addr: Id) => {
+      if (!expanded.has(doc)) expanded.set(doc, resolveDoc(doc));
+      return expanded.get(doc)?.nodes.get(addr);
+    };
+    for (const i of refIssues(doc.nodes, n, inInstance))
+      out.push(`props${i.path ? `.${i.path}` : ""}: ${i.message}`);
+    return out;
+  };
+  for (const id of new Set(changes.map((c) => c.id))) {
+    const now = issues(after, id);
+    if (!now.length) continue;
+    const was = new Set(issues(before, id));
+    for (const message of now)
+      if (!was.has(message)) problems.push({ opIndex: -1, code: "bad-value", path: id, message });
+  }
+  const pages = (doc: Doc) => [...doc.nodes.values()].some((n) => n.kind === "page");
+  if (changes.some((c) => c.change === "deleted") && pages(before) && !pages(after))
+    problems.push({
+      opIndex: -1,
+      code: "protected",
+      path: "nodes",
+      message: "a document keeps at least one page",
+    });
+  const cycle = componentCycle(after.nodes);
+  if (cycle && !componentCycle(before.nodes))
+    problems.push({ opIndex: -1, code: "cycle", path: "nodes", message: cycle });
+  const over = limitProblem(after.nodes);
+  if (over && !limitProblem(before.nodes))
+    problems.push({ opIndex: -1, code: "limit", path: "nodes", message: over });
+  return problems;
 }
 
 /** What is wrong with the node a comment is on, if anything. */

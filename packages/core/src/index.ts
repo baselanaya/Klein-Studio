@@ -1,5 +1,15 @@
 export type { Change, Lower, Op, Place, ResolvedOp } from "./apply.ts";
 export { applyResolved, MAX_LOWERED } from "./apply.ts";
+export type { BranchOp, Conflict, MergeResult, Prefer } from "./branch.ts";
+export {
+  BRANCH_NAME,
+  MAX_BRANCH_TXS,
+  MAX_BRANCHES,
+  mergeBranch,
+  mergeOps,
+  openBranch,
+  readBranchOp,
+} from "./branch.ts";
 export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { detachOps } from "./components.ts";
 export { evaluate, stageAt } from "./evaluate.ts";
@@ -68,7 +78,7 @@ export type {
   TxResult,
   UndoResult,
 } from "./session.ts";
-export { openSession } from "./session.ts";
+export { loggedOf, openSession } from "./session.ts";
 export type { View } from "./stage.ts";
 export { deviceSize, LID_TILT, screenIssues, suggestCamera, turn } from "./stage.ts";
 export type { StaggerOptions, TextPart } from "./stagger.ts";
