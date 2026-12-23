@@ -259,7 +259,10 @@ test("a faded layer costs about what an opaque one does: its offscreen layer is 
     for (let i = 0; i < 5; i++) r.toFrame(s(opacity), 1920, 1080);
     return performance.now() - t;
   };
-  expect(time(0.5)).toBeLessThan(3 * time(1));
+  // the fastest of three, so one noisy sample on a shared runner cannot decide it; a full-screen layer would
+  // cost far more than 3 times
+  const best = (opacity: number) => Math.min(time(opacity), time(opacity), time(opacity));
+  expect(best(0.5)).toBeLessThan(3 * best(1));
 });
 
 test("a run measured again is not shaped again, and measures as it did (M10 fix 8a)", () => {
