@@ -383,7 +383,7 @@ const table = {
   stage: z
     .strictObject({
       environment: z.enum(["studio", "soft", "night"]),
-      floor: z.number(), // the height of the floor that catches the shadow
+      floor: z.number(), // the height of the floor that catches the shadow; the painter keeps it under every device
       shadow: unit,
       bloom: z.number().min(0).max(3),
     })

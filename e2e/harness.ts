@@ -139,7 +139,18 @@ export type Probe = {
 };
 let kit: Promise<import("canvaskit-wasm").CanvasKit> | undefined;
 /** The RGBA of one pixel of a PNG (a screenshot), decoded by CanvasKit as the stills are. */
-export async function pixelAt(png: Uint8Array, x: number, y: number): Promise<number[]> {
+export const pixelAt = async (png: Uint8Array, x: number, y: number): Promise<number[]> => [
+  ...(await pixelsIn(png, x, y, 1, 1)),
+];
+
+/** The RGBA rows, top first, of a w × h part of a PNG whose top left is (x, y). */
+export async function pixelsIn(
+  png: Uint8Array,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): Promise<Uint8Array> {
   // CommonJS: here its default export is the init function itself
   kit ??= import("canvaskit-wasm").then((m) =>
     (m.default as unknown as () => Promise<import("canvaskit-wasm").CanvasKit>)(),
@@ -148,13 +159,13 @@ export async function pixelAt(png: Uint8Array, x: number, y: number): Promise<nu
   const image = ck.MakeImageFromEncoded(png);
   if (!image) throw new Error("not an image");
   const info = {
-    width: 1,
-    height: 1,
+    width: w,
+    height: h,
     colorType: ck.ColorType.RGBA_8888,
     alphaType: ck.AlphaType.Unpremul,
     colorSpace: ck.ColorSpace.SRGB,
   };
-  const px = [...((image.readPixels(x, y, info) as Uint8Array | null) ?? [])];
+  const px = (image.readPixels(x, y, info) as Uint8Array | null) ?? new Uint8Array();
   image.delete();
   return px;
 }

@@ -2,7 +2,7 @@
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { type Klein, look, pixelAt, ready, startKlein, stats } from "./harness.ts";
+import { type Klein, look, pixelAt, pixelsIn, ready, startKlein, stats } from "./harness.ts";
 import { solid, stageScene } from "./stage-fixture.ts";
 
 let klein: Klein;
@@ -220,6 +220,53 @@ test("klein_render_image of a stage works with the editor closed, hidden and vis
 
   await klein.stop();
   await expect.poll(browsers).toBe(before); // the daemon took its browsers with it
+});
+
+test("a flat page on a laptop's screen is flat: no line where the floor would cut the lid", async () => {
+  test.setTimeout(120_000);
+  const agent = await klein.agent("claude-code");
+  // the default floor (-10) and shadow: the laptop's base lies about 14 cm below the middle of its screen
+  const { refs } = await agent.apply(doc, "A tall page on a laptop", [
+    {
+      op: "create",
+      ref: "$page",
+      kind: "frame",
+      name: "Tall page",
+      at: { parent: "p1" },
+      props: { x: 600, y: 0, w: 1440, h: 4000, fills: solid("#E8E4DC") },
+    },
+    {
+      op: "create",
+      ref: "$scene",
+      kind: "scene",
+      name: "Laptop",
+      at: { parent: "doc" },
+      props: { w: 1280, h: 720, duration: 1, fps: 30, background: "#202020" },
+    },
+    { op: "create", ref: "$stage", kind: "stage", at: { parent: "$scene" }, props: { bloom: 0 } },
+    {
+      op: "create",
+      kind: "camera",
+      at: { parent: "$stage" },
+      props: { position: [0, 0, 70], lookAt: [0, 0, 0], fov: 30 },
+    },
+    { op: "create", kind: "device", at: { parent: "$stage" }, props: { model: "laptop", screen: "$page" } },
+  ]);
+  const r = await agent.raw("klein_render_image", { doc, target: refs.$scene, t: 0, max_px: 1280 });
+  const png = Buffer.from(r.content.find((c: { type: string }) => c.type === "image").data, "base64");
+  // a strip down the middle of the screen, from near its top to near its bottom edge
+  const [x, y, w, h] = [560, 160, 160, 430];
+  const px = await pixelsIn(png, x, y, w, h);
+  const row = (i: number) => {
+    let sum = 0;
+    for (let j = 0; j < w; j++) sum += (px[(i * w + j) * 4] as number) + (px[(i * w + j) * 4 + 1] as number);
+    return sum / (2 * w);
+  };
+  const rows = Array.from({ length: h }, (_, i) => row(i));
+  const jumps = rows
+    .slice(1, -1)
+    .map((v, i) => Math.abs(v - ((rows[i] as number) + (rows[i + 2] as number)) / 2));
+  expect(Math.max(...jumps)).toBeLessThan(1.5);
 });
 
 // The stage's pixels come from the GPU through three.js's shaders. Measured over ten runs on the reference machine

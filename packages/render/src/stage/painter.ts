@@ -203,6 +203,7 @@ export function createStagePainter(opts: {
   };
 
   const rad = (deg: number) => (deg * Math.PI) / 180;
+  const lowest = new THREE.Box3();
   function render(stage: ResolvedStage, bg: string, w: number, h: number) {
     if (w !== size.w || h !== size.h) {
       size = { w, h };
@@ -235,7 +236,11 @@ export function createStagePainter(opts: {
     rim.intensity = light.rim;
     rim.target.position.set(...lookAt);
     rim.position.set(lookAt[0] - 50, lookAt[1] + 60, lookAt[2] - 80);
-    floor.position.y = stage.floor;
+    // a floor through a device draws its contact shadow as a line across it (a laptop's base is 14 cm below the
+    // middle of its screen, under the default -10), so it drops to the lowest device's bottom
+    let bottom = stage.floor;
+    for (const p of placed.values()) bottom = Math.min(bottom, lowest.setFromObject(p.group).min.y);
+    floor.position.y = bottom;
     (floor.material as THREE.ShadowMaterial).opacity = stage.shadow;
     floor.visible = stage.shadow > 0;
     background.set(bg.slice(0, 7));

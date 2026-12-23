@@ -650,7 +650,7 @@ shortening four descriptions; the contract test holds it).
 | | `target` is a device on the scene's stage; without it, every device is framed together. A scene without a stage, or a target that is not one of its devices, is `bad-value` | |
 | `klein_render_image` of a scene with a stage | painted in a browser: a visible tab of the document, else the daemon's headless Chrome (architecture §9). PNG only: `format: "svg"` is `bad-value`. No browser installed: `bad-value` whose message says to install Chrome or set `KLEIN_CHROME` | three.js needs WebGL; Node has none |
 | | the same `t` gives the same bytes from the same painter (asserted) | |
-| Stage kinds | `stage` (`environment`, `floor`, `shadow`, `bloom`) in a scene; `camera` (`position`, `lookAt`, `fov`, `focus`, `aperture`) and `device` (`model`, `asset?`, `screen`, `position`, `rotation`, `finish`) in a stage. A device's `screen` names a frame on a page; anything else is `bad-value` at `props.screen`. One stage and its first camera are used | |
+| Stage kinds | `stage` (`environment`, `floor`, `shadow`, `bloom`) in a scene, its floor never above the lowest device (one higher is drawn just under it); `camera` (`position`, `lookAt`, `fov`, `focus`, `aperture`) and `device` (`model`, `asset?`, `screen`, `position`, `rotation`, `finish`) in a stage. A device's `screen` names a frame on a page; anything else is `bad-value` at `props.screen`. One stage and its first camera are used | |
 | Blocks on a camera | `position` and `lookAt` are lists of three numbers; a block mixes them component by component, so pose to pose works as for any number | |
 
 New text drawn by the person takes a fill that reads on what it is drawn on: `#F5F5F7` on the dark pasteboard
