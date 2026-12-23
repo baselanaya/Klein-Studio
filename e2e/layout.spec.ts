@@ -145,8 +145,8 @@ test("the keyboard resizes a splitter within its limits", async ({ page }) => {
 test("a preset applies from the palette and from Settings, which shows the one in use", async ({ page }) => {
   await toScene(page);
   await palette(page, "Layout: Motion");
-  expect(await width(page, "Layers")).toBe(presets.motion.left.size);
-  expect(await timelineHeight(page)).toBe(presets.motion.timeline.size);
+  await expect.poll(() => width(page, "Layers")).toBe(presets.motion.left.size);
+  await expect.poll(() => timelineHeight(page)).toBe(presets.motion.timeline.size);
 
   await palette(page, "settings");
   const dialog = page.getByRole("dialog", { name: "Settings" });
@@ -155,8 +155,8 @@ test("a preset applies from the palette and from Settings, which shows the one i
   await group.getByRole("radio", { name: "Review" }).click();
   await page.keyboard.press("Escape");
   await expect(layers(page)).toBeHidden();
-  expect(await width(page, "Properties")).toBe(presets.review.right.size);
-  expect(await timelineHeight(page)).toBe(37);
+  await expect.poll(() => width(page, "Properties")).toBe(presets.review.right.size);
+  await expect.poll(() => timelineHeight(page)).toBe(37);
   await expect.poll(saved).toEqual(presets.review);
   await page.reload();
   await page.waitForFunction(ready);
