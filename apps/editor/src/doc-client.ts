@@ -10,6 +10,7 @@ import {
   parse,
   type ReplicaMessage,
   type Session,
+  type TempRef,
   type TxResult,
   type UndoResult,
 } from "@klein/core";
@@ -134,14 +135,22 @@ function overlay(deps: {
   /** Sends one transaction to the owner. */
   commit(label: string, ops: readonly Op[]): Promise<Wire>;
 }) {
-  type Item = { label: string; ops: readonly Op[]; sent: boolean };
+  type Item = { label: string; ops: readonly Op[]; sent: boolean; answer?: Promise<Wire> };
   /** Sent ones first, oldest first; then at most one that is still a preview. */
   let items: Item[] = [];
   let view: { doc: Doc; ids: readonly Id[] } | null = null;
+  /** The layers shown before the owner has made them: which item's create, under which ref, each draft id is. */
+  let drafts = new Map<Id, { item: Item; ref: string }>();
+  /** Drafts whose create has landed, and their real ids: a handler may still hold the draft id. */
+  const landed = new Map<Id, Id>();
+  // every create carries a ref, so its answer says which real id each draft id became
+  const tag = (ops: readonly Op[]): Op[] =>
+    ops.map((op, i) => (op.op === "create" && op.ref === undefined ? { ...op, ref: `$new${i}` } : op));
   const build = (list: readonly Item[]) => {
     let doc = deps.base();
     const ids = new Set<Id>();
     const failed = new Set<Item>();
+    const made = new Map<Id, { item: Item; ref: string }>();
     let n = 0; // the same ops give the same ids, so a layer being drawn is one layer from frame to frame
     for (const it of doc ? list : []) {
       const r = openSession(doc as Doc, { mint: () => `draft${++n}` as Id }).apply(
@@ -151,9 +160,39 @@ function overlay(deps: {
       if (r.ok && r.preview) {
         doc = r.preview;
         for (const c of r.changes) ids.add(c.id);
+        for (const [ref, id] of Object.entries(r.refs))
+          if (id.startsWith("draft")) made.set(id, { item: it, ref });
       } else failed.add(it);
     }
-    return { doc, ids: [...ids], failed };
+    return { doc, ids: [...ids], failed, made };
+  };
+  /**
+   * Sends an item. An edit made to a layer shown before the owner made it names a draft id the owner never
+   * had: it waits for that create's answer and goes with the real id.
+   */
+  const send = (it: Item): Promise<Wire> => {
+    it.sent = true;
+    const json = JSON.stringify(it.ops);
+    const named = [...new Set(json.match(/"draft\d+"/g) ?? [])].map((q) => q.slice(1, -1) as Id);
+    const from = named.map((d) => [d, drafts.get(d)] as const);
+    const mine = [...drafts].filter(([, f]) => f.item === it);
+    it.answer = (async () => {
+      const swap = new Map<string, Id>();
+      for (const [d, f] of from) {
+        const r = f && f.item !== it ? await f.item.answer : null;
+        const id = f ? (r?.ok ? r.refs[f.ref as TempRef] : undefined) : landed.get(d);
+        if (id) swap.set(d, id);
+      }
+      const ops = swap.size
+        ? (JSON.parse(json, (_, v) => (typeof v === "string" ? (swap.get(v) ?? v) : v)) as Op[])
+        : it.ops;
+      const r = await deps.commit(it.label, ops);
+      if (r?.ok)
+        for (const [d, f] of mine)
+          if (r.refs[f.ref as TempRef]) landed.set(d, r.refs[f.ref as TempRef] as Id);
+      return r;
+    })();
+    return it.answer;
   };
   /** Shows these items; answers with every id whose picture may have changed. */
   const show = (list: readonly Item[], built = build(list)): Id[] => {
@@ -161,6 +200,7 @@ function overlay(deps: {
     // a preview that no longer applies is over (its layer went away); one already sent waits for its answer
     items = list.filter((it) => it.sent || !built.failed.has(it));
     view = items.length && built.doc ? { doc: built.doc, ids: built.ids } : null;
+    drafts = built.made;
     return [...new Set([...before, ...built.ids])];
   };
   const without = (it: Item | null) => items.filter((x) => x !== it);
@@ -172,7 +212,7 @@ function overlay(deps: {
       preview(ops) {
         if (mine && !items.includes(mine)) mine = null; // ended underneath us: cancelled, or its layer went away
         if (mine?.sent) return false;
-        const next: Item = { label, ops, sent: false };
+        const next: Item = { label, ops: tag(ops), sent: false };
         const list = [...without(mine), next];
         const built = build(list);
         if (!built.doc || built.failed.has(next)) return false;
@@ -183,8 +223,7 @@ function overlay(deps: {
       async commit() {
         const m = mine;
         if (!m || !items.includes(m) || m.sent) return { ok: false, message: "Nothing to apply" };
-        m.sent = true;
-        const r = await deps.commit(label, m.ops);
+        const r = await send(m);
         if (items.includes(m)) deps.tell({ ids: show(without(m)) }); // refused, or lost on the way
         return editOf(r) ?? { ok: false };
       },
@@ -211,7 +250,9 @@ function overlay(deps: {
     /** One change, shown at once and sent. If it does not apply here it is sent anyway: the owner says why not. */
     async apply(label: string, ops: readonly Op[]): Promise<Edit> {
       const g = gesture(label);
-      return g.preview(ops) ? g.commit() : (editOf(await deps.commit(label, ops)) ?? { ok: false });
+      return g.preview(ops)
+        ? g.commit()
+        : (editOf(await send({ label, ops: tag(ops), sent: false })) ?? { ok: false });
     },
   };
 }

@@ -264,6 +264,22 @@ describe.each([
     expect(client.doc!.nodes.size).toBe(session.doc.nodes.size); // the draft is not left beside the real one
   });
 
+  test("a layer changed before its create is answered: the change reaches its real id", async () => {
+    const { client, session, answer } = make();
+    const before = new Set(client.doc!.nodes.keys());
+    const made = client.apply("Add rectangle", [
+      { op: "create", kind: "rect", at: { parent: "n_home" as Id }, props: { w: 10 } },
+    ]);
+    const shown = [...client.doc!.nodes.keys()].find((id) => !before.has(id)) ?? "";
+    const set = client.apply("Widen", [{ op: "set", id: shown as Id, props: { w: 40 } }]);
+    answer();
+    await made;
+    answer();
+    expect(await set).toEqual({ ok: true, refs: {} });
+    const added = [...session.doc.nodes.values()].filter((n) => !before.has(n.id));
+    expect(added.map((n) => n.props.w)).toEqual([40]);
+  });
+
   test("changes made faster than they are answered build on each other", async () => {
     const { client, session, answer } = make();
     // a held arrow key: each press reads the document and adds one, before any answer has come back
