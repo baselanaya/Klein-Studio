@@ -490,6 +490,12 @@ test("klein mcp refuses to start in the home directory", () => {
   expect(r.stdout).toBe("");
 });
 
+test("the daemon starts with klein mcp, before any tool call (M18: the first call does not wait for it)", async () => {
+  await connect();
+  for (let i = 0; i < 100 && !existsSync(join(run, "daemon.json")); i++) await sleep(50);
+  expect(existsSync(join(run, "daemon.json"))).toBe(true);
+});
+
 test("stdout carries nothing but protocol messages", async () => {
   const child = spawn(process.execPath, [cli, "mcp"], {
     cwd: root,

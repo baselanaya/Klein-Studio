@@ -70,6 +70,7 @@ import {
   type ToolResult,
   trackActivity,
   type Verdict,
+  warm,
 } from "@klein/host";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { InMemoryTaskStore } from "@modelcontextprotocol/server/ext/tasks";
@@ -389,6 +390,8 @@ async function daemon(): Promise<void> {
   });
   if (!started) return;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
+  // CanvasKit and the fonts, off the path of any call: the first still does not wait for them
+  void warm().catch(() => {});
     process.on(signal, () => void Promise.all([started.close(), stopAll()]).then(() => process.exit(0)));
 }
 
@@ -651,6 +654,13 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
     throw new Failure(2, `klein ${command}: ${(e as Error).message}`);
   }
   let client: Promise<DaemonClient> | undefined;
+  // The daemon starts now, not inside the first tool call: a model takes longer to write that call than the
+  // daemon takes to start. The connection still waits for the first call, which says who the client is.
+  try {
+    if (!readDiscovery(runtimeDir())) spawnDaemon();
+  } catch {
+    // a discovery file that cannot be trusted: the first call says so
+  }
   const call = async (tool: string, args: unknown, name: string, ask?: Ask) => {
     client ??= connectDaemon({
       runtimeDir: runtimeDir(),

@@ -5,11 +5,13 @@ import {
   childrenOf,
   type Doc,
   type Env,
+  emptyDoc,
   evaluate,
   type Id,
   type LintIssue,
   lint,
   type Mat2D,
+  openSession,
   type ResolvedLayer,
   type ResolvedScene,
 } from "@klein/core";
@@ -223,6 +225,23 @@ export const canvasKit = async () => {
   loaded ??= load();
   return (await loaded).ck;
 };
+
+/**
+ * Loads CanvasKit and the fonts and shapes one line of text, so the first call that measures or paints does not
+ * pay for it (about 40 ms of a first call). What stays in that call is its own document's text, shaped once.
+ */
+export async function warm(): Promise<void> {
+  const session = openSession(emptyDoc("warm"));
+  const page = childrenOf(session.doc, session.doc.root)[0];
+  if (!page) return;
+  session.apply({
+    actor: { kind: "user", id: "warm" },
+    label: "Warm",
+    ops: [{ op: "create", kind: "text", at: { parent: page.id }, props: { content: "Warm 0123" } }],
+  });
+  // no assets folder: the line names no asset, so nothing is read from one
+  await renderStill(session.doc, page.id, { assetsDir: "", format: "png" });
+}
 
 /**
  * What `evaluate`, `layout` and `lint` need for a document: real text measurement, in its own fonts too, and the

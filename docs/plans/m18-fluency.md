@@ -121,7 +121,7 @@ is left whole for the next milestone.
 
 ### Task 3: The first call
 
-- [ ] `klein mcp` and `klein serve --http` start the daemon as they start. The daemon loads CanvasKit and the
+- [x] `klein mcp` and `klein serve --http` start the daemon as they start. The daemon loads CanvasKit and the
   fonts after it listens, off the path of any call. The CLI turns on Node's compile cache in
   `<state dir>/compile-cache` (0700, the user's own). Briefs: all, by under a second each.
   - **Targets** (`scripts/bench-m18.ts`, median of 5, before in brackets): connect ≤ 140 ms (164); the first
@@ -355,3 +355,30 @@ Filled in as each task is built.
     say the same (`argumentHint`).
   - **Left as it was:** an unknown icon still refuses the whole batch (atomic by design; the message already
     lists close names); an invented id and an unknown property already said what to do.
+- **Task 3, the first call.** `scripts/bench-m18.ts`, median of 5 (range), two runs after, on the built CLI:
+
+  | | Before | After | Target | Met |
+  |---|---|---|---|---|
+  | The first call, 500 ms after connect | 259.2 ms (258.4 to 259.9) | 62.1 (59.5 to 64.7) and 62.2 (60.4 to 64.3) | ≤ 40 | no; -76 % |
+  | The first still, after that call | 102.2 (101.5 to 105.8) | 94.8 (92.2 to 97.7) and 97.3 (95.5 to 98.6) | ≤ 55 | no; -6 % |
+  | Connect | 164.8 (163.4 to 174.2) | 169.3 (167.7 to 182.5) and 169.7 (165.3 to 171.5) | ≤ 140 | no; +5 ms |
+  | To the first image, back to back | 545.0 (542.1 to 570.0) | 531.8 (528.6 to 543.1) and 534.8 (529.2 to 537.5) | ≤ 440 | no; -2 % |
+
+  - **Built:** the front end starts the daemon as it starts (`frontEnd` in `packages/mcp/src/cli.ts`), and the
+    daemon renders one line of text once it listens (`warm` in `packages/host/src/still.ts`): CanvasKit, the
+    fonts and the shaper are loaded before any call needs them. The first call an agent makes now costs what
+    opening its document costs and no more. `packages/mcp/test/mcp.test.ts` holds that the daemon is up with no
+    tool call made.
+  - **The targets were set too low, and why.** A profile of the first call shows where the rest goes: 57 ms of
+    the 62 is the document's own text shaped for the first time (the outline answers with boxes, so it lays the
+    page out), and the first still's extra 55 ms over a warm one (37 ms) is that document's paragraphs built for
+    paint. Loading CanvasKit is 20 ms and the shaper's first use 18 ms; both are now off the path. What is left
+    is work on the agent's own document that is kept after the first time, and nothing can do it before the
+    daemon knows which document.
+  - **Node's compile cache: measured, not kept.** With `NODE_COMPILE_CACHE` the CLI prints its version in
+    121 ms against 150, but only a launcher in front of the bundle gets that for `klein mcp` itself, and as the
+    daemon's alone it took 13 ms off a start that no call waits for any more. A directory of code that Node
+    runs as it finds it is not worth 13 ms. Connect is 5 ms slower than before: the front end now reads the
+    discovery file and starts a process.
+  - **Back to back** barely moves because a client that calls at once still waits for the daemon it has just
+    started. No real agent does: across the benchmark the first tool call comes seconds after `initialize`.

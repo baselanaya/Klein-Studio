@@ -40,6 +40,7 @@ export {
   renderFilmstrip,
   renderStill,
   stillEnv,
+  warm,
 } from "./still.ts";
 export type { Ctx, Tool, ToolProblem, ToolResult } from "./tools.ts";
 export { argumentHint, callTool, codeFiles, schemaOf, TOKEN_CAP, TOOLS, tokens } from "./tools.ts";
