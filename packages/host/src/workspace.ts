@@ -30,8 +30,8 @@ export interface OpenDoc {
 export interface Workspace {
   /** The live document at a real path: opens it, or reloads it if the file changed underneath. Throws Refused. */
   use(real: string): OpenDoc;
-  /** Makes a new document file; refuses an existing one. */
-  create(real: string, name: string): OpenDoc;
+  /** Makes a new document file, empty or holding `doc`; refuses an existing one. */
+  create(real: string, name: string, doc?: Doc): OpenDoc;
   /** The conflict file the last commit on this path had to write, once. */
   takeConflict(real: string): string | undefined;
   /** Why the last commit on this path could not be saved, once. Its edit stays in memory and in the journal. */
@@ -292,8 +292,8 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       const { doc, hash } = entry ? fresh : recover(real, fresh.doc, fresh.hash);
       return attach(real, doc, hash);
     },
-    create(real, name) {
-      const text = serialize(emptyDoc(name));
+    create(real, name, doc) {
+      const text = serialize(doc ?? emptyDoc(name));
       mkdirSync(dirname(real), { recursive: true });
       try {
         writeFileSync(real, text, { flag: "wx" });
