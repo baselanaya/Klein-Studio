@@ -1,0 +1,163 @@
+name: Release
+# The npm packages, built and checked: klein-encode for each platform on its own runner, packed as
+# @klein-studio/encode-<platform>; klein-studio and @klein-studio/core; then each platform's clean install with its
+# encoder package. Started by hand only. Nothing is published unless the owner starts it with `publish` set and
+# approves the `npm` environment (docs/release.md).
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to npm after every check passes (the owner's step, docs/release.md)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  # FFmpeg and x264 built from source and linked into the binary (scripts/release/build-encode.sh); about 10 min a
+  # platform, which is why this is not part of CI.
+  encode:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04 for its older glibc (2.35): the binary runs on that and anything newer
+          - { platform: linux-x64, os: ubuntu-22.04 }
+          - { platform: darwin-arm64, os: macos-15 }
+          - { platform: darwin-x64, os: macos-15-intel }
+          - { platform: win32-x64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.18"
+      - name: Build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm clang pkg-config
+      - name: Build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm pkg-config
+      # shortcut: the Windows build has not run yet. It uses MSYS2's MINGW64 toolchain (FFmpeg's configure needs a
+      # POSIX shell) and Rust's windows-gnu target; the DLL check below fails it if the exe needs MinGW's DLLs. If
+      # it cannot be made to pass, ship Windows without the sidecar (WebCodecs) and drop win32-x64 from PLATFORMS
+      # in scripts/release/npm.ts
+      - name: Build tools (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: >-
+            git make diffutils
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf mingw-w64-x86_64-clang
+            mingw-w64-x86_64-rust
+      - name: klein-encode, FFmpeg and x264 linked in
+        if: runner.os != 'Windows'
+        run: scripts/release/build-encode.sh
+      - name: klein-encode, FFmpeg and x264 linked in (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: scripts/release/build-encode.sh
+      - name: It needs only what the system has, and x264 opens
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) deps=$(ldd target/release/klein-encode | grep -vE 'linux-vdso|ld-linux|lib(c|m|gcc_s|pthread|dl|rt)\.so' || true) ;;
+            macOS) deps=$(otool -L target/release/klein-encode | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/)' || true) ;;
+            Windows) deps=$(objdump -p target/release/klein-encode.exe | grep 'DLL Name' | grep -viE 'kernel32|user32|gdi32|advapi32|ole32|oleaut32|shell32|shlwapi|ws2_32|bcrypt|secur32|ntdll|msvcrt|api-ms-win|vfw32|strmiids|psapi|userenv|crypt32|ucrtbase' || true) ;;
+          esac
+          if [ -n "$deps" ]; then echo "klein-encode needs libraries a clean machine lacks:"; echo "$deps"; exit 1; fi
+          probe=$(target/release/klein-encode --probe)
+          echo "$probe"
+          echo "$probe" | grep -q libx264
+      - name: The package
+        run: node scripts/release/npm.ts encode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: encode-${{ matrix.platform }}
+          path: target/npm/*.tgz
+          if-no-files-found: error
+
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.18"
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: |
+          node scripts/release/npm.ts klein-studio
+          node scripts/release/npm.ts core
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: target/npm/*.tgz
+          if-no-files-found: error
+
+  # Each platform's clean install with its own encoder package: doctor must find the packaged klein-encode
+  verify:
+    needs: encode
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, os: ubuntu-latest }
+          - { platform: darwin-arm64, os: macos-15 }
+          - { platform: darwin-x64, os: macos-15-intel }
+          - { platform: win32-x64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: No antivirus scan of the workspace (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP", "$env:TEMP"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.18"
+          cache: npm
+      - uses: actions/download-artifact@v7
+        with:
+          name: encode-${{ matrix.platform }}
+          path: encode
+      - run: npm ci
+      - run: npm run build
+      - shell: bash
+        run: node scripts/release/clean-install.ts encode/*.tgz
+
+  # The owner's step. Trusted publishing (OIDC): no token is stored, and npm records provenance for each package.
+  # The encoder packages go first, so klein-studio's optionalDependencies resolve the moment it is published.
+  publish:
+    if: inputs.publish
+    needs: [encode, packages, verify]
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          # npm 11.5 or later publishes through OIDC; Node 26 ships it
+          node-version: "26"
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v7
+        with:
+          path: tarballs
+          merge-multiple: true
+      - name: npm publish, encoder packages first
+        shell: bash
+        env:
+          # the first release only, before the trusted publishers exist (docs/release.md); empty after
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          for t in tarballs/klein-studio-encode-*.tgz tarballs/klein-studio-core-*.tgz tarballs/klein-studio-[0-9]*.tgz; do
+            npm publish "$t" --provenance --access public
+          done

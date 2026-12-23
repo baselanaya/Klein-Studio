@@ -53,6 +53,34 @@ jobs:
             fixtures/stills/*.actual.png
           if-no-files-found: ignore
 
+  # The packages as a stranger installs them: packed, installed into an empty folder, then --version, doctor, new,
+  # check, render, open, and @klein-studio/core's README example compiled in a fresh project
+  # (scripts/release/clean-install.ts). No encoder package here, so doctor must say video falls back to WebCodecs;
+  # the release workflow runs the same test with each platform's encoder package.
+  clean-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: "22.18" }
+          - { os: ubuntu-latest, node: "26" }
+          - { os: macos-latest, node: "22.18" }
+          - { os: windows-latest, node: "22.18" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: No antivirus scan of the workspace (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP", "$env:TEMP"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/release/clean-install.ts
+
   # The video sidecar and the editor end to end: Linux only. klein-encode links FFmpeg's development libraries
   # (docs/adr/0004), which apt gives in one line; on macOS and Windows they are a separate build of their own.
   linux:
