@@ -76,6 +76,9 @@ export function Palette(props: {
       onClose={(e) => {
         const a = chosen.current;
         chosen.current = null;
+        // cleared on the way out too: an open that races this close must not show the last search
+        setQuery("");
+        setAt(0);
         // a close event that arrives after the palette was asked for again is not this palette's
         if (!e.currentTarget.open) props.onClose();
         // after the browser has handed the focus back: a command may move it again (typing into a text)
