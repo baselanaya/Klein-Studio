@@ -332,6 +332,7 @@ reasons behind the design are in [docs/architecture.md](docs/architecture.md) an
 npm ci
 npm run check        # lint (Biome), both type checks, and the unit tests (Vitest)
 npm run build        # the editor bundle, packages/mcp/dist/cli.mjs and the Figma plugin
+npm run build:site   # target/site: the docs site (link-checked) and the demo, static (docs/release.md)
 npm run e2e          # builds, then runs the Playwright suite in Chrome
 ```
 
