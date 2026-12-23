@@ -34,6 +34,13 @@ export interface DoctorProbes {
 }
 
 const MIN_NODE = [22, 18] as const; // package.json engines
+/** How each H.264 encoder `--probe` can list is named to a person. */
+const H264_BY: Record<string, string> = {
+  h264_nvenc: "NVENC on the GPU",
+  h264_videotoolbox: "VideoToolbox",
+  h264_mf: "Media Foundation",
+  libx264: "x264 in software (a local build)",
+};
 const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -109,21 +116,15 @@ export async function doctor(p: DoctorProbes): Promise<Check[]> {
     checks.push({ name: "klein-encode", status: "ok", detail: encoder });
     try {
       const usable = await p.encoders(encoder);
-      const nvenc = usable.filter((e) => e.endsWith("_nvenc"));
-      if (nvenc.length)
-        checks.push({ name: "encoder", status: "ok", detail: `NVENC on the GPU (${usable.join(", ")})` });
-      else if (usable.includes("libx264"))
-        checks.push({
-          name: "encoder",
-          status: "ok",
-          detail: `x264 in software, no NVENC (${usable.join(", ")})`,
-        });
+      const list = usable.join(", ") || "none";
+      const h264 = usable.find((e) => e.startsWith("h264_") || e === "libx264");
+      if (h264) checks.push({ name: "encoder", status: "ok", detail: `${H264_BY[h264] ?? h264} (${list})` });
       else
         checks.push({
           name: "encoder",
-          status: "fail",
-          detail: `neither NVENC nor x264 opens (${usable.join(", ") || "none"})`,
-          fix: "install FFmpeg built with libx264 (or an NVIDIA driver for NVENC) and rebuild klein-encode",
+          status: "warn",
+          detail: `no H.264 encoder opens (${list}), so MP4 export falls back to WebCodecs in the editor (Export, This browser)`,
+          fix: "with an NVIDIA GPU, install or update its driver for NVENC; the packaged encoder has no software H.264 (docs/release.md)",
         });
     } catch (e) {
       checks.push({

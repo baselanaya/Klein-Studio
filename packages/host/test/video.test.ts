@@ -72,6 +72,19 @@ sh(
   },
 );
 
+sh("no encoder for the codec points to WebCodecs", async () => {
+  process.env.FAKE_EXIT = "5";
+  try {
+    const v = start();
+    await v.put(frame);
+    await v.put(frame);
+    await expect(v.done).rejects.toThrow(/no encoder could be opened\. .*This browser \(WebCodecs\)/);
+    expect(files()).toEqual([]);
+  } finally {
+    delete process.env.FAKE_EXIT;
+  }
+});
+
 sh("an encoder that fails leaves no file and says why", async () => {
   process.env.FAKE_EXIT = "4";
   try {

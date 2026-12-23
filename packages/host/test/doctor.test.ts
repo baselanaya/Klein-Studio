@@ -102,9 +102,19 @@ test("x264 alone is enough; neither NVENC nor x264 fails; a probe that breaks fa
   const x264 = await byName({ ...healthy(), encoders: async () => ["libx264"] });
   expect(x264.encoder?.status).toBe("ok");
   expect(x264.encoder?.detail).toMatch(/x264/);
-  const neither = await byName({ ...healthy(), encoders: async () => ["libsvtav1"] });
-  expect(neither.encoder?.status).toBe("fail");
-  expect(neither.encoder?.fix).toMatch(/libx264/);
+  for (const [name, says] of [
+    ["h264_videotoolbox", /VideoToolbox/],
+    ["h264_mf", /Media Foundation/],
+  ] as const) {
+    const c = await byName({ ...healthy(), encoders: async () => [name, "hevc_mf"] });
+    expect(c.encoder?.status).toBe("ok");
+    expect(c.encoder?.detail).toMatch(says);
+  }
+  const neither = await byName({ ...healthy(), encoders: async () => ["av1_nvenc"] });
+  expect(neither.encoder?.status).toBe("warn");
+  expect(neither.encoder?.detail).toMatch(/no H\.264 encoder opens \(av1_nvenc\).*WebCodecs/);
+  const none = await byName({ ...healthy(), encoders: async () => [] });
+  expect(none.encoder?.detail).toMatch(/\(none\)/);
   const broken = await byName({
     ...healthy(),
     encoders: async () => {

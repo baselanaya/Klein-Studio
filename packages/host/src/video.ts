@@ -22,6 +22,10 @@ export const MAX_GIF_PIXELS = 100_000_000;
 export const MAX_GIF_FPS = 50;
 
 /** Every sidecar running now: killed when the daemon stops (and by their own stdin closing if it dies). */
+/** What to do when klein-encode has no encoder for the codec: on Linux without NVENC, H.264 has none. */
+export const NO_ENCODER =
+  "This machine has no encoder klein-encode can use for it: export the video in the editor with This browser (WebCodecs) instead";
+
 const live = new Set<ChildProcess>();
 /** Windows throws EINVAL for a child that never started (its spawn failed): there is nothing to stop. */
 const kill = (c: ChildProcess) => {
@@ -139,13 +143,14 @@ export function encodeVideo(o: {
       o.signal.removeEventListener("abort", aborted);
       if (stopped) return fail(stopped);
       if (code !== 0 || !finished) {
-        stopped = new Error(
+        const why =
           stderr
             .trim()
             .split("\n")
             .at(-1)
-            ?.replace(/^klein-encode: /, "") || `klein-encode exited ${code}`,
-        );
+            ?.replace(/^klein-encode: /, "") || `klein-encode exited ${code}`;
+        // 5: no encoder for the codec opens here (the packaged encoder has no x264: docs/release.md)
+        stopped = new Error(code === 5 ? `${why}. ${NO_ENCODER}` : why);
         return fail(stopped);
       }
       try {
