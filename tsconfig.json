@@ -5,6 +5,7 @@
     "packages/*/test",
     "plugins/*",
     "scripts",
+    "action",
     "bench",
     "e2e",
     "vitest.config.ts",

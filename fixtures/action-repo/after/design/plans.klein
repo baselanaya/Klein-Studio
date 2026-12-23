@@ -1,0 +1,28 @@
+{"format":"klein","version":3,"root":"doc",
+"nodes":[
+{"id":"doc","kind":"document","name":"Card","parent":null,"order":"a0","props":{}}
+,{"id":"p1","kind":"page","name":"Stills","parent":"doc","order":"a0","props":{}}
+,{"id":"main","kind":"frame","name":"Plans","parent":"p1","order":"a0","props":{"fills":[{"color":"#F6F7F9","kind":"solid"}],"gap":16,"h":"hug","layout":"column","padding":[28,24,28,24],"w":390}}
+,{"id":"title","kind":"text","name":"Plans","parent":"main","order":"a0","props":{"content":"Plans","fills":[{"color":"#14161A","kind":"solid"}],"size":28,"weight":700}}
+,{"id":"lede","kind":"text","name":"Pick what fits now. You ","parent":"main","order":"a1","props":{"content":"Pick what fits now. You can change at any time.","fills":[{"color":"#565C68","kind":"solid"}],"w":"fill"}}
+,{"id":"pro","kind":"frame","name":"Pro card","parent":"main","order":"a2","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"gap":12,"h":"hug","layout":"column","padding":[20,20,20,20],"radius":16,"shadows":[{"blur":2,"color":"#1B1D231F","x":0,"y":1},{"blur":32,"color":"#1B1D2326","x":0,"y":12}],"strokeWidth":1,"strokes":[{"color":"#E4E7EC","kind":"solid"}],"w":"fill"}}
+,{"id":"pro_head","kind":"frame","name":"Head","parent":"pro","order":"a0","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"pro_name","kind":"text","name":"Pro","parent":"pro_head","order":"a0","props":{"content":"Pro","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":600}}
+,{"id":"pro_badge","kind":"frame","name":"Badge","parent":"pro_head","order":"a1","props":{"fills":[{"color":"#EEF2FF","kind":"solid"}],"h":"hug","layout":"row","padding":[4,10,4,10],"radius":999,"w":"hug"}}
+,{"id":"pro_badge_t","kind":"text","name":"Popular","parent":"pro_badge","order":"a0","props":{"content":"Popular","fills":[{"color":"#1A3FD0","kind":"solid"}],"size":12,"weight":600}}
+,{"id":"pro_price","kind":"frame","name":"Price","parent":"pro","order":"a1","props":{"crossAlign":"end","gap":6,"h":"hug","layout":"row","w":"hug"}}
+,{"id":"pro_amount","kind":"text","name":"$14","parent":"pro_price","order":"a0","props":{"content":"$14","fills":[{"color":"#14161A","kind":"solid"}],"lineHeight":1,"size":40,"weight":800}}
+,{"id":"pro_per","kind":"text","name":"per month","parent":"pro_price","order":"a1","props":{"content":"per month","fills":[{"color":"#747B88","kind":"solid"}],"size":14}}
+,{"id":"pro_blurb","kind":"text","name":"Unlimited documents, hea","parent":"pro","order":"a2","props":{"content":"Unlimited documents, headless stills and agent access over MCP.","fills":[{"color":"#424753","kind":"solid"}],"lineHeight":1.45,"size":15,"w":"fill"}}
+,{"id":"pro_cta","kind":"frame","name":"Button","parent":"pro","order":"a3","props":{"crossAlign":"center","fills":[{"color":"#0B7A55","kind":"solid"}],"h":44,"layout":"row","mainAlign":"center","radius":10,"strokes":[],"w":"fill"}}
+,{"id":"pro_cta_t","kind":"text","name":"Choose Pro","parent":"pro_cta","order":"a0","props":{"content":"Choose Pro","fills":[{"color":"#FFFFFF","kind":"solid"}],"size":15,"weight":600}}
+,{"id":"free","kind":"frame","name":"Free card","parent":"main","order":"a3","props":{"fills":[{"color":"#FFFFFF","kind":"solid"}],"gap":12,"h":"hug","layout":"column","padding":[20,20,20,20],"radius":16,"shadows":[],"strokeWidth":1,"strokes":[{"color":"#E4E7EC","kind":"solid"}],"w":"fill"}}
+,{"id":"free_head","kind":"frame","name":"Head","parent":"free","order":"a0","props":{"crossAlign":"center","h":"hug","layout":"row","mainAlign":"space-between","w":"fill"}}
+,{"id":"free_name","kind":"text","name":"Free","parent":"free_head","order":"a0","props":{"content":"Free","fills":[{"color":"#14161A","kind":"solid"}],"size":20,"weight":600}}
+,{"id":"free_price","kind":"frame","name":"Price","parent":"free","order":"a1","props":{"crossAlign":"end","gap":6,"h":"hug","layout":"row","w":"hug"}}
+,{"id":"free_amount","kind":"text","name":"$0","parent":"free_price","order":"a0","props":{"content":"$0","fills":[{"color":"#14161A","kind":"solid"}],"lineHeight":1,"size":40,"weight":800}}
+,{"id":"free_per","kind":"text","name":"per month","parent":"free_price","order":"a1","props":{"content":"per month","fills":[{"color":"#747B88","kind":"solid"}],"size":14}}
+,{"id":"free_blurb","kind":"text","name":"Three documents, with ev","parent":"free","order":"a2","props":{"content":"Three documents, with everything you need to try it.","fills":[{"color":"#424753","kind":"solid"}],"lineHeight":1.45,"size":15,"w":"fill"}}
+,{"id":"free_cta","kind":"frame","name":"Button","parent":"free","order":"a3","props":{"crossAlign":"center","fills":[{"color":"#FFFFFF","kind":"solid"}],"h":44,"layout":"row","mainAlign":"center","radius":10,"strokes":[{"color":"#C2C7D0","kind":"solid"}],"w":"fill"}}
+,{"id":"free_cta_t","kind":"text","name":"Choose Free","parent":"free_cta","order":"a0","props":{"content":"Choose Free","fills":[{"color":"#14161A","kind":"solid"}],"size":15,"weight":600}}
+]}
