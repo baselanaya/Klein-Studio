@@ -247,10 +247,10 @@ the first emergency cut (§12.7).
   (114 steps, 3,420 frames at 1080 high) in 7.4 s, against the 60 s target. shortcut: a step shows the node at its
   t = 0; a scene's motion is not played in the film.
 - **Task 12:** `npm run check` failed on three editor type errors from Tasks 6 and 8 (`tsc -p .` does not cover
-  `apps/editor`): fixed (`7280c9d`: labels for audio and video, a null document, an `ImageData` view). It now
+  `apps/editor`): fixed (`d9e89c1`: labels for audio and video, a null document, an `ImageData` view). It now
   passes: 905 unit tests. The full e2e: 150 untimed tests with three workers, then the 6 timed ones alone, all pass.
   `scripts/bench-m10.ts 49900` found a regression from Task 10: one set's p50 went from 86 to 101-107 ms, over
-  M13's 92. Bisected over the M14 commits to `2d74043`; the cause is loading `fontkit` at start (it was inlined into
+  M13's 92. Bisected over the M14 commits to `e2de7ae`; the cause is loading `fontkit` at start (it was inlined into
   the CLI bundle): stubbed out, 86-88 ms; preloaded alone, 103-104; loaded after the document is built, no change.
   It patches no built-in and no V8 protector, and 20 MB more heap does not do it, so the mechanism is not known.
   `sceneLottie` now imports it on use and the bundle gives it its own chunk. Six interleaved pairs after the fix:
@@ -264,7 +264,7 @@ the first emergency cut (§12.7).
 
 ### The benchmark, once, at the end of M14
 
-At `214b6eb`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $42.41. Briefs 1, 2, 4 and 7 ran three at a time,
+At `78db1a4`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $42.41. Briefs 1, 2, 4 and 7 ran three at a time,
 briefs 3, 5 and 6 alone.
 
 | Brief | Runs passed | Cost per run | Calls per run | What failed | M13 |
@@ -284,7 +284,7 @@ fails, as M13's did. 0 non-Klein tool calls in 21 runs.
   only the dark theme's op count: the agents make a mode and still re-bind layers one by one.
 - **Brief 6, all three runs:** `stagger` refused layers on the page the laptop shows, "a stagger needs layers inside a
   scene", though single blocks take them, and the agents wrote 12 to 15 blocks by hand. Fixed after the run, test
-  first (`9f7e7f7`): a stagger of such layers goes in the scene of the device that shows them.
+  first (`44282ee`): a stagger of such layers goes in the scene of the device that shows them.
 - **For M15, from brief 6's friction:** 2D layers always draw over the stage, so a 2D backdrop hides the laptop, and
   nothing says so; the default floor (-10) cuts through the laptop and draws a line across its screen (2 of 3
   runs); `suggest_camera`'s hero-left crops the laptop; lint calls layers that start off screen on purpose

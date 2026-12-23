@@ -65,7 +65,7 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 5. **The benchmark is sealed:** runs are limited to `mcp__klein__*` with built-in tools disallowed; a run that calls
    anything else fails.
 
-### Task 0: CI green on 39b7122's successor
+### Task 0: CI green on 1570fb0's successor
 
 - [x] Root-cause the two e2e failures of run 50296419329: the stand-in browser created `opened-url` before writing
   it (a test could read ""), and text.spec read the caret probe one frame early on software GL. Not M10's measure
@@ -171,7 +171,7 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
 ## Deviations
 
-- **Task 0:** both failures were the test reading too early, not product bugs. M10's measure cache (8faaf68) was
+- **Task 0:** both failures were the test reading too early, not product bugs. M10's measure cache (6d44d76) was
   not involved: it keeps plain line data, not the Skia paragraph the caret is measured on.
 - **Task 1:** the profile, not the plan, chose the work. Of the 700 ms a `set` took at 49,898 nodes, lint was
   about 537 ms (360 of it moving each measure-cache hit to the back of a 20,000-entry Map), the save about 100 ms
@@ -208,7 +208,7 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
 
   | Point | Tools | Tokens |
   |---|---|---|
-  | Before M11 (2fafda5) | 19 | 4,981 |
+  | Before M11 (6ac80d6) | 19 | 4,981 |
   | After the fold | 16 | 4,667 |
   | Final, with `resolved`, `compare_to`, `wait_seconds`, `topic` | 16 | 4,836 |
   | Mode `design` / `motion` / `review` | 15 / 15 / 10 | 4,549 / 4,665 / 2,400 |
@@ -263,12 +263,12 @@ bench/                                 briefs, runone.sh, analyze.py, pass check
   with "needs M12". Brief 5's "animates the real page" cannot pass before M14. The "no phase worse by 15 %" rule
   is not implemented (no stored baseline). Built-in tools, ToolSearch and the MCP resource tools are denied, so
   `klein://` docs reach a run only through `klein_get_schema topic:`; the smoke run's init event confirmed the
-  agent saw exactly the 16 Klein tools. Runs that started before `60cb419` shared the person's daemon runtime
+  agent saw exactly the 16 Klein tools. Runs that started before `7c93458` shared the person's daemon runtime
   directory; from then on each run has its own and a stand-in browser.
 
 ### The benchmark, once, at the end of M11
 
-`npm run bench` at `0ddfd9f` on the idle reference machine, headless Claude Code 2.1.349, Opus
+`npm run bench` at `18fa224` on the idle reference machine, headless Claude Code 2.1.349, Opus
 (`claude-opus-5-5`), sealed (`--tools ""`, built-ins denied, `--strict-mcp-config`); brief 1's boxes measured
 afterwards with `node bench/score.ts … --boxes`. Every run saw exactly the 16 Klein tools and made 0 non-Klein
 calls. One smoke run before it (brief 2, $1.70, 22 calls, FAIL for a hand-built card). Total spend: $30.75 for the

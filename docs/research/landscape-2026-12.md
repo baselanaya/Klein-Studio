@@ -4,7 +4,7 @@ Status: research only, no decisions. Written 2026-12-18, after M9. Every web sou
 unless a row in §10 says otherwise. A date in brackets after a claim is the date of the source, not of access.
 Vendor claims are marked *vendor*. Claims from third-party blogs or directories are marked *secondary*: treat them
 as leads, not facts. Klein's own state comes from README.md, docs/mcp.md (§11 to §16, "as built"), docs/roadmap.md
-and the code as of commit `bfb1f21`.
+and the code as of commit `4fee73a`.
 
 ## 0. Key findings
 

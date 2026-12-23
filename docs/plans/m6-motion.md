@@ -185,8 +185,8 @@ A pose at `t` for `(node, prop)`: a block ending within half a frame of `t` gets
 
 ## Performance (measured)
 
-`npx playwright test e2e/perf.spec.ts --workers=1`, run twice on 2026-12-17 at `12687e1` (and twice before it at
-`b446660`, with the same numbers), on the RTX 4070 laptop GPU with nothing else running (checked with `pgrep`), real Chrome through ANGLE on Vulkan, 1440 × 900. Times are frame intervals in ms; the budget is
+`npx playwright test e2e/perf.spec.ts --workers=1`, run twice on 2026-12-17 at `260fb99` (and twice before it at
+`3dad1e7`, with the same numbers), on the RTX 4070 laptop GPU with nothing else running (checked with `pgrep`), real Chrome through ANGLE on Vulkan, 1440 × 900. Times are frame intervals in ms; the budget is
 16.7 at 60 fps, and a frame "over" is one past 20 ms (18.2 for a drag).
 
 | Test | Run | Median | p95 | Max | Over budget |

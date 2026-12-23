@@ -90,7 +90,7 @@ logos (fonts and colours stay).
 
 ### The benchmark, once, at the end of M16
 
-At `2eb5164`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $35.52 (M15: $36.32).
+At `3caf621`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $35.52 (M15: $36.32).
 
 | Brief | Runs passed | Cost per run | Calls per run | What failed | M15 |
 |---|---|---|---|---|---|
@@ -434,9 +434,9 @@ Filled in as each task is built.
   width when the layers are resized, so they line up only in Design; resizing the lane; a "fold this panel"
   palette command (the edge does it). Floating and docking windows are cut in the product plan.
 - **Task 7:** every check ran on the merged branch (M16, the audit of `docs/audit-2026-12.md` and its fixes, at
-  `dbb08fc`): `npm run check` 1,152 tests; untimed e2e 177 of 177; timed e2e 6 of 6; the encoder's 15 unit and 5
-  end-to-end tests (at `2eb5164`). One-`set` apply at 49,898 nodes, seven runs each, alternating, load 1.4 to 2.8:
+  `1791c06`): `npm run check` 1,152 tests; untimed e2e 177 of 177; timed e2e 6 of 6; the encoder's 15 unit and 5
+  end-to-end tests (at `3caf621`). One-`set` apply at 49,898 nodes, seven runs each, alternating, load 1.4 to 2.8:
   set_p50 without rules 82.4 to 87.6 (median 86.8, limit 92); with brand rules 94.0 to 101.9 (median 95.8), so
   brand lint costs +9.0 ms against its 10 ms budget. The commit before the audit's fixes measured the same with
   rules (94.2 to 98.6), so the deny hardening of Task 5, not the fixes, set the cost; it is within budget by little.
-  One layout e2e read a panel's width once before the preset had drawn under load; it now waits (`2eb5164`).
+  One layout e2e read a panel's width once before the preset had drawn under load; it now waits (`3caf621`).

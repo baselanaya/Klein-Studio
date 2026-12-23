@@ -106,7 +106,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### The benchmark, once, at the end of M15
 
-At `5b0df3a`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $36.32 (M14: $42.41).
+At `65021de`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $36.32 (M14: $42.41).
 
 | Brief | Runs passed | Cost per run | Calls per run | What failed | M14 |
 |---|---|---|---|---|---|
@@ -419,7 +419,7 @@ and brief 4's missing `resolved` reads are carried to M16, whose brand kits and 
   branches stay. e2e (`branches.spec.ts`): three branches side by side, each picture holding its branch's colour,
   axe clean; merging one shows its conflict and the notice above the pictures; one Undo takes the merge back.
   **Bench:** set_p50 at 49,898 nodes, six runs each alternating with the previous commit (Task 8): median 88.4 ms (85.0 to 91.7) against 88.2 (83.0 to 93.8); main's apply gained one `lastIndexOf` in `openDoc` and one pass over the ops for a branch or merge op.
-- **Task 10:** every check ran at `5b0df3a`: `npm run check` (1,028 tests; one full run had a single failure that
+- **Task 10:** every check ran at `65021de`: `npm run check` (1,028 tests; one full run had a single failure that
   three reruns did not repeat, so one test is timing-sensitive and was not identified), untimed e2e 156, timed e2e 6,
   the encoder's 15 unit and 5 end-to-end tests, set_p50 89.3 ms at 49,898 nodes (limit 92). The paid benchmark is
   above.

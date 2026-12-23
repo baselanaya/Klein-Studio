@@ -151,13 +151,13 @@ e2e/                                   svg import vs Chrome, html export boxes, 
 ## Deviations
 
 Recorded 2026-12-21, on the reference machine. The task checkboxes above were not kept up during the phase; the
-commits from `39f8439` to `040cd6b` are the record.
+commits from `12fef9d` to `6260629` are the record.
 
 - **Tagged with a known miss:** brief 4 (0 of 3; M12 2 of 3) fails only on `resolved` reads. The Figma plugin is
   unit-tested and has not been run inside Figma.
 - **Performance:** closing the phase found a one-`set` apply 16 ms (19 %) slower than M12 at 49,898 nodes, from two
   causes. (1) `lowerFor` opened the document once more per `klein_apply`, and each open reads and compares the
-  whole file (8 MB here): about 10 ms, found by timing M13's commits (`29dcb50`). The open that serves only the
+  whole file (8 MB here): about 10 ms, found by timing M13's commits (`034a73a`). The open that serves only the
   approval check now happens only when the batch deletes something. (2) Layout merged a node's whole props over the
   defaults to read one of them, and M13 made that object larger: about 6 ms. `propOf` reads one prop.
   Five alternating runs of 60 `set`s per version on a saved board, median p50 (range): M12 81.0 ms (80.6 to 84.8),
@@ -180,7 +180,7 @@ commits from `39f8439` to `040cd6b` are the record.
 
 ### The benchmark, once, at the end of M13
 
-At `ee0bc42` (which holds M14's `stagger` op too), Opus 5.5, sealed as in M12, `--boxes`. 18 runs, $35.18. Briefs 1,
+At `5563db9` (which holds M14's `stagger` op too), Opus 5.5, sealed as in M12, `--boxes`. 18 runs, $35.18. Briefs 1,
 2, 4 and 7 ran up to three at a time, briefs 3 and 5 alone.
 
 | Brief | Runs passed | Cost per run | Calls per run | What failed | M12 |
@@ -200,7 +200,7 @@ At `ee0bc42` (which holds M14's `stagger` op too), Opus 5.5, sealed as in M12, `
 - **Brief 3:** every run took 10 or 11 `klein_get_schema` calls: one topic a call, `fonts` alone refused, and one wrong
   kind refusing the rest (M13 had cut the kinds from the tool's description). One call now takes a list of topics,
   answers `fonts` alone, and gives the known kinds with a note on the unknown ones. The runs also took 13 to 17
-  renders and 7 exports each. Run again at `b5b9e37`, three runs, $4.86: 36, 33 and 40 calls, 2 or 3 of them lookups,
+  renders and 7 exports each. Run again at `f2a4664`, three runs, $4.86: 36, 33 and 40 calls, 2 or 3 of them lookups,
   and 2 of 3 pass. Run 2 fails on a fourth `klein_job` call: its 1080p60 export took over 75 s (M14 Task 2).
 - **Brief 4:** the agents checked with stills and by reading bindings. The tool's text on `resolved` did not change.
 - **For M14, from all three runs of brief 3:** lint compares layers that are never on screen together; a stage draws

@@ -187,7 +187,7 @@ e2e/design-system.spec.ts              hover state in Chrome, responsive at 390,
 - **Box accuracy on fresh agent pages:** M11's brief 1 was 69.7, 87.5 and 93.4 % within 1 px. The eval's run 1
   landing is 285 of 285 (M10: 278). In this phase's benchmark, brief 1 measured 100, 71.7 and 100 %; run 2 was one
   codegen bug (a nested instance's variant override became a class prop that wiped the nested button's padding),
-  fixed in 4e12cb0, after which all three are 100 %.
+  fixed in 8ff93e9, after which all three are 100 %.
 - **tools/list (bytes / 3):** 4,869 in `all` mode (M11: 4,836); `design` 4,581, `motion` 4,697, `review` 2,423.
   No new tool.
 - **Performance:** `node scripts/bench-m10.ts 10000,49900` on the idle reference machine (nothing else heavy running, load
@@ -203,19 +203,19 @@ e2e/design-system.spec.ts              hover state in Chrome, responsive at 390,
 - **Flakes found and fixed at the root:** design-system-editor's "light and dark" test failed on CI and about 1 run
   in 10 locally. A new variable's row is first drawn under the overlay's draft id and was keyed by id, so it
   remounted when the real id arrived and dropped what was typed. Rows in Variables and Styles are now keyed by
-  place, and the retry added in 50f0e3e is removed (30 of 30 runs pass).
+  place, and the retry added in 18ca7c8 is removed (30 of 30 runs pass).
 - **CI:** turned off by the owner part-way through the phase. Verification is local only, on Linux: `npm run check`
-  (711 tests) and the full e2e (90 passed in 4.8 min) at 4e12cb0. Windows and macOS were not run for the final
+  (711 tests) and the full e2e (90 passed in 4.8 min) at 8ff93e9. Windows and macOS were not run for the final
   commits.
 
 ### The benchmark, once, at the end of M12
 
-`npm run bench` at `c4ec896` (the later commits before it changed only tests and formatting) on the reference machine, Opus, sealed as in M11. Brief 1 was scored with
+`npm run bench` at `84116b2` (the later commits before it changed only tests and formatting) on the reference machine, Opus, sealed as in M11. Brief 1 was scored with
 `--boxes` afterwards. Benchmark spend: $30.35; smoke runs while building: $10.68, $0.68 over the $10 allowed.
 
 | Brief | Runs passed | Cost per run | Calls per run | What failed | M11 |
 |---|---|---|---|---|---|
-| 1 Landing + export | 2 / 3 (3 / 3 after 4e12cb0) | $2.00, $1.82, $2.16 | 33, 24, 37 | run 2: boxes 71.7 % | 0 / 3 |
+| 1 Landing + export | 2 / 3 (3 / 3 after 8ff93e9) | $2.00, $1.82, $2.16 | 33, 24, 37 | run 2: boxes 71.7 % | 0 / 3 |
 | 2 Five-screen flow | 1 / 3 | $1.79, $1.83, $2.29 | 30, 32, 36 | runs 1, 2: 1 × n spacer frames | 0 / 3 |
 | 3 18 s launch video | 3 / 3 | $1.46, $1.38, $1.53 | 39, 34, 35 | | 2 / 3 |
 | 4 Design-system sheet | 2 / 3 | $2.41, $2.32, $2.24 | 35, 38, 39 | run 1: no `resolved` reads | 0 / 3 |
