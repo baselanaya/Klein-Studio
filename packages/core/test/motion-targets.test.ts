@@ -163,7 +163,7 @@ test("a block into an instance in a batch that makes a component hold itself is 
   const ops: Op[] = [
     { op: "create", kind: "instance", at: { parent: comp }, props: { component: comp } },
     block(scene, { target: `${card}/${square}`, prop: "y", from: 0, to: 5 }),
-    { op: "set", id: "nothing", props: { x: 1 } }, // another problem: the end check for a cycle is skipped
+    { op: "set", id: id("nothing"), props: { x: 1 } }, // another problem: the end check for a cycle is skipped
   ];
   expect(codes(ops, doc)).toContainEqual(["unknown-node", "id"]);
 });
