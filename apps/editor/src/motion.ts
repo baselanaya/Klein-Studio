@@ -52,12 +52,13 @@ export function timelineRows(doc: Doc, scene: Id): Row[] {
     }
   };
   walk(scene);
+  const resolved = resolveDoc(doc); // a layer inside an instance is named there too
   return tracksOf(doc, scene)
     .map((t, i) => ({ t, i }))
     .sort((a, b) => (place.get(a.t.target) ?? 0) - (place.get(b.t.target) ?? 0) || a.i - b.i)
     .map(({ t }) => ({
       target: t.target,
-      name: resolveDoc(doc).nodes.get(t.target)?.name ?? "", // resolved: a layer inside an instance too
+      name: resolved.nodes.get(t.target)?.name ?? "",
       prop: t.prop,
       label: trackLabel(t.prop),
       blocks: t.blocks,
