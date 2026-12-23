@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -87,6 +88,19 @@ describe("read tools", () => {
     expect(page).toMatchObject({ has_more: true, next_cursor: "2" });
     expect(page.documents[0].doc).toBe("design/app.klein");
   });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "list_documents: a folder that cannot be read is passed over, not the end of the list",
+    async () => {
+      mkdirSync(join(root, "locked"), { mode: 0o000 });
+      try {
+        const r = await ok("klein_list_documents", {});
+        expect(r.documents.map((d: { doc: string }) => d.doc)).toEqual(["hello.klein", "overflow.klein"]);
+      } finally {
+        chmodSync(join(root, "locked"), 0o700); // so afterEach can remove it
+      }
+    },
+  );
 
   test("get_outline: the tree to a depth, with boxes and the start of text", async () => {
     const r = await ok("klein_get_outline", { doc });

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveFile } from "../src/save.ts";
@@ -40,4 +40,11 @@ test("a link left under the temp name is replaced, not followed", () => {
   saveFile(file, "new");
   expect(readFileSync(victim, "utf8")).toBe("untouched");
   expect(readFileSync(file, "utf8")).toBe("new");
+});
+
+test.skipIf(process.platform === "win32")("a private file stays private when it is saved again", () => {
+  const file = join(dir, "private.klein");
+  writeFileSync(file, "old", { mode: 0o600 });
+  saveFile(file, "new");
+  expect(statSync(file).mode & 0o777).toBe(0o600);
 });

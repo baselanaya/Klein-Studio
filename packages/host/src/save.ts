@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, openSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 /**
@@ -8,7 +8,9 @@ import { dirname } from "node:path";
 export function saveFile(path: string, text: string | Uint8Array): void {
   const tmp = `${path}.tmp`;
   rmSync(tmp, { force: true });
-  const fd = openSync(tmp, "wx"); // exclusive: never through a link left under that name
+  // the mode the file had: a document its owner made private stays private (a new file gets the default)
+  const mode = statSync(path, { throwIfNoEntry: false })?.mode;
+  const fd = openSync(tmp, "wx", mode); // exclusive: never through a link left under that name
   try {
     // a string is written as it is: Buffer.from would copy a large document once more on every save
     if (typeof text === "string") writeSync(fd, text);

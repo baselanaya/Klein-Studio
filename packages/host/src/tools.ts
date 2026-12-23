@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  type Dirent,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -1372,9 +1373,13 @@ export const TOOLS: Record<string, Tool> = {
       const walk = (root: string, dir: string, depth: number) => {
         // shortcut: stops at 5,000 documents and 8 folders deep; index the workspace if anyone has more.
         if (depth > 8 || found.length >= 5000) return;
-        for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-          a.name < b.name ? -1 : 1,
-        )) {
+        let entries: Dirent[];
+        try {
+          entries = readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return; // a folder this user cannot read (a container's volume) holds no document they can open
+        }
+        for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
           if (e.name.startsWith(".") || e.name === "node_modules") continue;
           const real = join(dir, e.name);
           if (e.isDirectory()) walk(root, real, depth + 1);
