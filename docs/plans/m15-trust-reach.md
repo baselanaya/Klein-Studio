@@ -85,7 +85,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 7: MCP App preview
 
-- [ ] A `ui://klein/preview` resource on `klein_render_image` and `klein_apply`: a filmstrip, before and after,
+- [x] A `ui://klein/preview` resource on `klein_render_image` and `klein_apply`: a filmstrip, before and after,
   approve and revert (through `klein_revert`). Text and image fallbacks always. Tested in a test host.
 
 ## M15c: Explorations
@@ -222,3 +222,26 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   contract subset over HTTP: tools/list (16, under 5,000 tokens), apply, render, a png export, the reviewer's
   `not-allowed`, and an export task and `klein_job` against a fake daemon. `tools/list` is unchanged; set_p50
   88.9 ms (one run; the apply path is untouched).
+- **Task 7:** the SDK (2.6.0) has no MCP Apps support and `@modelcontextprotocol/ext-apps` is not installed, so
+  the page speaks the protocol itself in a short inline script (`packages/mcp/src/preview.ts`): no new
+  dependency, nothing fetched, since hosts block the network. The `_meta.ui.resourceUri` is added to `klein_apply`
+  and `klein_render_image` in `tools/list` only for a client that declares `io.modelcontextprotocol/ui` (per
+  request on 2026-07-28, at initialize on 2025-11-25), so no other client's list or answers change (tested equal).
+  The resource is listed in `resources/list` and is the same for every client. Its 34 tokens were paid by trimming
+  six descriptions (`klein_get_outline`, `klein_get_nodes`, `klein_check`, `klein_open_in_editor`,
+  `klein_get_editor_state`, `klein_get_history`), none of `klein_apply`'s: with the preview, all and designer 4,998,
+  motion 4,822, design 4,711, reviewer 3,687, exporter 3,000, review 2,351 (each mode and persona tested); without
+  it, all is 4,963 (design 4,676, motion 4,787, review 2,334). **Before and after:** an apply returns only the after, so the page asks the server for
+  `klein_render_image compare_to: rev - 1` of the node the apply rendered (a shortcut: it compares with the document
+  as it is now, so later changes show too). **Revert** is `klein_revert to_rev: rev - 1`, as the plan says (with the
+  revision): it also undoes later work, goes through the restore approval like any `to_rev`, and personas with op
+  rules are refused it (the page shows the refusal). `steps: 1` was not used: it undoes the agent's last
+  transaction, which is this one only if nothing came after. **Approve** only acknowledges in the page; nothing is
+  sent. **Scrubbing:** the filmstrip is the server's one sheet with its times under it, not a scrubber (a shortcut:
+  a slider calling `klein_render_image t` per position, if wanted). **Tested** in a test host of our own, not the
+  ext-apps one (not installed): an SDK client declaring the extension lists the tools, sees the URI, reads the
+  page and checks its MIME type and that it has no URL to fetch and no `innerHTML`; Playwright runs the page in a
+  sandboxed frame under a fake parent (`e2e/preview.spec.ts`): images load, the agent's label with markup in it
+  stays text, `tools/call` carries the right arguments for the compare and the revert, a refused revert says why.
+  Not done: the manual check in Claude Desktop with a screenshot (v1-product §8), host theme from `hostContext`
+  (the page follows `prefers-color-scheme`), and `visibility` (both tools stay visible to model and app).

@@ -453,10 +453,32 @@ Built in M11 (§18). Every fact is also reachable through a tool, for clients th
 | `klein://doc/{path}/outline` | `klein_get_outline` of the document (`path` URL-encoded); a template, not listed |
 | `klein://icons{?q}` | Lucide icons whose name or tags match `q` (cut to 64 characters), best first; a template, not listed. The `icons` topic gives the op and common names, and an unknown icon name's problem lists close ones |
 | `skill://{klein-design,klein-motion,klein-review}/SKILL.md` | the Klein skills (§18), also through the Skills extension |
+| `ui://klein/preview` | the MCP App preview (`text/html;profile=mcp-app`), below |
 
 Subscriptions: `klein://doc/{path}/outline` is updated when this session's `klein_apply` or `klein_revert` changes the
 document: through `subscriptions/listen` on 2026-07-28, `resources/subscribe` on 2025-11-25. Changes made in the
 editor or by another session are not pushed.
+
+**MCP App preview** (M15, the `io.modelcontextprotocol/ui` extension, SEP-1865). A client that declares the
+extension in its capabilities (`extensions: {"io.modelcontextprotocol/ui": {...}}`, per request on 2026-07-28, at
+initialize on 2025-11-25) sees `_meta: {ui: {resourceUri: "ui://klein/preview"}}` on `klein_apply` and
+`klein_render_image` in `tools/list`; any other client gets the list without it. The results are the same for
+every client: the text and the image stay the fallback. The page is one static HTML file with its script and style
+inline, no URL to fetch and no document data in it. The host shows it in its sandboxed frame and speaks JSON-RPC
+over `postMessage`: the page asks `ui/initialize`, says `ui/notifications/initialized`, takes
+`ui/notifications/tool-input` (the call's arguments) and `ui/notifications/tool-result` (the result), reports
+`ui/notifications/size-changed`, and answers `ui/resource-teardown`. It shows:
+
+- a render: the still, the filmstrip of a scene with its times, or the `compare_to` sheet (before, after, heat map);
+- a change: its label, revision and counts, and, when the apply named `render`, the before and after, which the
+  page asks for with `tools/call klein_render_image {doc, target, compare_to: rev - 1}` (else the still the apply
+  returned). Approve only acknowledges, in the page. Revert sends `tools/call klein_revert {doc, to_rev: rev - 1}`,
+  so it is a restore: work done after the change is undone too, the editor or the client asks the person as for any
+  `to_rev`, and a persona with op rules (`designer`, `reviewer`) is refused, which the page shows.
+
+Everything from the result is put in the page as text (`textContent`), never as HTML. `tools/list` with the
+preview stays under 5,000 tokens in every mode and persona (all 4,998; asserted in `packages/mcp/test/preview.test.ts`);
+`e2e/preview.spec.ts` runs the page in Chrome under a fake host.
 
 Prompts, each a single user message that names the steps and tools:
 
