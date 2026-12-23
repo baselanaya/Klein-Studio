@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   cpSync,
   existsSync,
@@ -79,6 +80,10 @@ export function journalDir(state = stateDir(), runtime = runtimeDir()): string {
   const part = join(state, `journal.${process.pid}.part`);
   try {
     cpSync(old, part, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+    // Node 22's cpSync makes the copied directories with the default mode, not the source's: every one is private
+    chmodSync(part, 0o700);
+    for (const e of readdirSync(part, { recursive: true, withFileTypes: true }))
+      if (e.isDirectory()) chmodSync(join(e.parentPath, e.name), 0o700);
     renameSync(part, dir);
   } catch (e) {
     rmSync(part, { recursive: true, force: true });
