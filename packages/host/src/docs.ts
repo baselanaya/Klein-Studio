@@ -106,7 +106,7 @@ export const TOPICS = {
     "- replay: a film of this session building a node (a frame, or any layer): the node as each transaction left it, t seconds a step (default 1), captioned with who did it and its label, as an MP4 and a WebVTT of the captions beside it. revs [from, to] picks the transactions (default: all Klein remembers); a long session is grouped so the film stays under 120 s.",
     "- motion (react, html): a scene's blocks as code, the scene written as a frame of its size. css: @keyframes in the stylesheet; waapi: Web Animations (motion.js, or Motion.tsx in react); framer-motion (react): Motion.tsx. Springs keep Klein's curve (CSS linear()). Position, size, opacity, rotation, radius and a solid fill animate; the rest, devices and the camera are named in warnings.",
     "- mp4: a scene as H.264 (codec: hevc or av1 where the encoder has them), as a job. webm: VP9 (or av1) with Opus sound; a scene whose background is not opaque keeps its transparency (VP9 only). gif: one palette for the whole scene, at most 50 fps (60 plays as 30) and 100 M pixels in all frames, no sound; transparency under half is clear. png-seq: a folder of frame-00000.png ..., as a job, needs no encoder.",
-    "- A job: klein_job { id, wait_seconds: 25 } answers when it ends; cancel: true stops it and leaves no file. Clients with MCP Tasks get the export as a task.",
+    "- A job: wait_seconds: 45 on klein_export answers once it ends, or with it still running; then klein_job { id, wait_seconds: 45 }; cancel: true stops it and leaves no file. Clients with MCP Tasks get the export as a task.",
     "- klein_render_image only looks: it writes nothing.",
   ),
   camera: lines(

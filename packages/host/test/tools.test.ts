@@ -647,6 +647,46 @@ describe("write tools", () => {
     rmSync(join(root, "klein-out"), { recursive: true });
   });
 
+  test("export png at several times: one still per time in a folder, in one call (M18)", async () => {
+    const made = await ok("klein_apply", {
+      doc,
+      label: "scene",
+      ops: [
+        {
+          op: "create",
+          ref: "$s",
+          kind: "scene",
+          name: "Launch",
+          at: { parent: "doc" },
+          props: { w: 64, h: 36 },
+        },
+      ],
+    });
+    const s = (made.refs as Record<string, string>).$s;
+    const set = await ok("klein_export", {
+      doc,
+      target: s,
+      format: "png",
+      save_as: "beats",
+      t: [0, 1.5, 1.5, 3],
+    });
+    expect(set.files).toEqual(["launch-0s.png", "launch-1.5s.png", "launch-3s.png"]);
+    expect(existsSync(join(root, "klein-out", "beats", "launch-1.5s.png"))).toBe(true);
+    // 25 times, and a list for a format that has one time, are refused
+    const many = await callTool(ctx, "klein_export", {
+      doc,
+      target: s,
+      format: "png",
+      save_as: "many",
+      t: Array.from({ length: 25 }, (_, i) => i / 10),
+    });
+    expect("problems" in many && many.problems[0]?.path).toBe("t");
+    expect(
+      await codes("klein_export", { doc, target: s, format: "lottie", save_as: "a.json", t: [0, 1] }),
+    ).toEqual(["bad-value"]);
+    rmSync(join(root, "klein-out"), { recursive: true });
+  });
+
   test("a still too large for the renderer is refused before it is drawn, though each side is allowed", async () => {
     const made = await ok("klein_apply", {
       doc,
@@ -1478,7 +1518,7 @@ printf video > "$out"; echo '{"done":1}'
       expect(await refused({ format: "gif", save_as: "f.gif", scale: 4 })).toEqual(["too-large"]);
     });
 
-    test("klein_job wait_seconds answers when the job ends, in one call; at most 25 s", async () => {
+    test("klein_job wait_seconds answers when the job ends, in one call; at most 45 s", async () => {
       const id = await scene();
       const { c } = exporting({ slow: true });
       const r = await ok("klein_export", { doc, target: id, format: "mp4", save_as: "w.mp4", scale: 0.1 }, c);
@@ -1490,7 +1530,32 @@ printf video > "$out"; echo '{"done":1}'
         frame: 60,
       });
       expect(performance.now() - began).toBeLessThan(20_000);
-      expect(await codes("klein_job", { id: r.job, wait_seconds: 26 }, c)).toEqual(["bad-value"]);
+      expect(await codes("klein_job", { id: r.job, wait_seconds: 46 }, c)).toEqual(["bad-value"]);
+    });
+
+    test("klein_export wait_seconds: the job's end in the call that starts it, or the job still running (M18)", async () => {
+      const id = await scene();
+      const { c } = exporting({ slow: true });
+      const args = { doc, target: id, format: "mp4", scale: 0.1 };
+      const one = await ok("klein_export", { ...args, save_as: "x.mp4", wait_seconds: 45 }, c);
+      // with what a report of it needs, as klein_job would say it
+      expect(one).toMatchObject({ job: expect.any(String), state: "done", frames: 60, duration: 2 });
+      // a wait that runs out answers with the job as it is, to go on with klein_job
+      const short = await ok("klein_export", { ...args, save_as: "y.mp4", wait_seconds: 0.05 }, c);
+      expect(["queued", "running"]).toContain(short.state);
+      expect(await ok("klein_job", { id: short.job, wait_seconds: 45 }, c)).toMatchObject({ state: "done" });
+      // a caller that has gone is not waited for
+      const gone = new AbortController();
+      gone.abort();
+      const began = performance.now();
+      const left = await ok(
+        "klein_export",
+        { ...args, save_as: "z.mp4", wait_seconds: 45 },
+        { ...c, signal: gone.signal },
+      );
+      expect(["queued", "running"]).toContain(left.state);
+      expect(performance.now() - began).toBeLessThan(2000);
+      await ok("klein_job", { id: left.job, wait_seconds: 45 }, c);
     });
 
     test("cancelling leaves no file; an encoder that fails leaves no file and the job says why", async () => {

@@ -11,6 +11,8 @@ import { checkRoot } from "./sandbox.ts";
  *   client → { mac, name, roots, as? }    mac = HMAC(secret, "client <daemon nonce> <client nonce>")
  *   daemon → { ok, id } | { error }
  *   then    { id, method, params, ask? } → { id, result } | { id, error: { code, message } }
+ *           { cancel: id }                  the caller no longer waits for call `id`: its wait ends (M18)
+ *           daemon → { event }              something a front end follows without asking: a job's progress (M18)
  *
  * Each side proves it knows the secret from the discovery file without sending it, and the client checks the
  * daemon first, so a stale file that points at some other program's port leaks nothing. `as` names the
@@ -23,7 +25,14 @@ export type Conn = { id: string; name: string; roots: string[]; persona: Persona
  * arguments, never in them: the agent writes the arguments, the client writes this.
  */
 export type Ask = { answer?: { token: string; allow: boolean } };
-export type Handler = (conn: Conn, method: string, params: unknown, ask?: Ask) => Promise<unknown>;
+/** `signal` aborts when the caller cancels the call or its connection closes: a handler that waits stops waiting. */
+export type Handler = (
+  conn: Conn,
+  method: string,
+  params: unknown,
+  ask?: Ask,
+  signal?: AbortSignal,
+) => Promise<unknown>;
 
 const HANDSHAKE_MS = 5000;
 export const MAX_REQUEST = 512_000; // a call is at most 256 kB (mcp.md §6); the rest is slack for JSON escaping
@@ -74,7 +83,8 @@ export function accept(
     handler: Handler;
     /** Asked by a front end of another version: exit if nobody else is connected. Returns whether it will. */
     shutdown(): boolean;
-    onOpen(): void;
+    /** `tell` sends this connection an event; it is silent once the socket has closed. */
+    onOpen(conn: Conn, tell: (event: unknown) => void): void;
     onClose(conn: Conn): void;
   },
 ): void {
@@ -82,10 +92,14 @@ export function accept(
   let clientNonce: string | undefined;
   let sameVersion = false;
   let conn: Conn | undefined;
+  // the calls of this connection that have not answered, by the id it gave them: only it can cancel them
+  const running = new Map<unknown, AbortController>();
   const timer = setTimeout(() => socket.destroy(), HANDSHAKE_MS);
   socket.on("error", () => {});
   socket.on("close", () => {
     clearTimeout(timer);
+    for (const call of running.values()) call.abort();
+    running.clear();
     if (conn) opts.onClose(conn);
   });
   const fail = (id: unknown, e: unknown) =>
@@ -116,8 +130,13 @@ export function accept(
         send(socket, { error: { code: (e as { code?: unknown }).code, message: (e as Error).message } });
         return socket.end();
       }
-      opts.onOpen();
+      opts.onOpen(conn, (event) => {
+        if (!socket.destroyed) send(socket, { event });
+      });
       send(socket, { ok: true, id: conn.id });
+    } else if ("cancel" in m) {
+      // an id that names no running call (unknown, or already answered) is ignored
+      running.get(m.cancel)?.abort();
     } else if (m.method === "shutdown") {
       send(socket, { id: m.id, result: { exiting: opts.shutdown() } });
     } else if (!sameVersion) {
@@ -130,10 +149,19 @@ export function accept(
         fail(m.id, e);
       }
     } else {
-      opts.handler(conn, String(m.method), m.params, askOf(m.ask)).then(
-        (result) => send(socket, { id: m.id, result: result ?? null }),
-        (e) => fail(m.id, e),
-      );
+      // shortcut: at most 256 calls of one connection wait at once; a front end sends them one at a time per
+      // client request, so past that a call still runs but cannot be cancelled
+      const control = new AbortController();
+      if (running.size < 256 && !running.has(m.id)) running.set(m.id, control);
+      opts
+        .handler(conn, String(m.method), m.params, askOf(m.ask), control.signal)
+        .then(
+          (result) => send(socket, { id: m.id, result: result ?? null }),
+          (e) => fail(m.id, e),
+        )
+        .finally(() => {
+          if (running.get(m.id) === control) running.delete(m.id);
+        });
     }
   });
 }
@@ -142,7 +170,8 @@ export interface Link {
   /** The daemon's version. If it is not ours, only `shutdown` is answered. */
   readonly version: string;
   readonly closed: boolean;
-  call(method: string, params: unknown, ask?: Ask): Promise<unknown>;
+  /** `signal`: when it aborts the daemon is told the caller no longer waits; the call still answers. */
+  call(method: string, params: unknown, ask?: Ask, signal?: AbortSignal): Promise<unknown>;
   close(): void;
 }
 /** The daemon answered and proved itself, then turned this client down (a root it will not serve, say). */
@@ -157,7 +186,15 @@ export class Rejected extends Error {
 /** The front end's side: connects, checks the daemon, proves itself. Rejects if any of that fails. */
 export function dial(
   port: number,
-  opts: { secret: string; version: string; name: string; roots: readonly string[]; as?: string },
+  opts: {
+    secret: string;
+    version: string;
+    name: string;
+    roots: readonly string[];
+    as?: string;
+    /** What the daemon tells this connection unasked. Whatever it is, the receiver checks its shape. */
+    onEvent?: (event: unknown) => void;
+  },
 ): Promise<Link> {
   return new Promise((resolve, reject) => {
     const nonce = randomBytes(16).toString("hex");
@@ -204,14 +241,28 @@ export function dial(
           get closed() {
             return closed;
           },
-          call: (method, params, ask) =>
+          call: (method, params, ask, signal) =>
             new Promise((res, rej) => {
               if (closed) return rej(new Error("the Klein daemon closed the connection"));
-              pending.set(++next, { resolve: res, reject: rej });
-              send(socket, { id: next, method, params, ask });
+              const id = ++next;
+              const cancel = () => {
+                if (!closed && pending.has(id)) send(socket, { cancel: id });
+              };
+              const settled =
+                <T>(then: (v: T) => void) =>
+                (v: T) => {
+                  signal?.removeEventListener("abort", cancel);
+                  then(v);
+                };
+              pending.set(id, { resolve: settled(res), reject: settled(rej) });
+              send(socket, { id, method, params, ask });
+              if (signal?.aborted) cancel();
+              else signal?.addEventListener("abort", cancel, { once: true });
             }),
           close: () => socket.destroy(),
         });
+      } else if ("event" in m) {
+        opts.onEvent?.(m.event);
       } else {
         const waiting = pending.get(m.id as number);
         pending.delete(m.id as number);

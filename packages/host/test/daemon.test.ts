@@ -163,6 +163,72 @@ test("a call round-trips and carries the connection's name, roots and persona", 
   expect(await c.call("hello", null)).toMatchObject({ conn: { roots: [] } });
 });
 
+test("a cancelled call's wait ends, and so does every wait of a connection that closes (M18)", async () => {
+  const ended: string[] = [];
+  // a handler that waits as a job or an approval does: until its signal says the caller has gone
+  const waits: Handler = (_conn, method, _params, _ask, signal) =>
+    new Promise((done) => {
+      if (method !== "wait") return done("quick");
+      signal?.addEventListener("abort", () => {
+        ended.push(method);
+        done("stopped waiting");
+      });
+    });
+  await start({ handler: waits });
+  const c = await client();
+  const gone = new AbortController();
+  const waiting = c.call("wait", null, undefined, gone.signal);
+  await sleep(30);
+  gone.abort();
+  // the call still answers: what the daemon had when the wait ended
+  expect(await waiting).toBe("stopped waiting");
+  expect(await c.call("other", null)).toBe("quick");
+  // a signal that aborts after its call answered sends nothing
+  const late = new AbortController();
+  expect(await c.call("other", null, undefined, late.signal)).toBe("quick");
+  late.abort();
+  // a connection that closes ends its waits
+  void c.call("wait", null).catch(() => {});
+  await sleep(30);
+  c.close();
+  await sleep(50);
+  expect(ended).toEqual(["wait", "wait"]);
+});
+
+test("cancel reaches only the caller's own calls, and what is not an id is ignored", async () => {
+  const ended: string[] = [];
+  const waits: Handler = (conn, _method, _params, _ask, signal) =>
+    new Promise((done) => {
+      signal?.addEventListener("abort", () => {
+        ended.push(conn.name);
+        done(null);
+      });
+    });
+  await start({ handler: waits });
+  const a = await client({ name: "a" });
+  const b = await client({ name: "b" });
+  // both connections number their calls from 1
+  void a.call("wait", null).catch(() => {});
+  const gone = new AbortController();
+  void b.call("wait", null, undefined, gone.signal).catch(() => {});
+  await sleep(30);
+  gone.abort();
+  await sleep(50);
+  expect(ended).toEqual(["b"]);
+});
+
+test("the daemon tells an event to the connections it picks, and to no other", async () => {
+  const d = await start();
+  const heard: unknown[] = [];
+  const other: unknown[] = [];
+  await client({ name: "a", onEvent: (e) => heard.push(e) });
+  await client({ name: "b", onEvent: (e) => other.push(e) });
+  d?.tell((conn) => conn.name === "a", { job: { id: "j1" } });
+  await sleep(50);
+  expect(heard).toEqual([{ job: { id: "j1" } }]);
+  expect(other).toEqual([]);
+});
+
 test("errors come back with their code", async () => {
   await start({
     handler: async () => {

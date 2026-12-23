@@ -180,6 +180,8 @@ export function publishHttpToken(dir: string, port: number, token: string): stri
 export interface Daemon {
   readonly port: number;
   readonly connections: number;
+  /** Sends `event` to every connection `to` picks: what a front end follows without asking (a job's progress). */
+  tell(to: (conn: Conn) => boolean, event: unknown): void;
   close(): Promise<void>;
 }
 
@@ -204,6 +206,7 @@ export async function startDaemon(opts: {
   const file = discoveryFile(opts.runtimeDir);
   const secret = randomBytes(32).toString("hex");
   const sockets = new Set<Socket>();
+  const open = new Map<Conn, (event: unknown) => void>();
   let connections = 0;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let closing: Promise<void> | undefined;
@@ -236,9 +239,13 @@ export async function startDaemon(opts: {
         setImmediate(exit);
         return true;
       },
-      onOpen: () => connections++,
+      onOpen(conn, tell) {
+        connections++;
+        open.set(conn, tell);
+      },
       onClose(conn) {
         connections--;
+        open.delete(conn);
         opts.onDisconnect?.(conn);
         arm();
       },
@@ -264,6 +271,9 @@ export async function startDaemon(opts: {
     get connections() {
       return connections;
     },
+    tell(to, event) {
+      for (const [conn, tell] of open) if (to(conn)) tell(event);
+    },
     close,
   };
 }
@@ -287,7 +297,7 @@ function takeAway(dir: string, seen: Discovery): void {
 }
 
 export interface DaemonClient {
-  call(method: string, params: unknown, ask?: Ask): Promise<unknown>;
+  call(method: string, params: unknown, ask?: Ask, signal?: AbortSignal): Promise<unknown>;
   /** Replaces the workspace roots of this connection. */
   setRoots(roots: readonly string[]): Promise<void>;
   close(): void;
@@ -306,6 +316,8 @@ export async function connectDaemon(opts: {
   as?: string;
   /** Starts a detached daemon process. Called when there is no discovery file. */
   spawn: () => void;
+  /** What the daemon tells this connection unasked (rpc.ts): after a reconnect, the new daemon's. */
+  onEvent?: (event: unknown) => void;
 }): Promise<DaemonClient> {
   let roots = opts.roots;
   const find = async (): Promise<Link> => {
@@ -321,6 +333,7 @@ export async function connectDaemon(opts: {
             name: opts.name,
             roots,
             ...(opts.as === undefined ? {} : { as: opts.as }),
+            ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
           });
         } catch (e) {
           if (e instanceof Rejected) throw e;
@@ -344,9 +357,9 @@ export async function connectDaemon(opts: {
     }
   };
   let link = await find();
-  const call = async (method: string, params: unknown, ask?: Ask) => {
+  const call = async (method: string, params: unknown, ask?: Ask, signal?: AbortSignal) => {
     if (link.closed) link = await find();
-    return link.call(method, params, ask);
+    return link.call(method, params, ask, signal);
   };
   return {
     call,

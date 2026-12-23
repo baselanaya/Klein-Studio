@@ -108,3 +108,20 @@ test("waitFor answers when the job ends, or when the wait runs out with the job 
   expect((await jobs.waitFor(job.id, 10_000))?.state).toBe("done"); // already ended: at once
   expect(await jobs.waitFor("nope", 10)).toBeUndefined();
 });
+
+test("waitFor ends when its caller has gone, and the job runs on (M18)", async () => {
+  const jobs = createJobs();
+  const b = body();
+  const job = jobs.start(spec, b.run);
+  await tick();
+  const gone = new AbortController();
+  const began = performance.now();
+  const waiting = jobs.waitFor(job.id, 10_000, gone.signal);
+  gone.abort();
+  expect((await waiting)?.state).toBe("running");
+  expect(performance.now() - began).toBeLessThan(1000);
+  // a caller already gone is not waited for at all
+  expect((await jobs.waitFor(job.id, 10_000, gone.signal))?.state).toBe("running");
+  b.finish("x");
+  expect((await jobs.waitFor(job.id, 10_000))?.state).toBe("done");
+});

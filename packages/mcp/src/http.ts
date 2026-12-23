@@ -92,7 +92,7 @@ export async function serveHttp(opts: {
       res.destroy();
     });
   const server = opts.tls ? createHttps({ ...opts.tls }, handle) : createHttp(handle);
-  // a client gets 10 s to send its headers and 30 s for the whole request; answers (an approval waits 25 s, an
+  // a client gets 10 s to send its headers and 30 s for the whole request; answers (a job waits 45 s, an
   // SSE stream for as long as it is open) are not timed here
   server.headersTimeout = 10_000;
   server.requestTimeout = 30_000;

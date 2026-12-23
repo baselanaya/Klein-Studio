@@ -100,7 +100,7 @@ export function registerSurface(
 2. One klein_apply: a scene (1920 × 1080, 60 fps) with a stage, a camera and a phone device whose screen is the frame; blocks for an entrance and one or two camera moves.
 3. klein_render_image { target: <scene>, suggest_camera: true } for the camera poses; set the camera and its blocks from them, not by hand.
 4. klein_render_image { target: <scene>, frames: 8 } and look at the filmstrip: is the device framed, does the motion read? Fix and look again.
-5. klein_export { format: "mp4", target: <scene>, save_as: "launch.mp4" }, then klein_job { id, wait_seconds: 25 } until it is done. Say where the file is.`),
+5. klein_export { format: "mp4", target: <scene>, save_as: "launch.mp4", wait_seconds: 45 }; if its state is not done, klein_job { id, wait_seconds: 45 } until it is. Say where the file is.`),
   );
   server.registerPrompt(
     "review_design",

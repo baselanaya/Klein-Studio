@@ -60,6 +60,23 @@ function result(r: Answer): CallToolResult {
   };
 }
 const ENDED = ["done", "failed", "cancelled"];
+/** The longest one wait on the daemon for a job, as klein_job's own: a task is followed in waits this long. */
+const WAIT = 45;
+
+/** A job's progress as the daemon pushes it to its front ends (the `{ event }` of host's rpc.ts). */
+export type JobEvent = { id: string; state: string; frame: number; frames: number };
+/** The job in an event from the daemon, or undefined: the event crossed a process boundary, so its shape is checked. */
+export function jobEvent(event: unknown): JobEvent | undefined {
+  const job = (event as { job?: Partial<JobEvent> } | null)?.job;
+  return typeof job?.id === "string" &&
+    job.id.length <= 64 &&
+    typeof job.state === "string" &&
+    job.state.length <= 16 &&
+    Number.isFinite(job.frame) &&
+    Number.isFinite(job.frames)
+    ? { id: job.id, state: job.state, frame: Number(job.frame), frames: Number(job.frames) }
+    : undefined;
+}
 
 /**
  * A tool's input or output as JSON Schema, without what a model gains nothing from against the budget:
@@ -133,7 +150,7 @@ const YES_NO = {
  * Klein's `problems` rather than the SDK's one line of text.
  */
 export function createServer(
-  call: (name: string, args: unknown, client: string, ask?: Ask) => Promise<unknown>,
+  call: (name: string, args: unknown, client: string, ask?: Ask, signal?: AbortSignal) => Promise<unknown>,
   version: string,
   mode: Mode = "all",
   /** The Klein skills, served over the Skills extension (skill://<name>/SKILL.md, also in resources/list). */
@@ -142,6 +159,11 @@ export function createServer(
   persona?: Persona,
   /** Where tasks live: over HTTP each request gets a new server, so the tasks must outlive it. */
   store = new InMemoryTaskStore(),
+  /**
+   * Follows the daemon's jobs: `fn` hears each change the daemon pushes, until the function returned is called.
+   * Without it a job is still waited for; only its progress on the way is not said.
+   */
+  jobs: (fn: (job: JobEvent) => void) => () => void = () => () => {},
 ): McpServer {
   // an export started by a client that negotiates the Tasks extension is a task; klein_job stays the fallback
   const tasks = new TasksExtension(store, { defaultPollIntervalMs: 1000 });
@@ -149,46 +171,56 @@ export function createServer(
     { name: "klein-mcp-server", version },
     { instructions: INSTRUCTIONS, extensions: skills ? [tasks, skills] : [tasks] },
   );
-  /** Follows a job to its end on the daemon, writing it to the task; cancelling the task cancels the job. */
+  /**
+   * Follows a job to its end on the daemon, writing it to the task; cancelling the task cancels the job. The
+   * daemon is asked once per wait, not once a second: the status on the way comes from what it pushes.
+   */
   const follow = async (id: string, handle: TaskHandle, client: string) => {
     handle.signal.addEventListener(
       "abort",
       () => void call("klein_job", { id, cancel: true }, client).catch(() => {}),
     );
+    const stop = jobs((job) => {
+      if (job.id === id && !ENDED.includes(job.state))
+        void handle.status(`${job.state}: frame ${job.frame} of ${job.frames}`).catch(() => {});
+    });
     try {
       for (;;) {
-        const r = (await call("klein_job", { id, wait_seconds: 1 }, client)) as Answer;
+        const r = (await call(
+          "klein_job",
+          { id, wait_seconds: WAIT },
+          client,
+          undefined,
+          handle.signal,
+        )) as Answer;
         if (handle.signal.aborted) return;
         const job =
           "problems" in r ? undefined : (r.structured as { state: string; frame: number; frames: number });
         if (!job || ENDED.includes(job.state))
           return await handle.complete({ ...result(r), ...(job?.state === "done" ? {} : { isError: true }) });
-        await handle.status(`${job.state}: frame ${job.frame} of ${job.frames}`);
       }
     } catch (e) {
       await handle.fail({ code: -32603, message: (e as Error).message }).catch(() => {});
+    } finally {
+      stop();
     }
   };
   /**
-   * While `klein_job` long-polls for a client that sent a progress token: the frames done so far, as progress
-   * notifications. Returns the function that stops them.
+   * While a call waits for a job for a client that sent a progress token: the frames done so far, as progress
+   * notifications, from what the daemon pushes. Returns the function that stops them.
    */
-  const progress = (ctx: ServerContext, token: string | number, id: string, client: string) => {
+  const progress = (ctx: ServerContext, token: string | number, id: string) => {
     let last = -1;
-    const timer = setInterval(async () => {
-      const r = (await call("klein_job", { id }, client).catch(() => undefined)) as Answer | undefined;
-      if (!r || "problems" in r) return;
-      const { frame, frames, state } = r.structured as { frame: number; frames: number; state: string };
-      if (frame <= last) return;
-      last = frame;
-      await ctx.mcpReq
+    return jobs((job) => {
+      if (job.id !== id || job.frame <= last) return;
+      last = job.frame;
+      void ctx.mcpReq
         .notify({
           method: "notifications/progress",
-          params: { progressToken: token, progress: frame, total: frames, message: state },
+          params: { progressToken: token, progress: job.frame, total: job.frames, message: job.state },
         })
         .catch(() => {});
-    }, 500);
-    return () => clearInterval(timer);
+    });
   };
   const offered: readonly string[] = MODES[mode].filter((n) => persona?.tools.includes(n) ?? true);
   const tools: Tool[] = Object.entries(TOOLS)
@@ -278,14 +310,17 @@ export function createServer(
         );
       const client = clientName(server, ctx);
       const token = request.params._meta?.progressToken;
+      // shortcut: progress on the way is klein_job's; klein_export's own wait answers with the state only,
+      // since its job has no id to follow until it answers. Give the id in a first event if agents ask for it.
       const waiting = name === "klein_job" && (parsed.data as { wait_seconds?: number }).wait_seconds;
       const stop =
         token !== undefined && waiting
-          ? progress(ctx, token, String((args as { id: unknown }).id), client)
+          ? progress(ctx, token, String((args as { id: unknown }).id))
           : undefined;
       let r: Answer;
       try {
-        r = (await call(name, args, client, askOf(server, ctx))) as Answer;
+        // the client's cancel, or its going, ends a wait on the daemon at once
+        r = (await call(name, args, client, askOf(server, ctx), ctx.mcpReq.signal)) as Answer;
       } catch (e) {
         return one("internal", (e as Error).message, "Read the document again before retrying.");
       } finally {

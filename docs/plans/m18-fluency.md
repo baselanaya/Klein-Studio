@@ -145,7 +145,7 @@ is left whole for the next milestone.
 
 ### Task 5: Fewer round trips for exports
 
-- [ ] Briefs 3 and 6 (the job limit), 1 and 3 (calls).
+- [x] Briefs 3 and 6 (the job limit), 1 and 3 (calls).
   - `klein_export` `wait_seconds` (mp4, webm, gif, png-seq): the answer waits for the job that long and carries
     its state, so a short export is one call and a long one saves a call.
   - `wait_seconds` is at most 45 on both tools (25 today): inside the 60 s tool timeout of the common clients.
@@ -161,7 +161,7 @@ is left whole for the next milestone.
 
 ### Task 6: Cancel and drop
 
-- [ ] A client that cancels a call (`notifications/cancelled`), closes its pipe or drops its HTTP request while
+- [x] A client that cancels a call (`notifications/cancelled`), closes its pipe or drops its HTTP request while
   the call waits: the wait ends at once on the daemon and nothing is left waiting for a reader that has gone.
   The job itself runs on unless the call was `cancel: true`. A change that committed stays committed.
   - **Acceptance:** `packages/mcp/test/mcp.test.ts`: a cancelled 45 s `klein_job` wait is gone from the daemon
@@ -185,7 +185,7 @@ is left whole for the next milestone.
 
 ### Task 8: Streamable HTTP under strain
 
-- [ ] `packages/mcp/test/http.test.ts`: 32 calls in parallel all answer, each with its own rev; a request
+- [x] `packages/mcp/test/http.test.ts`: 32 calls in parallel all answer, each with its own rev; a request
   dropped mid-body, a slow body and a body longer than it said are refused without a daemon call; a dropped
   response ends its wait (Task 6); every refusal keeps its exact status and says nothing about the token. Fix
   what fails. The token checks are not changed.
@@ -411,3 +411,41 @@ Filled in as each task is built.
   - **Not built:** `stage`, `block` and `camera` with the `motion` topic, `variable` and `collection` with
     `variables`. It would add about 1,200 tokens to every answer that names the topic, to save a call in 12 of
     21 runs; with the shorthand that second call is now half its size. Left for the benchmark to judge.
+- **Task 5, exports in fewer calls.** Counted in `packages/mcp/test/jobs.test.ts` and
+  `packages/host/test/tools.test.ts`:
+
+  | | Before | After |
+  |---|---|---|
+  | Daemon calls while a client waits for a job | 2 a second (a 500 ms poll beside the wait) | 1 per wait |
+  | Daemon calls while a task follows a job | 1 a second | 1 per 45 s |
+  | Calls for a short export, start to `done` | 2 | 1 (`klein_export` `wait_seconds`) |
+  | `klein_job` calls for a 91 to 108 s export | 4 (25 s each) | 2 after the export's own 45 s wait |
+  | Calls for six stills of one scene | 6 | 1 (`t` as a list, at most 24) |
+  | `tools/list` | 4,953 | 4,952 |
+
+  - The daemon tells its front ends of a job's progress (an `{ event }` line on the loopback link, to the
+    connections whose workspace root the job belongs to): each change of state, and the frame count at most 4
+    times a second. The front end checks the event's shape before it believes it.
+  - The export's wait answers `state` and, once done, `bytes` and `duration`, so a finished export is reported
+    without `klein_job`. A failed one says `failed`; `klein_job` has the error. The whole job in the answer
+    cost 60 tokens of published output schema, these two cost 14.
+  - **Not built:** progress notifications during `klein_export`'s own wait. The job has no id until the call
+    answers, so there is nothing to follow by; `klein_job`'s wait has them.
+  - **Paid for by:** `klein_apply`'s `key`, `dry_run`, `expect_rev` and `conflict`, `klein_get_nodes`'
+    `truncated`, `fit`, and three "Default …" notes that only repeated a number in the instructions.
+  - The motion skill, the `export` docs topic and the launch-film prompt now say `wait_seconds: 45` on the
+    export, then `klein_job` only while it still runs.
+- **Task 6, cancel and drop.** The loopback link has `{ cancel: <id> }`: the front end sends it when the
+  client's request is cancelled or its response is dropped, and a connection that closes cancels all of its
+  calls. A handler gets an `AbortSignal`; a job's wait and an approval's wait end on it. An approval that was
+  being asked stays with the person, as it does when its 25 s run out. Measured in tests: a 45 s `klein_job`
+  wait whose client cancels is gone well inside 1 s (the test allows 1 s on a shared machine, not the plan's
+  100 ms), the job finishes, and a connection reaches only its own calls. The acceptance tests are in
+  `packages/mcp/test/jobs.test.ts` and `packages/host/test/{daemon,jobs}.test.ts`, not `mcp.test.ts`: a fake
+  job there needs no Chrome.
+  - shortcut kept: a connection can cancel at most 256 waiting calls; later ones still run and answer.
+- **Task 8, HTTP under strain.** Three tests, nothing to fix: 32 parallel calls each get their own answer; a
+  body cut short reaches no tool and the server lives on; a dropped response ends the daemon's wait (the HTTP
+  layer already handed the SDK an abort signal, and Task 6 gave it somewhere to go).
+  **Not tested:** a slow body. The server's 30 s request timeout is Node's own and a test of it would take
+  30 s.

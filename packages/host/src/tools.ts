@@ -135,6 +135,8 @@ export type Ctx = {
   video?: { jobs: Jobs; encoder: string | undefined };
   /** Present when the client can ask the person (MCP `input_required`), for when no editor tab can. */
   client?: Ask;
+  /** Aborts when the caller cancelled the call or has gone: a wait (a job, an approval) ends at once (M18). */
+  signal?: AbortSignal;
 };
 export type ToolResult = { structured: Record<string, unknown>; image?: { data: string; mimeType: string } };
 export type ToolProblem = { op_index: number; code: string; path: string; message: string; hint: string };
@@ -162,6 +164,11 @@ export const TOKEN_CAP = 20_000;
  */
 export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 3);
 const MAX_CALL = 256_000;
+/**
+ * The longest a call waits for a job, in seconds: Codex and Cursor give a tool call 60 s by default and Claude
+ * Code more, so 45 leaves the margin the old 25 had inside 30. An 18 s 1080p60 export takes 91 to 108 s.
+ */
+const MAX_WAIT = 45;
 const NODES_BUDGET = 15_000; // tokens of node data in one klein_get_nodes answer
 const MAX_STRING = 2000;
 
@@ -302,6 +309,17 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
 const round = (n: number) => Math.round(n * 100) / 100;
 const posix = (path: string) => path.split(sep).join("/");
 
+/** A job as klein_job answers it: once done, with the file's size and how long the video is. */
+function jobOut(job: Job) {
+  const { root, doc: _, fps, ...out } = job;
+  const size = job.state === "done" ? statSync(join(root, job.path), { throwIfNoEntry: false }) : undefined;
+  return {
+    ...out,
+    ...(size?.isFile() ? { bytes: size.size } : {}), // a png-seq folder has no one size
+    ...(job.state === "done" && fps ? { duration: Math.round((job.frames / fps) * 1000) / 1000 } : {}),
+  };
+}
+
 /** A document a call opened: `branch` is set when `session` is that branch's, not main's. */
 type Opened = OpenDoc & { root: string; branch?: string };
 /** The live document a tool call names; `<path>.klein#<name>` names branch `name` of it (M15 Explorations). */
@@ -349,8 +367,13 @@ async function approved(
   const key = createHash("sha256")
     .update(JSON.stringify([ctx.actor.id, real, what]))
     .digest("hex");
+  // a caller that has gone is not waited for: the question stays with the person, as when the wait runs out
+  const gone = new Promise<Verdict>((done) => {
+    if (ctx.signal?.aborted) done("pending");
+    else ctx.signal?.addEventListener("abort", () => done("pending"), { once: true });
+  });
   const verdict = ctx.editor
-    ? await ctx.editor.approve(real, { actor: ctx.actor, label, lines, key })
+    ? await Promise.race([ctx.editor.approve(real, { actor: ctx.actor, label, lines, key }), gone])
     : "nobody";
   if (verdict === "nobody") {
     // nobody can be asked: `ask` goes ahead, as it did before M15 (mcp.md §6); `deny` is the policy that never does
@@ -1006,9 +1029,9 @@ const issue = z.object({
   advisory: z.boolean().optional(),
 });
 const stillIn = {
-  scale: z.number().min(0.1).max(4).optional().describe("Default 1"),
+  scale: z.number().min(0.1).max(4).optional(),
   max_px: z.number().int().min(16).max(2048).optional().describe("Default 1024"),
-  fit: z.enum(["long-edge", "width"]).optional().describe("The edge max_px bounds; default long-edge"),
+  fit: z.enum(["long-edge", "width"]).optional().describe("The edge max_px bounds"),
 };
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const ADD = {
@@ -1691,7 +1714,7 @@ export const TOOLS: Record<string, Tool> = {
       "Create a .klein document: one empty page, a .klein kit's design system (from) or a whole template. Fails if the file exists.",
     input: {
       doc,
-      name: z.string().max(200).optional().describe("Default: the file name"),
+      name: z.string().max(200).optional(),
       from: z.string().optional(),
       template: z.enum(TEMPLATES).optional(),
     },
@@ -1817,7 +1840,7 @@ export const TOOLS: Record<string, Tool> = {
         }),
       ),
       missing: z.array(z.string()),
-      truncated: z.boolean().describe("True if nodes were left out to fit; ask for fewer"),
+      truncated: z.boolean().describe("Nodes were left out to fit; ask for fewer"),
     },
     annotations: READ,
     async run(
@@ -2026,13 +2049,9 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
       ops: z.array(z.record(z.string(), z.unknown())).min(1).max(500),
-      dry_run: z.boolean().optional().describe("Validate and report; change nothing"),
-      base_rev: z
-        .number()
-        .int()
-        .optional()
-        .describe("Fail with stale-rev unless the document is at this rev"),
-      key: z.string().max(100).optional().describe("Idempotency key: a retry with it is not applied twice"),
+      dry_run: z.boolean().optional().describe("Validate only"),
+      base_rev: z.number().int().optional().describe("Fail with stale-rev unless the document is at it"),
+      key: z.string().max(100).optional().describe("A retry with the same key is not applied twice"),
       render: z.string().optional().describe("Id or $ref to return a still of"),
       ...stillIn,
     },
@@ -2056,10 +2075,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       issues_repeated: z.number().optional(),
       warnings: z.array(z.string()).optional(),
       conflicts: z.array(z.unknown()).optional(),
-      conflict: z
-        .string()
-        .optional()
-        .describe("Another program changed the file: this edit is only in the named file. Read it again."),
+      conflict: z.string().optional().describe("The file changed outside Klein: this edit is in this file"),
       render_error: z.string().optional(),
     },
     annotations: WRITE,
@@ -2385,7 +2401,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         ])
         .optional()
         .describe("Filmstrip: n frames start to end, or these seconds"),
-      columns: z.number().int().min(1).max(12).optional().describe("Default 4"),
+      columns: z.number().int().min(1).max(12).optional(),
       suggest_camera: z
         .union([z.boolean(), z.number().min(0.05).max(1)])
         .optional()
@@ -2529,19 +2545,23 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
   klein_export: {
     title: "Export",
     description:
-      "To klein-out/: png, svg: a still of a node (several targets or scales: a folder); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job (klein_job); replay: a node over revs [from, to], t s each: captioned .mp4 + .vtt.",
+      "To klein-out/: png, svg: a still of a node (several targets, scales or t: a folder); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job: wait_seconds, then klein_job; replay: a node over revs [from, to], t s each: .mp4 + .vtt.",
     input: {
       doc,
       target: z.union([z.string(), z.array(z.string()).min(1).max(50)]),
       format: z.enum(["png", "svg", "react", "html", "mp4", "webm", "gif", "png-seq", "lottie", "replay"]),
       save_as: z.string().describe("e.g. home.png, app (a folder)"),
-      t: z.number().min(0).optional().describe("png, svg: seconds in a scene; replay: per step"),
+      t: z
+        .union([z.number().min(0), z.array(z.number().min(0)).min(1).max(24)])
+        .optional()
+        .describe("png, svg: seconds in a scene; replay: per step"),
       revs: z.array(z.number().int().min(0)).length(2).optional(),
       scale: z
         .union([z.number().min(0.1).max(4), z.array(z.number().min(0.1).max(4)).min(1).max(4)])
         .optional(),
       codec: z.enum(["h264", "hevc", "av1", "vp9"]).optional(),
       motion: z.enum(["css", "waapi", "framer-motion"]).optional(),
+      wait_seconds: z.number().min(0).max(MAX_WAIT).optional(),
     },
     output: {
       path: z.string(),
@@ -2553,6 +2573,9 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       job: z.string().optional(),
       state: z.string().optional(),
       frames: z.number().optional(),
+      // after wait_seconds, as klein_job answers them
+      bytes: z.number().optional(),
+      duration: z.number().optional(),
     },
     annotations: ADD,
     async run(
@@ -2562,11 +2585,12 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         target: string | string[];
         format: "png" | "svg" | "react" | "html" | VideoFormat | "png-seq" | "lottie" | "replay";
         save_as: string;
-        t?: number;
+        t?: number | number[];
         revs?: number[];
         scale?: number | number[];
         codec?: VideoCodec;
         motion?: "none" | MotionTarget;
+        wait_seconds?: number;
       },
     ) {
       const o = openDoc(ctx, args.doc);
@@ -2578,9 +2602,36 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         nodeIn(d, t, typeof args.target === "string" ? "target" : `target.${i}`),
       );
       const node = nodes[0] as Node;
-      const set = nodes.length > 1 || scales.length > 1;
+      // png, svg: one still per time, each beside the others; replay's t is the seconds of a step, one number
+      const times = args.t === undefined ? [undefined] : [...new Set([args.t].flat())];
+      const set = nodes.length > 1 || scales.length > 1 || times.length > 1;
       if (set && args.format !== "png" && args.format !== "svg")
-        throw new Refused("bad-value", "several targets or scales are for png and svg; give one target");
+        throw new Refused(
+          "bad-value",
+          "several targets, scales or times are for png and svg; give one target and one t",
+        );
+      const t = times[0];
+      // the first wait in the call that starts the job: a short export is one call, a long one saves one
+      const waited = async (started: ToolResult): Promise<ToolResult> => {
+        const job = args.wait_seconds
+          ? await ctx.video?.jobs.waitFor(
+              String(started.structured.job),
+              args.wait_seconds * 1000,
+              ctx.signal,
+            )
+          : undefined;
+        if (!job) return started;
+        // what a report of the job needs, so one that ended needs no second call; klein_job has the rest
+        const { state, bytes, duration } = jobOut(job);
+        return {
+          structured: {
+            ...started.structured,
+            state,
+            ...(bytes === undefined ? {} : { bytes }),
+            ...(duration === undefined ? {} : { duration }),
+          },
+        };
+      };
       const scale = scales[0] as number;
       if (
         args.format === "mp4" ||
@@ -2588,18 +2639,23 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         args.format === "gif" ||
         args.format === "png-seq"
       )
-        return exportScene(ctx, o, node, {
-          save_as: args.save_as,
-          scale,
-          format: args.format,
-          ...(args.codec ? { codec: args.codec } : {}),
-        });
+        return waited(
+          exportScene(ctx, o, node, {
+            save_as: args.save_as,
+            scale,
+            format: args.format,
+            ...(args.codec ? { codec: args.codec } : {}),
+          }),
+        );
       if (args.format === "react" || args.format === "html")
         return exportCode(ctx, o, node, args.save_as, args.format, args.motion);
       if (args.format === "lottie") return exportLottie(o, node, args.save_as);
-      if (args.format === "replay") return exportReplay(ctx, o, node, args);
+      if (args.format === "replay") {
+        const { t: _, ...rest } = args;
+        return waited(exportReplay(ctx, o, node, { ...rest, ...(t === undefined ? {} : { t }) }));
+      }
       for (const n of nodes)
-        if (args.t !== undefined && !sceneAround(d, drawnAs(d, n.id)))
+        if (t !== undefined && !sceneAround(d, drawnAs(d, n.id)))
           throw new Refused("bad-value", "t is for a scene or a node inside one; a page has no time");
       if (set) {
         // one file per target and scale, named after the layer: logo.png, logo@2x.png
@@ -2617,11 +2673,14 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           const plain = stem;
           for (let k = 1; taken.has(stem); k++) stem = `${plain}-${n.id}${k === 1 ? "" : `-${k}`}`;
           taken.add(stem);
-          for (const k of scales) {
-            const name = `${stem}${k === 1 ? "" : `@${k}x`}.${args.format}`;
-            made.push({ name, data: (await stillFile(ctx, o, n.id, args.format, k, args.t)).data });
-            files.push(name);
-          }
+          for (const k of scales)
+            for (const at of times) {
+              // hero.png, hero@2x.png; with several times hero-1.5s.png, hero-1.5s@2x.png
+              const when = times.length > 1 ? `-${at}s` : "";
+              const name = `${stem}${when}${k === 1 ? "" : `@${k}x`}.${args.format}`;
+              made.push({ name, data: (await stillFile(ctx, o, n.id, args.format, k, at)).data });
+              files.push(name);
+            }
         }
         await intoPlace(dir, (part) => {
           for (const f of made) writeFileSync(join(part, f.name), f.data, { flag: "wx" });
@@ -2631,13 +2690,13 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       if (!args.save_as.endsWith(`.${args.format}`))
         throw new Refused("bad-path", `save_as must end in .${args.format}`);
       const file = exportPath(o.root, args.save_as);
-      const picture = await stillFile(ctx, o, node.id, args.format, scale, args.t);
+      const picture = await stillFile(ctx, o, node.id, args.format, scale, t);
       saveFile(file, picture.data); // renamed into place: never written through a link made there during the render
       return {
         structured: {
           path: posix(relative(o.root, file)),
           rev: o.session.rev,
-          ...(args.t === undefined ? {} : { t: args.t }),
+          ...(t === undefined ? {} : { t }),
           width: picture.width,
           height: picture.height,
         },
@@ -2648,11 +2707,11 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
   klein_job: {
     title: "Job",
     description:
-      "State and progress of an export job; cancel: true stops it and leaves no file. wait_seconds answers once it ends.",
+      "An export job's state and progress; cancel: true stops it and leaves no file. wait_seconds answers once it ends.",
     input: {
       id: z.string(),
       cancel: z.boolean().optional(),
-      wait_seconds: z.number().min(0).max(25).optional(),
+      wait_seconds: z.number().min(0).max(MAX_WAIT).optional(),
     },
     output: {
       id: z.string(),
@@ -2672,20 +2731,10 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       if (!seen || !ctx.roots.includes(seen.root))
         throw new Refused("unknown-node", `there is no job "${cut(args.id, 40)}"`);
       let job = (args.cancel ? ctx.video?.jobs.cancel(args.id) : seen) as Job;
-      // a long-poll, inside common client tool timeouts (as approvals wait, mcp.md §6)
+      // a long-poll, inside the 60 s tool timeout of the common clients
       if (args.wait_seconds)
-        job = ((await ctx.video?.jobs.waitFor(job.id, args.wait_seconds * 1000)) ?? job) as Job;
-      const { root, doc: _, fps, ...out } = job;
-      // once done: the file's size, and how long the video is
-      const size =
-        job.state === "done" ? statSync(join(root, job.path), { throwIfNoEntry: false }) : undefined;
-      return {
-        structured: {
-          ...out,
-          ...(size?.isFile() ? { bytes: size.size } : {}), // a png-seq folder has no one size
-          ...(job.state === "done" && fps ? { duration: Math.round((job.frames / fps) * 1000) / 1000 } : {}),
-        },
-      };
+        job = ((await ctx.video?.jobs.waitFor(job.id, args.wait_seconds * 1000, ctx.signal)) ?? job) as Job;
+      return { structured: jobOut(job) };
     },
   },
 

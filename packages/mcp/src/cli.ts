@@ -79,7 +79,7 @@ import pkg from "../package.json" with { type: "json" };
 import { serveHttp } from "./http.ts";
 import { type Film, pack } from "./pack.ts";
 import { encodePackage, inRepo } from "./repo.ts";
-import { createServer, MODES, type Mode } from "./server.ts";
+import { createServer, type JobEvent, jobEvent, MODES, type Mode } from "./server.ts";
 import { installSkills, SKILLS_DIR } from "./skills.ts";
 
 const USAGE = `usage:
@@ -344,7 +344,7 @@ async function daemon(): Promise<void> {
     version: pkg.version,
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
     busy: () => (serving?.tabs ?? 0) > 0 || jobs.busy(),
-    async handler(conn, tool, args, ask) {
+    async handler(conn, tool, args, ask, signal) {
       const actor = actorOf(conn);
       const began = performance.now();
       let outcome = "threw";
@@ -360,6 +360,7 @@ async function daemon(): Promise<void> {
             editor,
             video,
             ...(ask && { client: ask }),
+            ...(signal && { signal }),
           },
           tool,
           args,
@@ -389,9 +390,21 @@ async function daemon(): Promise<void> {
     onExit: () => void stopAll().then(() => process.exit(0)),
   });
   if (!started) return;
-  for (const signal of ["SIGTERM", "SIGINT"] as const)
+  // A job's progress, pushed to the front ends that may see it (its workspace root), so none has to ask: every
+  // change of state, and the frame count at most 4 times a second.
+  const told = new Map<string, number>();
+  jobs.onChange((job) => {
+    const moving = job.state === "running" && job.frame > 0;
+    const now = performance.now();
+    if (moving && now - (told.get(job.id) ?? 0) < 250) return;
+    if (moving) told.set(job.id, now);
+    else told.delete(job.id);
+    const { id, state, frame, frames } = job;
+    started.tell((conn) => conn.roots.includes(job.root), { job: { id, state, frame, frames } });
+  });
   // CanvasKit and the fonts, off the path of any call: the first still does not wait for them
   void warm().catch(() => {});
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, () => void Promise.all([started.close(), stopAll()]).then(() => process.exit(0)));
 }
 
@@ -653,7 +666,6 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
   } catch (e) {
     throw new Failure(2, `klein ${command}: ${(e as Error).message}`);
   }
-  let client: Promise<DaemonClient> | undefined;
   // The daemon starts now, not inside the first tool call: a model takes longer to write that call than the
   // daemon takes to start. The connection still waits for the first call, which says who the client is.
   try {
@@ -661,7 +673,14 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
   } catch {
     // a discovery file that cannot be trusted: the first call says so
   }
-  const call = async (tool: string, args: unknown, name: string, ask?: Ask) => {
+  let client: Promise<DaemonClient> | undefined;
+  // what the daemon says unasked: a job's progress, to whoever follows that job
+  const following = new Set<(job: JobEvent) => void>();
+  const onEvent = (event: unknown) => {
+    const job = jobEvent(event);
+    if (job) for (const fn of following) fn(job);
+  };
+  const call = async (tool: string, args: unknown, name: string, ask?: Ask, signal?: AbortSignal) => {
     client ??= connectDaemon({
       runtimeDir: runtimeDir(),
       version: pkg.version,
@@ -669,23 +688,28 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
       roots: [root],
       ...(as === undefined ? {} : { as }),
       spawn: spawnDaemon,
+      onEvent,
     });
     client.catch(() => {
       client = undefined; // try again on the next call
     });
-    return (await client).call(tool, args, ask);
+    return (await client).call(tool, args, ask, signal);
   };
-  return { root, persona, call };
+  const jobs = (fn: (job: JobEvent) => void) => {
+    following.add(fn);
+    return () => void following.delete(fn);
+  };
+  return { root, persona, call, jobs };
 }
 
 /** The stdio MCP server: a front end that forwards every tool call to the daemon, starting one if needed. */
 async function mcp(dir: string, mode: Mode, as: string | undefined): Promise<void> {
-  const { persona, call } = frontEnd("mcp", dir, as);
+  const { persona, call, jobs } = frontEnd("mcp", dir, as);
   process.stdin.on("close", () => process.exit(0)); // the client has gone
   // one catalog for every connection; read once, at start
   const skills = await loadSkills(SKILLS_DIR, { strict: true });
   // one server per connection, answering 2026-07-28 and the 2025 handshake alike
-  serveStdio(() => createServer(call, pkg.version, mode, skills, persona), {
+  serveStdio(() => createServer(call, pkg.version, mode, skills, persona, undefined, jobs), {
     onerror: (e) => console.error(`klein mcp: ${e.message}`),
   });
 }
@@ -711,7 +735,7 @@ async function serve(
     throw new Failure(2, "klein serve: --listen needs TLS: give --cert and --key (PEM files)");
   if ((o.cert === undefined) !== (o.key === undefined))
     throw new Failure(2, "klein serve: --cert and --key go together (PEM files)");
-  const { root, persona, call } = frontEnd("serve", dir, as);
+  const { root, persona, call, jobs } = frontEnd("serve", dir, as);
   let tls: { cert: Buffer; key: Buffer } | undefined;
   try {
     if (o.cert !== undefined && o.key !== undefined)
@@ -723,7 +747,7 @@ async function serve(
   const skills = await loadSkills(SKILLS_DIR, { strict: true });
   const store = new InMemoryTaskStore(); // a task outlives the request that started it
   const served = await serveHttp({
-    factory: () => createServer(call, pkg.version, mode, skills, persona, store),
+    factory: () => createServer(call, pkg.version, mode, skills, persona, store, jobs),
     token,
     port,
     ...(o.listen === undefined ? {} : { listen: o.listen }),

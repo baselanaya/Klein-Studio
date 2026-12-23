@@ -86,13 +86,13 @@ edit to the page shows in the video.
 
 ## Export
 
-1. `klein_export { doc, format: "mp4", target: "<scene id>", save_as: "launch.mp4" }` starts a job and returns
-   its `job` id. `codec: "hevc"` or `"av1"` where the encoder has them (default h264); `scale: 0.5` for a quick
-   draft. `format: "webm"` keeps a transparent background (VP9) for overlays; `format: "gif"` makes one palette for
+1. `klein_export { doc, format: "mp4", target: "<scene id>", save_as: "launch.mp4", wait_seconds: 45 }` starts a
+   job, waits for it and returns its `job` id and `state`: a short export is `done` in this one call.
+   `codec: "hevc"` or `"av1"` where the encoder has them (default h264); `scale: 0.5` for a quick draft. `format: "webm"` keeps a transparent background (VP9) for overlays; `format: "gif"` makes one palette for
    the whole scene, at most 50 fps, no sound. `format: "png-seq"` writes a folder of frames for a compositor and
    needs no encoder.
-2. Wait with `klein_job { id: "<job id>", wait_seconds: 25 }`: it answers when the job ends or after 25 s. Call
-   it again while `state` is `queued` or `running`. Never poll without `wait_seconds` and never sleep in a shell.
+2. While `state` is `queued` or `running`, wait with `klein_job { id: "<job id>", wait_seconds: 45 }`: it answers
+   when the job ends or after 45 s. Never poll without `wait_seconds` and never sleep in a shell.
 3. When `state` is `done`, report `path`, `bytes` and `duration`. On `failed`, read `error`.
    `klein_job { id: "<job id>", cancel: true }` stops it and leaves no file.
 
