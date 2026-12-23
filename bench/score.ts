@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
-import { type Doc, type Id, type Node, PROPS, parse } from "@klein/core";
+import { type Doc, type Id, type Node, parse } from "@klein/core";
 import { stillEnv } from "@klein/host";
 
 export type Call = { name: string; input: Record<string, unknown>; isError: boolean; result: string };

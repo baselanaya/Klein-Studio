@@ -562,7 +562,6 @@ export type TextMeasure = (t: {
  */
 export const SVG_BUDGET = { visits: 20_000, layers: 10_000, chars: 2 ** 20, stops: 20_000 } as const;
 export type SvgSpent = { -readonly [K in keyof typeof SVG_BUDGET]: number };
-export const MAX_SVG_LAYERS = SVG_BUDGET.layers;
 /** The longest path data Klein keeps on one path, read or written; a clip's outlines together count as one. */
 const MAX_D = 100_000;
 const MAX_STOPS = 64;

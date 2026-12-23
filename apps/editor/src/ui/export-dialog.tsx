@@ -164,7 +164,7 @@ export function ExportDialog({
   const pickFormat = (f: Format) => {
     setFormat(f);
     setCodec(CODECS[f][0]?.[0] ?? "");
-    setName((n) => n.replace(/\.(mp4|webm|gif)$/, "") + `.${f}`);
+    setName((n) => `${n.replace(/\.(mp4|webm|gif)$/, "")}.${f}`);
   };
 
   return (
