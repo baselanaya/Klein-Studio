@@ -188,7 +188,20 @@ export function toFigma(file: unknown, opts: ToFigmaOptions = {}): { file: Figma
         return rgbaOf(x) ?? x;
       };
       const base = v.props.value;
-      const type = rgbaOf(base) ? "COLOR" : typeof base === "number" ? "FLOAT" : "STRING";
+      // an alias has no type of its own: a plain value in another mode, or the variable it names, gives it
+      let typed: unknown = [base, ...Object.values(rec(v.props.values))].find(
+        (x) => typeof rec(x).alias !== "string",
+      );
+      for (
+        let hop = 0, a = rec(base).alias;
+        typed === undefined && typeof a === "string" && hop < 16;
+        hop++
+      ) {
+        const target = byId.get(a)?.props.value;
+        if (typeof rec(target).alias === "string") a = rec(target).alias;
+        else typed = target;
+      }
+      const type = rgbaOf(typed) ? "COLOR" : typeof typed === "number" ? "FLOAT" : "STRING";
       const byMode: Record<string, unknown> = { [ids.get(names[0] as string) as string]: value(base) };
       for (const [m, x] of Object.entries(rec(v.props.values))) {
         const mid = ids.get(m);
@@ -601,12 +614,12 @@ export function toFigma(file: unknown, opts: ToFigmaOptions = {}): { file: Figma
     }
     if (Object.keys(defs).length) node.componentPropertyDefinitions = defs;
   };
-  const refsOf = (c: KNode, node: FigmaNode, prefix: string) => {
+  const refsOf = (c: KNode, node: FigmaNode, prefix: string, suffix = "") => {
     for (const [name, raw] of Object.entries(rec(c.props.properties))) {
       const def = rec(raw);
       const field = { text: "characters", boolean: "visible", swap: "mainComponent" }[String(def.type)];
       if (!field || typeof def.node !== "string") continue;
-      const want = `${prefix}${lastOf(def.node)}`;
+      const want = `${prefix}${lastOf(def.node)}${suffix}`;
       const stack = [node];
       for (let x = stack.pop(); x; x = stack.pop()) {
         if (x.id === want)
@@ -679,6 +692,9 @@ export function toFigma(file: unknown, opts: ToFigmaOptions = {}): { file: Figma
     copy.type = "INSTANCE";
     copy.name = n.name;
     copy.componentId = memberOf.get(`${c.id}|${comboKey(c, values)}`) ?? c.id;
+    // the copy's layers name the layers of the variant it shows, as Figma's do
+    const suffix = copy.componentId.slice(c.id.length);
+    if (suffix) suffixed(copy, suffix);
     const props: NonNullable<FigmaNode["componentProperties"]> = {};
     for (const [a, v] of Object.entries(values)) props[a] = { type: "VARIANT", value: v };
     for (const [name, v] of Object.entries(rec(p.properties))) {
@@ -689,12 +705,30 @@ export function toFigma(file: unknown, opts: ToFigmaOptions = {}): { file: Figma
       if (type && (typeof v === "string" || typeof v === "boolean")) props[`${name}#0`] = { type, value: v };
     }
     if (Object.keys(props).length) copy.componentProperties = props;
-    refsOf(c, copy, `I${figmaId.replace(/^I/, "")};`);
-    // the copy's ids name the component's layers; Figma writes "I<instance>;<layer>"
+    refsOf(c, copy, `I${figmaId.replace(/^I/, "")};`, suffix);
     return copy;
   };
 
   /** A component with axes as a component set: one component per combination, the base first. */
+  /**
+   * A variant member's layer ids, or an instance copy's, with the member's suffix after them. Inside a nested
+   * instance the ids name its own component's layers, so only their "I<instance>;" prefix follows the rename.
+   */
+  const suffixed = (node: FigmaNode, suffix: string) => {
+    const walk = (x: FigmaNode, renamed: [string, string][]) => {
+      for (const ch of x.children ?? []) {
+        const before = ch.id;
+        const outer = renamed.find(([from]) => ch.id.startsWith(`I${from};`));
+        ch.id = outer ? `I${outer[1]};${ch.id.slice(outer[0].length + 2)}` : `${ch.id}${suffix}`;
+        const inner: [string, string][] =
+          ch.type === "INSTANCE"
+            ? [...renamed, [before.replace(/^I/, ""), ch.id.replace(/^I/, "")]]
+            : renamed;
+        walk(ch, inner);
+      }
+    };
+    walk(node, []);
+  };
   const setOf = (c: KNode, place: { x: number; y: number }): FigmaNode | undefined => {
     const axes = axesOf(c);
     // capped as it grows: a full product of many axes would not fit in memory
@@ -719,18 +753,12 @@ export function toFigma(file: unknown, opts: ToFigmaOptions = {}): { file: Figma
       const suffix = i ? `~${i}` : "";
       const node = subtree(c, look, id, { x: look.x as number, y: look.y as number }, false, over, "", "");
       if (!node) continue;
-      if (suffix) {
-        const stack = [...(node.children ?? [])];
-        for (let x = stack.pop(); x; x = stack.pop()) {
-          x.id = `${x.id}${suffix}`;
-          stack.push(...(x.children ?? []));
-        }
-      }
+      if (suffix) suffixed(node, suffix);
       node.type = "COMPONENT";
       node.name = key.replace(/=/g, "=").split(",").join(", ");
       components[id] = { key: id, name: node.name, componentSetId: `${c.id}~set` };
       memberOf.set(`${c.id}|${key}`, id);
-      refsOf(c, node, "");
+      refsOf(c, node, "", suffix);
       members.push(node);
     }
     const defs: NonNullable<FigmaNode["componentPropertyDefinitions"]> = {};

@@ -382,10 +382,13 @@ function text(n: PluginNode, out: FigmaNode, images: Set<string>) {
     if (id === undefined) {
       id = ids.size;
       ids.set(key(s), id);
-      const o = typeStyle(s);
-      o.fills = paints(s.fills, images);
-      if (s.hyperlink?.type === "URL") o.hyperlink = { type: "URL", url: s.hyperlink.value };
-      table[String(id)] = o;
+      const all: TypeStyle = { ...typeStyle(s), fills: paints(s.fills, images) };
+      if (s.hyperlink?.type === "URL") all.hyperlink = { type: "URL", url: s.hyperlink.value };
+      // only what differs from the base, as Figma's own table holds
+      const was: Record<string, unknown> = { ...base, fills: out.fills };
+      table[String(id)] = Object.fromEntries(
+        Object.entries(all).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k])),
+      ) as TypeStyle;
     }
     for (let i = s.start; i < s.end; i++) marks[i] = id;
   }

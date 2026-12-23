@@ -112,7 +112,14 @@ const camel = (s: string) => {
     .split(/[^A-Za-z0-9]+/)
     .filter(Boolean);
   const out = words
-    .map((w, i) => (i ? w[0]?.toUpperCase() + w.slice(1) : w.toLowerCase()))
+    // a first word in capitals is lowered whole ("URL" → "url"), otherwise only its first letter ("showIcon")
+    .map((w, i) =>
+      i
+        ? w[0]?.toUpperCase() + w.slice(1)
+        : w === w.toUpperCase()
+          ? w.toLowerCase()
+          : w[0]?.toLowerCase() + w.slice(1),
+    )
     .join("")
     .replace(/^[^a-z]+/, "");
   return out.slice(0, 32) || "prop";

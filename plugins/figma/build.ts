@@ -320,7 +320,8 @@ async function font(ctx: Ctx, family: string, style: string): Promise<Font> {
   try {
     await ctx.api.loadFontAsync(f);
   } catch {
-    const shown = `${family} ${style}`.replace(/[\p{C}\p{Z}\s]+/gu, " ").slice(0, 100);
+    // one line per family, counted by the styles that were missing
+    const shown = family.replace(/[\p{C}\p{Z}\s]+/gu, " ").slice(0, 100);
     warnOf(ctx, `font "${shown}" is not available in Figma: Inter is used`);
     f = { family: "Inter", style: style.includes("Italic") ? "Italic" : "Regular" };
     try {

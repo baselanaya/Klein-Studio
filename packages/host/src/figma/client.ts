@@ -86,7 +86,9 @@ export function figmaClient(opts: ClientOptions): FigmaClient {
         });
       } catch (e) {
         const why =
-          (e as Error).name === "TimeoutError" ? `no answer in ${timeoutMs / 1000} s` : "no connection";
+          (e as Error).name === "TimeoutError"
+            ? `no answer in ${timeoutMs / 1000} s`
+            : "no connection, or a redirect, which is refused";
         throw new FigmaHttpError(0, clean(`Figma's API: ${why} for ${where}`));
       }
       if ((res.status === 429 || res.status >= 500) && attempt < RETRIES) {
