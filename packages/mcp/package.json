@@ -1,13 +1,28 @@
 {
   "name": "klein-studio",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Klein Studio: a design tool agents can drive. The klein CLI and its MCP server.",
+  "version": "1.0.0",
+  "description": "A design tool agents can drive: the klein CLI, its MCP server and the browser editor, for UI and motion in plain .klein files.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "design",
+    "design-tool",
+    "motion",
+    "video",
+    "ai-agents",
+    "claude",
+    "cli"
+  ],
+  "homepage": "https://github.com/baselanaya/Klein-Studio#readme",
+  "bugs": {
+    "url": "https://github.com/baselanaya/Klein-Studio/issues"
+  },
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/baselanaya/Klein-Studio.git"
+    "url": "git+https://github.com/baselanaya/Klein-Studio.git",
+    "directory": "packages/mcp"
   },
   "engines": {
     "node": ">=22.18"
@@ -40,5 +55,9 @@
     "@klein/core": "0.0.0",
     "@klein/host": "0.0.0",
     "@klein/render": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }
