@@ -1,3 +1,4 @@
+export { type AgentActivity, trackActivity } from "./activity.ts";
 export type { AssetStore, ImageInfo } from "./assets.ts";
 export { assetStore, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, sniff } from "./assets.ts";
 export type { Branches, BranchInfo } from "./branches.ts";

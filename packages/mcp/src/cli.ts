@@ -64,6 +64,7 @@ import {
   systemProbes,
   type ToolProblem,
   type ToolResult,
+  trackActivity,
   type Verdict,
 } from "@klein/host";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
@@ -324,6 +325,8 @@ async function daemon(): Promise<void> {
       serving ? serving.approve(real, ask) : "nobody",
   };
   mkdirSync(join(dir, "calls"), { recursive: true, mode: 0o700 });
+  // what each agent is doing, for the tabs that watch it; with no editor served there is nobody to tell
+  const activity = trackActivity((where, a) => serving?.activity(where, a));
   const started = await startDaemon({
     runtimeDir: dir,
     version: pkg.version,
@@ -334,6 +337,7 @@ async function daemon(): Promise<void> {
       const began = performance.now();
       let outcome = "threw";
       let bytes = 0;
+      const ended = activity.began(conn, actor, tool, args);
       try {
         const result = await callTool(
           {
@@ -352,6 +356,7 @@ async function daemon(): Promise<void> {
         bytes = JSON.stringify(result).length;
         return result;
       } finally {
+        ended();
         // one line per call, one file per connection (architecture §14). Arguments and answers are not logged.
         // shortcut: the files only grow and are never removed; rotate them when a daemon runs for weeks.
         const line = {
@@ -365,7 +370,10 @@ async function daemon(): Promise<void> {
         appendFileSync(join(dir, "calls", `${conn.id}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
       }
     },
-    onDisconnect: (conn) => workspace.dropLeases(actorOf(conn).id),
+    onDisconnect(conn) {
+      workspace.dropLeases(actorOf(conn).id);
+      activity.left(conn, actorOf(conn));
+    },
     onExit: () => void stopAll().then(() => process.exit(0)),
   });
   if (!started) return;

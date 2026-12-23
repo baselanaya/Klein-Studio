@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { basename, extname, join, sep } from "node:path";
+import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
 import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
 import { type WebSocket, WebSocketServer } from "ws";
+import type { AgentActivity, Where } from "./activity.ts";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import { lowerFor, lowerNow } from "./lower.ts";
 import "./lower-path.ts";
@@ -69,6 +70,13 @@ export interface EditorServer {
    * The answer comes only from a tab, over the WebSocket this server has checked; nothing else can give it.
    */
   approve(real: string, ask: Approval, waitMs?: number): Promise<Verdict>;
+  /**
+   * Tells the person's tabs what an agent is doing (activity.ts): a document's, or those of every document under
+   * the roots given. Nothing is kept.
+   * shortcut: a tab that opens while a call is in flight hears only of the next one; send what is in flight
+   * with the snapshot if long calls (an export) should show from the start.
+   */
+  activity(where: Where, a: AgentActivity): void;
   close(): Promise<void>;
 }
 
@@ -876,6 +884,20 @@ export async function startEditorServer(opts: {
       return `http://${ADDRESS}:${port}/open?code=${code}`;
     },
     attached: (real) => tabsOf(real).length > 0,
+    activity(where, a) {
+      const under = (real: string) =>
+        (where as readonly string[]).some((root) => {
+          const rest = relative(root, real);
+          return !rest.startsWith("..") && !isAbsolute(rest);
+        });
+      const keys =
+        typeof where === "string"
+          ? [keyOf(where)]
+          : [...docs].flatMap(([k, real]) => (under(real) ? [k] : []));
+      // the name is the agent's own word for itself: one plain line, as an approval shows it
+      const message = JSON.stringify({ type: "activity", ...a, name: oneLine(a.name).slice(0, 100) });
+      for (const key of keys) for (const t of tabs.get(key) ?? []) if (!t.render) t.ws.send(message);
+    },
     rendering: (real) => (tabs.get(keyOf(real)) ?? []).some((t) => t.render),
     render(real, req, from, waitMs) {
       const key = keyOf(real);
