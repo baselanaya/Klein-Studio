@@ -5,6 +5,8 @@ run it again after `npm run build`. Everything shown is fictional. The screensho
 belong to, so the editor in the early ones is plainer than the editor today
 ([the current look](../design-system/screenshots/editor-1440x900.png)).
 
+The README's live demo is a real Claude Opus 5.5 session filmed in real time, uncut: [live/](live/README.md).
+
 The first real agent session against the server, with its prompt and its tool calls, is in
 [m2-claude-code.md](m2-claude-code.md).
 

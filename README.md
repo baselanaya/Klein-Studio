@@ -4,6 +4,10 @@
 edits it through an MCP server, you watch and edit the same file in a browser tab, and either of you can export
 stills, code and video from it.
 
+[![Claude Opus 5.5 builds a dark landing page for Orvane, a fictional stargazing app, in the Klein Studio editor: the feature section lands under the hero and the view zooms out to fit it](docs/demo/live/klein-live.gif)](docs/demo/live/klein-live.mp4)
+
+*Claude Opus 5.5 designing a landing page for a fictional stargazing app in Klein Studio, in real time (excerpt; [full uncut session](docs/demo/live/klein-live.mp4))*
+
 ![The editor while an agent lays out a ferry timetable. The new layers have a rose edge, and each change is one chip in the lane at the bottom.](docs/demo/m3-2-live.png)
 
 ## Contents
