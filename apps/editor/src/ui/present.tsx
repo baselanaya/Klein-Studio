@@ -1,4 +1,4 @@
-import { type Doc, type Env, type Id, layout, linkMotion, linksIn } from "@klein/core";
+import { DEFAULTS, type Doc, type Env, type Id, layout, linkMotion, linksIn } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { framePixels } from "../stage.ts";
@@ -6,25 +6,36 @@ import { framePixels } from "../stage.ts";
 /** Room left around the frame, in CSS pixels. */
 const MARGIN = 48;
 
-/** A frame as a canvas fitted to the window, device pixels sharp, and the scale it was fitted at. */
-async function paint(renderer: Renderer, env: Env, doc: Doc, id: Id, into?: HTMLCanvasElement) {
-  const { w, h } = layout(doc, id, env).get(id) ?? { w: 1, h: 1 };
+/** A scene's length in seconds; 0 for a frame, which does not move. */
+const durationOf = (doc: Doc, id: Id) => {
+  const n = doc.nodes.get(id);
+  return n?.kind === "scene" ? ({ ...DEFAULTS.scene, ...n.props } as { duration: number }).duration : 0;
+};
+
+/** A frame, or a scene at `t`, as a canvas fitted to the window, device pixels sharp, and the scale it was fitted at. */
+async function paint(renderer: Renderer, env: Env, doc: Doc, id: Id, into?: HTMLCanvasElement, t = 0) {
+  const node = doc.nodes.get(id);
+  const { w, h } =
+    node?.kind === "scene"
+      ? ({ ...DEFAULTS.scene, ...node.props } as { w: number; h: number })
+      : (layout(doc, id, env).get(id) ?? { w: 1, h: 1 });
   const scale = Math.min((innerWidth - 2 * MARGIN) / w, (innerHeight - 2 * MARGIN) / h);
   const pw = Math.max(1, Math.round(w * scale * devicePixelRatio));
   const ph = Math.max(1, Math.round(h * scale * devicePixelRatio));
-  const rgba = await framePixels({ renderer, env }, doc, id, 0, pw, ph);
+  const rgba = await framePixels({ renderer, env }, doc, id, t, pw, ph);
   const canvas = into ?? document.createElement("canvas");
   [canvas.width, canvas.height] = [pw, ph];
   Object.assign(canvas.style, { width: `${w * scale}px`, height: `${h * scale}px` });
   canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(rgba), pw, ph), 0, 0);
   canvas.dataset.screen = id;
+  canvas.dataset.t = String(t);
   return { canvas, scale };
 }
 
 /**
  * Present: one frame at a time, fitted to the window, its links live. A click (or hover) on a linked layer shows
  * the frame it names, coming in with the keyframes and spring of core's linkMotion, which the HTML export plays
- * too. Escape leaves. The document is followed: an edit shows on the frame being presented.
+ * too. A scene plays, over and over. Escape leaves. The document is followed: an edit shows on what is presented.
  */
 export function Present({
   doc,
@@ -45,17 +56,25 @@ export function Present({
   const [, repainted] = useState(0); // the scale is known once the first picture is painted
   live.current.doc = doc;
 
-  // the frame shown, painted again whenever the document changes
+  // the frame shown, painted again whenever the document changes; a scene at the time since it began, each frame
   useEffect(() => {
     let cancelled = false;
     const box = stage.current;
-    const shown = box?.querySelector<HTMLCanvasElement>(`canvas[data-screen="${current}"]`) ?? undefined;
-    paint(renderer, env, doc, current, shown).then(({ canvas, scale }) => {
+    const duration = durationOf(doc, current);
+    const began = performance.now();
+    const frame = async () => {
+      const shown = box?.querySelector<HTMLCanvasElement>(`canvas[data-screen="${current}"]`) ?? undefined;
+      const t = duration ? ((performance.now() - began) / 1000) % duration : 0;
+      const { canvas, scale } = await paint(renderer, env, doc, current, shown, t);
       if (cancelled || !box) return;
-      live.current.scale = scale;
       if (!canvas.isConnected) box.replaceChildren(canvas);
-      repainted((n) => n + 1);
-    });
+      if (live.current.scale !== scale || !shown) {
+        live.current.scale = scale;
+        repainted((n) => n + 1);
+      }
+      if (duration) requestAnimationFrame(() => void frame());
+    };
+    void frame();
     return () => {
       cancelled = true;
     };
@@ -95,7 +114,7 @@ export function Present({
     Object.assign(s, { current: motion.to, scale, moving: false });
     setCurrent(motion.to);
   };
-  const links = linksIn(doc, current, env);
+  const links = durationOf(doc, current) ? [] : linksIn(doc, current, env);
   const scale = live.current.scale;
   const nameOf = (id: Id) => doc.nodes.get(id)?.name || id;
 

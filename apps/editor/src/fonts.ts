@@ -1,5 +1,6 @@
 import { childrenOf, type Doc } from "@klein/core";
 import type { Renderer } from "@klein/render";
+import { fromDaemon, type ReadAsset } from "./assets.ts";
 
 /**
  * The document's fonts, for the renderer: each font node's file fetched from the daemon by hash
@@ -8,7 +9,12 @@ import type { Renderer } from "@klein/render";
  * a bundled family is refused by the renderer. shortcut: a font node deleted while the tab is open still draws
  * until it reloads (the daemon's stills drop it at once); make a new renderer when that difference matters.
  */
-export function createDocFonts(key: string, renderer: Renderer, onLoad: () => void) {
+export function createDocFonts(
+  key: string,
+  renderer: Renderer,
+  onLoad: () => void,
+  read: ReadAsset = fromDaemon(key),
+) {
   const asked = new Map<string, Promise<void>>();
   return {
     /** Starts fetching the fonts `doc` names; resolves once each has been added or has failed. */
@@ -20,8 +26,8 @@ export function createDocFonts(key: string, renderer: Renderer, onLoad: () => vo
         const id = `${asset}|${family}`;
         let wait = asked.get(id);
         if (!wait) {
-          wait = fetch(`/asset/${encodeURIComponent(key)}/${encodeURIComponent(asset)}`)
-            .then((r) => (r.ok ? r.arrayBuffer() : null))
+          wait = read(asset)
+            .catch(() => null)
             .then((bytes) => {
               if (bytes && renderer.addFont(family, bytes)) onLoad();
             })

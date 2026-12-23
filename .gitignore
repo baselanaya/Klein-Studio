@@ -9,7 +9,9 @@ packages/mcp/templates/
 klein-out/
 *.tgz
 packages/mcp/editor/
+packages/mcp/viewer/
 apps/editor/dist/
+apps/editor/dist-viewer/
 test-results/
 playwright-report/
 # bought device models: never committed (docs/devices.md)

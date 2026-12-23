@@ -2,8 +2,8 @@ import type { CanvasKit } from "canvaskit-wasm";
 import { type Clip, type Frame, openClip } from "./clips.ts";
 
 /**
- * The document's images, for the renderer: fetched by hash from the daemon the first time one is drawn, then
- * kept. The daemon serves only checked images of this document (`/asset/<doc key>/<hash>`).
+ * The document's images, for the renderer: read by hash the first time one is drawn, then kept. From the daemon,
+ * which serves only checked images of this document, unless `read` says where else (a pack's embedded files).
  */
 export interface Assets {
   /**
@@ -43,7 +43,17 @@ async function peaksOf(bytes: ArrayBuffer): Promise<Sound> {
   return { seconds: audio.duration, peaks };
 }
 
-export function createAssets(ck: CanvasKit, key: string): Assets {
+/** A file of the document by its hash; rejects if it is not there. */
+export type ReadAsset = (hash: string) => Promise<ArrayBuffer>;
+/** The daemon's checked files of a document (`/asset/<doc key>/<hash>`). */
+export const fromDaemon =
+  (key: string): ReadAsset =>
+  (hash) =>
+    fetch(`/asset/${encodeURIComponent(key)}/${hash}`).then((r) =>
+      r.ok ? r.arrayBuffer() : Promise.reject(),
+    );
+
+export function createAssets(ck: CanvasKit, key: string, read: ReadAsset = fromDaemon(key)): Assets {
   const url = `/asset/${encodeURIComponent(key)}`;
   type Entry =
     { bytes: Uint8Array; w: number; h: number; clip?: undefined } | { clip: Clip; w: number; h: number };
@@ -63,8 +73,7 @@ export function createAssets(ck: CanvasKit, key: string): Assets {
   const want = (hash: string) => {
     if (have.has(hash)) return have.get(hash) ?? null;
     have.set(hash, null);
-    const load = fetch(`${url}/${hash}`)
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+    const load = read(hash)
       .then(async (buffer) => {
         if (keep(hash, new Uint8Array(buffer))) return assets.onLoad();
         const clip = await openClip(buffer);
@@ -145,8 +154,7 @@ export function createAssets(ck: CanvasKit, key: string): Assets {
     sound(hash) {
       let wait = sounds.get(hash);
       if (!wait) {
-        wait = fetch(`${url}/${hash}`)
-          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+        wait = read(hash)
           .then(peaksOf)
           .catch(() => null); // not there or not readable: the row shows its span without a waveform
         sounds.set(hash, wait);

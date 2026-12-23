@@ -28,16 +28,6 @@ import { Timeline } from "./timeline.tsx";
 import { Tip, tip } from "./tip.tsx";
 import { Tools } from "./tools.tsx";
 
-/** A page that has nothing to show yet, or cannot go on: one title, one sentence on what to do. */
-export function Stopped({ title, body }: { title: string; body: string }) {
-  return (
-    <main className="k-empty" style={{ height: "100%", alignContent: "center" }}>
-      <h4>{title}</h4>
-      <p className="c-2">{body}</p>
-    </main>
-  );
-}
-
 /** The grid's tracks for a layout in this window, as the variables styles.css sizes .ed with. */
 const gridOf = (layout: Layout, win: { w: number; h: number }): CSSProperties & Record<string, string> => {
   const s = fit(layout, win.w, win.h);

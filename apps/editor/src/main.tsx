@@ -16,7 +16,8 @@ import { applyLook } from "./look.ts";
 import { loadSettings } from "./settings.ts";
 import { framePixels, stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
-import { App, Stopped } from "./ui/app.tsx";
+import { App } from "./ui/app.tsx";
+import { Stopped } from "./ui/stopped.tsx";
 
 const root = createRoot(document.getElementById("app") as HTMLElement);
 const params = new URLSearchParams(location.search);

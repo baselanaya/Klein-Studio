@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build && vite build --mode viewer"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
