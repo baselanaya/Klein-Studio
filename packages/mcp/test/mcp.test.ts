@@ -366,7 +366,7 @@ test("klein_check on 10,000 advisories answers through the server, under the 2,0
   expect(tokens(r.text)).toBeLessThan(2000);
   expect(r.summary).toMatchObject({ total: 10_003, errors: 3, advisories: 10_000, left_out: 0 });
   expect(r.issues.filter((i: Answer) => !i.advisory)).toHaveLength(3);
-});
+}, 120_000); // a 10,000-node board opened through the daemon takes more than 20 s on a CI runner
 
 test("every tool answers through the client, and its answer matches its output schema", async () => {
   const client = await connect();

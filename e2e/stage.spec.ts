@@ -287,7 +287,8 @@ test("the stage looks as it did: a phone from the hero angle, lit, with its shad
 });
 
 test("a two-shot camera move plays at 60 fps at 1080p", async ({ page }) => {
-  test.setTimeout(120_000);
+  // on CI, software GL makes 600 scrub moves slow; the timings are asserted only on the GPU machine
+  test.setTimeout(process.env.CI ? 360_000 : 120_000);
   const agent = await klein.agent("claude-code");
   const ids = await stageScene(agent);
   // 1080p, with the effects on: a little glow and a shallow depth of field
