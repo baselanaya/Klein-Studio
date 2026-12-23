@@ -838,3 +838,4 @@ export const cssColor = (h: Hex) =>
 export const cssVariables = (scheme: ColorScheme): Record<string, string> =>
   Object.fromEntries(leaves(scheme).map(([p, v]) => [`--k-${p.map(kebab).join("-")}`, cssColor(v as Hex)]));
 export * from "./keys.ts";
+export * from "./layout.ts";
