@@ -13,4 +13,13 @@ The first public release.
 - The MCP Registry entry `io.github.baselanaya/klein-studio` (`server.json`), a Claude Desktop bundle
   (`klein-studio-1.0.0.mcpb`, a release asset) and a GitHub Action that posts `klein diff` pictures on pull requests.
 
+Since the last milestone (M18, fluency):
+
+- MCP: the daemon starts with `klein mcp`, so the first call answers in about 60 ms; `klein_get_schema` answers
+  in a one-line shorthand a quarter smaller; `klein_export` takes `wait_seconds` and a list of times;
+  `wait_seconds` goes to 45; a cancelled call stops waiting; a client is the same actor after the daemon
+  restarts; two new ops, `mode` and `bind`, make a theme in three ops.
+- Editor: a refused call reads as refused, an agent's change never moves your view, an export shows its frame
+  count, and the command palette reaches pages, export, settings and the shortcuts list (`?`).
+
 What each milestone built before this release is in [docs/plans/](docs/plans).

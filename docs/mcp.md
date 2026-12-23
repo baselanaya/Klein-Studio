@@ -365,7 +365,7 @@ only) and `html` (codegen writes React).
 
 **`klein_job`**: status or cancellation of a job.
 ```ts
-in:  { id: string; cancel?: boolean; wait_seconds?: number /* long-poll: answers when the job ends, max 25 */ }
+in:  { id: string; cancel?: boolean; wait_seconds?: number /* long-poll: answers when the job ends, max 45 (M18; 25 before) */ }
 out: { id; state: "queued" | "running" | "done" | "failed" | "cancelled"; frame; frames; path; encoder?; error?;
        seconds?; bytes?; duration? }
 ```
@@ -805,3 +805,23 @@ at 14,857 bytes / 3 = 4,953 tokens.
 | The token | from `FIGMA_TOKEN` only; sent only in `X-Figma-Token` to `https://api.figma.com`; replaced with `[token]` in any error text from Figma; never in a URL, a log, a file or a transcript. Missing: exit 2 with where to make one (scope `file_content:read`) | |
 | What is fetched | the file (`geometry=paths`), its local variables (a 403 is a warning: Enterprise plans only), and the images endpoint for the image refs the layers use, then those URLs, https only, without the token. No URL from the file itself is fetched | |
 | Caps | 60 s per request; 429 and 5xx retried 3 times, waiting `Retry-After` up to 60 s; redirects refused; file JSON 192 MiB, other JSON 16 MiB, an image 32 MiB, 512 MiB and 500 images in all; depth 62, 200,000 layers read, 50,000 nodes written | |
+
+## 23. As built in M18 (fluency)
+
+([plans/m18-fluency.md](plans/m18-fluency.md)). No tool is added. `tools/list` is 14,867 bytes / 3 = 4,956
+tokens plain and 4,991 with the preview's metadata, under 5,000 in every mode and persona.
+
+| | As built | Why |
+|---|---|---|
+| The first call | `klein mcp` and `klein serve` start the daemon when they start, not inside the first tool call, and the daemon loads CanvasKit and the fonts as soon as it is up. The first call a client makes 500 ms after connecting answers in 62 ms (259 before) | a model takes longer to write its first call than the daemon takes to start |
+| `klein_get_schema` | each property's type is one line of TypeScript-like shorthand (`"number 0..1"`, `'number >=0 \| "hug" \| "fill"'`, `"colour"`, `"id"`); a long definition used in several places is named once in `defs`. The general notes come once per connection; later answers say they still hold. `component`, `icon`, `vector` and `document` answer with where each lives. `klein://schema/document.json` keeps JSON Schema | the commonest first schema call goes from 6,109 to 4,656 tokens, the next from 6,109 to 3,984 |
+| `klein_apply` answers | `issues_repeated`: issues this connection was given before for the same node, code and message are counted, not listed (`klein_check` lists all). `warnings` say how many untouched nodes now follow a changed variable or component, and that `klein_get_nodes` `resolved: true` reads them | agents re-read every answer on every later turn |
+| `klein_get_history` | 20 entries by default (50 before): 763 tokens, from 1,873 | no transcript read past the newest few |
+| Refusals | a hint names the next step: a `$` text is text unless the batch made that `$ref`; an unknown argument lists the tool's arguments; a problem repeated across ops is one entry with "(and in N more ops)"; `script`, `branch` and `merge` say they go alone; a stagger with nothing to end at says to give `to` | each of these cost the M17 benchmark's agents one to four turns |
+| `klein_export` | `wait_seconds` (≤ 45): the answer waits for the job and carries its `state` and, once done, `bytes` and `duration`. `t` may be a list for png and svg (≤ 24): one still per time, `<name>-<t>s.png`, in the folder `save_as` | a short export is one call; six stills are one call |
+| `klein_job` | `wait_seconds` ≤ 45 (25 before). The daemon pushes a job's progress to its front ends (an `{ event }` line, at most 4 a second, only to connections of the job's workspace root), so a wait is one daemon call and progress notifications need no poll | a 100 s export is 2 `klein_job` calls after the export's own wait, 4 before |
+| Cancel and drop | `notifications/cancelled`, a closed pipe or a dropped HTTP response ends that call's wait on the daemon at once (`{ cancel: <id> }` on the loopback link; a connection cancels only its own calls). The job runs on unless the call was `cancel: true`; a committed change stays | nothing waits 45 s for a reader that has gone |
+| A daemon restart | a front end keeps one session id (128 random bits) and gives it in the handshake. The daemon keeps a digest of it with the client's name and persona, and that is the actor: after a crash, an upgrade or an idle exit the next call reconnects as the same actor, so its history is `mine` and `klein_revert` `steps` undoes it. A call in flight answers `daemon-restarted` with what to read first. Leases and job ids do not survive | before, a restart made the client a new actor that could not undo its own work |
+| Theme ops | `{"op":"mode","name":"dark","values":{"<variable id or name>":<value>},"collection"?}` gives up to 200 variables their value in a mode; `{"op":"bind","within":"<id>","collection"?}` binds each plain fill, stroke and shadow colour in a subtree to the one variable that holds it. Both are lowered ops, described in the `variables` topic | a dark copy of a bound page is 3 ops (N + 2 before, N the colour variables) |
+| Not built | a render or lint cache; the MCP Events extension (webhooks would be new network access); `where.bound`; an `affected` field (it is a line in `warnings`); progress notifications during `klein_export`'s own wait | measured as not worth it, or over the `tools/list` budget; the plan's Deviations give the numbers |
+

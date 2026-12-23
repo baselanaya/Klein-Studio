@@ -504,7 +504,7 @@ Filled in as each task is built.
     owner should read brief 5's count knowing it.
   - Told in: the `variables` docs topic, the `klein-design` skill's theming recipe, the `theme_document`
     prompt, and nine words in `klein_apply`'s description. `tools/list` is 4,956 tokens plain (4,953 at the
-    start of M18) and under 5,000 in every mode and persona with the preview's metadata; six phrases were
+    start of M18) and 4,991 with the preview's metadata (4,987), under 5,000 in every mode and persona; six phrases were
     trimmed to pay.
 - **Task 12, what follows a change.** Not a new `affected` field: `klein_apply`'s output schema is published
   in `tools/list`, where the field would cost 12 tokens that are not there. The count is a line in the

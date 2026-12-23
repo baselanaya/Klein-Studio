@@ -645,6 +645,9 @@ Measured on a laptop with a discrete GPU, in Chrome, with generated fixtures; CI
 | Export 1080p60 | at least 30 frames/s end to end (a 10 s clip in 20 s) |
 | 2D still through MCP | under 300 ms |
 | MCP read tools | default response under 2,000 tokens, hard cap 20,000 |
+| First MCP call, 500 ms after the client connects (M18) | under 100 ms |
+| Waiting for a job (M18) | one daemon call per wait, whatever the job's length |
+| `tools/list` | under 5,000 tokens in every mode and persona |
 | Editor JavaScript before first paint | under 600 kB gzip, excluding the CanvasKit WASM |
 
 Reference reads, `klein_get_schema` and the `klein://docs` resources, are held to the 20,000 cap but not to the
