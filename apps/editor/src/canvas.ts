@@ -1128,6 +1128,8 @@ export function createCanvas(
   /** A pointer that is down. Screen points are CSS pixels from the canvas's corner; page points are the document's. */
   let drag: {
     mode: "pan" | "marquee" | "move" | "resize" | "rotate" | "draw" | "text" | "camera" | "pen" | "point";
+    /** The pointer doing it: another one that comes down meanwhile (a finger, a pen) is not this drag's. */
+    pointer: number;
     /** Moving the stage's camera: which one, how, and where it was when the drag began. */
     camera?: { id: Id; how: "orbit" | "pan" | "dolly"; from: Pose };
     /** Where the pointer went down on screen (for a pan: where it last was). */
@@ -1285,6 +1287,9 @@ export function createCanvas(
     const typing = document.activeElement;
     if (typing instanceof HTMLElement && !el.parentElement?.contains(typing)) typing.blur();
     if (e.button !== 0 && e.button !== 1) return;
+    // a second pointer while one drags is ignored; the same one again means its release was never heard
+    if (drag?.pointer === e.pointerId) cancelDrag();
+    else if (drag) return;
     el.setPointerCapture(e.pointerId);
     animation = null; // a moving canvas is caught where it is
     const s = local(e);
@@ -1292,6 +1297,7 @@ export function createCanvas(
     const state = store.get();
     const base = {
       ...s,
+      pointer: e.pointerId,
       start: p,
       now: p,
       moved: false,
@@ -1477,6 +1483,7 @@ export function createCanvas(
   const onMove = (e: PointerEvent) => {
     const s = local(e);
     if (!drag) return idle(s);
+    if (e.pointerId !== drag.pointer) return;
     if (drag.mode === "pan") {
       setView(pan(view, s.x - drag.x, s.y - drag.y)); // 1:1 with the pointer
       drag.x = s.x;
@@ -1866,10 +1873,16 @@ export function createCanvas(
       (parent && layerById.get(parent)?.rect) || undefined,
     );
   };
-  /** A key let go somewhere else is never heard here: Alt does not stay held. */
+  /** A key let go somewhere else is never heard here: Alt and Space do not stay held. */
   const onBlur = () => {
     if (alt) invalidate();
     alt = false;
+    space = false;
+  };
+  /** Nor is a press let go while the window is away: the drag is put back, as when the browser takes the pointer. */
+  const onAway = () => {
+    onBlur();
+    if (drag) cancelDrag();
   };
 
   const cancelDrag = () => {
@@ -1882,8 +1895,8 @@ export function createCanvas(
     invalidate();
   };
   /** The browser took the pointer away (or Escape): nothing is committed. After a normal release `drag` is already null. */
-  const onCancel = () => {
-    if (drag) cancelDrag();
+  const onCancel = (e: PointerEvent) => {
+    if (drag?.pointer === e.pointerId) cancelDrag();
   };
 
   /** What a marquee selects: the layers of one frame if it lies inside that frame, else the page's own layers. */
@@ -1907,7 +1920,7 @@ export function createCanvas(
 
   const onUp = (e: PointerEvent) => {
     const d = drag;
-    if (!d) return;
+    if (d?.pointer !== e.pointerId) return;
     drag = null;
     guides = [];
     el.style.cursor = "";
@@ -2113,6 +2126,8 @@ export function createCanvas(
   el.addEventListener("keydown", onKey);
   el.addEventListener("blur", onBlur);
   el.addEventListener("keyup", onKey);
+  window.addEventListener("blur", onAway);
+  document.addEventListener("visibilitychange", onAway);
   const observer = new ResizeObserver(resize);
   observer.observe(el);
   const offStore = store.subscribe(invalidate);
@@ -2240,6 +2255,8 @@ export function createCanvas(
       el.removeEventListener("drop", onDrop);
       el.removeEventListener("keydown", onKey);
       el.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", onAway);
+      document.removeEventListener("visibilitychange", onAway);
       for (const t of tops.values()) {
         dropImage(t);
         t.picture.delete();
