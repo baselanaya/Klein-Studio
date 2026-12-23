@@ -102,7 +102,9 @@ export function parse(json: unknown): { ok: true; doc: Doc } | { ok: false; prob
   return { ok: true, doc: { version: FORMAT_VERSION, root: root.id, nodes } };
 }
 
-// Sorted keys at every level. "color" only ever names a colour (the schemas are strict), written in upper case.
+// Sorted keys at every level. A colour is written in upper case. "color" is also a name a person gives an axis, a
+// text property or a mode, and those values stay as typed: only a hex colour under that key is changed.
+const HEX = /^#[0-9a-f]{3,8}$/i;
 const canon = (v: unknown, key?: string): string =>
   Array.isArray(v)
     ? `[${v.map((x) => canon(x)).join(",")}]`
@@ -111,7 +113,7 @@ const canon = (v: unknown, key?: string): string =>
           .sort()
           .map((k) => `${JSON.stringify(k)}:${canon(v[k], k)}`)
           .join(",")}}`
-      : JSON.stringify(key === "color" && typeof v === "string" ? v.toUpperCase() : v);
+      : JSON.stringify(key === "color" && typeof v === "string" && HEX.test(v) ? v.toUpperCase() : v);
 
 /** Each node's line, by the node: nodes are never changed in place, and a save rewrites the few that are new. */
 const lineOf = new WeakMap<Node, string>();

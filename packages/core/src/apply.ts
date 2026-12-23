@@ -576,7 +576,10 @@ export function applyBatch(
       const pairs = key.split(",").map((p) => p.split("="));
       if (component.kind !== "frame" || component.props.component !== true)
         bad("bad-value", "id", `"${component.id}" is not a component`);
-      else if (!VARIANT_KEY.test(key) || pairs.some(([a, v]) => !axes[a as string]?.includes(v as string)))
+      else if (
+        !VARIANT_KEY.test(key) ||
+        pairs.some(([a, v]) => !valuesOf(axes, a as string)?.includes(v as string))
+      )
         bad(
           "bad-value",
           "id",
@@ -730,6 +733,10 @@ export function applyBatch(
   };
 }
 
+/** An axis's values by its name: "constructor" and "toString" name no axis, though every object answers to them. */
+const valuesOf = (axes: Record<string, string[]>, axis: string): string[] | undefined =>
+  Object.hasOwn(axes, axis) ? axes[axis] : undefined;
+
 /** Larger than any length, time or count a document needs; a guard against 1e308 and its overflow. */
 export const MAX_NUMBER = 1e7;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters refused
@@ -841,11 +848,11 @@ function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: s
   const out: { path: string; message: string }[] = [];
   const axes = (c.props.axes ?? {}) as Record<string, string[]>;
   for (const [axis, value] of Object.entries((instance.props.variant ?? {}) as Record<string, string>))
-    if (!axes[axis]?.includes(value))
+    if (!valuesOf(axes, axis)?.includes(value))
       out.push({
         path: `variant.${axis}`,
-        message: axes[axis]
-          ? `"${c.name}" has no ${axis} "${value}"; it has ${axes[axis].join(", ")}`
+        message: valuesOf(axes, axis)
+          ? `"${c.name}" has no ${axis} "${value}"; it has ${valuesOf(axes, axis)?.join(", ")}`
           : `"${c.name}" has no axis "${axis}"${Object.keys(axes).length ? `; it has ${Object.keys(axes).join(", ")}` : ""}`,
       });
   const defs = (c.props.properties ?? {}) as Record<string, { type: string }>;

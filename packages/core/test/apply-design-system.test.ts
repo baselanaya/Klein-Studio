@@ -401,3 +401,26 @@ test("brief 5's dark theme in 15 ops: a dark value on each colour variable, a co
   expect(dark(r.refs.$dark as string).some((n) => n.id.includes("/"))).toBe(true);
   expect(dark("n_kafkhj")).toEqual([]);
 });
+
+test("an axis named like a method of every object is an unknown axis, not an exception", () => {
+  const made = apply(BUTTON_SET);
+  const btn = made.refs.$btn as Id;
+  for (const axis of ["constructor", "toString"]) {
+    expect(
+      problems(
+        [
+          {
+            op: "create",
+            kind: "instance",
+            at: { parent: "p1" },
+            props: { component: btn, variant: { [axis]: "a" } },
+          },
+        ],
+        made.doc,
+      ),
+    ).toEqual([[0, "bad-value", `props.variant.${axis}`]]);
+    expect(problems([{ op: "set", id: `${btn}@${axis}=a`, props: { opacity: 0.5 } }], made.doc)).toEqual([
+      [0, "bad-value", "id"],
+    ]);
+  }
+});

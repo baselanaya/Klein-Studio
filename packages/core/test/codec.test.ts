@@ -189,3 +189,35 @@ test("prototype names are rejected or plain data", () => {
   expect(parse(JSON.parse(text.replace('"parent":"n_home"', '"parent":"tostring"'))).ok).toBe(false);
   expect(({} as Record<string, unknown>).x).toBeUndefined();
 });
+
+test("only a colour is written in upper case: an axis named color keeps its values as typed", () => {
+  const json = raw();
+  json.nodes.push(
+    {
+      id: "n_btn",
+      kind: "frame",
+      name: "Button",
+      parent: "p1",
+      order: "a5",
+      props: {
+        component: true,
+        axes: { color: ["red", "blue"] },
+        fills: [{ kind: "solid", color: "#ab12cdff" }],
+      },
+    },
+    {
+      id: "n_use",
+      kind: "instance",
+      name: "Use",
+      parent: "n_home",
+      order: "a5",
+      props: { component: "n_btn", variant: { color: "red" } },
+    },
+  );
+  const r = parse(json);
+  if (!r.ok) throw new Error(JSON.stringify(r.problems));
+  const out = serialize(r.doc);
+  expect(out).toContain('"variant":{"color":"red"}');
+  expect(out).toContain('"color":"#AB12CDFF"');
+  expect(parse(JSON.parse(out)).ok).toBe(true);
+});
