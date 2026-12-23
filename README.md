@@ -132,7 +132,7 @@ the full tool design in [docs/mcp.md](docs/mcp.md).
 | Design systems | Components with variants and properties, variables with modes, brand rules that lint checks (palette, type, grid, contrast) | [demo, M9](docs/demo/README.md#m9-components-variables-and-code-export) |
 | Motion | Scenes with a timeline. A block takes a layer's property to a value over time, with a curve or a spring. Sound and video clips | [demo, M6](docs/demo/README.md#m6-motion) |
 | 3D stage | A phone, tablet or laptop whose screen is a live frame from your pages, and a camera that moves with blocks | [demo, M7](docs/demo/README.md#m7-the-3d-stage), [docs/devices.md](docs/devices.md) |
-| Export | PNG and SVG stills. React with Tailwind, or HTML with CSS. MP4, WebM, GIF, a PNG sequence and Lottie. A replay film of the session | [demo, M8 and M9](docs/demo/README.md#m8-video-export) |
+| Export | PNG and SVG stills. React with Tailwind, or HTML with CSS. MP4, WebM, GIF, a PNG sequence and Lottie. A replay film of the session. `klein pack`: one folder with a viewer, the videos and the code | [demo, M8 and M9](docs/demo/README.md#m8-video-export) |
 | Import | SVG as editable layers, fonts, images, sound and clips. A Figma plugin that exports frames ([plugins/figma](plugins/figma)) | [docs/mcp.md](docs/mcp.md) §5 |
 
 ![A React and Tailwind export in Chrome beside Klein's own render of the same frame](docs/demo/m9-5-export-side-by-side.png)
@@ -155,6 +155,7 @@ Run `klein --help` for the full list with every flag.
 | `klein apply <file> <tx.json> [--dry-run]` | Applies one transaction of ops |
 | `klein export video <file> --scene <id> -o out.mp4` | Encodes a scene to MP4 in `klein-out/` beside the file |
 | `klein export code <file> --node <id> --format react\|html -o <dir>` | Writes a frame as React with Tailwind, or as HTML with CSS |
+| `klein pack <file> -o <dir> [--force]` | Writes a folder to share that needs no server: a viewer that opens from `file://`, an MP4 per scene, the code of each frame in the document's `code` manifest, and `pack.json` with a SHA-256 per file |
 | `klein mcp` | The MCP server, on stdio |
 | `klein serve --http` | The same server over HTTP on `127.0.0.1` |
 | `klein skill install` | Copies the Klein skills for Claude Code |
@@ -195,7 +196,8 @@ A `.klein` file is JSON with one node per line. Each node has an id, a kind, a p
 
 Keys are sorted and nodes are written in tree order, so the same document always gives the same bytes. A change to
 one layer is a change to one line. Images and fonts live beside the file in `<name>.klein.assets/`, named by their
-hash. `klein validate` checks a file. The full model is in [docs/architecture.md](docs/architecture.md) §4, and
+hash. The root's props hold the document's `brand` rules and its `code` manifest: which frames export as React
+or HTML, written by each code export and read by `klein pack`. `klein validate` checks a file. The full model is in [docs/architecture.md](docs/architecture.md) §4, and
 [GLOSSARY.md](GLOSSARY.md) gives one meaning to each word such as *frame*, *transaction* and *still*.
 
 ## Personas and safety
@@ -233,7 +235,7 @@ from [`packages/host/templates/`](packages/host/templates).
 | `launch-video` | A phone on the stage, a title that comes in by lines, an end card, a calmer scene for reduced motion, and an empty `Music slot` |
 | `social-square`, `social-story` | Posts at 1080 by 1080 and 1080 by 1920 |
 | `design-system` | Colours in light and dark, type, components with variants, the logo, and brand rules |
-| `launch-kit` | All of it in one file: the design system, the screens, a stage with two phones and the launch video |
+| `launch-kit` | All of it in one file: the design system, the screens, a stage with two phones, the launch video and a `code` manifest. `klein pack` turns it into one folder to share |
 
 All of them show one fictional product, Tessel, a meal planner for a household. They pass `klein_check` with no
 issue. [`scripts/make-templates.ts`](scripts/make-templates.ts) makes them, so change the script and run it, and

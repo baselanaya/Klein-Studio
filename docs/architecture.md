@@ -434,6 +434,10 @@ its comma, so adding a node never touches a neighbouring line and a diff reads a
 
 - Colours are `#RRGGBBAA` strings. Assets are referenced by SHA-256 and stored beside the file in
   `app.klein.assets/<hash>.<ext>`. A packed `.kleinz` (ZIP) is v1.
+- The root's props are document-wide: `brand` (the rules brand lint holds the document to, M16) and `code` (M17), the
+  manifest of which frames export as code: `[{ frame, target: "react" | "html", options: { motion? } }]`, one
+  entry per frame, at most 64. `klein_export` writes an entry; `klein pack` exports each one into a folder that
+  needs no server ([mcp.md](mcp.md) §21).
 - `version` is an integer. `parse` runs a chain of `migrations[n]` then validates. A fixture file of every released
   version is kept and parsed in CI forever.
 - The JSON Schema is generated from `PROPS` and published with the package.

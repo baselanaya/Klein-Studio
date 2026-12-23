@@ -47,7 +47,7 @@ from brief 6, and the budgets table last, measured on the finished build.
 
 ### Task 2: The `code` manifest and `klein pack`
 
-- [ ] The manifest on the root, written by `klein_export`; `klein pack` as §13.5 says, with the launch-kit
+- [x] The manifest on the root, written by `klein_export`; `klein pack` as §13.5 says, with the launch-kit
   template given a manifest. Acceptance as §13.5: the pack opens from `file://` with no request outside the folder
   and plays the scene; MP4s match the export goldens; code folders equal `klein_export`'s; two packs give the same
   hashes except MP4 metadata; pack size and time in Deviations.
@@ -112,3 +112,33 @@ Filled in as each task is built.
   not affected. Fixture `fixtures/tidewell-landing.klein` (the run's file less one unused variable) is in the box
   test at the 95 % bar: 141 of 306 layers within 1 px before, 306 of 306 after (max 0.36 px). Unit tests in
   `packages/codegen/test/design-system.test.ts`. No golden changed.
+- **Task 2:** built as planned; the details are in [mcp.md](../mcp.md) §21. Decisions the plan left open:
+  - **Manifest:** `code` on the root, `[{ frame, target: "react" | "html", options: { motion? } }]`, one entry per
+    frame, at most 64. `klein_export` writes it as its own transaction (`Export <name> as <format>`), so the lane
+    shows it and undo takes it back; the same export again adds no history entry. A persona that may not change documents (`exporter`, `reviewer`)
+    exports and leaves the manifest be, with a warning. A plain `set` on the root may
+    write it too, as `brand` is written: one way to edit root props, and the schema checks both paths. A frame that
+    is deleted later stays in the manifest, and `klein pack` skips it with a warning.
+  - **Missing encoder:** the pack is written without MP4s, with a warning that names `klein doctor`, exit 0. The
+    viewer plays every scene and the code is still there, so a missing sidecar should not cost the rest.
+  - **Viewer:** a second build of `apps/editor` (`vite build --mode viewer`, `viewer.html`, `src/viewer.tsx`): one
+    page with everything inline, as Chrome lets a `file://` page load no module, worker or fetch from its folder. It
+    uses the editor's renderer, `createAssets`, `createDocFonts` (both now take a reader, so the viewer reads the
+    embedded files) and Present, which now also plays a scene in a loop. There is no document client in it, so
+    nothing can edit. Device models are not asked for from `file://` (devices are procedural there).
+  - **Equal code:** a `codeFiles` helper in `host/tools.ts` makes the files for `klein_export`, `klein export code`
+    and `klein pack`, so the three cannot drift; codegen itself is unchanged.
+  - **Pack contents beyond §13.5:** the `.klein` file and its asset files are in the pack too, so it opens in Klein,
+    and their bytes are also inside `index.html` for the viewer.
+  - **Acceptance** (`e2e/pack.spec.ts`, local GPU machine, NVENC): the `launch-kit` pack is 16 files, 16,042,075
+    bytes (the viewer page 13.9 MB, the three MP4s 2.0 MB), made in 32.7 s and 32.1 s. Opened from `file://` the
+    page made one request, for itself, and played `Launch video`. Each MP4's sampled frames (first, middle, last)
+    are equal to `klein_export`'s MP4 of the same scene. Against the preview's stills they score 39.8 to 42.8 dB,
+    not the 40 dB of `export.spec.ts`: the launch video's 1080p text is at 39.8 in the normal export too, so the
+    spec's floor is 35 dB with a `shortcut:` note. Two packs gave the same hash for every file, the MP4s included:
+    the containers carry no time or random field, so no file needs an exception. Each code folder equals
+    `klein_export`'s output byte for byte (`packages/mcp/test/pack.test.ts`).
+  - **launch-kit:** `make-templates.ts` exports Plan as React and List as HTML, which writes the manifest; its
+    `shortcut:` is gone.
+  - **Budget:** no tool argument or description changed; `tools/list` is still 4,987 tokens in all/full with the
+    preview's `_meta`. The manifest is described in the `ops` topic.
