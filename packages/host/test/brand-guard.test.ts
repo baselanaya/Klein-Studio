@@ -97,14 +97,15 @@ test("an apply that adds an off-palette colour gets brand-colour in its answer, 
     hint: expect.stringContaining("palette"),
   });
   expect(history().at(-1)?.brand).toBe(1);
-  // an edit that leaves the issue as it was adds none: reported again, not counted again
+  // an edit that leaves the issue as it was adds none: counted as said before (M18), not counted in the lane again
   const chip = r.refs.$chip;
   const renamed = await ok("klein_apply", {
     doc,
     label: "Rename",
     ops: [{ op: "set", id: chip, name: "Red chip" }],
   });
-  expect(brandCodes(renamed.issues)).toEqual(["brand-colour"]);
+  expect(brandCodes(renamed.issues)).toEqual([]);
+  expect(renamed.issues_repeated).toBe(1);
   expect(history().at(-1)?.brand).toBeUndefined();
   // klein_check reports every code with its hint
   const checked = await ok("klein_check", { doc, target: screen });
@@ -169,7 +170,9 @@ test("deny refuses only what an apply adds: an issue already there does not stop
     { doc, label: "Fix the colour", ops: [{ op: "set", id: r.refs.$r, props: { fills: solid("#1F6F6B") } }] },
     denying(),
   );
-  expect(brandCodes(fix.issues)).toEqual(["brand-grid"]);
+  // the grid issue is still there: this connection was given it by the apply before
+  expect(brandCodes(fix.issues)).toEqual([]);
+  expect(fix.issues_repeated).toBe(1);
 });
 
 test("brand rules are checked as they are set, and come with a kit", async () => {

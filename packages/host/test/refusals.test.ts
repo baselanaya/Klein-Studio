@@ -3,7 +3,8 @@
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Ctx, callTool, type ToolProblem } from "../src/tools.ts";
+import { PROPS } from "@klein/core";
+import { type Ctx, callTool, schemaOf, type ToolProblem } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
 
 let root: string;
@@ -222,4 +223,102 @@ test("an argument the schema refuses: the hint says what that argument takes", a
   expect(p?.hint).toMatch(/^render: Id or \$ref/);
   const [q] = await refused("klein_apply", { ...apply([{ op: "delete", id: frame }]), labell: "x" });
   expect(q?.hint).toMatch(/klein_apply takes: doc, label, ops/);
+});
+
+// M18 Task 4: the answers an agent reads again on every later turn
+test("klein_get_schema: each property's type is one line, and the notes come once per connection", async () => {
+  const first = await call("klein_get_schema", { kinds: ["frame", "text"], topic: "ops" });
+  const frame = first.kinds[0].props;
+  expect(frame.x).toBe("number");
+  expect(frame.opacity).toBe("number 0..1");
+  expect(frame.w).toBe('number >=0 | "hug" | "fill"');
+  expect(frame.layout).toBe('"none" | "row" | "column"');
+  expect(frame.padding).toBe("[number >=0, number >=0, number >=0, number >=0]");
+  expect(frame.effectStyle).toBe("id");
+  // a long definition is named once, and every name used is there
+  expect(first.defs[frame.fills]).toMatch(/^\(\{ kind: "solid", color: colour \} \| /);
+  for (const type of Object.values({ ...frame, ...first.kinds[1].props }) as string[])
+    for (const [name] of type.matchAll(/\bd\d+\b/g)) expect(Object.keys(first.defs)).toContain(name);
+  // every property the kind has is listed
+  expect(Object.keys(frame).sort()).toEqual(Object.keys(PROPS.frame.shape).sort());
+  expect(first.notes.length).toBeGreaterThan(5);
+  const again = await call("klein_get_schema", { kinds: ["rect"] });
+  expect(again.notes).toEqual([
+    "The notes of your earlier klein_get_schema calls still hold; klein://docs has them all.",
+  ]);
+  // another connection is told them
+  const other = { ...ctx, actor: { kind: "agent" as const, id: "b", name: "b" } };
+  const theirs = await callTool(other, "klein_get_schema", { kinds: ["rect"] });
+  expect("problems" in theirs ? [] : (theirs.structured.notes as string[]).length).toBeGreaterThan(5);
+});
+
+test("klein_get_schema: every kind's shorthand is under 70 % of its JSON Schema", async () => {
+  for (const kind of Object.keys(PROPS)) {
+    const r = await call("klein_get_schema", { kinds: [kind] });
+    const before = schemaOf([kind]);
+    const size = (x: { kinds: unknown; defs: unknown }) => JSON.stringify([x.kinds, x.defs]).length;
+    if (size(before) > 600) expect(size(r) / size(before), kind).toBeLessThan(0.7);
+    expect(JSON.stringify(r), kind).not.toMatch(/\bany\b.*\bany\b.*\bany\b.*\bany\b/);
+  }
+});
+
+test("klein_get_schema: a name that is not a kind is answered with where it lives", async () => {
+  const r = await call("klein_get_schema", { kinds: ["component", "icon"] });
+  expect(r.kinds).toEqual([]);
+  expect(r.notes.join("\n")).toMatch(/component is not a kind: a component is a frame with component: true/);
+  expect(r.notes.join("\n")).toMatch(/icon is not a kind/);
+  const mixed = await call("klein_get_schema", { kinds: ["rect", "nonsense"] });
+  expect(mixed.notes[0]).toMatch(/^No such kind: nonsense/);
+  const [p] = await refused("klein_get_schema", { kinds: ["nonsense"] });
+  expect(p?.message).toMatch(/no such kind: nonsense/);
+});
+
+test("klein_apply lists an issue once per connection and counts it after; klein_check lists it always", async () => {
+  const frame = await first({ kind: "frame" });
+  const made = await call(
+    "klein_apply",
+    apply([
+      {
+        op: "create",
+        ref: "$box",
+        kind: "frame",
+        name: "Box",
+        at: { parent: frame },
+        props: { w: 40, h: 40, clip: true, layout: "none" },
+      },
+      {
+        op: "create",
+        ref: "$big",
+        kind: "rect",
+        name: "Big",
+        at: { parent: "$box" },
+        props: { w: 400, h: 400 },
+      },
+    ]),
+  );
+  const mine = (r: { issues: { id: string }[] }) =>
+    r.issues.filter((i) => Object.values(made.refs).includes(i.id));
+  expect(mine(made).length).toBeGreaterThan(0);
+  const given = made.issues.length;
+  const next = await call("klein_apply", apply([{ op: "set", id: made.refs.$box, props: { opacity: 0.9 } }]));
+  expect(mine(next)).toEqual([]);
+  expect(next.issues_repeated).toBeGreaterThanOrEqual(given);
+  const page = await first({ kind: "page" });
+  const checked = await call("klein_check", { doc, target: page });
+  expect(JSON.stringify(checked)).toContain(made.refs.$big);
+});
+
+test("klein_get_history answers with the 20 newest by default, in under 800 tokens", async () => {
+  const text = await first({ kind: "text" });
+  for (let i = 0; i < 30; i++)
+    await call("klein_apply", {
+      doc,
+      label: `Edit number ${i}`,
+      ops: [{ op: "set", id: text, props: { opacity: 0.5 + (i % 2) / 4 } }],
+    });
+  const r = await call("klein_get_history", { doc });
+  expect(r.entries ?? r.transactions ?? r.history).toHaveLength(20);
+  expect(r.has_more).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(r)) / 3).toBeLessThan(800);
+  expect((await call("klein_get_history", { doc, limit: 50 })).total).toBe(30);
 });

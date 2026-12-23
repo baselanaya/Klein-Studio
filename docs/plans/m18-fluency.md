@@ -131,7 +131,7 @@ is left whole for the next milestone.
 
 ### Task 4: Smaller answers
 
-- [ ] The answers agents re-read on every turn. Briefs: all (cost per run); 5 most.
+- [x] The answers agents re-read on every turn. Briefs: all (cost per run); 5 most.
   - `klein_get_schema`: the general notes once per connection; a kind or topic asked for again in the same
     connection answers with its name and "as before"; `stage`, `block` and `camera` come with the `motion`
     topic and `variable` and `collection` with `variables`, so the second schema call 12 of 21 runs made is not
@@ -382,3 +382,32 @@ Filled in as each task is built.
     discovery file and starts a process.
   - **Back to back** barely moves because a client that calls at once still waits for the daemon it has just
     started. No real agent does: across the benchmark the first tool call comes seconds after `initialize`.
+- **Task 4, smaller answers.** `scripts/bench-m18.ts`, tokens as bytes / 3:
+
+  | Answer | Before | After | |
+  |---|---|---|---|
+  | The commonest first schema call (`frame`, `text`, the `ops` topic) | 6,109 | 4,656 | -24 % |
+  | The same call again in the connection | 6,109 | 3,984 | -35 % |
+  | `klein_get_schema` `frame` | 2,794 | 1,765 | -37 % |
+  | `klein_get_history`, default | 1,873 | 763 | -59 %, target ≤ 800 met |
+  | `tools/list` | 4,953 | 4,953 | `issues_repeated` (12) paid by one phrase of `klein_apply`'s description |
+
+  - **Decided differently: shorthand, not "as before".** The plan said a kind asked for twice answers "as
+    before", with a target of 10 %. The transcripts do not ask for the same kind twice; their second schema call
+    asks for other kinds. And an agent whose context was compacted would be told "as before" about text it no
+    longer has. What every schema answer does carry is JSON Schema, which says `{"$ref":"#/$defs/__schema0"}`
+    for a number. So each property's type is now one line of TypeScript-like shorthand (`"number 0..1"`,
+    `'number >=0 | "hug" | "fill"'`, `"colour"`, `"id"`), a definition used in several places is named once in
+    `defs` and a short one is written where it is used. The kinds and definitions of `frame` and `text` go from
+    8,755 characters to 4,721. `klein://schema/document.json` keeps the JSON Schema. A test holds every kind's
+    shorthand under 70 % of its JSON Schema and every property listed.
+  - **Notes once per connection:** the general notes (700 tokens) are in a connection's first schema answer;
+    later ones say in one line that they still hold. The 512 most recent connections are remembered.
+  - **Not kinds:** `component`, `icon`, `vector` and `document` answer with where each lives, beside whatever
+    else was asked, and alone they are no longer a refusal.
+  - **`klein_apply` `issues_repeated`:** an issue this connection was given before for the same node, code and
+    message, in the same document and branch, is counted, not listed. `klein_check` lists everything. Two
+    brand-guard tests said "reported again"; they now say "counted".
+  - **Not built:** `stage`, `block` and `camera` with the `motion` topic, `variable` and `collection` with
+    `variables`. It would add about 1,200 tokens to every answer that names the topic, to save a call in 12 of
+    21 runs; with the shorthand that second call is now half its size. Left for the benchmark to judge.

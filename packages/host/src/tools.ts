@@ -1450,6 +1450,130 @@ export function schemaOf(
   };
 }
 
+/**
+ * A schema answer as an agent reads it, which is on every later turn: each property's type in one line of
+ * TypeScript-like shorthand, not JSON Schema (a third of the size, measured on frame and text). A definition
+ * used in several places is named once in `defs`; a short one is written where it is used.
+ * `klein://schema/document.json` keeps the JSON Schema.
+ */
+function compactSchema<
+  T extends { kinds: { props: Record<string, unknown> }[]; defs: Record<string, unknown> },
+>(r: T): T {
+  type S = Record<string, unknown>;
+  // the patterns every kind shares, by what they are (the notes say how a colour is written)
+  const PATTERNS: Record<string, string> = {
+    "^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$": "colour",
+    "^[a-z][a-z0-9_]{0,31}$": "id",
+    "^[0-9a-f]{64}$": "asset hash",
+  };
+  const range = (o: S) => {
+    const lo = o.minimum ?? o.exclusiveMinimum;
+    // Zod's bound on every integer says nothing a JSON number could break
+    const hi = o.maximum === Number.MAX_SAFE_INTEGER ? undefined : o.maximum;
+    if (lo !== undefined && hi !== undefined) return ` ${lo}..${hi}`;
+    if (o.exclusiveMinimum !== undefined) return ` >${lo}`;
+    if (lo !== undefined) return ` >=${lo}`;
+    return hi === undefined ? "" : ` <=${hi}`;
+  };
+  const count = (o: S) =>
+    o.minItems !== undefined && o.minItems === o.maxItems
+      ? ""
+      : `${o.minItems ? ` min ${o.minItems}` : ""}${o.maxItems !== undefined ? ` max ${o.maxItems}` : ""}`;
+  const short = (v: unknown, depth = 0): string => {
+    if (typeof v !== "object" || v === null || depth > 12) return "any";
+    const o = v as S;
+    if (typeof o.$ref === "string") {
+      const name = o.$ref.slice("#/$defs/".length);
+      return inline.has(name) ? short(r.defs[name], depth + 1) : name.replace(/^__schema/, "d");
+    }
+    if ("const" in o) return JSON.stringify(o.const);
+    if (Array.isArray(o.enum)) return o.enum.map((e) => JSON.stringify(e)).join(" | ");
+    const any = (o.anyOf ?? o.oneOf) as unknown[] | undefined;
+    if (any) return any.map((x) => short(x, depth + 1)).join(" | ");
+    if (o.type === "number" || o.type === "integer") return `${o.type}${range(o)}`;
+    if (o.type === "string") {
+      const named = typeof o.pattern === "string" ? PATTERNS[o.pattern] : undefined;
+      if (named) return named;
+      return `string${o.pattern ? ` /${o.pattern}/` : ""}${o.maxLength !== undefined ? ` max ${o.maxLength}` : ""}`;
+    }
+    if (o.type === "array") {
+      const tuple = o.prefixItems as unknown[] | undefined;
+      if (tuple) return `[${tuple.map((x) => short(x, depth + 1)).join(", ")}]`;
+      const item = short(o.items, depth + 1);
+      return `${item.includes(" ") ? `(${item})` : item}[]${count(o)}`;
+    }
+    if (o.type === "object") {
+      const props = o.properties as Record<string, unknown> | undefined;
+      const needed = (o.required as string[] | undefined) ?? [];
+      if (props)
+        return `{ ${Object.entries(props)
+          .map(([k, x]) => `${k}${needed.includes(k) ? "" : "?"}: ${short(x, depth + 1)}`)
+          .join(", ")} }`;
+      const key = o.propertyNames ? short(o.propertyNames, depth + 1) : "string";
+      return `{ [${key}]: ${short(o.additionalProperties, depth + 1)} }`;
+    }
+    return typeof o.type === "string" ? o.type : "any";
+  };
+  // a definition is written where it is used unless it is long: inline first, so the long ones read short too
+  const inline = new Set<string>();
+  for (const k of Object.keys(r.defs)) if (short(r.defs[k]).length <= 48) inline.add(k);
+  return {
+    ...r,
+    kinds: r.kinds.map((k) => ({
+      ...k,
+      props: Object.fromEntries(Object.entries(k.props).map(([name, x]) => [name, short(x)])),
+    })),
+    defs: Object.fromEntries(
+      Object.entries(r.defs)
+        .filter(([k]) => !inline.has(k))
+        .map(([k, d]) => [k.replace(/^__schema/, "d"), short(d)]),
+    ),
+  };
+}
+
+/**
+ * The general notes each connection has been given, so a second schema call does not carry them again.
+ * shortcut: the 512 connections that asked most recently are remembered; one forgotten is told the notes again.
+ */
+const toldNotes = new Map<string, Set<string>>();
+function newNotes(actor: string, notes: string[]): string[] {
+  const told = toldNotes.get(actor) ?? new Set<string>();
+  toldNotes.delete(actor);
+  toldNotes.set(actor, told);
+  if (toldNotes.size > 512) toldNotes.delete(toldNotes.keys().next().value as string);
+  const fresh = notes.filter((n) => !told.has(n));
+  for (const n of fresh) told.add(n);
+  return fresh.length < notes.length
+    ? [...fresh, "The notes of your earlier klein_get_schema calls still hold; klein://docs has them all."]
+    : fresh;
+}
+/**
+ * The lint issues each connection has been given for a document, by node, code and message. An apply lists the
+ * ones it has not given before and counts the rest: an agent reads every answer again on each later turn, and
+ * 45 % of the issue text in the M17 benchmark was an issue said before. klein_check always lists everything.
+ * shortcut: 512 connection-and-document pairs, 2,000 issues each; past either, issues are listed again.
+ */
+const toldIssues = new Map<string, Set<string>>();
+function newIssues(key: string, issues: readonly LintIssue[], room: number) {
+  let told = toldIssues.get(key) ?? new Set<string>();
+  if (told.size > 2000) told = new Set();
+  toldIssues.delete(key);
+  toldIssues.set(key, told);
+  if (toldIssues.size > 512) toldIssues.delete(toldIssues.keys().next().value as string);
+  const name = (i: LintIssue) => `${i.id}\n${i.code}\n${i.message}`;
+  const fresh = issues.filter((i) => !told.has(name(i)));
+  // only what is listed counts as given: an issue past the room is listed by a later apply
+  for (const i of fresh.slice(0, room)) told.add(name(i));
+  return { fresh: fresh.slice(0, room), repeated: issues.length - fresh.length };
+}
+/** Names agents ask klein_get_schema for that are not kinds, and where each really lives. */
+const NOT_KINDS: Record<string, string> = {
+  component: 'a component is a frame with component: true (topic "components")',
+  icon: 'an icon is made by the op {"op":"icon"} and is a path (topic "icons")',
+  vector: "a vector is a path (kind path), or rect, ellipse, line",
+  document: 'the document is the root node; its props are brand and code (topic "ops")',
+};
+
 /** One still of a node for klein_export: PNG bytes, or SVG text whose size is the scale's. */
 async function stillFile(
   ctx: Ctx,
@@ -1852,7 +1976,7 @@ export const TOOLS: Record<string, Tool> = {
       text: z.string().optional(),
     },
     annotations: READ,
-    async run(_ctx, args: { kinds?: string[]; fonts?: boolean; topic?: string | string[] }) {
+    async run(ctx, args: { kinds?: string[]; fonts?: boolean; topic?: string | string[] }) {
       if (!args.kinds && !args.topic && !args.fonts)
         throw new Problems([problem("bad-value", "give kinds, a topic or fonts", "kinds")]);
       const topics = [...new Set([args.topic ?? []].flat())];
@@ -1868,10 +1992,16 @@ export const TOOLS: Record<string, Tool> = {
       // one wrong guess beside real kinds does not cost the whole answer
       const kinds = args.kinds ?? [];
       const known = kinds.filter((k) => Object.hasOwn(PROPS, k));
-      const r = schemaOf(known.length ? known : kinds, { ...args, topics: topics as Topic[] });
       const unknown = kinds.filter((k) => !known.includes(k));
-      if (known.length && unknown.length)
-        r.notes.unshift(`No such kind: ${unknown.join(", ")}. Kinds: ${Object.keys(PROPS).join(", ")}.`);
+      // a name that is no kind but has a home is answered with it, beside whatever else was asked
+      const homes = unknown.filter((k) => Object.hasOwn(NOT_KINDS, k));
+      const answerable = known.length > 0 || (homes.length === unknown.length && unknown.length > 0);
+      const r = compactSchema(schemaOf(answerable ? known : kinds, { ...args, topics: topics as Topic[] }));
+      r.notes = newNotes(ctx.actor.id, r.notes);
+      const lost = unknown.filter((k) => !homes.includes(k));
+      if (lost.length)
+        r.notes.unshift(`No such kind: ${lost.join(", ")}. Kinds: ${Object.keys(PROPS).join(", ")}.`);
+      for (const k of homes) r.notes.unshift(`${k} is not a kind: ${NOT_KINDS[k]}.`);
       return { structured: r };
     },
   },
@@ -1891,7 +2021,7 @@ Ops:
 {"op":"stagger","children_of":"<id>"} (topic motion)
 {"op":"script","id":"<id>","src":"<JS>"}, {"op":"branch"|"merge"} (alone; topic ops)
 "at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
-Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or scene may ask the person first (approval-denied, approval-pending). ${DATA}`,
+Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or scene may ask the person first. ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -1923,6 +2053,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         .describe("First 50"),
       changes_truncated: z.boolean(),
       issues: z.array(issue).describe("Lint of what was touched, at most 20"),
+      issues_repeated: z.number().optional(),
       warnings: z.array(z.string()).optional(),
       conflicts: z.array(z.unknown()).optional(),
       conflict: z
@@ -2123,6 +2254,8 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           // hidden: nothing to check
         }
 
+      const said = newIssues(`${ctx.actor.id}\n${o.path}\n${o.branch ?? ""}`, issues, 20);
+
       let picture: Awaited<ReturnType<typeof still>> | undefined;
       let render_error: string | undefined;
       if (args.render !== undefined) {
@@ -2154,7 +2287,8 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           },
           changes,
           changes_truncated: per.size > 50,
-          issues: issuesOut(after, issues.slice(0, 20)),
+          issues: issuesOut(after, said.fresh),
+          ...(said.repeated ? { issues_repeated: said.repeated } : {}),
           ...(warnings.length ? { warnings } : {}),
           ...("conflicts" in r ? { conflicts: r.conflicts } : {}),
           ...(conflict ? { conflict: posix(relative(o.root, conflict)) } : {}),
@@ -2613,7 +2747,8 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
     annotations: READ,
     async run(ctx, args: { doc: string; limit?: number; cursor?: string }) {
       const { session } = openDoc(ctx, args.doc);
-      const { items, page } = paged(session.history().toReversed(), args);
+      // an entry is about 37 tokens: 20 of them are the recent past an agent wants, in under 800
+      const { items, page } = paged(session.history().toReversed(), { ...args, limit: args.limit ?? 20 });
       const entries = items.map((e) => ({
         rev: e.rev,
         actor: { kind: e.actor.kind, name: cut(e.actor.name ?? e.actor.id, 80) },
