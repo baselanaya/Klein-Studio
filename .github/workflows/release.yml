@@ -65,7 +65,10 @@ jobs:
         shell: msys2 {0}
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-        run: scripts/release/build-encode.sh
+          # bindgen must load MSYS2's libclang, not the LLVM the runner image ships, and parse for the MinGW target
+          # its headers are written for; otherwise the MinGW and intrinsics headers fail to parse
+          BINDGEN_EXTRA_CLANG_ARGS: --target=x86_64-w64-windows-gnu
+        run: LIBCLANG_PATH="$(cygpath -m /mingw64/bin)" scripts/release/build-encode.sh
       - name: It needs only what the system has, and it is LGPL
         shell: bash
         run: |
