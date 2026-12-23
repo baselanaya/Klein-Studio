@@ -3,6 +3,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -241,4 +242,31 @@ describe("history across a restart (M10 fix 5)", () => {
     expect(b.session.history()).toHaveLength(500);
     expect(b.session.at(700)?.nodes.get("n_card" as Id)?.props.x).toBe(700);
   });
+});
+
+test("a history log that cannot be written does not fail a saved edit: it lands once and the caller hears ok", () => {
+  const o = ws.use(file);
+  mkdirSync(historyPath(journalDir, file)); // a directory where the log goes: every append fails
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(o.session.apply({ ...tx([addRect]), key: "k1" })).toMatchObject({ ok: true, rev: 1 });
+    expect(ws.takeUnsaved(file)).toBeUndefined();
+    expect(names(disk()).filter((n) => n === "Added")).toHaveLength(1);
+    expect(disk()).toBe(serialize(o.session.doc));
+    expect(errors).toHaveBeenCalledWith(expect.stringMatching(/history/));
+  } finally {
+    errors.mockRestore();
+  }
+});
+
+test("a conflict file that cannot be written does not throw out of the commit: the caller is told it is unsaved", () => {
+  const o = ws.use(file);
+  writeFileSync(file, `${disk()}\n`); // someone else changes the file
+  chmodSync(root, 0o555);
+  try {
+    expect(o.session.apply(tx([addRect]))).toMatchObject({ ok: true, rev: 1 });
+    expect(ws.takeUnsaved(file)).toMatch(/changed on disk.*EACCES/);
+  } finally {
+    chmodSync(root, 0o755);
+  }
 });

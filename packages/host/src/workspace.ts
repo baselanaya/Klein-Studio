@@ -205,11 +205,27 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
         }
         entry.hash = sha(ours);
         entry.text = ours;
-        logHistory(real, loggedOf(e), entry.hash);
+        try {
+          logHistory(real, loggedOf(e), entry.hash);
+        } catch (err) {
+          // the edit is saved: a throw now would make the caller send it again and land it twice. A restart
+          // then starts a new epoch, as for a file nobody logged
+          console.error(`klein: the history log of ${real} could not be written (${(err as Error).message})`);
+        }
         tell({ path: real, event: e });
       } else {
         // something else changed the file since we read it: it wins, and ours is kept beside it
-        conflicts.set(real, writeConflict(real, ours));
+        try {
+          conflicts.set(real, writeConflict(real, ours));
+        } catch (err) {
+          // the edit stands in memory, as the caller is told; throwing here would end the daemon from a tab
+          unsaved.set(
+            real,
+            `the file changed on disk and ours could not be kept beside it: ${(err as Error).message}`,
+          );
+          tell({ path: real, event: e });
+          return;
+        }
         drop(real);
         try {
           if (now) attach(real, load(real, now.text), now.hash);
