@@ -16,8 +16,9 @@ import { chromium } from "@playwright/test";
 import { painted, startKlein } from "../e2e/harness.ts";
 
 const dry = process.argv.includes("--dry");
-const out = "docs/demo/live";
 const work = process.env.KLEIN_DEMO_DIR ?? mkdtempSync(join(tmpdir(), "klein-live-"));
+// a dry take never replaces the committed film: it goes beside the raw take
+const out = dry ? work : "docs/demo/live";
 mkdirSync(work, { recursive: true });
 mkdirSync(out, { recursive: true });
 const cli = resolve("packages/mcp/src/cli.ts");
@@ -209,53 +210,159 @@ async function runModel(stream: string) {
   await new Promise((r) => log.end(r));
 }
 
-/** A stand-in for the model, for testing the filming: three transactions on the same daemon. */
+/**
+ * A stand-in for the model, for testing the filming: a short session shaped like a real one, on the same daemon.
+ * It reads, goes quiet as a model does while it writes a call, builds in sections, looks at a still and fixes a colour.
+ */
 async function scripted(k: typeof klein) {
   const agent = await k.agent("claude-code");
   const solid = (color: string) => [{ kind: "solid", color }];
-  const r = await agent.apply(DOC, "Add hero", [
+  const text = (
+    name: string,
+    content: string,
+    x: number,
+    y: number,
+    size: number,
+    color: string,
+    weight = 400,
+  ) => ({
+    op: "create",
+    kind: "text",
+    name,
+    at: { parent: "$f" },
+    props: { content, x, y, size, weight, fills: solid(color) },
+  });
+  await agent.call("klein_get_schema", { kinds: ["frame", "text"] });
+  await sleep(5000);
+  const hero = await agent.apply(DOC, "Page frame and hero copy", [
     {
       op: "create",
       ref: "$f",
       kind: "frame",
-      name: "Hero",
+      name: "Orvane Landing",
       at: { parent: "p1" },
+      props: { x: 0, y: 0, w: 1440, h: 900, fills: solid("#14113AFF") },
+    },
+    text("Logo", "Orvane", 120, 56, 28, "#F5F1E8FF", 700),
+    text("Nav", "Tonight    Forecast    Atlas", 560, 62, 18, "#A7A3CCFF"),
+    text("Headline", "Know what is up", 120, 280, 96, "#F5F1E8FF", 700),
+    text("Headline 2", "before you look up.", 120, 390, 96, "#FFB54AFF", 700),
+    text("Copy", "Tonight, the sky opens at 22:40 where you stand.", 120, 530, 24, "#A7A3CCFF"),
+    {
+      op: "create",
+      ref: "$b",
+      kind: "rect",
+      name: "Button",
+      at: { parent: "$f" },
+      props: { x: 120, y: 610, w: 220, h: 60, radius: 30, fills: solid("#5B3FD0FF") },
+    },
+    text("Button label", "Get Orvane free", 152, 628, 20, "#F5F1E8FF", 600),
+    {
+      op: "create",
+      kind: "ellipse",
+      name: "Planet",
+      at: { parent: "$f" },
+      props: { x: 900, y: 220, w: 420, h: 420, fills: solid("#5B3FD0FF") },
+    },
+  ]);
+  await sleep(1500);
+  await agent.call("klein_get_outline", { doc: DOC });
+  await sleep(6000);
+  const star = (i: number) => ({
+    op: "create",
+    kind: "ellipse",
+    name: `Star ${i + 1}`,
+    at: { parent: hero.refs.$f },
+    // a fixed scatter: the same sky on every take
+    props: {
+      x: 40 + ((i * 617) % 1360),
+      y: 30 + ((i * 271) % 780),
+      w: 2 + (i % 3),
+      h: 2 + (i % 3),
+      fills: solid("#F5F1E8CC"),
+    },
+  });
+  await agent.apply(
+    DOC,
+    "Scatter stars across the sky",
+    Array.from({ length: 120 }, (_, i) => star(i)),
+  );
+  await sleep(4000);
+  const card = (i: number) => [
+    {
+      op: "create",
+      ref: `$c${i}`,
+      kind: "frame",
+      name: `Feature ${i + 1}`,
+      at: { parent: "$s" },
+      props: { x: 120 + i * 416, y: 80, w: 368, h: 240, radius: 24, fills: solid("#1A1844FF") },
+    },
+    {
+      op: "create",
+      kind: "text",
+      name: "Title",
+      at: { parent: `$c${i}` },
       props: {
-        x: 0,
-        y: 0,
-        w: 1440,
-        h: 900,
-        fills: solid("#14113AFF"),
-        layout: "column",
-        padding: [120, 120, 120, 120],
-        gap: 24,
+        content: ["Tonight", "Cloud breaks", "Sky atlas"][i],
+        x: 32,
+        y: 32,
+        size: 28,
+        weight: 700,
+        fills: solid("#F5F1E8FF"),
       },
     },
     {
       op: "create",
       kind: "text",
-      name: "Headline",
-      at: { parent: "$f" },
+      name: "Body",
+      at: { parent: `$c${i}` },
       props: {
-        content: "Tonight, the sky opens at 22:40.",
-        size: 96,
-        weight: 700,
-        fills: solid("#F5F1E8FF"),
-        w: "fill",
+        content: [
+          "What is overhead, by the hour.",
+          "The minute the clouds part.",
+          "Every constellation, named.",
+        ][i],
+        x: 32,
+        y: 84,
+        size: 18,
+        fills: solid("#A7A3CCFF"),
       },
     },
-  ]);
-  await sleep(4000);
-  await agent.apply(DOC, "Add features", [
     {
       op: "create",
+      kind: "text",
+      name: "Number",
+      at: { parent: `$c${i}` },
+      props: {
+        content: ["22:40", "8/10", "88"][i],
+        x: 32,
+        y: 152,
+        size: 48,
+        weight: 700,
+        fills: solid("#FFB54AFF"),
+      },
+    },
+  ];
+  await agent.apply(DOC, "Feature section with three cards", [
+    {
+      op: "create",
+      ref: "$s",
       kind: "frame",
       name: "Features",
       at: { parent: "p1" },
-      props: { x: 0, y: 960, w: 1440, h: 600, fills: solid("#0B0A24FF") },
+      props: { x: 0, y: 960, w: 1440, h: 400, fills: solid("#0B0A24FF") },
     },
+    ...[0, 1, 2].flatMap(card),
   ]);
-  await sleep(4000);
+  await sleep(1500);
+  await agent.raw("klein_render_image", { doc: DOC, target: hero.refs.$f });
+  await sleep(5000);
+  await agent.apply(DOC, "Warm the button to the amber accent", [
+    { op: "set", id: hero.refs.$b, props: { fills: solid("#FFB54AFF") } },
+  ]);
+  await sleep(1500);
+  await agent.call("klein_check", { doc: DOC, target: hero.refs.$f });
+  await sleep(2000);
   await agent.apply(DOC, "Add scene", [
     {
       op: "create",
@@ -271,9 +378,9 @@ async function scripted(k: typeof klein) {
       kind: "instance",
       name: "Hero",
       at: { parent: "$s" },
-      props: { component: r.refs.$f },
+      props: { component: hero.refs.$f },
     },
-    { op: "set", id: r.refs.$f, props: { component: true } },
+    { op: "set", id: hero.refs.$f, props: { component: true } },
     {
       op: "create",
       kind: "block",
