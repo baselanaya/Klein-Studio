@@ -10,6 +10,7 @@ export {
   openBranch,
   readBranchOp,
 } from "./branch.ts";
+export { brandOf } from "./brand.ts";
 export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { detachOps } from "./components.ts";
 export { evaluate, stageAt } from "./evaluate.ts";
@@ -18,7 +19,7 @@ export { assetsOf, fromKit } from "./kit.ts";
 export { layout } from "./layout.ts";
 export { MAX_DEPTH, MAX_EXPORT_SECONDS, MAX_NODES } from "./limits.ts";
 export type { LintCode, LintIssue } from "./lint.ts";
-export { lint } from "./lint.ts";
+export { brandLint, lint } from "./lint.ts";
 export type { Ease, Sampled, Span, Track } from "./motion.ts";
 export { blockName, ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
 export type { Keyframe, LinkMotion } from "./prototype.ts";
@@ -55,7 +56,7 @@ export type {
   TextRun,
   Vec3,
 } from "./scene.ts";
-export type { Link, Paint, Shadow } from "./schema.ts";
+export type { Brand, Link, Paint, Shadow } from "./schema.ts";
 export {
   BIND_PATH,
   BLENDS,

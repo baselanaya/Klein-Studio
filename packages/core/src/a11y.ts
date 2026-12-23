@@ -9,7 +9,13 @@ import type { Clip, Rect, ResolvedLayer } from "./scene.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 export type A11yCode = "contrast" | "target-size" | "small-text" | "flashing" | "reduced-motion";
-export type A11yIssue = { code: A11yCode; layer?: ResolvedLayer; id?: Id; message: string; advisory?: true };
+export type A11yIssue = {
+  code: A11yCode | "brand-contrast";
+  layer?: ResolvedLayer;
+  id?: Id;
+  message: string;
+  advisory?: true;
+};
 
 /** Names that mark a layer as something to click or tap. */
 const INTERACTIVE = /\b(button|btn|link|toggle|switch|checkbox|radio|tab|input|chip|cta)\b/i;
@@ -191,7 +197,7 @@ function gridOf(layers: readonly ResolvedLayer[]): Grid {
 
 /**
  * The checks on one frame's layers, in paint order. `doc` is resolved; `input` is the document before that, which
- * still holds each instance's component and variant.
+ * still holds each instance's component and variant. `level`: the brand's contrast level, for brand-contrast.
  */
 export function a11y(
   input: Doc,
@@ -199,6 +205,7 @@ export function a11y(
   target: Id,
   layers: readonly ResolvedLayer[],
   background: string,
+  level?: "AA" | "AAA",
 ): A11yIssue[] {
   const out: A11yIssue[] = [];
   const grid = gridOf(layers);
@@ -233,6 +240,14 @@ export function a11y(
           code: "contrast",
           layer: l,
           message: `text ${hexOf(worst.ink)} on ${hexOf(under)} is ${worst.ratio.toFixed(2)}:1; ${large ? "large " : ""}text needs ${need}:1 (WCAG AA)`,
+        });
+      // the brand's level is reported apart from AA, so a persona can deny it (1.4.6: 7:1, large 4.5:1)
+      const brand = level === "AAA" ? (large ? 4.5 : 7) : need;
+      if (level && worst && worst.ratio < brand - 0.005)
+        out.push({
+          code: "brand-contrast",
+          layer: l,
+          message: `text ${hexOf(worst.ink)} on ${hexOf(under)} is ${worst.ratio.toFixed(2)}:1; the brand asks for ${brand}:1 (${level})`,
         });
       return;
     }

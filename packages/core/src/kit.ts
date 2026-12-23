@@ -48,8 +48,7 @@ export function fromKit(kit: Doc, name: string): Doc {
 
   const nodes = new Map(base.nodes);
   const root = base.nodes.get(base.root) as Node;
-  // shortcut: root props are carried whole, which is where brand rules live (M16 Task 5); a root prop that
-  // names a node would need its own case in rewire
+  // the root's props are its brand rules, which name no node, so they come whole
   nodes.set(root.id, { ...root, props: rewire(kit.nodes.get(kit.root)?.props ?? {}, twins) });
   // the kit's top-level nodes keep their order, after the new first page
   const top = new Map<Id, string>();

@@ -79,6 +79,7 @@ test("defaults cover exactly the schema and are valid", () => {
       "variants",
       "properties",
       ...(kind === "page" ? ["background"] : []),
+      ...(kind === "document" ? ["brand"] : []),
       "reducedMotion",
       ...(kind === "style" ? Object.keys(PROPS[kind].shape) : []),
       ...(kind === "instance" || kind === "variable" ? Object.keys(PROPS[kind].shape) : []),

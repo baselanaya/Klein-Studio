@@ -209,8 +209,23 @@ const propertyDefs = z.record(
   propertyName,
   z.strictObject({ type: z.enum(["text", "boolean", "swap"]), node: propPath }),
 );
+/**
+ * A document's brand rules (M16): what the brand-* lint codes hold it to. `tolerance` is the CIEDE2000 distance a
+ * colour may be from the nearest palette colour (alpha aside).
+ */
+const brand = z
+  .strictObject({
+    palette: z.array(color).min(1).max(64),
+    tolerance: z.number().min(0).max(20),
+    sizes: z.array(z.number().positive().max(1000)).min(1).max(32),
+    weights: z.array(z.number().int().min(100).max(900)).min(1).max(9),
+    grid: z.number().positive().max(256),
+    contrast: z.enum(["AA", "AAA"]),
+  })
+  .partial();
+export type Brand = z.infer<typeof brand>;
 const table = {
-  document: z.strictObject({}),
+  document: z.strictObject({ brand }).partial(),
   page: z.strictObject({ background: color }).partial(),
   frame: z
     .strictObject({

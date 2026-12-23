@@ -1,10 +1,11 @@
 import { type A11yCode, a11y } from "./a11y.ts";
+import { type BrandCode, brandCheck, brandOf } from "./brand.ts";
 import { evaluate } from "./evaluate.ts";
 import { childrenOf } from "./index-derived.ts";
 import { MAX_EXPORT_SECONDS } from "./limits.ts";
 import { orphansOf, resolveDoc } from "./resolve.ts";
 import type { Env, Rect, ResolvedLayer } from "./scene.ts";
-import { DEFAULTS } from "./schema.ts";
+import { type Brand, DEFAULTS } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 export type LintCode =
@@ -16,7 +17,8 @@ export type LintCode =
   | "orphan"
   | "export-limit"
   | "spacer"
-  | A11yCode;
+  | A11yCode
+  | BrandCode;
 /** `advisory`: worth a look, not a failure (a 44 px target, text under 12 px, no reduced-motion scene). */
 export type LintIssue = { code: LintCode; id: Id; message: string; rect: Rect; advisory?: true };
 
@@ -87,6 +89,7 @@ export function lint(
     issues.push({ code, id: l.addr as Id, message, rect: l.rect });
   };
   const name = (id: Id) => JSON.stringify(doc.nodes.get(id)?.name ?? id);
+  const rules = brandOf(input);
 
   const scene = sceneOf(doc, target);
   const duration = scene ? ({ ...DEFAULTS.scene, ...scene.props } as { duration: number }).duration : 0;
@@ -207,9 +210,14 @@ export function lint(
         break;
       }
   }
+  for (const b of rules ? brandOfLayers(input, rules, doc, target, layers) : [])
+    if (!seen.has(`${b.id} ${b.code}`)) {
+      seen.add(`${b.id} ${b.code}`);
+      issues.push(b);
+    }
   const whole = { x: 0, y: 0, w: first.size.w, h: first.size.h };
   const checked = layers.length <= (opts.a11yUpTo ?? Number.POSITIVE_INFINITY);
-  for (const a of checked ? a11y(input, doc, target, layers, first.background) : []) {
+  for (const a of checked ? a11y(input, doc, target, layers, first.background, rules?.contrast) : []) {
     if (a.advisory && !opts.advisory) continue;
     const at = a.layer ?? layers.find((l) => l.addr === a.id);
     const key = `${at?.addr ?? a.id} ${a.code}`;
@@ -227,4 +235,68 @@ export function lint(
   if (issues.length < 2) return issues;
   const order = new Map(layers.map((l, i) => [l.addr, i]));
   return issues.sort((a, b) => (order.get(a.id) ?? -1) - (order.get(b.id) ?? -1));
+}
+
+/**
+ * Only the brand issues of a page or a design node (none without rules): what an apply compares before and after,
+ * at a fraction of a whole lint. Contrast is checked as lint checks it, up to `a11yUpTo` layers.
+ */
+export function brandLint(
+  input: Doc,
+  target: Id,
+  env: Env,
+  opts: { a11yUpTo?: number } = {},
+): readonly LintIssue[] {
+  const rules = brandOf(input);
+  if (!rules) return [];
+  const doc = resolveDoc(input);
+  const { layers, background } = evaluate(doc, target, 0, env);
+  const out = [...brandOfLayers(input, rules, doc, target, layers)];
+  if (rules.contrast && layers.length <= (opts.a11yUpTo ?? Number.POSITIVE_INFINITY))
+    for (const a of a11y(input, doc, target, layers, background, rules.contrast))
+      if (a.code === "brand-contrast" && a.layer)
+        out.push({ code: a.code, id: a.layer.addr as Id, message: a.message, rect: a.layer.rect });
+  return out;
+}
+
+/**
+ * Colour, type and grid issues, by document and target. A document never changes, and an apply reads the one it
+ * made twice (what it adds, then its lint), and the next apply reads it as its before.
+ */
+const ofLayers = new WeakMap<Doc, Map<Id, readonly LintIssue[]>>();
+/**
+ * The last pass on each target, by rules: evaluate hands back the same layer object for a node that did not
+ * change, so a layer at the same place keeps its answer (on a board of 50,000, checking every layer is 8 ms).
+ */
+// shortcut: a parent that turns its auto layout on or off without moving a child keeps the child's old grid
+// answer until the child changes; compare the parent's layout too if that is ever reported
+const lastPass = new WeakMap<
+  Brand,
+  Map<Id, { layers: readonly ResolvedLayer[]; found: readonly Answer[] }>
+>();
+/** One layer's brand issues. */
+type Answer = ReturnType<ReturnType<typeof brandCheck>>;
+function brandOfLayers(
+  input: Doc,
+  rules: Brand,
+  doc: Doc,
+  target: Id,
+  layers: readonly ResolvedLayer[],
+): readonly LintIssue[] {
+  const known = ofLayers.get(input)?.get(target);
+  if (known) return known;
+  const brand = brandCheck(rules);
+  const passes = lastPass.get(rules) ?? new Map();
+  lastPass.set(rules, passes);
+  const last = passes.get(target);
+  const found: Answer[] = [];
+  const out: LintIssue[] = [];
+  layers.forEach((l, i) => {
+    const f = last?.layers[i] === l ? (last.found[i] as Answer) : brand(doc, l);
+    found.push(f);
+    for (const b of f) out.push({ ...b, id: l.addr as Id, rect: l.rect });
+  });
+  passes.set(target, { layers, found });
+  ofLayers.set(input, (ofLayers.get(input) ?? new Map<Id, readonly LintIssue[]>()).set(target, out));
+  return out;
 }
