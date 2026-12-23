@@ -793,3 +793,15 @@ The one-file story ([plans/m17-launch.md](plans/m17-launch.md) Task 2, [plans/v1
 | The MP4s | filmed by the daemon (started if needed) as `klein_export mp4` would, into a folder of `klein-out/` of their own that is removed after, then moved into the pack. With no encoder on the machine (`klein doctor` says what is missing), the pack is written without MP4s and a warning says so, exit 0: the viewer and the code are worth having alone, and the viewer plays every scene | a missing sidecar should not cost the person the rest of the pack |
 | The viewer | `apps/editor` built a second time (`vite build --mode viewer`) from `viewer.html`: one page with the script, the styles, CanvasKit's WASM and the fonts inline (Chrome lets a `file://` page load no module, worker or fetch from its folder). It parses the embedded document and shows each page's screens and each scene by name; a choice opens the editor's own Present mode, where links work and a scene plays in a loop. No daemon, no WebSocket and nothing that edits: there is no document client at all. Images and fonts are read from the page through the same `createAssets` and `createDocFonts` the editor uses, given a reader of the embedded files; device models are not asked for from `file://`, so devices are procedural | reuse the editor's renderer and Present rather than a second player |
 | Measured | The `launch-kit` template: 16 files, 16.0 MB (13.9 MB of it the viewer page), packed in 32.7 s with NVENC; two packs give the same hash for every file, the MP4s too (`e2e/pack.spec.ts`) | |
+
+## 22. As built: Figma interchange
+
+([plans/figma-interchange.md](plans/figma-interchange.md)). No tool and no argument is added: `tools/list` stays
+at 14,857 bytes / 3 = 4,953 tokens.
+
+| | As built | Why |
+|---|---|---|
+| The agent's route | `klein import figma <link\|key\|export.json> [-o out.klein] [--node <id>]...` writes a new `.klein` file (never over one), its images in `<name>.klein.assets/`; warnings on stderr, one line per kind with a count; a summary on stdout. The agent then opens the file as any other. `klein export figma <file> [--node <id>] -o out.json` writes the JSON the plugin builds | an import makes a document, not an edit to one; a tool argument would put the token in the daemon's environment and grow `tools/list` |
+| The token | from `FIGMA_TOKEN` only; sent only in `X-Figma-Token` to `https://api.figma.com`; replaced with `[token]` in any error text from Figma; never in a URL, a log, a file or a transcript. Missing: exit 2 with where to make one (scope `file_content:read`) | |
+| What is fetched | the file (`geometry=paths`), its local variables (a 403 is a warning: Enterprise plans only), and the images endpoint for the image refs the layers use, then those URLs, https only, without the token. No URL from the file itself is fetched | |
+| Caps | 60 s per request; 429 and 5xx retried 3 times, waiting `Retry-After` up to 60 s; redirects refused; file JSON 192 MiB, other JSON 16 MiB, an image 32 MiB, 512 MiB and 500 images in all; depth 62, 200,000 layers read, 50,000 nodes written | |

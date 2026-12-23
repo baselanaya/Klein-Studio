@@ -56,6 +56,8 @@ as a problem listing close names. Only for a mark Lucide lacks (a logo), draw a 
 **Markup and SVG.** `{ "op": "markup", "at": {...}, "jsx": "<div className=\"flex gap-4\">...</div>" }` (or
 `html`) builds auto-layout frames from JSX + Tailwind or HTML + inline CSS. An `.svg` file:
 `klein_import_asset { doc, path: "logo.svg" }`, then `{ "op": "markup", "at": {...}, "svg": "<hash>" }`.
+A Figma file: run `klein import figma <link or key> -o <file>.klein` (the person sets `FIGMA_TOKEN`; never ask
+for the token) or `klein import figma export.json` for the plugin's export, read its warnings, then open the file.
 
 **Many alike: the `script` op.** For a grid or a list of generated items, one
 `{ "op": "script", "id": "<frame id>", "src": "...", "seed": 0 }` alone in a call runs JavaScript in a sandbox:

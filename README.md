@@ -18,6 +18,7 @@ stills, code and video from it.
 - [For AI agents](#for-ai-agents)
 - [What you can do with it](#what-you-can-do-with-it)
 - [Commands](#commands)
+- [Moving in from Figma](#moving-in-from-figma)
 - [The GitHub Action](#the-github-action)
 - [The MCP tools](#the-mcp-tools)
 - [The file format](#the-file-format)
@@ -139,7 +140,7 @@ the full tool design in [docs/mcp.md](docs/mcp.md).
 | Motion | Scenes with a timeline. A block takes a layer's property to a value over time, with a curve or a spring. Sound and video clips | [demo, M6](docs/demo/README.md#m6-motion) |
 | 3D stage | A phone, tablet or laptop whose screen is a live frame from your pages, and a camera that moves with blocks | [demo, M7](docs/demo/README.md#m7-the-3d-stage), [docs/devices.md](docs/devices.md) |
 | Export | PNG and SVG stills. React with Tailwind, or HTML with CSS. MP4, WebM, GIF, a PNG sequence and Lottie. A replay film of the session. `klein pack`: one folder with a viewer, the videos and the code | [demo, M8 and M9](docs/demo/README.md#m8-video-export) |
-| Import | SVG as editable layers, fonts, images, sound and clips. A Figma plugin that exports frames ([plugins/figma](plugins/figma)) | [docs/mcp.md](docs/mcp.md) §5 |
+| Import | SVG as editable layers, fonts, images, sound and clips. Figma files through Figma's API or the plugin, with components, variants, variables and modes, and Klein work back into Figma | [Moving in from Figma](#moving-in-from-figma) |
 
 ![A React and Tailwind export in Chrome beside Klein's own render of the same frame](docs/demo/m9-5-export-side-by-side.png)
 
@@ -161,6 +162,8 @@ Run `klein --help` for the full list with every flag.
 | `klein apply <file> <tx.json> [--dry-run]` | Applies one transaction of ops |
 | `klein export video <file> --scene <id> -o out.mp4` | Encodes a scene to MP4 in `klein-out/` beside the file |
 | `klein export code <file> --node <id> --format react\|html -o <dir>` | Writes a frame as React with Tailwind, or as HTML with CSS |
+| `klein import figma <link\|key\|export.json> [-o out.klein] [--node <id>]...` | Makes a Klein document from a Figma file, through Figma's API (needs `FIGMA_TOKEN`) or from the plugin's export |
+| `klein export figma <file> [--node <id>] -o out.json` | Writes a document as JSON the Klein plugin builds into Figma layers |
 | `klein pack <file> -o <dir> [--force]` | Writes a folder to share that needs no server: a viewer that opens from `file://`, an MP4 per scene, the code of each frame in the document's `code` manifest, and `pack.json` with a SHA-256 per file |
 | `klein mcp` | The MCP server, on stdio |
 | `klein serve --http` | The same server over HTTP on `127.0.0.1` |
@@ -168,6 +171,37 @@ Run `klein --help` for the full list with every flag.
 | `klein doctor` | Checks this machine and prints a fix for each missing piece. Exits 1 if one is missing |
 
 Exit codes: 0 done, 1 the document or the transaction has problems, 2 a usage or file error.
+
+## Moving in from Figma
+
+Klein reads Figma files through Figma's public API or through the Klein plugin. It never reads `.fig` files.
+
+**Through the API.** Make a personal access token in Figma: **Settings**, **Security**, **Personal access
+tokens**, **Generate new token**, with the scope **File content: read** (`file_content:read`). Then:
+
+```sh
+export FIGMA_TOKEN=figd_...        # only from the environment; Klein never takes it as an argument
+klein import figma "https://www.figma.com/design/<key>/<name>" -o landing.klein
+klein import figma <key> --node 12:34 --node 12:40    # only these frames
+```
+
+The token is sent only in the `X-Figma-Token` header, only to `https://api.figma.com`, and is never written to a
+file, a log or an error. Images come from Figma's images endpoint and are kept beside the document as assets.
+Figma's API serves variables on Enterprise plans only. On other plans the import keeps each bound value and says
+so; the plugin's export carries the variables on every plan.
+
+**Through the plugin.** In Figma's desktop app, **Plugins**, **Development**, **Import plugin from manifest**, and
+choose `plugins/figma/manifest.json` (built by `npm run build`). It exports a selection, a page or the file as JSON
+(`klein import figma export.json`), or the selection as SVG. It also imports a `.klein` file, or the output of
+`klein export figma`, as Figma layers: frames, auto layout, components and variants, instances, variables and
+modes. Scenes, motion and the 3D stage stay in Klein.
+
+**What comes across.** Pages, frames, groups and auto layout; shapes, vectors and booleans (as paths); solid,
+gradient and image fills; strokes, radii, shadows, blur, opacity, blend modes and masks; text with mixed styles and
+links; components, variants, properties, instances and their overrides; fill, text and effect styles; variables
+with modes; prototype links between frames. A font Klein does not bundle is drawn in Hanken Grotesk. Each import
+prints a warning for each kind of thing it could not keep, with a count. The full list, with what is approximated
+and what is lost, is in [docs/plans/figma-interchange.md](docs/plans/figma-interchange.md#limits).
 
 ## The GitHub Action
 
@@ -319,7 +353,7 @@ packages/host      Node: the daemon, the workspace and its path checks, assets, 
 packages/mcp       the `klein` command and the MCP server (to be published as klein-studio)
 apps/editor        the browser editor: a React shell, a CanvasKit canvas, a copy of the document fed by the daemon
 crates/klein-encode  the video encoder: raw frames in, an MP4 out, through FFmpeg's libraries
-plugins/figma      a Figma plugin that exports frames for import
+plugins/figma      the Klein plugin for Figma: exports JSON and SVG, imports Klein work
 e2e/               Playwright: real Chrome and a scripted MCP agent against a daemon of the test's own
 bench/             the agent benchmark: seven briefs and their scoring
 fixtures/          documents, golden stills and fonts that the tests use
