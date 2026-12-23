@@ -1,9 +1,10 @@
 //! klein-encode: Klein Studio's video encoder (docs/adr/0004). The daemon spawns it with an argument array and
 //! writes raw RGBA frames, rows top first, to its stdin; it writes one MP4, WebM or GIF. NVENC when the GPU has it,
-//! software otherwise. Progress goes to stdout as JSON lines; the reason for a failure goes to stderr.
+//! the system's encoder (VideoToolbox, Media Foundation) next, software last. Progress goes to stdout as JSON lines; the reason for a failure goes to stderr.
 //!
-//! Exit codes: 0 done; 2 bad arguments; 3 the input ended before the last frame; 4 encoder or I/O error.
-//! On 3 and 4 the output file is removed: a partial video is never left behind.
+//! Exit codes: 0 done; 2 bad arguments; 3 the input ended before the last frame; 4 encoder or I/O error; 5 no
+//! encoder for the codec opens on this machine. On 3, 4 and 5 the output file is removed: a partial video is never
+//! left behind.
 
 mod audio;
 mod encode;
@@ -112,17 +113,29 @@ fn track(value: Option<&String>) -> Result<Track, String> {
     }
 }
 
-/// The encoders to try, in order, by FFmpeg name.
+/// The system's own H.264 and HEVC encoders: their vendor carries the patent licence (docs/risks.md, R7).
+// shortcut: Linux has no system encoder here (h264_vaapi needs frames uploaded to VAAPI surfaces first), so without
+// NVENC it exports through WebCodecs; add VAAPI when Linux users without an NVIDIA GPU ask for the sidecar
+#[cfg(target_os = "macos")]
+const SYSTEM: [&str; 2] = ["h264_videotoolbox", "hevc_videotoolbox"];
+#[cfg(target_os = "windows")]
+const SYSTEM: [&str; 2] = ["h264_mf", "hevc_mf"];
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const SYSTEM: [&str; 0] = [];
+
+/// The encoders to try, in order, by FFmpeg name: NVENC, then the system's (VideoToolbox, Media Foundation),
+/// then software. libx264 and libx265 are GPL and only a local build against the system's FFmpeg has them.
 pub fn encoders(codec: Codec, mode: Mode) -> Vec<&'static str> {
-    let (gpu, cpu) = match codec {
-        Codec::H264 => ("h264_nvenc", "libx264"),
-        Codec::Hevc => ("hevc_nvenc", "libx265"),
-        Codec::Av1 => ("av1_nvenc", "libsvtav1"),
+    let (gpu, system, cpu) = match codec {
+        Codec::H264 => ("h264_nvenc", SYSTEM.first(), "libx264"),
+        Codec::Hevc => ("hevc_nvenc", SYSTEM.get(1), "libx265"),
+        Codec::Av1 => ("av1_nvenc", None, "libsvtav1"),
         Codec::Vp9 => return vec!["libvpx-vp9"], // no GPU encodes VP9
     };
+    let hardware = std::iter::once(gpu).chain(system.copied());
     match mode {
-        Mode::Auto => vec![gpu, cpu],
-        Mode::Gpu => vec![gpu],
+        Mode::Auto => hardware.chain([cpu]).collect(),
+        Mode::Gpu => hardware.collect(),
         Mode::Cpu => vec![cpu],
     }
 }
@@ -260,7 +273,7 @@ fn main() -> ExitCode {
         Err(e) => {
             let _ = std::fs::remove_file(&args.out);
             eprintln!("klein-encode: {}", e.message);
-            ExitCode::from(if e.early_end { 3 } else { 4 })
+            ExitCode::from(e.code)
         }
     }
 }
@@ -419,11 +432,26 @@ mod tests {
     }
 
     #[test]
-    fn tries_the_gpu_first_then_software() {
-        assert_eq!(encoders(Codec::H264, Mode::Auto), ["h264_nvenc", "libx264"]);
-        assert_eq!(encoders(Codec::Hevc, Mode::Auto), ["hevc_nvenc", "libx265"]);
+    fn the_system_encoders_bit_rate_follows_quality() {
+        let mut a = parse(&args("--width 1920 --height 1080")).unwrap();
+        assert_eq!(encode::bit_rate(&a), 6_220_800); // 0.1 bit a pixel at 18
+        a.quality = 24;
+        assert_eq!(encode::bit_rate(&a), 3_110_400);
+        a.quality = 1;
+        (a.width, a.height, a.fps) = (3840, 2160, 120);
+        assert_eq!(encode::bit_rate(&a), 200_000_000);
+    }
+
+    #[test]
+    fn tries_the_gpu_first_then_the_system_then_software() {
+        let sys = |i: usize| SYSTEM.get(i).copied();
+        let want = |gpu: &'static str, system: Option<&'static str>, cpu: Option<&'static str>| -> Vec<&'static str> {
+            [Some(gpu), system, cpu].into_iter().flatten().collect()
+        };
+        assert_eq!(encoders(Codec::H264, Mode::Auto), want("h264_nvenc", sys(0), Some("libx264")));
+        assert_eq!(encoders(Codec::Hevc, Mode::Auto), want("hevc_nvenc", sys(1), Some("libx265")));
         assert_eq!(encoders(Codec::Av1, Mode::Auto), ["av1_nvenc", "libsvtav1"]);
         assert_eq!(encoders(Codec::H264, Mode::Cpu), ["libx264"]);
-        assert_eq!(encoders(Codec::H264, Mode::Gpu), ["h264_nvenc"]);
+        assert_eq!(encoders(Codec::H264, Mode::Gpu), want("h264_nvenc", sys(0), None));
     }
 }

@@ -5,17 +5,18 @@ use std::io::{ErrorKind, Read, Write};
 
 pub struct Failure {
     pub message: String,
-    pub early_end: bool,
+    /// The exit code: 3 the input ended early, 4 an encoder or I/O error, 5 no encoder for the codec opens here.
+    pub code: u8,
 }
 
 impl From<ff::Error> for Failure {
     fn from(e: ff::Error) -> Self {
-        Failure { message: e.to_string(), early_end: false }
+        Failure { message: e.to_string(), code: 4 }
     }
 }
 
 pub(crate) fn failure(message: impl Into<String>) -> Failure {
-    Failure { message: message.into(), early_end: false }
+    Failure { message: message.into(), code: 4 }
 }
 
 /// Options per encoder: constant quality, tuned for speed that still keeps flat colours clean.
@@ -27,6 +28,9 @@ fn options(name: &str, quality: u32) -> Dictionary<'static> {
         o.set("tune", "hq");
         o.set("rc", "vbr");
         o.set("cq", &q);
+    } else if system(name) {
+        // Apple's software encoder where the Mac's hardware one is busy or absent (a VM); still Apple's licence
+        o.set("allow_sw", "1");
     } else if name == "libvpx-vp9" {
         // constant quality needs a bit rate of 0, which open sets; row-mt and cpu-used 5 for speed
         o.set("crf", &q);
@@ -46,6 +50,18 @@ fn options(name: &str, quality: u32) -> Dictionary<'static> {
     o
 }
 
+/// VideoToolbox or Media Foundation: the system's encoders, which take a bit rate, not x264's constant quality.
+fn system(name: &str) -> bool {
+    name.ends_with("_videotoolbox") || name.ends_with("_mf")
+}
+
+/// A bit rate for the system's encoders that stands in for `quality`: 0.1 bit a pixel at 18, doubling every 6
+/// steps lower as x264's crf does. Constant quality would be closer, but VideoToolbox has it only on Apple silicon.
+pub fn bit_rate(a: &Args) -> usize {
+    let pixels = a.width as f64 * a.height as f64 * a.fps as f64;
+    (pixels * 0.1 * 2f64.powf((18.0 - a.quality as f64) / 6.0)).min(200e6) as usize
+}
+
 /// An encoder for these settings, opened, or why none could be.
 fn open(name: &str, a: &Args, global_header: bool) -> Result<ff::encoder::Video, ff::Error> {
     let found = ff::encoder::find_by_name(name).ok_or(ff::Error::EncoderNotFound)?;
@@ -55,7 +71,7 @@ fn open(name: &str, a: &Args, global_header: bool) -> Result<ff::encoder::Video,
     enc.set_format(if a.alpha { format::Pixel::YUVA420P } else { format::Pixel::YUV420P });
     enc.set_time_base(Rational::new(1, a.fps as i32));
     enc.set_frame_rate(Some(Rational::new(a.fps as i32, 1)));
-    enc.set_bit_rate(0);
+    enc.set_bit_rate(if system(name) { bit_rate(a) } else { 0 });
     enc.set_colorspace(color::Space::BT709);
     enc.set_color_range(color::Range::MPEG);
     enc.set_color_primaries(color::Primaries::BT709);
@@ -113,7 +129,7 @@ pub(crate) fn read_frame(
                 } else {
                     format!("reading frame {i}: {e}")
                 },
-                early_end: e.kind() == ErrorKind::UnexpectedEof,
+                code: if e.kind() == ErrorKind::UnexpectedEof { 3 } else { 4 },
             });
         }
     }
@@ -142,8 +158,10 @@ pub fn run(a: &Args, input: &mut impl Read, progress: &mut impl Write) -> Result
         }
     }
     ff::log::set_level(ff::log::Level::Error);
-    let (name, mut encoder) =
-        chosen.ok_or_else(|| failure(format!("no encoder could be opened ({})", tried.join("; "))))?;
+    let (name, mut encoder) = chosen.ok_or_else(|| Failure {
+        message: format!("no encoder could be opened ({})", tried.join("; ")),
+        code: 5,
+    })?;
     say(progress, format!("{{\"encoder\":\"{name}\"}}"));
 
     let time_base = Rational::new(1, a.fps as i32);
