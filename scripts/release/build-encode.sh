@@ -42,6 +42,18 @@ if [ "$(uname -s)" != Darwin ]; then
   features=static,nvenc
 fi
 
+# ffmpeg-sys-next clones release/9.1 from GitHub and builds it inside cargo; this mirror holds only the pinned
+# commit under that branch name, checked before cargo runs, and git is told to clone from it instead
+mirror="$deps/src/ffmpeg.git"
+if ! [ "$(git -C "$mirror" rev-parse -q --verify refs/heads/release/9.1 2>/dev/null)" = "$FFMPEG_COMMIT" ]; then
+  rm -rf "$mirror"
+  git init -q --bare "$mirror"
+  git -C "$mirror" fetch -q --depth 1 https://github.com/FFmpeg/FFmpeg "$FFMPEG_COMMIT"
+  git -C "$mirror" update-ref refs/heads/release/9.1 "$FFMPEG_COMMIT"
+fi
+[ "$(git -C "$mirror" rev-parse refs/heads/release/9.1)" = "$FFMPEG_COMMIT" ] || { echo "FFmpeg mirror is not at $FFMPEG_COMMIT" >&2; exit 1; }
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$mirror.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/FFmpeg/FFmpeg
+
 # only the prefix's x264, never a shared one the system has
 export PKG_CONFIG_PATH="$deps/lib/pkgconfig"
 export PKG_CONFIG_ALL_STATIC=1
