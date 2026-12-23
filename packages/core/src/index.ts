@@ -14,6 +14,7 @@ export { emptyDoc, FORMAT_VERSION, parse, serialize } from "./codec.ts";
 export { detachOps } from "./components.ts";
 export { evaluate, stageAt } from "./evaluate.ts";
 export { childrenOf } from "./index-derived.ts";
+export { assetsOf, fromKit } from "./kit.ts";
 export { layout } from "./layout.ts";
 export { MAX_DEPTH, MAX_EXPORT_SECONDS, MAX_NODES } from "./limits.ts";
 export type { LintCode, LintIssue } from "./lint.ts";

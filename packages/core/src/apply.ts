@@ -872,40 +872,60 @@ function instanceIssues(nodes: ReadonlyMap<Id, Node>, instance: Node): { path: s
 
 /**
  * A copied node's props, with every id that names a node of the copied subtree naming its twin: a block's target,
- * a slot, a link, a device's screen, an instance's component and its override paths, a component's property
- * nodes and the paths in its variants. An id outside the copy is kept.
+ * a slot, a link, a device's screen, an instance's component, its override paths and swaps, a component's
+ * property nodes and variants, a variable binding or alias, a style, a comment's node and a calmer scene. An id
+ * outside the copy is kept.
  */
-function rewire(
+export function rewire(
   props: Readonly<Record<string, unknown>>,
   twins: ReadonlyMap<Id, Id>,
 ): Record<string, unknown> {
-  const path = (p: string) => {
-    const [head = "", ...rest] = p.split("/");
-    const twin = twins.get(head as Id);
-    return twin ? [twin, ...rest].join("/") : p;
+  const path = (p: string) =>
+    p
+      .split("/")
+      .map((s) => twins.get(s as Id) ?? s)
+      .join("/");
+  const ref = (v: unknown) => (typeof v === "string" ? path(v) : v);
+  const record = (v: unknown, fn: (x: unknown) => unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fn(x)]))
+      : v;
+  const alias = (v: unknown) => (v && typeof v === "object" && "alias" in v ? { alias: ref(v.alias) } : v);
+  const field = (k: string, v: unknown): unknown => {
+    if (REFS.has(k)) return ref(v);
+    if (k === "bind") return record(v, ref);
+    if (k === "value") return alias(v);
+    if (k === "values") return record(v, alias);
+    if (k === "variants") return record(v, (layer) => all(layer as Record<string, unknown>));
+    if (k === "link" && v && typeof v === "object" && "to" in v) return { ...v, to: ref(v.to) };
+    // a component's definition names a node; an instance's value is text, a switch or a component id, and
+    // minted ids look like no text a person writes
+    if (k === "properties")
+      return record(v, (d) =>
+        d && typeof d === "object" && "node" in d
+          ? { ...d, node: ref(d.node) }
+          : typeof d === "string" && twins.has(d as Id)
+            ? twins.get(d as Id)
+            : d,
+      );
+    return v;
   };
-  const keys = (o: Readonly<Record<string, unknown>>) =>
+  const all = (o: Readonly<Record<string, unknown>>): Record<string, unknown> =>
     Object.fromEntries(
       Object.entries(o).map(([k, v]) => {
         const m = OVERRIDE.exec(k);
-        return [m ? `o:${path(m[1] as string)}:${m[2]}` : k, v];
+        return m ? [`o:${path(m[1] as string)}:${m[2]}`, field(m[2] as string, v)] : [k, field(k, v)];
       }),
     );
-  const out = keys(props);
-  for (const k of ["target", "inSlot", "screen", "component"])
-    if (typeof out[k] === "string") out[k] = path(out[k] as string);
-  const link = out.link as { to?: unknown } | undefined;
-  if (typeof link?.to === "string") out.link = { ...link, to: path(link.to) };
-  const variants = out.variants as Record<string, Record<string, unknown>> | undefined;
-  if (variants && typeof variants === "object")
-    out.variants = Object.fromEntries(Object.entries(variants).map(([k, layer]) => [k, keys(layer)]));
-  const defs = out.properties as Record<string, { node?: unknown }> | undefined;
-  if (defs && typeof defs === "object")
-    out.properties = Object.fromEntries(
-      Object.entries(defs).map(([k, d]) =>
-        // a component's definition names a node; an instance's value is text, a switch or a component id
-        typeof d === "object" && d && typeof d.node === "string" ? [k, { ...d, node: path(d.node) }] : [k, d],
-      ),
-    );
-  return out;
+  return all(props);
 }
+const REFS = new Set([
+  "target",
+  "inSlot",
+  "screen",
+  "component",
+  "textStyle",
+  "effectStyle",
+  "on",
+  "reducedMotion",
+]);
