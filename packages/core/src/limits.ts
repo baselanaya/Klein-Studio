@@ -151,23 +151,29 @@ export function componentCycle(nodes: ReadonlyMap<Id, Node>): string | undefined
       up = up.parent === null ? undefined : nodes.get(up.parent);
     }
   }
+  // depth first with a stack of its own: a file may chain tens of thousands of components, past the call stack
   const done = new Set<Id>();
-  const path: Id[] = [];
-  const visit = (c: Id): Id[] | undefined => {
-    if (path.includes(c)) return [...path.slice(path.indexOf(c)), c];
-    if (done.has(c)) return;
-    path.push(c);
-    for (const next of uses.get(c) ?? []) {
-      const ring = visit(next);
-      if (ring) return ring;
+  for (const start of uses.keys()) {
+    if (done.has(start)) continue;
+    const path: Id[] = [start];
+    const onPath = new Set<Id>(path);
+    const todo = [(uses.get(start) ?? new Set<Id>()).values()];
+    for (let it = todo.at(-1); it; it = todo.at(-1)) {
+      const next = it.next();
+      if (next.done) {
+        const c = path.pop() as Id;
+        onPath.delete(c);
+        done.add(c);
+        todo.pop();
+      } else if (onPath.has(next.value)) {
+        const ring = [...path.slice(path.indexOf(next.value)), next.value];
+        return `a component cannot show itself: ${ring.map((id) => `"${id}"`).join(" holds ")}`;
+      } else if (!done.has(next.value)) {
+        path.push(next.value);
+        onPath.add(next.value);
+        todo.push((uses.get(next.value) ?? new Set<Id>()).values());
+      }
     }
-    path.pop();
-    done.add(c);
-    return;
-  };
-  for (const c of uses.keys()) {
-    const ring = visit(c);
-    if (ring) return `a component cannot show itself: ${ring.map((id) => `"${id}"`).join(" holds ")}`;
   }
   return;
 }

@@ -43,6 +43,32 @@ test("parse refuses too many nodes before looking at any", () => {
   expect(r.ok ? [] : r.problems.map((p) => p.code)).toEqual(["limit"]);
 });
 
+test("parse refuses a chain of 24,000 components, each holding an instance of the next, without a stack overflow", () => {
+  const doc = emptyDoc("chain");
+  const nodes = new Map(doc.nodes);
+  for (let i = 0; i < 24_000; i++) {
+    nodes.set(id(`c${i}`), {
+      id: id(`c${i}`),
+      kind: "frame",
+      name: "c",
+      parent: id("p1"),
+      order: "a0",
+      props: { component: true },
+    });
+    if (i > 0)
+      nodes.set(id(`i${i}`), {
+        id: id(`i${i}`),
+        kind: "instance",
+        name: "i",
+        parent: id(`c${i - 1}`),
+        order: "a0",
+        props: { component: `c${i}` },
+      });
+  }
+  const r = reparse({ ...doc, nodes });
+  expect(r.ok ? [] : r.problems.map((p) => p.code)).toEqual(["limit"]);
+});
+
 test("a batch that would pass the depth limit fails whole", () => {
   const doc = chain(MAX_DEPTH);
   const deepest = id(`f${MAX_DEPTH}`);
