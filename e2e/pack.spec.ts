@@ -41,6 +41,7 @@ const hashes = (out: string): Record<string, string> =>
 test("the launch kit's pack: opened from file:// it asks nothing outside its folder and plays the scene; its MP4s are the preview's", async ({
   page,
 }) => {
+  test.skip(!!process.env.CI, "films with klein-encode on the GPU machine; CI has no encoder");
   test.setTimeout(600_000); // three 1080p scenes, filmed twice
   const agent = await klein.agent();
   await agent.call("klein_create_document", { doc, template: "launch-kit" });
