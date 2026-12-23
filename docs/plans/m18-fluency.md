@@ -551,3 +551,25 @@ Filled in as each task is built.
     that fix in one try, smaller schema answers, the first call), brief 3 and 6 (`klein_job` calls: 2 where
     there were 4, or none for a short export), brief 4 (`resolved` reads: the apply's answer now asks for
     one), brief 5 (theme ops: 3 where there were 28 to 51; note the count is of ops as sent).
+
+- **Task 13, the benchmark.** At `6b7bdf5`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $32.57 (M17: $34.29).
+
+  | Brief | Runs passed | Cost per run | Calls per run | What failed | M17 |
+  |---|---|---|---|---|---|
+  | 1 Landing + export | 1 / 3 | $2.10, $2.38, $1.79 | 31, 35, 28 | run 2: 60.2 % of 405 boxes within 1 px; run 3: 7 small ellipses, no icon op | 2 / 3 |
+  | 2 Five-screen flow | 1 / 3 | $2.06, $2.18, $2.07 | 33, 38, 31 | runs 2 and 3: some cards hand-built, not instances | 3 / 3 |
+  | 3 18 s launch video | 3 / 3 | $1.63, $1.38, $1.45 | 35, 31, 34 | | 0 / 3 |
+  | 4 Design-system sheet | 2 / 3 | $1.53, $1.26, $1.76 | 32, 32, 47 | run 1: no `resolved` reads | 0 / 3 |
+  | 5 Edit someone's file | 0 / 3 | $2.05, $1.97, $1.90 | 53, 56, 49 | dark theme through a mode, in 44 to 63 ops (≤ 20) | 0 / 3 |
+  | 6 Launch video with music | 3 / 3 | $1.17, $1.23, $1.23 | 29, 34, 34 | | 3 / 3 |
+  | 7 Import and HTML | 3 / 3 | $0.43, $0.48, $0.52 | 14, 15, 17 | | 3 / 3 |
+
+  Per pass (briefs 1 to 5): 184, 192 and 189 calls, $9.37, $9.16 and $8.98. Every pass meets the $10 limit and
+  none meets 170 calls (M17: passes 2 and 3 met both). 13 of 21 runs pass (M17: 11). 0 non-Klein tool calls.
+  Briefs 3 and 4 moved as planned: the export wait ends the extra `klein_job` calls, and the apply's answer
+  gets `resolved` reads. Brief 5 did not: every run used the `mode` op (3 each) and none used `bind`; the file's
+  colours are plain hex, so each run made 13 or so variables and bound them one `set` at a time. The fix is
+  to point at `bind` where agents look first (the refusal or advisory after a plain colour, the `variables`
+  topic), not a new op. Briefs 1 and 2 fell from 5 / 6 to 2 / 6, on boxes, icons and hand-built cards: no M18
+  task touched them, so this is read as run-to-run spread until a second benchmark says otherwise (a guess).
+  Calls went up on brief 3 (31 to 35 against 28 to 45) and brief 2 (31 to 38 against 25 to 26).
