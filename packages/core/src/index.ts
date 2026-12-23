@@ -1,5 +1,5 @@
 export type { Change, Lower, Op, Place, ResolvedOp } from "./apply.ts";
-export { applyResolved, MAX_LOWERED } from "./apply.ts";
+export { applyResolved, MAX_LOWERED, oddValue } from "./apply.ts";
 export type { BranchOp, Conflict, MergeResult, Prefer } from "./branch.ts";
 export {
   BRANCH_NAME,

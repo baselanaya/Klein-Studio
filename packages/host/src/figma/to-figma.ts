@@ -483,10 +483,24 @@ export function toFigma(file: unknown, opts: ToFigmaOptions = {}): { file: Figma
   const componentSets: NonNullable<FigmaFile["componentSets"]> = {};
   /** The Figma component of a Klein component for these axis values. */
   const memberOf = new Map<string, string>();
-  const axesOf = (c: KNode) =>
-    Object.entries(rec(c.props.axes)).filter(
-      (e): e is [string, string[]] => e[0] !== "__proto__" && Array.isArray(e[1]) && e[1].length > 0,
-    );
+  /** A component's axes, as the core schema allows them: at most 8, each of at most 32 names. */
+  const axesMemo = new Map<string, [string, string[]][]>();
+  const axesOf = (c: KNode): [string, string[]][] => {
+    const known = axesMemo.get(c.id);
+    if (known) return known;
+    const axes = Object.entries(rec(c.props.axes))
+      .filter((e): e is [string, unknown[]] => e[0] !== "__proto__" && Array.isArray(e[1]) && e[1].length > 0)
+      .map(
+        ([a, v]) =>
+          [a, v.filter((x): x is string => typeof x === "string").slice(0, 32)] as [string, string[]],
+      )
+      .filter(([, v]) => v.length > 0);
+    const kept = axes.length <= 8 ? axes : [];
+    if (!kept.length && axes.length)
+      warn.add("components with more than 8 axes: written without their variants");
+    axesMemo.set(c.id, kept);
+    return kept;
+  };
   const comboKey = (c: KNode, values: Record<string, string>) =>
     axesOf(c)
       .map(([a, vals]) => `${a}=${values[a] ?? vals[0]}`)
@@ -683,8 +697,9 @@ export function toFigma(file: unknown, opts: ToFigmaOptions = {}): { file: Figma
   /** A component with axes as a component set: one component per combination, the base first. */
   const setOf = (c: KNode, place: { x: number; y: number }): FigmaNode | undefined => {
     const axes = axesOf(c);
+    // capped as it grows: a full product of many axes would not fit in memory
     const combos: Record<string, string>[] = axes.reduce<Record<string, string>[]>(
-      (acc, [a, vals]) => acc.flatMap((x) => vals.map((v) => ({ ...x, [a]: v }))),
+      (acc, [a, vals]) => acc.flatMap((x) => vals.map((v) => ({ ...x, [a]: v }))).slice(0, 65),
       [{}],
     );
     if (combos.length > 64)

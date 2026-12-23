@@ -102,7 +102,11 @@ export function figmaClient(opts: ClientOptions): FigmaClient {
         let err = "";
         try {
           const body = JSON.parse(text) as { err?: unknown; message?: unknown };
-          err = String(body.err ?? body.message ?? "").slice(0, 200);
+          // Figma's text, on one line and short: it is printed
+          err = String(body.err ?? body.message ?? "")
+            .replace(/[\p{C}\p{Z}\s]+/gu, " ")
+            .trim()
+            .slice(0, 200);
         } catch {
           // not JSON: the status says enough
         }
@@ -154,7 +158,7 @@ export function figmaKey(input: string): { key: string; nodes: string[] } {
   try {
     url = new URL(s);
   } catch {
-    throw new Error(`"${s.slice(0, 200)}" is neither a Figma link nor a file key`);
+    throw new Error("the argument is neither a Figma link, a file key nor an export .json file");
   }
   if (url.protocol !== "https:" || !/^(www\.)?figma\.com$/.test(url.hostname))
     throw new Error("a Figma link is on https://www.figma.com");

@@ -9,6 +9,7 @@ import {
   type Kind,
   MAX_DEPTH,
   MAX_NODES,
+  oddValue,
   orderBetween,
   parse,
   validateProps,
@@ -52,8 +53,24 @@ const BUNDLED = ["Hanken Grotesk", "Commit Mono"];
 
 // --- untrusted input, read field by field -------------------------------------------------------------------
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters taken out
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+/** A string from the file, without control characters (tab and line breaks stay, for text). */
 const str = (v: unknown, max = 10_000): string | undefined =>
-  typeof v === "string" ? v.slice(0, max) : undefined;
+  typeof v === "string" ? v.slice(0, max).replace(CONTROL, "") : undefined;
+/** A warning on one line, whatever names from the file it quotes (host's oneLine). */
+export const oneLine = (s: string) => s.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim();
+/**
+ * `base`, or `base` cut short with a counter after it, whichever `taken` does not hold first. The counter grows,
+ * so this ends however long the base is.
+ */
+export function unique(base: string, taken: (name: string) => boolean, max = 32): string {
+  if (!taken(base)) return base;
+  for (let i = 2; ; i++) {
+    const name = `${base.slice(0, max - String(i).length)}${i}`;
+    if (!taken(name)) return name;
+  }
+}
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const rec = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -179,7 +196,8 @@ const sourceId = (id: string) => id.slice(id.lastIndexOf(";") + 1);
 /** Counts what was not kept, one line per kind. */
 class Warnings {
   private counts = new Map<string, number>();
-  add(kind: string, n = 1) {
+  add(raw: string, n = 1) {
+    const kind = oneLine(raw).slice(0, 300);
     this.counts.set(kind, (this.counts.get(kind) ?? 0) + n);
   }
   lines(): string[] {
@@ -203,7 +221,10 @@ function measure(root: FigmaNode) {
   }
 }
 
-export function fromFigma(file: FigmaFile, opts: FromFigmaOptions = {}): { doc: Doc; warnings: string[] } {
+export function fromFigma(
+  file: FigmaFile,
+  opts: FromFigmaOptions = {},
+): { doc: Doc; warnings: string[]; ids: ReadonlyMap<string, string> } {
   const document = rec(file).document as FigmaNode | undefined;
   if (!document || typeof document !== "object" || !Array.isArray(document.children))
     throw new FigmaRefused("not a Figma file: it has no document with pages");
@@ -276,8 +297,7 @@ export function fromFigma(file: FigmaFile, opts: FromFigmaOptions = {}): { doc: 
       const sorted = [...modes].sort((a, b) => Number(b.modeId === first) - Number(a.modeId === first));
       const names: string[] = [];
       for (const m of sorted.slice(0, 16)) {
-        let n = label(str(m.name, 64) ?? "Mode");
-        while (names.includes(n)) n = label(`${n}-2`);
+        const n = unique(label(str(m.name, 64) ?? "Mode"), (x) => names.includes(x));
         names.push(n);
         if (typeof m.modeId === "string") modeName.set(m.modeId, n);
       }
@@ -981,10 +1001,12 @@ export function fromFigma(file: FigmaFile, opts: FromFigmaOptions = {}): { doc: 
 
   /** A variant's layer → the base's layer it was matched to. */
   const twin = new Map<Draft, Draft>();
+  const twinIds = new Set<string>();
   /** Matches a variant's layers to the base's, by name then by position; each gets the base's Klein id. */
   const matchVariant = (base: Draft, other: Draft) => {
     const pair = (b: Draft, o: Draft) => {
       twin.set(o, b);
+      twinIds.add(o.figma.id);
       const id = kleinOf.get(b.figma.id);
       if (id) kleinOf.set(o.figma.id, id);
       const used = new Set<Draft>();
@@ -1121,17 +1143,16 @@ export function fromFigma(file: FigmaFile, opts: FromFigmaOptions = {}): { doc: 
     const set = setOf.get(c.id);
     const defs = { ...rec(set?.componentPropertyDefinitions), ...rec(c.componentPropertyDefinitions) };
     const names = new Map<string, string>();
-    const found: Record<string, { type: string; node: string }> = {};
+    const found = new Map<string, { type: string; node: string }>();
     const walk = (x: Draft, path: string) => {
       for (const [field, key] of Object.entries(rec(x.figma.componentPropertyReferences))) {
         const def = rec(own(defs, str(key) ?? ""));
         const type = { characters: "text", visible: "boolean", mainComponent: "swap" }[field];
         const want = { characters: "TEXT", visible: "BOOLEAN", mainComponent: "INSTANCE_SWAP" }[field];
         if (!type || def.type !== want || !path || typeof key !== "string") continue;
-        let name = camel(key);
-        while (found[name] && found[name]?.node !== path) name = `${name}2`.slice(0, 32);
+        const name = unique(camel(key), (x) => found.has(x) && found.get(x)?.node !== path);
         names.set(key, name);
-        found[name] = { type, node: path };
+        found.set(name, { type, node: path });
       }
       for (const ch of x.children) {
         const kid = kleinOf.get(ch.figma.id);
@@ -1139,10 +1160,10 @@ export function fromFigma(file: FigmaFile, opts: FromFigmaOptions = {}): { doc: 
       }
     };
     walk(d, "");
-    if (!Object.keys(found).length) return;
+    if (!found.size) return;
     propertyNames.set(c.id, names);
     const node = outById.get(id);
-    if (node) node.props.properties = found;
+    if (node) node.props.properties = Object.fromEntries(found);
   };
 
   const space0: Space = { origin: { x: 0, y: 0 }, offset: { x: 0, y: 0 }, rotated: false, flow: null };
@@ -1287,6 +1308,13 @@ export function fromFigma(file: FigmaFile, opts: FromFigmaOptions = {}): { doc: 
 
   // the last line of defence: a value Klein cannot hold is dropped, and said
   for (const o of out) {
+    // what an op would refuse: numbers past Klein's range, control characters (str took them out of strings)
+    for (const [key, value] of Object.entries(o.props))
+      if (oddValue(value)) {
+        delete o.props[key];
+        warn.add(`values Klein could not read (${key}): left out`);
+      }
+    if (oddValue(o.name)) o.name = o.name.replace(CONTROL, "");
     const r = validateProps(o.kind, o.props);
     if (r.ok) continue;
     for (const issue of r.issues) {
@@ -1305,7 +1333,9 @@ export function fromFigma(file: FigmaFile, opts: FromFigmaOptions = {}): { doc: 
         .map((p) => `${p.path}: ${p.message}`)
         .join("; ")}`,
     );
-  return { doc: parsed.doc, warnings: warn.lines() };
+  // the Figma id of each node written (a variant's layers name the base's twin, so they are left out)
+  const ids = new Map([...kleinOf].filter(([fid, kid]) => outById.has(kid) && !twinIds.has(fid)));
+  return { doc: parsed.doc, warnings: warn.lines(), ids };
 }
 
 /** The nodes of `top` (a page's layers) that are picked or hold a picked node: the picked ones themselves. */

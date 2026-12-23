@@ -5,7 +5,7 @@
 import type { Doc } from "@klein/core";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "../assets.ts";
 import { type ClientOptions, FigmaHttpError, figmaClient, MAX_FILE_JSON_BYTES } from "./client.ts";
-import { FigmaRefused, fromFigma } from "./from-figma.ts";
+import { FigmaRefused, fromFigma, oneLine } from "./from-figma.ts";
 import type { FigmaFile, FigmaNode, FigmaVariables } from "./rest.ts";
 
 /** At most this many images are fetched or read for one import. */
@@ -53,7 +53,10 @@ function keeper(assetsDir: string, warn: (m: string) => void) {
 function tally() {
   const counts = new Map<string, number>();
   return {
-    add: (m: string) => counts.set(m, (counts.get(m) ?? 0) + 1),
+    add: (raw: string) => {
+      const m = oneLine(raw).slice(0, 300);
+      counts.set(m, (counts.get(m) ?? 0) + 1);
+    },
     lines: () => [...counts].map(([m, n]) => (n > 1 ? `${m} (${n})` : m)),
   };
 }
