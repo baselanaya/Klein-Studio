@@ -2008,3 +2008,61 @@ dialog.ex-dialog {
   outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
   outline-offset: var(--k-focus-ring-offset);
 }
+/* branches side by side (M15 Explorations): read-only pictures over the canvas, one column each */
+/* under the notice, which comes after it: a merge says what it did over the pictures */
+.ed-branches {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 1px;
+  background: var(--k-border-subtle);
+}
+.ed-branches .branch {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--k-surface-canvas);
+}
+.ed-branches .branch-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 44px 0 12px;
+  border-bottom: 1px solid var(--k-border-subtle);
+  background: var(--k-surface-panel);
+}
+.ed-branches .branch:not(:last-of-type) .branch-head {
+  padding-right: 12px;
+}
+.ed-branches .branch-picture {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.ed-branches .branch-picture img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.ed-branches .branch-conflicts {
+  max-height: 40%;
+  overflow: auto;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--k-border-subtle);
+  background: var(--k-surface-panel);
+}
+.ed-branches .branch-conflicts ul {
+  margin: 4px 0 8px;
+  padding-left: 16px;
+}
+.ed-branches .branch-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}

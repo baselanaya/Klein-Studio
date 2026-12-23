@@ -1,5 +1,6 @@
 import {
   type Actor,
+  type Conflict,
   type Doc,
   type HistoryEntry,
   type Id,
@@ -92,7 +93,14 @@ export interface DocClient {
    * daemon (the hosted demo): there the browser encodes. Undefined: the daemon did not answer.
    */
   tool?(name: "klein_export" | "klein_job", args: Record<string, unknown>): Promise<ToolAnswer | undefined>;
+  /** The document's branches (M15 Explorations), as the daemon last told. Absent where there is no daemon. */
+  readonly branches?: readonly Branch[];
+  /** A branch's document as it is now. Null: no such branch, or no answer. */
+  branch?(name: string): Promise<Doc | null>;
+  /** Merges a branch into the document as the person: one transaction, which undo takes back. Null: no answer. */
+  merge?(name: string, prefer?: "theirs"): Promise<(Edit & { conflicts: readonly Conflict[] }) | null>;
 }
+export type Branch = { name: string; fork: number; rev: number };
 export type ToolAnswer =
   { structured: Record<string, unknown> } | { problems: { code: string; message: string }[] };
 
@@ -241,6 +249,7 @@ export function remoteDoc(
   let asked = 0;
   let approvals: "ask" | "auto" = "ask";
   let requests: ApprovalRequest[] = [];
+  let branches: readonly Branch[] = [];
   const say = (m: unknown) => {
     if (open) socket?.send(JSON.stringify(m));
   };
@@ -284,6 +293,7 @@ export function remoteDoc(
         | { type: "settings"; approvals: "ask" | "auto" }
         | ({ type: "approval" } & ApprovalRequest)
         | { type: "approval-done"; id: string }
+        | { type: "branches"; list: Branch[] }
         | ({ type: "render" } & RenderAsk)
         | ({ type: "frames" } & FramesAsk)
         | { type: "result"; n: number; result: Wire };
@@ -322,6 +332,10 @@ export function remoteDoc(
       }
       if (m.type === "approval-done") {
         requests = requests.filter((r) => r.id !== m.id);
+        return tell();
+      }
+      if (m.type === "branches") {
+        branches = Array.isArray(m.list) ? m.list : [];
         return tell();
       }
       if (m.type === "gone") {
@@ -385,6 +399,15 @@ export function remoteDoc(
       return requests;
     },
     tool: (name, args) => ask({ type: "tool", name, args }),
+    get branches() {
+      return branches;
+    },
+    branch: async (name) => docOf((await ask({ type: "branch", name }))?.doc),
+    async merge(name, prefer) {
+      const r = await ask({ type: "merge", name, ...(prefer ? { prefer } : {}) });
+      const edit = r === undefined ? LOST : editOf(r);
+      return edit && { ...edit, conflicts: r?.conflicts ?? [] };
+    },
     answer(id, allow) {
       requests = requests.filter((r) => r.id !== id);
       say({ type: "approve", id, allow });

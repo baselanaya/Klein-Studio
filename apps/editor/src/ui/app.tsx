@@ -12,6 +12,7 @@ import type { DocChange, DocClient } from "../doc-client.ts";
 import { agents, touchedBy, undoable } from "../model.ts";
 import { type Store, useUi } from "../store.ts";
 import { ApprovalPrompt } from "./approval.tsx";
+import { BranchCompare, BranchPicker } from "./branches.tsx";
 import { Inspector } from "./inspector.tsx";
 import { Lane, tintStyle } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
@@ -111,6 +112,9 @@ export function App(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const [palette, setPalette] = useState(false);
+  /** The branches compared side by side, by name: a removed one drops out by itself. */
+  const [compared, setCompared] = useState<string[]>([]);
+  const shown = compared.filter((n) => client.branches?.some((b) => b.name === n));
 
   // The canvas is driven straight from the client, not through React: an agent's edit is on screen in the
   // next frame whatever the panels are doing.
@@ -294,6 +298,7 @@ export function App(props: {
           </button>
           <Tip id="tip-present">Present: click through the frame's links</Tip>
           <span className="vr" />
+          <BranchPicker branches={client.branches ?? []} shown={shown} onShow={setCompared} />
           <Menu.Root>
             <Menu.Trigger
               className="k-btn k-btn--ghost k-btn--sm"
@@ -407,6 +412,15 @@ export function App(props: {
             </button>
           </output>
         )}
+        <BranchCompare
+          client={client}
+          shown={shown}
+          page={page}
+          renderer={props.renderer}
+          env={props.env}
+          onClose={() => setCompared([])}
+          onNotice={setNotice}
+        />
         {notice && client.status === "live" && (
           <div className="ed-notice" role="alert">
             {notice}
