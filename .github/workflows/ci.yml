@@ -111,6 +111,9 @@ jobs:
       # (SwiftShader): the tests check behaviour and security, and print frame times without holding them
       # to the 60 fps budget, which is measured on a machine with a GPU.
       # The daemon's headless Chrome (3D stills with no tab to paint them) uses software GL here too.
+      # the docs site and the demo, as pages.yml deploys them: e2e/site.spec.ts serves this folder
+      - name: The docs site (every link checked) and the demo
+        run: npm run build:site
       - name: The editor in Chrome, driven by a scripted agent
         run: npx playwright test
         env:
