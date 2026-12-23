@@ -27,7 +27,12 @@ export const Keys = ({ keys }: { keys: string }) => (
  * the focus inside, closes it on Escape and gives the focus back to where the person was. The list is a
  * listbox the input points into; the focus never leaves the input.
  */
-export function Palette(props: { open: boolean; actions: readonly Action[]; onClose(): void }) {
+export function Palette(props: {
+  /** 0 for closed; a new number for each time it is asked for. */
+  open: number;
+  actions: readonly Action[];
+  onClose(): void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
@@ -67,10 +72,11 @@ export function Palette(props: { open: boolean; actions: readonly Action[]; onCl
       {...({ closedby: "any" } as object)}
       onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
       onKeyDown={(e) => e.stopPropagation()} // the editor's own keys are not for here
-      onClose={() => {
+      onClose={(e) => {
         const a = chosen.current;
         chosen.current = null;
-        props.onClose();
+        // a close event that arrives after the palette was asked for again is not this palette's
+        if (!e.currentTarget.open) props.onClose();
         // after the browser has handed the focus back: a command may move it again (typing into a text)
         if (a) queueMicrotask(() => a.run());
       }}

@@ -119,7 +119,7 @@ export function App(props: {
         if (typing && !(e.ctrlKey || e.metaKey)) return;
         e.preventDefault();
         // not over another dialog: an agent's question is answered first
-        if (!document.querySelector("dialog:modal")) setPalette(true);
+        if (!document.querySelector("dialog:modal")) setPalette((n) => n + 1);
         return;
       }
       // a text field undoes its own typing
@@ -130,7 +130,8 @@ export function App(props: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const [palette, setPalette] = useState(false);
+  /** 0 while the palette is closed. Each ask is a new number: one that comes before the last close event still opens it. */
+  const [palette, setPalette] = useState(0);
   const [settings, setSettings] = useState(props.settings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const changeSettings = (change: Partial<Settings>) => {
@@ -349,7 +350,7 @@ export function App(props: {
             aria-label="Commands"
             aria-keyshortcuts={ariaKeysFor("palette")}
             {...tip("tip-commands")}
-            onClick={() => setPalette(true)}
+            onClick={() => setPalette((n) => n + 1)}
           >
             <Command className="i" aria-hidden="true" />
           </button>
@@ -516,7 +517,7 @@ export function App(props: {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(false)} />
+      <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(0)} />
       {presenting && doc?.nodes.has(presenting) && (
         <Present
           doc={doc}
