@@ -15,49 +15,7 @@ const outReport = resolve(root, "../../docs/design-system/contrast.md");
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 const isHex = (v: unknown): v is t.Hex => typeof v === "string" && /^#([0-9A-F]{6}|[0-9A-F]{8})$/.test(v);
-
-/** Leaves of a token object as [path, value]. Array items are keyed by their `name`. */
-function leaves(obj: unknown, path: string[] = []): [string[], unknown][] {
-  if (Array.isArray(obj))
-    return obj.flatMap((item) => leaves({ ...item, name: undefined }, [...path, item.name]));
-  if (obj && typeof obj === "object")
-    return Object.entries(obj).flatMap(([k, v]) => (v === undefined ? [] : leaves(v, [...path, k])));
-  return [[path, obj]];
-}
-
-function get(scheme: t.ColorScheme, path: string): t.Hex {
-  const v = path
-    .split(".")
-    .reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], scheme);
-  assert(isHex(v), `token path "${path}" does not resolve to a colour`);
-  return v;
-}
-
-type RGBA = [number, number, number, number];
-const rgba = (h: t.Hex): RGBA =>
-  [1, 3, 5, 7].map((i) => (i === 7 && h.length === 7 ? 1 : parseInt(h.slice(i, i + 2), 16) / 255)) as RGBA;
-const over = (fg: RGBA, bg: RGBA): RGBA =>
-  [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat(1) as RGBA;
-const toHex = (c: RGBA) =>
-  `#${c
-    .slice(0, 3)
-    .map((v) =>
-      Math.round(v * 255)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")
-    .toUpperCase()}`;
-
-/** WCAG 2.x relative luminance and contrast ratio. */
-const lum = (c: RGBA) => {
-  const [r, g, b] = c.slice(0, 3).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const ratio = (a: RGBA, b: RGBA) => {
-  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
+const { leaves, cssColor } = t;
 
 // --- self-check: shape ----------------------------------------------------------------------
 
@@ -99,16 +57,13 @@ interface Row {
 }
 const rows: Row[] = [];
 const measure = (pair: t.ContrastPair): Row => {
-  const base = rgba(get(t.colors, pair.over ?? "surface.panel"));
-  const bg = over(rgba(get(t.colors, pair.bg)), base);
-  const fg = over(rgba(get(t.colors, pair.fg)), bg);
-  const r = ratio(fg, bg);
-  const translucent = get(t.colors, pair.bg).length === 9;
+  const { ratio: r, fgHex, bgHex } = t.contrastOf(t.colors, pair);
+  const translucent = t.colorAt(t.colors, pair.bg).length === 9;
   return {
     use: pair.use,
     fg: pair.fg,
-    fgHex: toHex(fg),
-    bgHex: toHex(bg),
+    fgHex,
+    bgHex,
     ratio: r,
     min: pair.min,
     pass: r >= pair.min,
@@ -156,17 +111,10 @@ ${table(departures).replaceAll("**FAIL**", "below")}
 
 // --- CSS ------------------------------------------------------------------------------------
 
-const cssColor = (h: t.Hex) =>
-  h.length === 9
-    ? `rgb(${rgba(h)
-        .slice(0, 3)
-        .map((v) => Math.round(v * 255))
-        .join(" ")} / ${+rgba(h)[3].toFixed(2)})`
-    : h;
 const decl = (name: string, value: string | number) => `  --k-${name}: ${value};`;
 
 const colourDecls: string[] = [
-  ...leaves(t.colors).map(([p, v]) => decl(p.map(kebab).join("-"), cssColor(v as t.Hex))),
+  ...Object.entries(t.cssVariables(t.colors)).map(([name, value]) => `  ${name}: ${value};`),
   ...Object.entries(t.shadows).map(([k, layers]) =>
     decl(
       `shadow-${k}`,

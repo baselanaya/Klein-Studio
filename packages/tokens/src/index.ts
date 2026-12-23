@@ -44,6 +44,10 @@ export const primitives = {
     600: "#1A3FD0",
     700: "#002FA7",
   },
+  // The other accents (M16): ultramarine's OKLCH lightness and chroma at each step, at another hue.
+  teal: { 300: "#18C1BC", 400: "#059E9A", 500: "#057D7B", 550: "#046C6A", 600: "#0D6361" },
+  azure: { 300: "#47B3F6", 400: "#0A92D6", 500: "#0675AC", 550: "#0B6493", 600: "#0C5C88" },
+  violet: { 300: "#AF96F6", 400: "#9569F2", 500: "#7C3DE1", 550: "#6D2DCA", 600: "#661FC2" },
   // 500 = Rose from the brief.
   rose: { 300: "#F58FB2", 400: "#EC6694", 500: "#E0447C", 600: "#C42D65" },
   // 500 = Gold from the brief.
@@ -203,120 +207,149 @@ export interface ColorScheme {
   };
 }
 
-export const colors: ColorScheme = {
-  surface: {
-    canvas: n[950],
-    panel: n[850],
-    sunken: n[900],
-    raised: n[800],
-    overlay: n[750],
-    thumb: n[700],
-    inverse: n[100],
-    scrim: alpha(p.black, 0.6),
-  },
-  border: {
-    subtle: alpha(p.white, 0.08),
-    default: alpha(p.white, 0.14),
-    field: alpha(p.white, 0.1),
-    fieldHover: alpha(p.white, 0.2),
-    control: n[500],
-  },
-  text: { primary: n[100], secondary: n[350], tertiary: n[400], disabled: n[600], inverse: n[950] },
-  state: {
-    hover: alpha(p.white, 0.07),
-    pressed: alpha(p.white, 0.12),
-    selectedInactive: alpha(p.white, 0.1),
-  },
-  brand: { tile: p.ultramarine[700], onTile: p.white },
-  user: {
-    solid: p.ultramarine[500],
-    solidHover: p.ultramarine[550],
-    solidPressed: p.ultramarine[600],
-    onSolid: p.white,
-    text: p.ultramarine[300],
-    mark: p.ultramarine[400],
-    tint: alpha(p.ultramarine[400], 0.2),
-    tintStrong: alpha(p.ultramarine[400], 0.32),
-  },
-  agent: {
-    solid: p.rose[500],
-    solidHover: p.rose[400],
-    solidPressed: p.rose[600],
-    onSolid: n[950],
-    text: p.rose[300],
-    mark: p.rose[500],
-    tint: alpha(p.rose[500], 0.18),
-    tintStrong: alpha(p.rose[500], 0.3),
-  },
-  time: {
-    solid: p.gold[500],
-    solidHover: p.gold[400],
-    solidPressed: p.gold[600],
-    onSolid: n[950],
-    text: p.gold[300],
-    mark: p.gold[500],
-    tint: alpha(p.gold[500], 0.16),
-    tintStrong: alpha(p.gold[500], 0.28),
-  },
-  danger: { solid: p.red[400], onSolid: n[950], text: p.red[300], tint: alpha(p.red[400], 0.16) },
-  warning: { solid: p.orange[400], onSolid: n[950], text: p.orange[300], tint: alpha(p.orange[400], 0.16) },
-  success: { solid: p.green[400], onSolid: n[950], text: p.green[300], tint: alpha(p.green[400], 0.16) },
-  focus: { ring: p.ultramarine[400] },
-  agentTints: [
-    {
-      name: "fuchsia",
-      mark: p.agent.fuchsia[400],
-      onMark: n[950],
-      text: p.agent.fuchsia[300],
-      tint: alpha(p.agent.fuchsia[400], 0.18),
+/** The "you" colour as a ramp: 300 = text, 400 = lines and marks, 500 to 600 = fills behind white. */
+export type AccentRamp = { 300: Hex; 400: Hex; 500: Hex; 550: Hex; 600: Hex };
+
+/**
+ * The accents a person may pick (M16), all in the blue-green arc that no other role uses: rose and its tints are
+ * agents, gold is time, and red, orange and green are status. Each passes the whole contract on every backdrop
+ * (packages/tokens/test/accents.test.ts).
+ */
+export const accents = {
+  ultramarine: p.ultramarine,
+  teal: p.teal,
+  azure: p.azure,
+  violet: p.violet,
+} as const satisfies Record<string, AccentRamp>;
+export type Accent = keyof typeof accents;
+
+/** The pasteboard's three neutral shades; dark is the default and what the visual baselines show. */
+export const backdrops = { dark: n[950], black: p.black, grey: n[750] } as const satisfies Record<
+  string,
+  Hex
+>;
+export type Backdrop = keyof typeof backdrops;
+
+/** The one colour scheme with the person's accent and backdrop in it. Nothing but the you colours and the pasteboard changes. */
+export function schemeFor(accent: Accent, backdrop: Backdrop): ColorScheme {
+  const u: AccentRamp = accents[accent];
+  return {
+    surface: {
+      canvas: backdrops[backdrop],
+      panel: n[850],
+      sunken: n[900],
+      raised: n[800],
+      overlay: n[750],
+      thumb: n[700],
+      inverse: n[100],
+      scrim: alpha(p.black, 0.6),
     },
-    {
-      name: "mulberry",
-      mark: p.agent.mulberry[400],
-      onMark: n[950],
-      text: p.agent.mulberry[300],
-      tint: alpha(p.agent.mulberry[400], 0.18),
+    border: {
+      subtle: alpha(p.white, 0.08),
+      default: alpha(p.white, 0.14),
+      field: alpha(p.white, 0.1),
+      fieldHover: alpha(p.white, 0.2),
+      control: n[500],
     },
-    {
-      name: "orchid",
-      mark: p.agent.orchid[400],
-      onMark: n[950],
-      text: p.agent.orchid[300],
-      tint: alpha(p.agent.orchid[400], 0.18),
+    text: { primary: n[100], secondary: n[350], tertiary: n[400], disabled: n[600], inverse: n[950] },
+    state: {
+      hover: alpha(p.white, 0.07),
+      pressed: alpha(p.white, 0.12),
+      selectedInactive: alpha(p.white, 0.1),
     },
-  ],
-  canvas: {
-    selectionStroke: p.ultramarine[400],
-    selectionHalo: alpha(n[950], 0.7),
-    handleFill: p.white,
-    handleStroke: p.ultramarine[400],
-    marqueeFill: alpha(p.ultramarine[400], 0.14),
-    marqueeStroke: p.ultramarine[400],
-    guideSnap: p.ultramarine[400],
-    guideRuler: alpha(p.ultramarine[400], 0.55),
-    measureFill: p.ultramarine[400],
-    measureText: n[950],
-    agentEditStroke: p.rose[500],
-    agentEditFill: alpha(p.rose[500], 0.1),
-    agentEditLabelFill: p.rose[500],
-    agentEditLabelText: n[950],
-    frameLabel: n[350],
-    frameEdge: alpha(p.white, 0.14),
-    playhead: p.gold[500],
-    keyframeFill: p.gold[500],
-    keyframeSelected: p.ultramarine[400],
-    blockFill: alpha(p.gold[500], 0.24),
-    blockFillHover: alpha(p.gold[500], 0.4),
-    blockBorder: p.gold[500],
-    blockText: p.gold[300],
-    animatedMark: p.gold[500],
-    checkerA: n[800],
-    checkerB: n[850],
-    pixelGrid: alpha(p.white, 0.1),
-    rulerText: n[400],
-    rulerTick: alpha(p.white, 0.2),
-  },
-};
+    brand: { tile: p.ultramarine[700], onTile: p.white },
+    user: {
+      solid: u[500],
+      solidHover: u[550],
+      solidPressed: u[600],
+      onSolid: p.white,
+      text: u[300],
+      mark: u[400],
+      tint: alpha(u[400], 0.2),
+      tintStrong: alpha(u[400], 0.32),
+    },
+    agent: {
+      solid: p.rose[500],
+      solidHover: p.rose[400],
+      solidPressed: p.rose[600],
+      onSolid: n[950],
+      text: p.rose[300],
+      mark: p.rose[500],
+      tint: alpha(p.rose[500], 0.18),
+      tintStrong: alpha(p.rose[500], 0.3),
+    },
+    time: {
+      solid: p.gold[500],
+      solidHover: p.gold[400],
+      solidPressed: p.gold[600],
+      onSolid: n[950],
+      text: p.gold[300],
+      mark: p.gold[500],
+      tint: alpha(p.gold[500], 0.16),
+      tintStrong: alpha(p.gold[500], 0.28),
+    },
+    danger: { solid: p.red[400], onSolid: n[950], text: p.red[300], tint: alpha(p.red[400], 0.16) },
+    warning: { solid: p.orange[400], onSolid: n[950], text: p.orange[300], tint: alpha(p.orange[400], 0.16) },
+    success: { solid: p.green[400], onSolid: n[950], text: p.green[300], tint: alpha(p.green[400], 0.16) },
+    focus: { ring: u[400] },
+    agentTints: [
+      {
+        name: "fuchsia",
+        mark: p.agent.fuchsia[400],
+        onMark: n[950],
+        text: p.agent.fuchsia[300],
+        tint: alpha(p.agent.fuchsia[400], 0.18),
+      },
+      {
+        name: "mulberry",
+        mark: p.agent.mulberry[400],
+        onMark: n[950],
+        text: p.agent.mulberry[300],
+        tint: alpha(p.agent.mulberry[400], 0.18),
+      },
+      {
+        name: "orchid",
+        mark: p.agent.orchid[400],
+        onMark: n[950],
+        text: p.agent.orchid[300],
+        tint: alpha(p.agent.orchid[400], 0.18),
+      },
+    ],
+    canvas: {
+      selectionStroke: u[400],
+      selectionHalo: alpha(n[950], 0.7),
+      handleFill: p.white,
+      handleStroke: u[400],
+      marqueeFill: alpha(u[400], 0.14),
+      marqueeStroke: u[400],
+      guideSnap: u[400],
+      guideRuler: alpha(u[400], 0.55),
+      measureFill: u[400],
+      measureText: n[950],
+      agentEditStroke: p.rose[500],
+      agentEditFill: alpha(p.rose[500], 0.1),
+      agentEditLabelFill: p.rose[500],
+      agentEditLabelText: n[950],
+      frameLabel: n[350],
+      frameEdge: alpha(p.white, 0.14),
+      playhead: p.gold[500],
+      keyframeFill: p.gold[500],
+      keyframeSelected: u[400],
+      blockFill: alpha(p.gold[500], 0.24),
+      blockFillHover: alpha(p.gold[500], 0.4),
+      blockBorder: p.gold[500],
+      blockText: p.gold[300],
+      animatedMark: p.gold[500],
+      checkerA: n[800],
+      checkerB: n[850],
+      pixelGrid: alpha(p.white, 0.1),
+      rulerText: n[400],
+      rulerTick: alpha(p.white, 0.2),
+    },
+  };
+}
+
+export const colors: ColorScheme = schemeFor("ultramarine", "dark");
 
 /**
  * Tint for the Nth connected agent (0-based). Agent 0 is Rose itself. Four tints, then they
@@ -729,3 +762,78 @@ export const contrastExemptions: ContrastPair[] = [
   ui("border.fieldHover", "surface.panel", "Hovered field edge against the panel"),
   ui("surface.raised", "surface.panel", "Field fill against the panel"),
 ];
+
+// ---------------------------------------------------------------------------------------------
+// Measuring and naming. The build, the accent test and the editor (which swaps the accent at run time) share these.
+// ---------------------------------------------------------------------------------------------
+
+const isHex = (v: unknown): v is Hex => typeof v === "string" && /^#([0-9A-F]{6}|[0-9A-F]{8})$/.test(v);
+const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+/** Leaves of a token object as [path, value]. Array items are keyed by their `name`. */
+export function leaves(obj: unknown, path: string[] = []): [string[], unknown][] {
+  if (Array.isArray(obj))
+    return obj.flatMap((item) => leaves({ ...item, name: undefined }, [...path, item.name]));
+  if (obj && typeof obj === "object")
+    return Object.entries(obj).flatMap(([k, v]) => (v === undefined ? [] : leaves(v, [...path, k])));
+  return [[path, obj]];
+}
+
+/** The colour a path such as `user.tint` names in a scheme. */
+export function colorAt(scheme: ColorScheme, path: string): Hex {
+  const v = path
+    .split(".")
+    .reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], scheme);
+  if (!isHex(v)) throw new Error(`token path "${path}" does not resolve to a colour`);
+  return v;
+}
+
+type RGBA = [number, number, number, number];
+const rgba = (h: Hex): RGBA =>
+  [1, 3, 5, 7].map((i) => (i === 7 && h.length === 7 ? 1 : parseInt(h.slice(i, i + 2), 16) / 255)) as RGBA;
+const over = ([r, g, b, a]: RGBA, [br, bg, bb]: RGBA): RGBA => [
+  r * a + br * (1 - a),
+  g * a + bg * (1 - a),
+  b * a + bb * (1 - a),
+  1,
+];
+const toHex = (c: RGBA) =>
+  `#${c
+    .slice(0, 3)
+    .map((v) =>
+      Math.round(v * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")
+    .toUpperCase()}`;
+/** WCAG 2.x relative luminance. */
+const lum = (c: RGBA) => {
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+};
+
+/** A pair's WCAG contrast ratio in a scheme, translucent colours composited first, and the two colours measured. */
+export function contrastOf(
+  scheme: ColorScheme,
+  pair: ContrastPair,
+): { ratio: number; fgHex: string; bgHex: string } {
+  const base = rgba(colorAt(scheme, pair.over ?? "surface.panel"));
+  const bg = over(rgba(colorAt(scheme, pair.bg)), base);
+  const fg = over(rgba(colorAt(scheme, pair.fg)), bg);
+  const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x) as [number, number];
+  return { ratio: (hi + 0.05) / (lo + 0.05), fgHex: toHex(fg), bgHex: toHex(bg) };
+}
+
+/** `#RRGGBBAA` as CSS writes it. */
+export const cssColor = (h: Hex) =>
+  h.length === 9
+    ? `rgb(${rgba(h)
+        .slice(0, 3)
+        .map((v) => Math.round(v * 255))
+        .join(" ")} / ${+rgba(h)[3].toFixed(2)})`
+    : h;
+
+/** A scheme as the CSS custom properties tokens.css declares, by name. */
+export const cssVariables = (scheme: ColorScheme): Record<string, string> =>
+  Object.fromEntries(leaves(scheme).map(([p, v]) => [`--k-${p.map(kebab).join("-")}`, cssColor(v as Hex)]));
