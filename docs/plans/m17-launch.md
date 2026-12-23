@@ -75,7 +75,7 @@ from brief 6, and the budgets table last, measured on the finished build.
 
 ### Task 5: Docs site and demo route
 
-- [ ] The docs (file format, every tool, resource and skill) generated from `docs/` into static pages with a link
+- [x] The docs (file format, every tool, resource and skill) generated from `docs/` into static pages with a link
   check; the demo route (editor bundle, in-tab session, WebCodecs export, fictional samples) built as a static
   folder that loads an editable sample in under 3 s and works offline after the first load (Playwright).
 
@@ -255,3 +255,60 @@ Filled in as each task is built.
   runner has no H.264 Media Foundation encoder). Not run here: the macOS and Windows builds, which only CI can do.
   Shortcut: no VAAPI on Linux; FFmpeg's VAAPI encoders take frames uploaded to GPU surfaces, which the frame loop
   does not do, so Linux without NVIDIA exports MP4 through WebCodecs.
+- **Task 5:** built and checked, nothing deployed. `npm run build:site` writes `target/site/`: `index.html`, `docs/`
+  and `demo/`.
+  - **Docs site:** `scripts/docs-site.ts` (`npm run docs:site`), with no new dependency: a small Markdown converter
+    covers what the docs use (headings with GitHub's anchors, tables, nested lists, fenced code, links, images). It
+    makes 14 pages. 9 guides: README (as Overview), mcp, architecture, settings, devices, security, the script op,
+    the glossary and the changelog. 4 reference pages: file format, tools, resources and prompts, skills. Then an
+    index, `schema/tools.json` and `schema/document.json`, the editor's `tokens.css` and fonts, and the 3 images
+    the guides show. The reference is not written by hand. The script makes a `klein mcp` server in the process
+    (`createServer` with the skills, over an in-memory transport) and asks it as a client would: `tools/list` (16),
+    `resources/list` (14), the 3 templates, `prompts/list` (4), and each resource read. The tools' answers come
+    from `klein://schema/tools.json` and the kinds from `klein://schema/document.json`. The file format page is
+    the README's section plus every kind with its properties and defaults.
+  - **Project notes are left out**, not put in a section of their own: plans, audits, research, decisions, ADRs,
+    risks, product, roadmap, the design reviews, the evaluation and the milestone recordings. They are a record, not
+    a guide, and they would double the site. The docs index says so and links `docs/README.md` on GitHub. Links in
+    the guides to those files and to source code go to GitHub, and images are copied in. `design-system.md` is also
+    left out: it is about the editor's own chrome.
+  - **Link check:** `checkLinks` in the same script, run by every `docs:site`, which exits 1 on a broken link. A
+    relative link must reach a file under `target/site` and its `#anchor` an id there. An external one must be a
+    well-formed http, https or mailto URL, and no network is used. `scripts/docs-site.test.ts` (in `npm run check`,
+    so on all three systems) checks the Markdown, that each kind of broken link is reported, and that a whole build
+    lists every tool, topic and skill with no broken link. The e2e spec also follows every link in Chrome.
+  - **Demo seam:** `DocClient`. `localDoc` in `doc-client.ts` was already written for this: core's `Session` in
+    the tab, with the same preview overlay as `remoteDoc`. So edits, undo and redo are core's, and nothing replaces
+    the WebSocket but that. `src/demo.tsx` (`vite build --mode demo`, `demo.html`, `base: "./"`) opens a template
+    with it, wrapped in `recording` as `main.tsx` does. It uses the editor's App unchanged except for one optional
+    prop, `inTab`. With it the status reads "Kept in this tab only, not saved", the note takes the empty agent
+    lane's place, the approvals item is disabled and settings are not saved. The note names `npx klein-studio open`
+    and links the samples. Branches hide themselves (none), and export offers only "This browser", because
+    `localDoc` has no `tool`. `createAssets` takes a `put`, the daemon's POST by default; the demo refuses images
+    with a sentence (`shortcut:`). `stage.ts` asks for no device manifest in this mode. Samples: the seven
+    templates (fictional, no asset files), each a lazy chunk, opened with `?sample=<name>`.
+  - **Offline:** a service worker. The viewer's single-page approach does not meet the goal: Chrome does not
+    serve a reload from its HTTP cache with no network, and the page would carry about 10 MB as base64. The demo
+    build writes `sw.js`, which lists every file of the build and keeps them in a cache named by their hash. It
+    answers from that cache first, ignoring `?sample=`. It deletes only older `klein-demo-` caches, as a Pages
+    origin is shared. Its `shortcut:` is that a tab open across a deploy loses the old files it had not loaded yet.
+  - **Measured** (`e2e/site.spec.ts`, the local GPU machine, a plain static server on 127.0.0.1, a fresh profile):
+    the landing sample was editable 732, 1,049 and 874 ms after `goto` in three runs. A rename, its undo and its
+    redo worked, and every request was to the page's origin or a data: URL. Export: launch-kit's Hero shot (30
+    frames) at 800 x 600 through WebCodecs. Chrome here has an H.264 encoder, so the file is `avc`, 22,600 bytes,
+    and starts with `ftyp`. After one visit, with `context.setOffline(true)`, a reload is served by the worker, a
+    rename works, and a sample never opened online opens too. The load, export and offline tests are skipped on
+    CI (software WebGL), as the other GPU specs are. The link test runs there.
+  - **Sizes:** demo 11.0 MB in 29 files: `canvaskit.wasm` 7.3 MB (2.9 MB gzipped), 3.0 MB of JavaScript with
+    the samples (18 to 118 kB each), the fonts and the CSS. Docs 1.3 MB in 23 files. `build:site` takes 1.3 s. It is not in `npm run build`,
+    which builds the published package on three systems. It is in `npm run e2e`, and it is a CI step before
+    Playwright on Linux.
+  - **Deploy:** `.github/workflows/pages.yml`, `workflow_dispatch` only, with actions pinned by commit:
+    configure-pages v6.0.0, upload-pages-artifact v5.0.0 and deploy-pages v5.0.1 (the newest, 5.0.1 of
+    upload-pages-artifact, is a week old). It has never run. The owner's steps are in `release.md`.
+  - **Not done:** images in the demo, search on the docs site, and anything that needs the daemon (the agent
+    lane, approvals, branches, export on this computer, settings saved to a file). A docs page per tool, and
+    descriptions for tool arguments: the server's schemas have none, so the About column is empty.
+  - **e2e** (`--workers=3`, untimed set): 181 passed. 2 failed under load and passed alone: the stage still
+    comparison in `stage.spec.ts` and the review screenshot in `visual.spec.ts`. An earlier run broke partway
+    when the shared `node_modules` was reinstalled underneath it.
