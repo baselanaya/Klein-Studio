@@ -55,6 +55,8 @@ export type HistoryEntry = {
   skipped?: readonly Skipped[];
   /** The script that made this transaction's ops. */
   script?: Script;
+  /** How many brand issues it added (M16), when it added any: the lane marks it. */
+  brand?: number;
 };
 export type SessionEvent = {
   rev: number;
@@ -66,6 +68,7 @@ export type SessionEvent = {
   unreverts?: number;
   skipped?: readonly Skipped[];
   script?: Script;
+  brand?: number;
   changes: readonly Change[];
   /** What was applied, in order: replaying these on the document before gives the document after. */
   ops: readonly ResolvedOp[];
@@ -91,6 +94,7 @@ export const loggedOf = (e: SessionEvent): Logged => ({
   ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
   ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
   ...(e.script ? { script: e.script } : {}),
+  ...(e.brand ? { brand: e.brand } : {}),
 });
 
 /**
@@ -110,7 +114,18 @@ export interface Session {
   readonly doc: Doc;
   readonly rev: number;
   /** `lower` turns ops core does not know into core ops (apply.ts `Lower`); the host passes it. */
-  apply(tx: Transaction, opts?: { dryRun?: boolean; lower?: Lower }): TxResult;
+  /**
+   * `vet` reads the document as it would be, before anything is committed (a dry run too): it may throw to refuse
+   * the transaction, or name the brand issues it adds for the history.
+   */
+  apply(
+    tx: Transaction,
+    opts?: {
+      dryRun?: boolean;
+      lower?: Lower;
+      vet?: (next: Doc, changes: readonly Change[]) => Pick<HistoryEntry, "brand">;
+    },
+  ): TxResult;
   /**
    * Applies resolved ops (a merge, a cherry-pick) as one transaction, if the nodes they write are valid and the
    * document keeps its limits. Ops that change nothing are left out; if none is left, nothing is committed.
@@ -341,7 +356,7 @@ export function openSession(
     changes: readonly Change[],
     ops: readonly ResolvedOp[],
     inverse: readonly ResolvedOp[],
-    more: Pick<HistoryEntry, "reverts" | "unreverts" | "skipped" | "script"> = {},
+    more: Pick<HistoryEntry, "reverts" | "unreverts" | "skipped" | "script" | "brand"> = {},
   ): number => {
     doc = next;
     rev++;
@@ -359,7 +374,7 @@ export function openSession(
     changes: readonly Change[],
     ops: readonly ResolvedOp[],
     inverse: readonly ResolvedOp[],
-    script?: Script,
+    more: Pick<HistoryEntry, "script" | "brand"> = {},
   ): number => {
     const entry: Entry = {
       label,
@@ -371,7 +386,10 @@ export function openSession(
     s.undo.push(entry);
     if (s.undo.length > HISTORY) s.undo.shift();
     s.redo.length = 0;
-    const at = commit(next, actor, label, changes, ops, inverse, script ? { script } : {});
+    const at = commit(next, actor, label, changes, ops, inverse, {
+      ...(more.script ? { script: more.script } : {}),
+      ...(more.brand ? { brand: more.brand } : {}),
+    });
     entry.of = at;
     (log.at(-1) as (typeof log)[number]).entry = entry;
     return at;
@@ -429,7 +447,7 @@ export function openSession(
       if (e.reverts === undefined && e.unreverts === undefined) {
         const next = new Map(doc.nodes);
         const changes = e.ops.flatMap((op) => step(next, op)?.changes ?? []);
-        record({ ...doc, nodes: next }, e.actor, e.label, changes, e.ops, e.inverse, e.script);
+        record({ ...doc, nodes: next }, e.actor, e.label, changes, e.ops, e.inverse, e);
       } else {
         const of = (e.reverts ?? e.unreverts) as number;
         const entry = e.reverts === undefined ? backs.get(of) : log.find((x) => x.rev === of)?.entry;
@@ -488,7 +506,7 @@ export function openSession(
         },
       };
     },
-    apply(tx, { dryRun = false, lower } = {}) {
+    apply(tx, { dryRun = false, lower, vet } = {}) {
       const key = tx.key === undefined ? undefined : JSON.stringify([tx.actor.id, tx.key]);
       const first = dryRun || key === undefined ? undefined : results.get(key);
       if (first) return first;
@@ -499,9 +517,13 @@ export function openSession(
       }
       const r = applyBatch(doc, tx.ops, mint, lower, tx.actor.name ?? tx.actor.id);
       if (!r.ok) return r;
+      const { brand } = vet?.(r.doc, r.changes) ?? {};
       if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes, preview: r.doc };
       // a transaction that changes nothing is a revision all the same, as it has been since M0
-      const at = record(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse, tx.script);
+      const at = record(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse, {
+        ...(tx.script ? { script: tx.script } : {}),
+        ...(brand ? { brand } : {}),
+      });
       const result: TxResult = { ok: true, rev: at, applied: true, refs: r.refs, changes: r.changes };
       if (key !== undefined) {
         results.set(key, result);

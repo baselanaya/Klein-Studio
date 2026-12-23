@@ -19,6 +19,8 @@ import {
   type Actor,
   assetsOf,
   type BranchOp,
+  brandLint,
+  brandOf,
   CHILD_KINDS,
   type Change,
   childrenOf,
@@ -213,6 +215,10 @@ const LINT_HINTS: Record<string, string> = {
   "small-text": "Use at least 12px for text people must read.",
   flashing: "Slow it to at most 3 flashes a second, or fade instead of flashing.",
   "reduced-motion": "Make a calmer copy of the scene and set reducedMotion on this one to its id.",
+  "brand-colour": "Use a palette colour (the root's brand.palette), or bind it to a variable that holds one.",
+  "brand-type": "Use a size and weight from the root's brand.sizes and brand.weights, or a text style.",
+  "brand-grid": "Round x, y, w and h to a multiple of brand.grid, or let an auto layout place it.",
+  "brand-contrast": "Darken the text or lighten what is under it: AAA asks 7:1, or 4.5:1 for large text.",
 };
 
 /** The person must be asked through the client: `message` is the question, `token` names it in the answer. */
@@ -615,6 +621,33 @@ function boxOf(doc: Doc, env: Env, node: Node): [number, number, number, number]
  * board of 50,000 is not a screen (klein_check always checks it).
  */
 const A11Y_ON_APPLY = 5000;
+/** Each screen (a node directly on a page) and each scene that holds one of `ids`: what an apply lints. */
+function screensOf(doc: Doc, ids: Iterable<Id>): Set<Id> {
+  const screens = new Set<Id>();
+  for (const id of ids)
+    for (let n = doc.nodes.get(id); n?.parent; n = doc.nodes.get(n.parent))
+      if (n.kind === "scene" || doc.nodes.get(n.parent)?.kind === "page") screens.add(n.id);
+  return screens;
+}
+/**
+ * The brand issues on `screens` in `after` that `before` did not have, by node and code. The apply that made
+ * `before` read its issues already, and the lint after this finds `after`'s read (lint.ts keeps them by document).
+ */
+function brandAdded(before: Doc, after: Doc, screens: Iterable<Id>, env: Env): LintIssue[] {
+  const out: LintIssue[] = [];
+  const of = (d: Doc, id: Id) => {
+    try {
+      return d.nodes.has(id) ? brandLint(d, id, env, { a11yUpTo: A11Y_ON_APPLY }) : [];
+    } catch {
+      return []; // hidden
+    }
+  };
+  for (const id of screens) {
+    const had = new Set(of(before, id).map((i) => `${i.id} ${i.code}`));
+    out.push(...of(after, id).filter((i) => !had.has(`${i.id} ${i.code}`)));
+  }
+  return out;
+}
 const issuesOut = (doc: Doc, issues: readonly LintIssue[]) =>
   issues.map((i) => ({
     code: i.code,
@@ -1594,11 +1627,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         .int()
         .optional()
         .describe("Fail with stale-rev unless the document is at this rev"),
-      key: z
-        .string()
-        .max(100)
-        .optional()
-        .describe("Idempotency key: a retry with the same key is not applied twice"),
+      key: z.string().max(100).optional().describe("Idempotency key: a retry with it is not applied twice"),
       render: z.string().optional().describe("Id or $ref to return a still of"),
       ...stillIn,
     },
@@ -1651,6 +1680,26 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       // loaded before the approval below: nothing awaits between the person's answer and the apply
       const opened = openDoc(ctx, args.doc);
       const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
+      // with brand rules, what this adds is read before the commit, in the fonts the document has now
+      const brandEnv = brandOf(opened.session.doc) && (await stillEnv(opened.assetsDir, opened.session.doc));
+      const denyBrand = ctx.persona?.approvals.brand === "deny";
+      /** Brand issues `after` adds to `before`: refused if the persona denies them, else counted for the lane. */
+      const vetBrand = (before: Doc, after: Doc, ids: Iterable<Id>) => {
+        if (!brandEnv) return {};
+        const added = brandAdded(before, after, screensOf(after, ids), brandEnv);
+        if (added.length && denyBrand)
+          throw new Problems(
+            added.slice(0, 20).map((i) => ({
+              ...problem(
+                "not-allowed",
+                `persona ${ctx.persona?.name} may not add brand issues; nothing was applied. ${i.code}: ${i.message}`,
+                i.id,
+              ),
+              hint: LINT_HINTS[i.code] ?? "",
+            })),
+          );
+        return added.length ? { brand: added.length } : {};
+      };
       const rules = ctx.persona?.only_kinds || ctx.persona?.no_delete.length ? ctx.persona : undefined;
       /** The transaction, or the merge, on `o` as a dry run: what every check below reads. */
       const trial = (o: Opened, dryRun = true): TxResult | MergeResult =>
@@ -1754,12 +1803,32 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         throw new Problems([
           problem("stale-rev", `the document is at rev ${o.session.rev}, not ${args.base_rev}`),
         ]);
+      // shortcut: a merge is refused for the brand issues it adds but not marked in the lane; pass the count
+      // through branches.merge if merges should be
+      if (merge && brandEnv && denyBrand) {
+        const dry = trial(o);
+        if (dry.ok && dry.preview)
+          vetBrand(
+            before,
+            dry.preview,
+            dry.changes.map((c) => c.id),
+          );
+      }
       // shortcut: a merge takes no idempotency key; a retried merge brings nothing new, as theirs is then ours
       const r = merge
         ? trial(o, args.dry_run ?? false)
         : o.session.apply(
             { ...tx, ...(args.key === undefined ? {} : { key: args.key }) },
-            { dryRun: args.dry_run ?? false, lower },
+            {
+              dryRun: args.dry_run ?? false,
+              lower,
+              vet: (next, changes) =>
+                vetBrand(
+                  before,
+                  next,
+                  changes.map((c) => c.id),
+                ),
+            },
           );
       if (!r.ok) throw new Problems(r.problems.map(fromCore));
       const after = r.preview ?? o.session.doc;
@@ -1787,10 +1856,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
       }));
 
       // lint each screen (a node directly on a page) and each scene that holds something this transaction touched
-      const screens = new Set<Id>();
-      for (const id of per.keys())
-        for (let n = after.nodes.get(id); n?.parent; n = after.nodes.get(n.parent))
-          if (n.kind === "scene" || after.nodes.get(n.parent)?.kind === "page") screens.add(n.id);
+      const screens = screensOf(after, per.keys());
       const env = await stillEnv(o.assetsDir, after);
       const issues: LintIssue[] = [];
       for (const id of screens)
@@ -1844,11 +1910,11 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
 
   klein_check: {
     title: "Check design",
-    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA; some advisory). Can return boxes. ${DATA}`,
+    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA; some advisory), brand rules. Can return boxes. ${DATA}`,
     input: {
       doc,
       target: z.string().describe("Page or node id"),
-      boxes_for: z.array(z.string()).max(50).optional().describe("Also return the boxes of these nodes"),
+      boxes_for: z.array(z.string()).max(50).optional().describe("Also return these nodes' boxes"),
     },
     output: {
       rev: z.number(),

@@ -1,7 +1,9 @@
 // M10 fix 8: how agent calls grow with the document. Builds the eval's board of cards (docs/evaluation/scripts/
 // scale.ts.txt, without the daemon and the browser) and times klein_apply and klein_check in-process at each size.
 //
-//   node scripts/bench-m10.ts [sizes, default 1000,10000,49900] [out.json]
+//   node scripts/bench-m10.ts [sizes, default 1000,10000,49900] [out.json] [--brand]
+//
+// --brand gives the document brand rules the cards keep (M16 Task 5), so each apply also runs brand lint.
 //
 // Run it only on an otherwise idle machine: the numbers go into the plans' Deviations. Targets (M10 plan, Task 9,
 // at 10,000 nodes): a one-`set` apply ≤ 100 ms p50 and ≤ 250 ms p95, a 500-op batch ≤ 1 s, klein_check ≤ 2 s.
@@ -12,8 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Ctx, callTool, openWorkspace } from "../packages/host/src/index.ts";
 
-const sizes = (process.argv[2] ?? "1000,10000,49900").split(",").map(Number);
-const out = process.argv[3];
+const brand = process.argv.includes("--brand");
+const [sizeArg, out] = process.argv.slice(2).filter((a) => a !== "--brand");
+const sizes = (sizeArg ?? "1000,10000,49900").split(",").map(Number);
 const root = realpathSync(mkdtempSync(join(tmpdir(), "klein-bench-")));
 const journal = realpathSync(mkdtempSync(join(tmpdir(), "klein-bench-journal-")));
 mkdirSync(join(root, ".git"));
@@ -82,6 +85,26 @@ const card = (i: number, board: string) => {
 const results: Record<string, unknown>[] = [];
 try {
   const { page } = (await call("klein_create_document", { doc })) as { page: string };
+  if (brand)
+    await call("klein_apply", {
+      doc,
+      label: "Brand rules",
+      ops: [
+        {
+          op: "set",
+          id: "doc",
+          props: {
+            brand: {
+              palette: ["#FFFFFF", "#F4F4F6", "#5B7CFF", "#E0447C", "#000000"],
+              sizes: [10, 12],
+              weights: [400, 600],
+              grid: 2,
+              contrast: "AA",
+            },
+          },
+        },
+      ],
+    });
   const made = await call("klein_apply", {
     doc,
     label: "Board",

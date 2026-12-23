@@ -847,9 +847,13 @@ describe("destructive transactions wait for the person", () => {
     const page = (await addPage()).refs.$p;
     const { as, asked } = withPerson("denied");
     const ops = [{ op: "delete", id: page }];
-    const persona = (approvals: Persona["approvals"]) => ({
+    const persona = (approvals: Omit<Persona["approvals"], "brand">) => ({
       ...as,
-      persona: { ...(PERSONAS.full as Persona), name: "p", approvals },
+      persona: {
+        ...(PERSONAS.full as Persona),
+        name: "p",
+        approvals: { ...approvals, brand: "auto" as const },
+      },
     });
     expect(
       await codes("klein_apply", { doc, label: "Tidy up", ops }, persona({ delete: "deny", restore: "ask" })),

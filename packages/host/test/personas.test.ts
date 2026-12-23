@@ -17,7 +17,7 @@ test("a workspace file narrows a built-in persona and never widens it or relaxes
       tools: ["klein_apply", "klein_export", "klein_get_outline"],
       only_kinds: ["comment", "frame"],
       no_delete: ["page"],
-      approvals: { delete: "auto", restore: "auto" },
+      approvals: { delete: "auto", restore: "auto", brand: "auto" },
     },
     full: { approvals: { delete: "auto" } },
   });
@@ -25,7 +25,7 @@ test("a workspace file narrows a built-in persona and never widens it or relaxes
   expect(reviewer.tools).toEqual(["klein_get_outline", "klein_apply"]);
   expect(reviewer.only_kinds).toEqual(["comment"]);
   expect(reviewer.no_delete).toEqual(["page"]);
-  expect(reviewer.approvals).toEqual({ delete: "deny", restore: "deny" });
+  expect(reviewer.approvals).toEqual({ delete: "deny", restore: "deny", brand: "deny" });
   expect(personaOf(root, "full").approvals).toEqual(PERSONAS.full?.approvals);
 });
 

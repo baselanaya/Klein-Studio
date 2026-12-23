@@ -15,8 +15,11 @@ const entry = z.strictObject({
   only_kinds: z.array(kind).optional(),
   /** A transaction may not remove one of these: a kind, or `component` (a frame with component: true). */
   no_delete: z.array(z.union([kind, z.literal("component")])).optional(),
-  /** `delete`: deleting a page or a scene; `restore`: klein_revert to_rev. */
-  approvals: z.strictObject({ delete: policy, restore: policy }).partial().optional(),
+  /** `delete`: deleting a page or a scene; `restore`: klein_revert to_rev; `brand`: an apply that adds brand issues. */
+  approvals: z
+    .strictObject({ delete: policy, restore: policy, brand: z.enum(["auto", "deny"]) })
+    .partial()
+    .optional(),
   /** Only `false`: the file can take the script op away, never give it. */
   script: z.literal(false).optional(),
 });
@@ -30,15 +33,17 @@ export type Persona = {
   tools: readonly string[];
   only_kinds?: readonly Kind[] | undefined;
   no_delete: readonly (Kind | "component")[];
-  approvals: { delete: z.infer<typeof policy>; restore: z.infer<typeof policy> };
+  approvals: { delete: Policy; restore: Policy; brand: "auto" | "deny" };
   /** May run the script op (v1-product.md M15): a permission of its own, since a script writes many ops at once. */
   script: boolean;
 };
 
 const ALL = Object.keys(TOOLS);
 const READS = ALL.filter((n) => /^klein_(list|get|find|check|render)_|^klein_check$/.test(n));
-const ASK = { delete: "ask", restore: "ask" } as const;
-const DENY = { delete: "deny", restore: "deny" } as const;
+// brand issues are reported, not refused, unless the workspace file says deny: rules may be stricter than what
+// a document already holds, and an agent fixing it a step at a time would be stopped
+const ASK = { delete: "ask", restore: "ask", brand: "auto" } as const;
+const DENY = { delete: "deny", restore: "deny", brand: "deny" } as const;
 /**
  * The built-in personas. A reviewer reads, looks and comments: klein_apply takes only comments, and
  * klein_revert only undoes its own steps (its own comments), since restoring a revision is denied.
@@ -117,6 +122,7 @@ export function personaOf(root: string | undefined, name = "full"): Persona {
     approvals: {
       delete: stricter(base.approvals.delete, own?.approvals?.delete),
       restore: stricter(base.approvals.restore, own?.approvals?.restore),
+      brand: stricter(base.approvals.brand, own?.approvals?.brand) === "deny" ? "deny" : "auto",
     },
     script: base.script && own?.script !== false,
   };
