@@ -125,6 +125,34 @@ describe("the document is untrusted input", () => {
   });
 });
 
+test("two components whose names differ only in case get file names a case-blind disk keeps apart", () => {
+  const doc = docOf([
+    "frame",
+    "root",
+    { w: 300, h: 200 },
+    [
+      ["frame", "c1", { component: true, w: 50, h: 20 }],
+      ["frame", "c2", { component: true, w: 50, h: 20 }],
+      ["instance", "i1", { component: "c1" }],
+      ["instance", "i2", { component: "c2" }],
+    ],
+  ]);
+  const names = new Map([
+    ["c1", "Card"],
+    ["c2", "CARD"],
+  ]);
+  const named: Doc = {
+    ...doc,
+    nodes: new Map(
+      [...doc.nodes].map(([id, n]) => [id, names.has(id) ? { ...n, name: names.get(id) as string } : n]),
+    ),
+  };
+  const files = generate(named, "root" as Id, fakeEnv);
+  const paths = files.map((f) => f.path.toLowerCase());
+  expect(new Set(paths).size).toBe(paths.length);
+  expect(compile(files)).toBe("");
+});
+
 describe("boxes match the render (eval bug 6)", () => {
   /** Lines laid out as Skia does: each line's height is rounded up to a whole pixel. */
   const skiaLike = {

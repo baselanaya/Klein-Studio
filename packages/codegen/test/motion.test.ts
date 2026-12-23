@@ -1,4 +1,4 @@
-import type { Id } from "@klein/core";
+import type { Doc, Id, Node } from "@klein/core";
 import { fakeEnv, sceneOf } from "../../core/test/env.ts";
 import { generate, generateHtml } from "../src/index.ts";
 import { byPath } from "./helpers.ts";
@@ -58,4 +58,12 @@ test("what code cannot play is named in warnings, and the rest still plays", () 
   const frame: string[] = [];
   generate(doc, "f" as Id, fakeEnv, { motion: "css", warnings: frame });
   expect(frame).toEqual([expect.stringMatching(/export the scene/)]);
+});
+
+test("a scene named Motion does not take the motion file's name", () => {
+  const fade = MOTION_FIXTURES.fade as Doc;
+  const scene = fade.nodes.get(S1) as Node;
+  const doc: Doc = { ...fade, nodes: new Map(fade.nodes).set(S1, { ...scene, name: "Motion" }) };
+  const paths = generate(doc, S1, fakeEnv, { motion: "waapi" }).map((f) => f.path);
+  expect(new Set(paths).size).toBe(paths.length);
 });

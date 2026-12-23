@@ -75,7 +75,7 @@ const RESERVED = new Set(
     "yield let static implements interface package private protected public await async of any boolean number " +
     "string symbol never unknown object undefined type from as is keyof readonly declare abstract namespace module " +
     "require global className klein key ref children props React Fragment Object Array String Number Boolean Symbol " +
-    "Map Set Promise Error Date Math JSON Function Infinity NaN ReactNode disabled v"
+    "Map Set Promise Error Date Math JSON Function Infinity NaN ReactNode disabled v Motion"
   ).split(" "),
 );
 const words = (s: string) =>
@@ -95,8 +95,9 @@ function namer() {
       /^[A-Za-z][A-Za-z0-9]*$/.test(wanted) && !RESERVED.has(wanted) ? wanted : `${fallback}${wanted}`;
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(base) || RESERVED.has(base)) base = fallback;
     let name = base;
-    for (let i = 2; taken.has(name); i++) name = `${base}${i}`;
-    taken.add(name);
+    // names become file names: Card.tsx and CARD.tsx are one file on macOS and Windows
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base}${i}`;
+    taken.add(name.toLowerCase());
     return name;
   };
 }
