@@ -24,7 +24,7 @@
     "templates"
   ],
   "scripts": {
-    "build": "tsdown && node scripts/copy-assets.ts"
+    "build": "tsdown && node scripts/copy-assets.ts && node scripts/notices.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
