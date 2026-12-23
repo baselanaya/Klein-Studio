@@ -103,35 +103,41 @@ function encode(): string {
     throw new Error(`no encoder package for ${platform}`);
   const built = join(process.env.CARGO_TARGET_DIR ?? join(repo, "target"), "release");
   const exe = process.platform === "win32" ? "klein-encode.exe" : "klein-encode";
-  for (const f of [exe, "klein-encode.sources", "COPYING.GPLv2", "COPYING.x264"])
+  for (const f of [exe, "klein-encode.sources", "COPYING.LGPLv2.1"])
     if (!existsSync(join(built, f)))
       throw new Error(`${join(built, f)} is missing: run scripts/release/build-encode.sh`);
   const name = `encode-${platform}`;
+  const encoders =
+    process.platform === "darwin"
+      ? "VideoToolbox"
+      : process.platform === "win32"
+        ? "NVENC and Media Foundation"
+        : "NVENC";
   const dir = stage(name, {
     name: `@klein-studio/${name}`,
-    description: `klein-encode, Klein Studio's video encoder, for ${platform}: FFmpeg with x264 and NVENC, linked in. Installed by klein-studio.`,
+    description: `klein-encode, Klein Studio's video encoder, for ${platform}: FFmpeg (LGPL) linked in, encoding H.264 and HEVC with ${encoders}. Installed by klein-studio.`,
     ...common,
-    license: "GPL-2.0-or-later",
+    license: "LGPL-2.1-or-later",
     repository: { type: "git", url: REPO_URL, directory: "crates/klein-encode" },
     os: [process.platform],
     cpu: [process.arch],
     ...(process.platform === "linux" ? { libc: ["glibc"] } : {}),
-    files: ["bin", "SOURCES.md", "LICENSE", "COPYING.GPLv2", "COPYING.x264"],
+    files: ["bin", "SOURCES.md", "LICENSE", "COPYING.LGPLv2.1"],
     preferUnplugged: true,
   });
   mkdirSync(join(dir, "bin"));
   cpSync(join(built, exe), join(dir, "bin", exe));
   chmodSync(join(dir, "bin", exe), 0o755);
-  for (const f of ["COPYING.GPLv2", "COPYING.x264"]) cpSync(join(built, f), join(dir, f));
+  cpSync(join(built, "COPYING.LGPLv2.1"), join(dir, "COPYING.LGPLv2.1"));
   cpSync(join(repo, "LICENSE"), join(dir, "LICENSE"));
   const sources = readFileSync(join(built, "klein-encode.sources"), "utf8");
   writeFileSync(
     join(dir, "SOURCES.md"),
-    `# Sources\n\nbin/${exe} is klein-encode (MIT, LICENSE) statically linked with FFmpeg and x264. Because x264 is\nGPL, the binary as a whole is under the GNU GPL version 2 or later (COPYING.GPLv2; x264's own notice is\nCOPYING.x264). Its complete source is the following, each at the commit given:\n\n\`\`\`\n${sources.trim()}\n\`\`\`\n\nscripts/release/build-encode.sh in the Klein Studio repository builds it from those.\n`,
+    `# Sources\n\nbin/${exe} is klein-encode (MIT, LICENSE) statically linked with FFmpeg, which is under the GNU\nLGPL version 2.1 or later (COPYING.LGPLv2.1). FFmpeg is built with no GPL or nonfree part and no x264. The\ncomplete source of both is the following, each at the commit given, with FFmpeg's configure line:\n\n\`\`\`\n${sources.trim()}\n\`\`\`\n\nscripts/release/build-encode.sh in the Klein Studio repository builds it from those. To link klein-encode with a\nchanged FFmpeg, as the LGPL allows, install that FFmpeg's static libraries into a prefix and run\n\`PKG_CONFIG_PATH=<prefix>/lib/pkgconfig cargo build --release -p klein-encode --features static\`.\n`,
   );
   writeFileSync(
     join(dir, "README.md"),
-    `# @klein-studio/${name}\n\nThe video encoder sidecar of [Klein Studio](https://github.com/baselanaya/Klein-Studio) for ${platform}.\nYou do not install it yourself: \`klein-studio\` lists it as an optional dependency, and npm installs the one\nfor your machine. Licence: GPL-2.0-or-later, see SOURCES.md.\n`,
+    `# @klein-studio/${name}\n\nThe video encoder sidecar of [Klein Studio](https://github.com/baselanaya/Klein-Studio) for ${platform}.\nYou do not install it yourself: \`klein-studio\` lists it as an optional dependency, and npm installs the one\nfor your machine. Licence: LGPL-2.1-or-later (FFmpeg), see SOURCES.md.\n`,
   );
   return pack(dir);
 }
