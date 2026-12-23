@@ -48,7 +48,7 @@ items from the last audit are in [audit-2026-12.md](../audit-2026-12.md).
   its exports. It cannot act as an agent or call any other tool. A session opens only the documents it was signed
   in for: signing in again from the same browser adds one. It ends after 8 hours without use, and 24 hours after
   its sign-in however busy it is; the tab then says you were signed out, even if it only listens. For 5 minutes after
-  that, or until you sign in to the document again, a change that needs your approval waits as if you had not yet
+  that, or until a tab of yours on the document connects again, a change that needs your approval waits as if you had not yet
   answered, so an agent cannot wait out your session and find nobody to ask. The headless browser's session can read
   and paint the document and nothing else: the daemon refuses its edits, its answers to approvals and its changes
   to your settings.

@@ -521,7 +521,6 @@ export async function startEditorServer(opts: {
       const session = randomBytes(32).toString("hex");
       const now = Date.now();
       sessions.set(session, { keys: new Set(keys), render: found.render, created: now, seen: now });
-      if (!found.render) signedOut.delete(found.key);
       const life = found.render ? "" : `; Max-Age=${Math.floor(maxMs / 1000)}`;
       return answer(res, 303, {
         Location: `/?doc=${found.key}${found.render ? "&render=1" : ""}`,
@@ -762,6 +761,7 @@ export async function startEditorServer(opts: {
       if (!render) send(ws, branchList(key));
       for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
+      if (!render) signedOut.delete(key); // the person is back: from now on approve() finds their tab
       ws.on("error", () => {});
       ws.on("close", () => {
         tabs.set(

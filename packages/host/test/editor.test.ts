@@ -1011,8 +1011,9 @@ describe("a session is for what it was opened for, and ends (audit S2)", () => {
     // is not let through as if nobody were there
     const ask = { actor: bot, label: "Delete page", lines: ["Page"], key: "k" };
     expect(await server.approve(file, ask, 50)).toBe("pending");
-    // until they sign in again: then they are asked
+    // until they sign in again: then they are asked. Between the sign-in and the tab's socket there is no tab yet
     const again = await signIn();
+    expect(await server.approve(file, { ...ask, key: "k1" }, 50)).toBe("pending");
     const back = await tab(again.cookie, again.key);
     const asked = server.approve(file, { ...ask, key: "k2" }, 2000);
     await back.until(() => back.notes.some((m) => m.type === "approval"));
