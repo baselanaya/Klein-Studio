@@ -92,7 +92,7 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
 
 ### Task 8: Branches in core
 
-- [ ] A branch is a fork revision plus its own transactions, stored one per line; `{op:"branch"}` makes one;
+- [x] A branch is a fork revision plus its own transactions, stored one per line; `{op:"branch"}` makes one;
   merge on cells with `conflicts` and `prefer`; cherry-pick by transaction. Property tests as §13.1 says.
 
 ### Task 9: Branches through the tools and the editor
@@ -287,3 +287,70 @@ The first emergency cut is the MCP App preview, then remote `--listen` (loopback
   tokens (was 4,999), design 4,709, motion 4,820, review 2,343, full and designer 4,997, reviewer 3,678, exporter
   2,998. **Bench:** set_p50 at 49,898 nodes, six runs each alternating with the previous commit: median 86.9 ms
   (82.7 to 91.6) against 88.1 (81.6 to 89.0); the apply path gained only a test for a script op.
+- **Task 8:** **Storage.** A branch is kept beside the document's history log, in the daemon's private journal
+  folder, not in the `.klein` file nor in the workspace: `<journal>/branches/<sha256 of the real path>/<name>.jsonl`.
+  Its first line is `{fork, hash}` (main's revision at the fork and the SHA-256 of main's file text there), then one
+  line per transaction as the history log has it, without its hash (`Logged`: rev, actor, label, at, ops, inverse, reverts,
+  unreverts, script). The fork names a revision of that log, which is this daemon's and not the file's, so a branch
+  file carried by git to another machine would name revisions it never had; and a file in the workspace would be
+  input from anyone who can write there, replayed without validation. So the `.klein` file never changes for branch
+  work (Task 9's round trip holds trivially), and one more transaction on a branch is one more line in its file
+  (Task 9's "touches one line" holds there, not in git). **Forking copies nothing:** `create` writes the header line;
+  the branch's document is built on first use from `main.at(fork)` plus its lines (`openBranch`), checked against
+  the hash, and kept in the daemon. Its session is a normal `Session` (`openSession` with the lines as history), so
+  undo, redo, revert, restore and `at` work on a branch as on main, and survive a restart (tested).
+  **Bounds:** names match `^[a-z0-9][a-z0-9-]{0,31}$` (`bad-value`), at most 16 per document (`limit`), at most 500
+  transactions per branch (the session's history length, so `at(fork)` and every pick stay reachable): a new
+  `openSession` option `last` makes apply, commit, restore, undo, redo and revert answer `limit` past it (dry runs
+  still run). Bounded storage is then 16 files of 501 lines, with the same per-line shortcut as the history log.
+  **Shortcut:** a branch is rebuilt from main's history, which keeps 500 transactions and nothing from before the
+  file was changed outside Klein; past that, opening the branch is `stale-rev` and its file is kept (tested). In a
+  running daemon an opened branch keeps working, since it holds its own base. The upgrade, if branches must live
+  that long: write the cells main changes after a fork into the branch file.
+  **Merge** (`mergeOps`, core) is three-way on cells, the same cells the session stamps: `node` (that it exists),
+  `name`, `place` (parent and order key, kept as they are, so a second merge sees the same keys) and `p/<prop>` (a
+  value of null is absent). A cell only theirs changed takes theirs; one both changed to the same value is nothing;
+  one both changed to different values is a conflict, kept as ours unless `prefer: "theirs"`. Nodes are whole:
+  theirs' new nodes are created with their ids, parents first; a node ours deleted that theirs changed is a
+  conflict on `node`, and with `prefer: "theirs"` it comes back with what it held on theirs; a node theirs deleted
+  goes, outermost first, with the comments and blocks that name it, unless ours changed or added anything in it or
+  on it (a conflict, kept unless `prefer: "theirs"`). Theirs' moves are retried while any goes through, so a swap of
+  nesting lands. What cannot be written whatever is preferred (no parent, a move into itself, the last page, a
+  deletion that would take a node both sides keep) stays as ours and is a conflict with a `reason`. A conflict is
+  `{id, cell, ours, theirs, kept, reason?}`; on a `node` cell, `ours` and `theirs` say "created", "changed",
+  "deleted" or "unchanged". Conflicts are reported and the rest is applied: nothing is overwritten silently, and
+  the merge is one transaction to undo. **Commit:** `Session.commit(actor, label, ops)` (new) applies resolved ops
+  as one transaction on the undo stack, in the history and the history log like any other, after `checkNodes`
+  (new, in apply.ts, sharing `applyBatch`'s reference checks): each node written must sit under a parent that takes
+  it and hold valid props and references, the document keeps a page, no component cycle and its limits; only
+  faults the merge introduced count, so a file's old ones block nothing. Ops that change nothing make no revision
+  (`applied: false`), as `restore` does. Labels: `Merge <name>`, `Cherry-pick 2, 4 from <name>`. **Into a branch:**
+  the common base is main at the older of the two forks. **Cherry-pick** takes each picked transaction in revision
+  order as its own three-way merge, base `branch.at(rev - 1)`, theirs `branch.at(rev)`, so it carries exactly that
+  transaction's cells; a target cell that is neither that transaction's before nor its after is a conflict, as in
+  git. **Shortcut:** a branch merged twice merges from its fork both times, so a cell merged before and changed again
+  on the branch is a conflict the second time (main has the merged value); record the merged revision as the
+  branch's new base if that comes up. **The ops:** `readBranchOp` (core, strict zod) reads `{op:"branch", name}` and
+  `{op:"merge", branch, pick?, prefer?}`; `Branches.run` (host) runs one from a call on a line (a merge goes into the
+  line the call is on; `branch` from a branch is `bad-value`, since a branch forks main). They are not in
+  `klein_apply`'s schema yet: `tools/list` is unchanged. **Tests:** core unit tests (replay and reopen, merge equals
+  the branch, conflicts with each `prefer`, deletions both ways, a node added in a deleted one, crossing moves, the
+  last page, cherry-picking 2 of 5 and undoing it, a pick of a missing revision, identity, the 500 bound, the op
+  reader); property tests per v1-product §13.1 with the repo's fast-check intents (200 runs each, 3,000 once by
+  hand): with no change on main a merge equals the branch and undo returns to the document before exactly; picking
+  every transaction in order equals the merge; with random changes on both sides and each `prefer`, every cell
+  changed on both is in `conflicts` (on the cell, or as a `node` conflict on its node or one holding it), every
+  other cell equals the side that changed it, `prefer: "theirs"` gives theirs on every cell theirs changed and
+  `"ours"` keeps ours on every cell ours changed (except conflicts with a reason), the result always parses, and
+  undo returns exactly; the merge is deterministic (same ops and conflicts twice and from a rebuilt pair), and
+  merging a branch into itself or an unchanged branch into main is no op. Host tests: one line per transaction, main
+  and its file untouched, a restart keeps the document, revisions and undo, a merge saves main's file and undoes,
+  the ops (a cherry-pick and a merge into another branch), names, the 16 limit, removal, and `stale-rev`.
+  **Bench:** set_p50 at 49,898 nodes, six runs each alternating with the previous commit: median 88.9 ms (84.9 to 91.7) against 90.2 (85.7 to 90.9); main's apply gained one comparison (the `last` bound). **For Task 9:** `workspace.branches(real)` gives `Branches`: `list()` (`{name, fork, rev}`),
+  `create(name)`, `session(name)` (a `Session`: read `doc`, `apply` with the same `lower`, `undo`, `at` and
+  `history` as on main), `merge(name, actor, {into?, pick?, prefer?, dryRun?})` (a `MergeResult`: a `TxResult`
+  with `conflicts`), `remove(name)`, and `run(op, actor, on?)` for an op `readBranchOp` accepted; each throws
+  `Refused` as above. `compare_to: "branch:<name>"` renders `session(name).doc`. Left for Task 9: the tool wiring
+  and its tokens, telling the editor about branch commits (a branch session's events go to its file only, not to
+  `workspace.watch`), personas, leases and approvals on a branch's applies (each must be run against the branch's
+  session, not main's), a remove op, and the editor.
