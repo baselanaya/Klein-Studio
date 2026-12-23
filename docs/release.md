@@ -103,7 +103,7 @@ All of these run on the private repository and publish nothing.
   free plan (public packages only). On 2026-12-23 `klein-studio`, `@klein-studio/core` and
   `@klein-studio/encode-linux-x64` were all unpublished names (the registry answered 404). Check again just before.
 - **A public repository.** npm accepts provenance only from a public GitHub repository, so the repository goes
-  public first. That is its own public step.
+  public first. That is its own public step, done on 2026-12-23 (below).
 - **A GitHub environment named `npm`** (Settings, Environments) with the owner as required reviewer. The publish
   job waits there for the owner's approval.
 - **Trusted publishing.** For each of the six packages on npmjs.com (Settings, Trusted Publisher, GitHub Actions):
@@ -112,6 +112,15 @@ All of these run on the private repository and publish nothing.
   scope and `klein-studio`, saved as the secret `NPM_TOKEN` in the `npm` environment. After the first release, set
   up the trusted publishers, delete the secret and revoke the token.
 - **Private vulnerability reporting** turned on (Settings, Code security), because `SECURITY.md` points there.
+
+## Making the repository public (done 2026-12-23)
+
+v1-product §10 asks for a clean secrets scan and no owner details in the history beyond the git metadata the owner
+accepts. The owner made the repository public on 2026-12-23:
+
+```sh
+gh repo edit baselanaya/Klein-Studio --visibility public --accept-visibility-change-consequences
+```
 
 ## Publishing (the owner's step)
 
@@ -262,13 +271,36 @@ To deploy it to GitHub Pages, once the repository is public:
 `pages.yml` runs only when started by hand, never on a push. It builds the site as CI does and deploys
 `target/site`. To deploy somewhere else instead, run `npm run build:site` and upload `target/site/` as it is.
 
+## The Codeberg mirror (the owner's step)
+
+`codeberg.org/baselanaya/Klein-Studio` mirrors the repository and is pushed with the owner's own Codeberg login;
+no workflow pushes it. Its history is not GitHub's current one, so it needs one force-push of `main` and the
+tags, and any branch GitHub no longer has is deleted there:
+
+```sh
+git remote add codeberg https://codeberg.org/baselanaya/Klein-Studio.git   # once
+git push --force codeberg main
+git push --force --tags codeberg
+git ls-remote --heads codeberg                  # delete each branch that is not on GitHub:
+git push codeberg --delete <branch>
+git ls-remote codeberg main; git ls-remote origin main   # the same commit
+```
+
+After that, push `main` and each tag to both remotes as usual, without `--force`.
+
+## The launch video (the owner's step)
+
+The video is in `docs/demo/launch/` (`tidewell-launch.mp4`, its stills and the run's transcript). Posting it is
+**public**. The plan names no place to post it: where it goes is the owner's choice, with a link to the repository
+and the docs site. Before posting, the owner runs their own check for their details, as for every public step.
+
 ## Checklist
 
 - [ ] CI green on `main`, including `clean-install` on all three systems
 - [ ] A `release.yml` run with `publish=false` green on all four platforms, including `verify`
 - [x] GPL or LGPL encoder chosen (above), and H.264 patents considered: LGPL with no x264, H.264 and HEVC from the
       system's and NVIDIA's licensed encoders (owner, 2026-12-23)
-- [ ] The repository is public (its own public step, approved)
+- [x] The repository is public (its own public step, approved; owner, 2026-12-23)
 - [ ] The npm org `klein-studio` exists, 2FA is on, the `npm` environment and `NPM_TOKEN` (first release) or the
       trusted publishers are set up
 - [ ] Version and `CHANGELOG.md` are final
@@ -282,3 +314,6 @@ To deploy it to GitHub Pages, once the repository is public:
 - [ ] The Marketplace agreement accepted; the `v1.0.0` release published to the Marketplace; a sample repository's
       pull request shows the rendered diff
 - [ ] Docs site and demo: Pages source set to GitHub Actions, `gh workflow run pages.yml`, the URL checked
+- [ ] Codeberg mirror: `main` and the tags force-pushed once with the owner's login, old branches deleted, `main`
+      the same commit as GitHub's
+- [ ] The launch video posted, with links to the repository and the docs site
