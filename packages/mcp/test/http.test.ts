@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { connect as netConnect } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readDiscovery, tokens } from "@klein/host";
@@ -213,6 +214,92 @@ describe("the HTTP layer", () => {
     } finally {
       await remote.close();
     }
+  });
+});
+
+describe("the HTTP layer under strain (M18)", () => {
+  const token = randomBytes(32).toString("hex");
+  let served: { url: string; close(): Promise<void> };
+  const calls: string[] = [];
+  const ended: string[] = [];
+  let rev = 0;
+  beforeAll(async () => {
+    // a daemon whose klein_job waits as the real one does: until the job ends (never, here) or its caller goes
+    const call = async (name: string, _a: unknown, _c?: string, _ask?: unknown, signal?: AbortSignal) => {
+      calls.push(name);
+      if (name !== "klein_job") return { structured: { rev: ++rev, summary: "", issues: [] } };
+      await new Promise<void>((done) => {
+        if (signal?.aborted) return done();
+        signal?.addEventListener("abort", () => done(), { once: true });
+      });
+      ended.push(name);
+      return { structured: { id: "j1", state: "running", frame: 1, frames: 20, path: "klein-out/a.mp4" } };
+    };
+    served = await serveHttp({ factory: () => createServer(call, "0"), token });
+  });
+  afterAll(() => served.close());
+  const raw = (lines: string[], body: string) =>
+    new Promise<string>((done) => {
+      const u = new URL(served.url);
+      const socket = netConnect(Number(u.port), u.hostname, () => {
+        socket.write(`${[`POST /mcp HTTP/1.1`, `Host: ${u.host}`, ...lines].join("\r\n")}\r\n\r\n${body}`);
+      });
+      let got = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (d: string) => {
+        got += d;
+      });
+      socket.on("close", () => done(got));
+      socket.on("error", () => done(got));
+      setTimeout(() => socket.destroy(), 300);
+    });
+
+  test("32 calls in parallel all answer, each with its own rev", async () => {
+    const c = await client(served.url, token);
+    const args = { doc: "a.klein", label: "x", ops: [{ op: "set", id: "n", props: { x: 1 } }] };
+    const answers = await Promise.all(
+      Array.from({ length: 32 }, () => c.callTool({ name: "klein_apply", arguments: args })),
+    );
+    const revs = answers.map((a) => (a.structuredContent as { rev: number }).rev);
+    expect(new Set(revs).size).toBe(32);
+    await c.close();
+  });
+
+  test("a request dropped before its body is whole reaches no tool, and the server lives on", async () => {
+    const before = calls.length;
+    const call = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "klein_apply", arguments: {} },
+    });
+    // 1,000 bytes promised, a whole call sent in fewer, then the socket goes
+    const got = await raw(
+      [`Authorization: Bearer ${token}`, "Content-Type: application/json", "Content-Length: 1000"],
+      call,
+    );
+    expect(got).toBe("");
+    // without the token nothing of the body is read, and the answer says nothing about it
+    const refused = await raw(["Content-Type: application/json", `Content-Length: ${call.length}`], call);
+    expect(refused).toMatch(/^HTTP\/1\.1 401 /);
+    expect(refused).not.toContain(token);
+    expect(calls.length).toBe(before);
+    expect((await post(served.url, bearer(token))).status).toBe(200);
+  });
+
+  test("a client that drops the response ends its call's wait on the daemon", async () => {
+    const c = await client(served.url, token);
+    const gone = new AbortController();
+    const waiting = c
+      .callTool({ name: "klein_job", arguments: { id: "j1", wait_seconds: 45 } }, { signal: gone.signal })
+      .catch((e: Error) => e);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ended).toEqual([]);
+    gone.abort();
+    expect(await waiting).toBeInstanceOf(Error);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(ended).toEqual(["klein_job"]);
+    await c.close();
   });
 });
 
