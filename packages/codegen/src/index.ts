@@ -1306,7 +1306,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       if (q.type === "swap" && typeof v === "string" && isComponent(v)) {
         const target = doc.nodes.get(`${n.id}/${q.node}` as Id);
         const cls = target ? pick(classes(target, placeOf(target, "")), OUTER) : "";
-        args.push(`${q.prop}={<${componentOf(v as Id).name} ${attr("className", cls)} />}`);
+        // the swapped-in component stands where the swapped node is, so it carries that node's address
+        const at = `${n.id}/${q.node}`;
+        const mark = !trace ? "" : ` ${scope.comp ? `klein={k(${JSON.stringify(at)})}` : attr("klein", at)}`;
+        args.push(`${q.prop}={<${componentOf(v as Id).name} ${attr("className", cls)}${mark} />}`);
       }
     }
     const overrides = raw.kind === "instance" ? overridesOf(raw, comp) : new Map<string, Set<string>>();
@@ -1455,9 +1458,25 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const usesNode = c.properties.some((q) => q.type === "swap") || c.holes.length > 0;
     const imports = importsOf([...body, ...tables], c.name);
     const variantDefaults = c.axes.map((a) => `${a.prop} = ${JSON.stringify(a.values[0])}`);
+    // with no value given, Klein shows the node as the variant does (variant layers, then properties)
+    // shortcut: state variants are left out, the default is read at the base state; until a state hides a node
+    const plain = c.combos.filter((v) => !c.states.includes(v.values.state as string));
     const booleans = c.properties
       .filter((q) => q.type === "boolean")
-      .map((q) => `${q.prop} = ${source.nodes.get(q.node as Id)?.props.visible !== false}`);
+      .map((q) => {
+        const base = source.nodes.get(q.node as Id)?.props.visible !== false;
+        const shown = plain.filter(
+          (v) => doc.nodes.get(`${v.inst}/${q.node}` as Id)?.props.visible !== false,
+        );
+        if (!plain.length || shown.length === 0 || shown.length === plain.length)
+          return `${q.prop} = ${plain.length ? shown.length > 0 : base}`;
+        const values = shown.map((v) => c.axes.map((a) => v.values[a.axis]).join(" "));
+        const key =
+          c.axes.length === 1
+            ? c.axes.map((a) => a.prop).join("")
+            : `[${c.axes.map((a) => a.prop).join(", ")}].join(" ")`;
+        return `${q.prop} = ${JSON.stringify(values)}.includes(${key})`;
+      });
     const lines = [
       ...(usesNode ? ['import type { ReactNode } from "react";'] : []),
       ...imports,

@@ -1,5 +1,5 @@
 // M12: variants, states, properties, slots, modes, tokens, layout primitives, runs and breakpoints in code.
-import type { Doc, Id, Node } from "@klein/core";
+import { type Doc, evaluate, type Id, type Node } from "@klein/core";
 import { docOf, fakeEnv } from "../../core/test/env.ts";
 import { generate } from "../src/index.ts";
 import { byPath, compile, render } from "./helpers.ts";
@@ -483,4 +483,56 @@ test("fill items with different padding start from the same width, so they share
     "flex-1 basis-[30px] min-w-0",
     "flex-1 basis-[30px] min-w-0",
   ]);
+});
+
+describe("M16 brief 1: a variant's shown badge and a swapped icon are in the export", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 300, layout: "column" },
+      [
+        ["frame", "star", { component: true, w: 24, h: 24 }, [["rect", "s", { w: 24, h: 24 }]]],
+        ["frame", "dot", { component: true, w: 24, h: 24 }, [["rect", "o", { w: 24, h: 24 }]]],
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            layout: "column",
+            axes: { tone: ["default", "featured"] },
+            variants: { "tone=featured": { "o:badge:visible": true } },
+            properties: { badge: { type: "boolean", node: "badge" }, glyph: { type: "swap", node: "g" } },
+          },
+          [
+            ["instance", "g", { component: "star" }],
+            ["frame", "badge", { visible: false, w: 40, h: 27 }],
+          ],
+        ],
+        [
+          "instance",
+          "c1",
+          { component: "card", variant: { tone: "featured" }, properties: { glyph: "dot" } },
+        ],
+        [
+          "instance",
+          "c2",
+          { component: "card", variant: { tone: "featured" }, properties: { badge: false } },
+        ],
+      ],
+    ],
+  ]);
+  const { files, text } = gen(doc, "f", true);
+  test("with no value given, the boolean's default is the variant's visibility, as Klein resolves it", () => {
+    expect(text["components/Card.tsx"]).toMatch(/badge = \["featured"\]\.includes\(tone\)/);
+  });
+  test("every layer Klein draws has its element, the swapped icon and what is inside it included", async () => {
+    const html = await render(files, "F");
+    const marked = [...html.matchAll(/data-klein="([^"]+)"/g)].map((m) => m[1]).sort();
+    const layers = evaluate(doc, "f" as Id, 0, fakeEnv).layers.map((l) => l.addr);
+    expect(layers).toContain("c1/badge");
+    expect(layers).toContain("c1/g/o");
+    expect(marked).toEqual([...layers].sort());
+    expect(compile(files)).toBe("");
+  }, 60_000);
 });
