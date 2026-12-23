@@ -8,6 +8,7 @@ import {
   emptyDoc,
   type Id,
   type Logged,
+  loggedOf,
   openSession,
   parse,
   type ResolvedOp,
@@ -15,6 +16,7 @@ import {
   type SessionEvent,
   serialize,
 } from "@klein/core";
+import { type Branches, branchesDir, openBranches } from "./branches.ts";
 import { Refused } from "./sandbox.ts";
 import { saveFile } from "./save.ts";
 
@@ -37,6 +39,8 @@ export interface Workspace {
   readonly open: number;
   /** Frames claimed per real path, and who holds each: daemon state, never saved and never undone. */
   readonly leases: Map<string, Map<Id, Actor>>;
+  /** The branches of the document at a real path; they outlive a reload of the file. */
+  branches(real: string): Branches;
   /** Ends every lease this actor holds: its connection has closed. */
   dropLeases(actorId: string): void;
   /**
@@ -117,6 +121,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
   const conflicts = new Map<string, string>();
   const unsaved = new Map<string, string>();
   const leases = new Map<string, Map<Id, Actor>>();
+  const branches = new Map<string, Branches>();
   /** The last revision each path has had, so a reload never reuses a number an agent may still hold. */
   const revs = new Map<string, number>();
 
@@ -179,9 +184,13 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       if (now && unchanged(entry, now)) {
         try {
           // the whole transaction, so that a crash before the save still leaves it in the history (recover)
-          appendFileSync(journal, `${JSON.stringify({ base: entry.hash, ops: e.ops, event: logOf(e) })}\n`, {
-            mode: 0o600,
-          });
+          appendFileSync(
+            journal,
+            `${JSON.stringify({ base: entry.hash, ops: e.ops, event: loggedOf(e) })}\n`,
+            {
+              mode: 0o600,
+            },
+          );
           saveFile(real, ours);
         } catch (err) {
           // a full disk or a read-only folder: the edit stands in memory, as the caller is told, and the next
@@ -192,7 +201,7 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
         }
         entry.hash = sha(ours);
         entry.text = ours;
-        logHistory(real, logOf(e), entry.hash);
+        logHistory(real, loggedOf(e), entry.hash);
         tell({ path: real, event: e });
       } else {
         // something else changed the file since we read it: it wins, and ours is kept beside it
@@ -210,18 +219,6 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     return entry.doc;
   };
 
-  /** What the history keeps of a transaction. */
-  const logOf = (e: SessionEvent): Logged => ({
-    rev: e.rev,
-    actor: e.actor,
-    label: e.label,
-    at: e.at,
-    ops: e.ops,
-    inverse: e.inverse,
-    ...(e.reverts === undefined ? {} : { reverts: e.reverts }),
-    ...(e.unreverts === undefined ? {} : { unreverts: e.unreverts }),
-    ...(e.script ? { script: e.script } : {}),
-  });
   /** Appends a saved transaction to the document's history log; cuts the log back to the last 500 at 1,000. */
   const logHistory = (real: string, e: Logged, hash: string) => {
     const log = historyPath(opts.journalDir, real);
@@ -317,6 +314,14 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       return entries.size;
     },
     leases,
+    branches(real) {
+      let b = branches.get(real);
+      if (!b) {
+        b = openBranches(branchesDir(opts.journalDir, real), () => this.use(real).session);
+        branches.set(real, b);
+      }
+      return b;
+    },
     dropLeases(actorId) {
       for (const held of leases.values())
         for (const [id, who] of held) if (who.id === actorId) held.delete(id);
