@@ -16,7 +16,6 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { generate, generateHtml } from "@klein/codegen";
 import {
   type Actor,
   type Doc,
@@ -31,11 +30,11 @@ import {
 import {
   type Approval,
   type Ask,
-  assetStore,
   type Conn,
   callTool,
   check,
   checkRoot,
+  codeFiles,
   connectDaemon,
   createJobs,
   type DaemonClient,
@@ -61,7 +60,6 @@ import {
   startDaemon,
   startEditorServer,
   stateDir,
-  stillEnv,
   stopEncoders,
   systemProbes,
   type ToolProblem,
@@ -73,6 +71,7 @@ import { InMemoryTaskStore } from "@modelcontextprotocol/server/ext/tasks";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pkg from "../package.json" with { type: "json" };
 import { serveHttp } from "./http.ts";
+import { type Film, pack } from "./pack.ts";
 import { inRepo } from "./repo.ts";
 import { createServer, MODES, type Mode } from "./server.ts";
 import { installSkills, SKILLS_DIR } from "./skills.ts";
@@ -90,6 +89,10 @@ const USAGE = `usage:
                                            an MP4 in klein-out/ beside the file
   klein export code <file> --node <id> --format react|html -o <dir>
                                            a frame as React + Tailwind or HTML + CSS files in a new folder
+  klein pack <file> -o <dir> [--force]     a folder that needs no server: a viewer (index.html), an MP4 per
+                                           scene, the code of each frame of the document's code manifest, and
+                                           pack.json with a SHA-256 per file; --force replaces a folder that is
+                                           not empty
   klein mcp [--root <dir>] [--tools all|design|motion|review] [--as <persona>]
                                            the MCP server for agents, on stdio; the workspace is --root or the
                                            folder it runs in; --tools offers a subset (review: read, look, undo);
@@ -396,29 +399,23 @@ async function open(file: string): Promise<void> {
     );
 }
 
-/**
- * `klein export video`: through the daemon (starting one if needed), which paints the frames in its headless
- * browser and encodes them; progress on stderr; Ctrl-C cancels and leaves no file.
- */
-async function exportVideo(
-  file: string,
-  o: { scene: string; out: string; scale?: string | undefined; codec?: string | undefined },
-): Promise<void> {
-  let real: string;
-  try {
-    real = realpathSync(file);
-  } catch {
-    throw new Failure(1, `${file}: not-found: the file does not exist`);
-  }
-  const client = await connectDaemon({
+/** The daemon, for a command on the file at a real path, started if there is none. */
+const daemonFor = (real: string, command: string) =>
+  connectDaemon({
     runtimeDir: runtimeDir(),
     version: pkg.version,
     name: CLI_NAME,
     roots: [dirname(real)],
     spawn: spawnDaemon,
   }).catch((e) => {
-    throw new Failure(2, `klein export: ${(e as Error).message}`);
+    throw new Failure(2, `klein ${command}: ${(e as Error).message}`);
   });
+
+/**
+ * One MP4 export job through the daemon, which paints the frames in its headless browser and encodes them, until
+ * it ends: progress on stderr; Ctrl-C cancels it and leaves no file. Returns the finished job.
+ */
+async function film(client: DaemonClient, command: string, args: Record<string, unknown>) {
   const call = async (tool: string, args: Record<string, unknown>) => {
     const r = (await client.call(tool, args)) as ToolResult | { problems: ToolProblem[] };
     if ("problems" in r) throw new Failure(1, r.problems.map((p) => `${p.code}: ${p.message}`).join("\n"));
@@ -432,14 +429,7 @@ async function exportVideo(
   };
   process.once("SIGINT", cancel);
   try {
-    const started = await call("klein_export", {
-      doc: basename(real),
-      target: o.scene,
-      format: "mp4",
-      save_as: o.out,
-      ...(o.scale === undefined ? {} : { scale: Number(o.scale) }),
-      ...(o.codec === undefined ? {} : { codec: o.codec }),
-    });
+    const started = await call("klein_export", { ...args, format: "mp4" });
     id = started.job as string;
     if (cancelled) cancel();
     for (;;) {
@@ -447,21 +437,88 @@ async function exportVideo(
       process.stderr.write(`\r${job.frame} / ${job.frames} frames ${job.encoder ?? ""}   `);
       if (job.state === "done") {
         process.stderr.write("\n");
-        console.log(`${job.path}: ${job.frames} frames, ${job.encoder}, ${job.seconds} s`);
-        return;
+        return job;
       }
       if (job.state === "failed" || job.state === "cancelled") {
         process.stderr.write("\n");
         throw new Failure(
           1,
-          job.state === "failed" ? `klein export: ${job.error}` : "Cancelled: no file was written.",
+          job.state === "failed" ? `klein ${command}: ${job.error}` : "Cancelled: no file was written.",
         );
       }
       await new Promise((r) => setTimeout(r, 200));
     }
   } finally {
     process.off("SIGINT", cancel);
+  }
+}
+
+/** `klein export video`: a scene as an MP4 in klein-out/ beside the file. */
+async function exportVideo(
+  file: string,
+  o: { scene: string; out: string; scale?: string | undefined; codec?: string | undefined },
+): Promise<void> {
+  let real: string;
+  try {
+    real = realpathSync(file);
+  } catch {
+    throw new Failure(1, `${file}: not-found: the file does not exist`);
+  }
+  const client = await daemonFor(real, "export");
+  try {
+    const job = await film(client, "export", {
+      doc: basename(real),
+      target: o.scene,
+      save_as: o.out,
+      ...(o.scale === undefined ? {} : { scale: Number(o.scale) }),
+      ...(o.codec === undefined ? {} : { codec: o.codec }),
+    });
+    console.log(`${job.path}: ${job.frames} frames, ${job.encoder}, ${job.seconds} s`);
+  } finally {
     client.close();
+  }
+}
+
+/**
+ * `klein pack`: the folder pack.ts writes. Its MP4s are filmed by the daemon into a folder of klein-out/ of their
+ * own, then moved into the pack; with no encoder on this machine there are none, and a warning says so.
+ */
+async function packFile(file: string, out: string, force: boolean): Promise<void> {
+  let real: string;
+  try {
+    real = realpathSync(file);
+  } catch {
+    throw new Failure(1, `${file}: not-found: the file does not exist`);
+  }
+  const began = performance.now();
+  const scratch = `pack-${randomBytes(6).toString("hex")}`;
+  let client: DaemonClient | undefined;
+  const filmed: Film = async (scene, n) => {
+    client ??= await daemonFor(real, "pack");
+    const job = await film(client, "pack", {
+      doc: basename(real),
+      target: scene,
+      save_as: `${scratch}/${n}.mp4`,
+    });
+    return join(dirname(real), job.path as string);
+  };
+  try {
+    const r = await pack(file, out, {
+      force,
+      // beside this file in the sources and in the published bundle alike: packages/mcp/viewer
+      viewer: fileURLToPath(new URL("../viewer/viewer.html", import.meta.url)),
+      film: encoder() ? filmed : undefined,
+    }).catch((e) => {
+      throw e instanceof Failure ? e : new Failure(1, `klein pack: ${(e as Error).message}`);
+    });
+    for (const w of r.warnings) console.error(`warning: ${w}`);
+    const mb = (r.bytes / 1e6).toFixed(1);
+    console.log(
+      `${out}: ${Object.keys(r.files).length} files, ${mb} MB, ${((performance.now() - began) / 1000).toFixed(1)} s`,
+    );
+  } finally {
+    client?.close();
+    rmSync(join(dirname(real), "klein-out", scratch), { recursive: true, force: true });
   }
 }
 
@@ -477,22 +534,14 @@ async function exportCode(file: string, id: string, format: "react" | "html", ou
   const dir = resolve(out);
   if (existsSync(dir) && readdirSync(dir).length)
     throw new Failure(1, `${out}: exists and is not empty; name a new or an empty folder`);
-  const warnings: string[] = [];
-  const env = await stillEnv(`${file}.assets`, doc);
-  const store = assetStore(`${file}.assets`);
-  // a font file is copied by its bytes as the store reads them, as klein_export copies it
-  const fontExt = (hash: string) => {
-    const ext = store.read(hash)?.ext;
-    return ext === "ttf" || ext === "otf" || ext === "woff2" ? ext : undefined;
-  };
-  const files = (format === "html" ? generateHtml : generate)(doc, node.id, env, { warnings, fontExt });
+  const { files, warnings } = await codeFiles(doc, node.id, `${file}.assets`, format).catch((e) => {
+    throw new Failure(1, (e as Error).message);
+  });
   const part = join(dirname(dir), `.${basename(dir)}.${process.pid}.part`);
   try {
     for (const f of files) {
       mkdirSync(dirname(join(part, f.path)), { recursive: true });
-      const bytes = f.asset === undefined ? f.text : store.read(f.asset)?.bytes;
-      if (bytes === undefined) throw new Failure(1, `the font file ${f.asset} is not beside the document`);
-      writeFileSync(join(part, f.path), bytes, { flag: "wx" });
+      writeFileSync(join(part, f.path), f.bytes, { flag: "wx" });
     }
     if (existsSync(dir)) rmSync(dir, { recursive: true }); // empty, checked above
     renameSync(part, dir);
@@ -685,6 +734,7 @@ async function main(argv: string[]): Promise<void> {
     export: 3,
     diff: 3,
     skill: 2,
+    pack: 2,
   }[command ?? ""];
   if (positionals.length !== expected || rest.length) throw new Failure(2, USAGE);
   if (command === "skill") {
@@ -717,6 +767,10 @@ async function main(argv: string[]): Promise<void> {
   }
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);
+  if (command === "pack") {
+    if (!values.out) throw new Failure(2, USAGE);
+    return packFile(file, values.out, values.force ?? false);
+  }
   if (command === "diff") return diff(file, txFile as string, values.node, values.out);
   if (command === "export" && file === "code") {
     if (!txFile || !values.node || !values.out || (values.format !== "react" && values.format !== "html"))

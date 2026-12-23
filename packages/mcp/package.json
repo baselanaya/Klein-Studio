@@ -21,7 +21,8 @@
     "fonts",
     "icons",
     "skills",
-    "templates"
+    "templates",
+    "viewer"
   ],
   "scripts": {
     "build": "tsdown && node scripts/copy-assets.ts && node scripts/notices.ts"

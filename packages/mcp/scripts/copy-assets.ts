@@ -12,3 +12,7 @@ cpSync("../host/src/icons/LICENSE", "icons/LICENSE");
 // the editor the daemon serves, if it has been built (`npm run build` at the root builds it first)
 rmSync("editor", { recursive: true, force: true });
 if (existsSync("../../apps/editor/dist")) cpSync("../../apps/editor/dist", "editor", { recursive: true });
+// the read-only viewer `klein pack` writes as a pack's index.html, one page with everything inline
+rmSync("viewer", { recursive: true, force: true });
+if (existsSync("../../apps/editor/dist-viewer"))
+  cpSync("../../apps/editor/dist-viewer", "viewer", { recursive: true });
