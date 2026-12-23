@@ -3,14 +3,16 @@
  * (architecture §9). It loads the editor's bundle from the daemon in render mode and talks to the daemon as a
  * tab does; nothing drives it from outside. Started on demand, stopped when idle and when the daemon stops.
  *
- * `--remote-debugging-pipe` opens no port: the pipe is two file descriptors only this process holds, never
- * written to. Its point is the other end: when the daemon dies, however it dies, the pipe closes and Chrome
- * exits, so no headless browser outlives the daemon.
+ * `--remote-debugging-pipe` opens no port: the pipe is two file descriptors only this process holds. When the
+ * daemon dies, however it dies, the pipe closes and Chrome exits, so no headless browser outlives the daemon. It
+ * carries one message: the sign-in URL, which holds a one-time code, so that it is never in the arguments any
+ * local user can read.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
+import type { Readable, Writable } from "node:stream";
 
 /** `KLEIN_CHROME`, else Chrome or Chromium where their installers put them, else on PATH. */
 export function findChrome(
@@ -130,7 +132,7 @@ export function headlessChrome(opts: {
           "--mute-audio",
           "--window-size=1280,800",
           ...(opts.gpu === false ? SOFTWARE : GPU),
-          url,
+          "about:blank",
         ],
         { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
       );
@@ -140,6 +142,12 @@ export function headlessChrome(opts: {
       });
       made.once("spawn", () => {
         child = made;
+        // a new tab on the URL; what Chrome answers is read and dropped, so that its end of the pipe never fills
+        // a browser that goes ends the pipe with an error: that is its exit, seen above, not the daemon's
+        (made.stdio[4] as Readable).on("error", () => {}).resume();
+        (made.stdio[3] as Writable)
+          .on("error", () => {})
+          .write(`${JSON.stringify({ id: 1, method: "Target.createTarget", params: { url } })}\0`);
         made.once("exit", () => {
           if (child === made) clean();
         });

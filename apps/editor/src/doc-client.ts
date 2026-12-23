@@ -353,12 +353,18 @@ export function remoteDoc(
       const ids = over.rebase(tx);
       tell(tx ? { tx, ...(ids.length ? { ids } : {}) } : {});
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       open = false;
       for (const done of waiting.values()) done(undefined); // whether they were applied is not known: say no
       waiting.clear();
       requests = []; // the daemon sends again whatever still waits
       if (closed) return;
+      if (e.code === 4401) {
+        // the session ended (editor.ts): trying again cannot help, signing in again does
+        status = "gone";
+        message = "You were signed out. Open the document again with `klein open` or from your agent.";
+        return tell();
+      }
       status = "offline";
       tell();
       retry = setTimeout(connect, wait);

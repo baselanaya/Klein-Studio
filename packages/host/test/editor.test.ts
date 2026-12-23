@@ -136,7 +136,7 @@ describe("who may talk to the editor server", () => {
     expect(r.status).toBe(303);
     expect(r.headers["set-cookie"]).toEqual([expect.stringMatching(/^klein_session=[0-9a-f]{64}; /)]);
     const attrs = (r.headers["set-cookie"]?.[0] ?? "").split("; ").slice(1).sort();
-    expect(attrs).toEqual(["HttpOnly", "Path=/", "SameSite=Strict"]);
+    expect(attrs).toEqual(["HttpOnly", "Max-Age=86400", "Path=/", "SameSite=Strict"]);
     expect(r.headers.location).toBe(`/?doc=${key}`);
     expect(key).toMatch(/^[0-9a-f]{16}$/);
     expect(JSON.stringify([r.headers, r.body])).not.toContain("hello");
@@ -930,5 +930,88 @@ describe("stills painted in a tab", () => {
 
   test("a render nobody answers is null when its time is up", async () => {
     expect(await server.render(file, request, "render", 50)).toBeNull();
+  });
+});
+
+describe("a session is for what it was opened for, and ends (audit S2)", () => {
+  const PNG_BYTES = new Uint8Array(readFileSync("fixtures/stills/card.png"));
+  const renderIn = async (real = file) => {
+    const url = new URL(server.link(real, { render: true }));
+    const r = await get(url.pathname + url.search);
+    return (r.headers["set-cookie"]?.[0] ?? "").split(";")[0] as string;
+  };
+
+  test("a session opens the documents it was signed in for, and no other", async () => {
+    const other = join(dir, "other.klein");
+    cpSync("fixtures/hello.klein", other);
+    const { cookie, key } = await signIn();
+    const theirs = await signIn(other); // signed in elsewhere: this browser never was, for this document
+    await expect(socket(`/ws?doc=${theirs.key}`, { cookie, origin })).rejects.toBe(401);
+    const hash = assetStore(`${other}.assets`).add(PNG_BYTES);
+    expect((await get(`/asset/${theirs.key}/${hash}`, { cookie })).status).toBe(401);
+    expect((await get(`/asset/${theirs.key}/${hash}`, { cookie: theirs.cookie })).status).toBe(200);
+    // signing in again from the same browser adds the document to what it may open
+    const url = new URL(server.link(other));
+    const again = await get(url.pathname + url.search, { cookie });
+    const both = (again.headers["set-cookie"]?.[0] ?? "").split(";")[0] as string;
+    (await socket(`/ws?doc=${key}`, { cookie: both, origin })).close();
+    (await socket(`/ws?doc=${theirs.key}`, { cookie: both, origin })).close();
+  });
+
+  test("a session left idle ends, and so does one past its whole life, however busy", async () => {
+    await server.close();
+    server = await startEditorServer({
+      workspace,
+      staticDir: join(dir, "static"),
+      codeTtlMs: 300,
+      pollMs: 40,
+      configDir: join(dir, "config"),
+      sessionIdleMs: 150,
+      sessionMaxMs: 600,
+    });
+    origin = `http://127.0.0.1:${server.port}`;
+    const idle = await signIn();
+    await new Promise((r) => setTimeout(r, 250));
+    expect((await get("/", { cookie: idle.cookie })).status).toBe(401);
+    const busy = await signIn();
+    const t = await tab(busy.cookie, busy.key);
+    const closed = new Promise<number>((done) => t.ws.on("close", (code) => done(code)));
+    for (const end = Date.now() + 700; Date.now() < end; ) {
+      t.ws.send(JSON.stringify({ type: "state", visible: true, selection: [] }));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect((await get("/", { cookie: busy.cookie })).status).toBe(401);
+    expect(await closed).toBe(4401);
+  });
+
+  test("a render session may read and paint, and may not write, answer an approval or change a setting", async () => {
+    const person = await signIn();
+    const mine = await tab(person.cookie, person.key);
+    const cookie = await renderIn();
+    const r = await tab(cookie, person.key);
+    const before = readFileSync(file, "utf8");
+    for (const m of [
+      { type: "apply", label: "x", ops: [{ op: "set", id: "n_card", props: { x: 1 } }] },
+      { type: "undo" },
+      { type: "revert", rev: 0 },
+      { type: "branch", name: "b" },
+    ])
+      expect(await r.ask(m)).toMatchObject({ ok: false, problems: [{ code: "not-allowed" }] });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const pending = server.approve(
+      file,
+      { actor: bot, label: "Delete page", lines: ["Page"], key: "k" },
+      300,
+    );
+    await mine.until(() => mine.notes.some((m) => m.type === "approval"));
+    const id = mine.notes.find((m) => m.type === "approval").id;
+    r.ws.send(JSON.stringify({ type: "approve", id, allow: true }));
+    r.ws.send(JSON.stringify({ type: "approvals", value: "auto" }));
+    expect(await pending).toBe("pending");
+    expect(mine.notes.filter((m) => m.type === "settings")).toHaveLength(1);
+    const posted = { cookie, origin, "content-type": "application/json" };
+    expect((await get("/settings", posted, "POST", new TextEncoder().encode("{}"))).status).toBe(403);
+    expect((await get(`/asset/${person.key}`, posted, "POST", PNG_BYTES)).status).toBe(403);
+    expect((await get("/settings", { cookie })).status).toBe(200);
   });
 });

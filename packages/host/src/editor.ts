@@ -90,6 +90,18 @@ const ADDRESS = "127.0.0.1";
 const APPROVAL_WAIT_MS = 25_000; // inside common MCP client tool timeouts (mcp.md §6)
 const APPROVAL_KEPT_MS = 5 * 60_000;
 const COOKIE = "klein_session";
+/**
+ * A session left this long without a request or a message ends, and a person's ends this long after its sign-in
+ * however busy it is. A render session ends with its idle limit only: its cookie never leaves the daemon's own
+ * headless browser, which stops after two idle minutes, and a limit on its life would stop a long export.
+ */
+/**
+ * How long a sign-in code is good for. The person's browser is started with it in its arguments, which any local
+ * user can read, so it is redeemed once and soon; the daemon's own browser is given it over a private pipe.
+ */
+const CODE_TTL_MS = 30_000;
+const SESSION_IDLE_MS = 8 * 3600_000;
+const SESSION_MAX_MS = 24 * 3600_000;
 // a paste of 5,000 layers, the most the editor's clipboard allows, is one apply message of about 1 MB
 /** Text an agent chose, as one plain line: no breaks, control, bidi or zero-width characters to fake a layout. */
 export const oneLine = (s: string) => s.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim();
@@ -177,6 +189,8 @@ export async function startEditorServer(opts: {
   /** The built editor: index.html and its assets. */
   staticDir: string;
   codeTtlMs?: number;
+  sessionIdleMs?: number;
+  sessionMaxMs?: number;
   /** How often an attached document is compared with its file. */
   pollMs?: number;
   /** Bought device models, served read-only at /devices/ (docs/devices.md). None if absent. */
@@ -192,8 +206,26 @@ export async function startEditorServer(opts: {
   const { workspace } = opts;
   const settingsDir = opts.configDir ?? configDir();
   const codes = new Map<string, { key: string; expires: number; render: boolean }>();
-  /** Session cookie → whether it belongs to the daemon's own headless browser. */
-  const sessions = new Map<string, { render: boolean }>();
+  /**
+   * Session cookie → the documents it was signed in for, whether it belongs to the daemon's own headless browser
+   * (which may read and paint, and nothing else), and when it began and was last used.
+   */
+  type Signed = { keys: Set<string>; render: boolean; created: number; seen: number };
+  const sessions = new Map<string, Signed>();
+  const idleMs = opts.sessionIdleMs ?? SESSION_IDLE_MS;
+  const maxMs = opts.sessionMaxMs ?? SESSION_MAX_MS;
+  /** The session `id` names if it has not ended, marked as used now. One past its limits is ended here. */
+  const live = (id: string): Signed | undefined => {
+    const s = sessions.get(id);
+    if (!s) return;
+    const now = Date.now();
+    if (now - s.seen > idleMs || (!s.render && now - s.created > maxMs)) {
+      sessions.delete(id);
+      return;
+    }
+    s.seen = now;
+    return s;
+  };
   /** Stills asked of tabs and not yet posted back: by a random id, used once. */
   const pictures = new Map<string, { key: string; done: (r: Uint8Array | Error | null) => void }>();
   /** Video frames asked of render tabs: by a random id, while the export runs. */
@@ -243,15 +275,23 @@ export async function startEditorServer(opts: {
     if (req.headers["sec-fetch-site"] === "cross-site" && !(signIn && req.method === "GET")) return 403;
     return 0;
   };
-  /** The session the request's cookie names, if it is one of ours. */
-  const sessionOf = (req: IncomingMessage) => {
+  /** The session id the request's cookie gives, if it names one of ours. */
+  const cookieOf = (req: IncomingMessage) => {
     for (const part of (req.headers.cookie ?? "").split(";")) {
       const [name, value] = part.trim().split("=");
-      if (name === COOKIE && sessions.has(value ?? "")) return sessions.get(value ?? "");
+      if (name === COOKIE && value && sessions.has(value)) return value;
     }
     return undefined;
   };
+  /** The live session the request's cookie names, if any. */
+  const sessionOf = (req: IncomingMessage) => {
+    const id = cookieOf(req);
+    return id === undefined ? undefined : live(id);
+  };
   const signedIn = (req: IncomingMessage) => sessionOf(req) !== undefined;
+  /** For a render session: refused, as it may read and paint only. */
+  const readOnly = (res: ServerResponse) =>
+    answer(res, 403, {}, "Refused: the render browser changes nothing.\n");
 
   const answer = (res: ServerResponse, status: number, headers: Record<string, string> = {}, body = "") =>
     res.writeHead(status, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", ...headers }).end(body);
@@ -278,6 +318,8 @@ export async function startEditorServer(opts: {
   const asset = (req: IncomingMessage, res: ServerResponse, [key = "", hash, ...more]: string[]) => {
     const real = docs.get(key);
     if (!real || more.length) return refuse(res, 404);
+    const signed = sessionOf(req);
+    if (!signed?.keys.has(key)) return refuse(res, 401);
     const dir = `${real}.assets`;
     if (req.method === "GET") {
       const image = hash === undefined ? null : assetStore(dir).read(hash);
@@ -291,6 +333,7 @@ export async function startEditorServer(opts: {
     if (hash !== undefined) return refuse(res, 404);
     // a form on another page can POST without CORS; one that does not say where it comes from is not ours
     if (req.headers.origin === undefined) return refuse(res, 403);
+    if (signed.render) return readOnly(res);
     if (Number(req.headers["content-length"]) > MAX_IMAGE_BYTES)
       return res.writeHead(413, { ...HEADERS, Connection: "close" }).end(`${REASONS[413]}\n`);
     const chunks: Buffer[] = [];
@@ -322,7 +365,7 @@ export async function startEditorServer(opts: {
     if (req.method !== "POST") return refuse(res, 405);
     if (req.headers.origin === undefined) return refuse(res, 403); // see asset(): a form from elsewhere says nothing
     const waiting = pictures.get(id);
-    if (!waiting) return refuse(res, 404);
+    if (!waiting || !sessionOf(req)?.keys.has(waiting.key)) return refuse(res, 404);
     if (Number(req.headers["content-length"]) > MAX_IMAGE_BYTES)
       return res.writeHead(413, { ...HEADERS, Connection: "close" }).end(`${REASONS[413]}\n`);
     const chunks: Buffer[] = [];
@@ -351,9 +394,10 @@ export async function startEditorServer(opts: {
    */
   const frame = (req: IncomingMessage, res: ServerResponse, [id = "", index = "", ...more]: string[]) => {
     if (req.method !== "POST") return refuse(res, 405);
-    if (req.headers.origin === undefined || sessionOf(req)?.render !== true) return refuse(res, 403);
+    const signed = sessionOf(req);
+    if (req.headers.origin === undefined || signed?.render !== true) return refuse(res, 403);
     const job = filming.get(id);
-    if (!job || more.length) return refuse(res, 404);
+    if (!job || more.length || !signed.keys.has(job.key)) return refuse(res, 404);
     const i = /^(0|[1-9]\d{0,8})$/.test(index) ? Number(index) : -1;
     if (i < job.next || i >= job.next + FRAMES_AHEAD || i >= job.spec.frames || job.early.has(i))
       return refuse(res, 409);
@@ -404,6 +448,7 @@ export async function startEditorServer(opts: {
     if (req.method === "GET") return json(readSettings(settingsDir));
     if (req.method !== "POST") return refuse(res, 405);
     if (req.headers.origin === undefined) return refuse(res, 403); // see asset(): a form from elsewhere says nothing
+    if (sessionOf(req)?.render) return readOnly(res);
     const tooBig = () =>
       res
         .writeHead(413, { ...HEADERS, Connection: "close" })
@@ -455,11 +500,17 @@ export async function startEditorServer(opts: {
       const found = codes.get(code);
       codes.delete(code); // once, whatever happens next
       if (req.method !== "GET" || !found || found.expires < Date.now()) return refuse(res, 401);
+      // a browser signed in already keeps its documents: the new session opens them and this one. The old one
+      // stays for the tabs connected with it, until its own limits end it
+      const had = sessionOf(req);
+      const keys = had && had.render === found.render ? [...had.keys, found.key] : [found.key];
       const session = randomBytes(32).toString("hex");
-      sessions.set(session, { render: found.render });
+      const now = Date.now();
+      sessions.set(session, { keys: new Set(keys), render: found.render, created: now, seen: now });
+      const life = found.render ? "" : `; Max-Age=${Math.floor(maxMs / 1000)}`;
       return answer(res, 303, {
         Location: `/?doc=${found.key}${found.render ? "&render=1" : ""}`,
-        "Set-Cookie": `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/`,
+        "Set-Cookie": `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/${life}`,
       });
     }
     if (!signedIn(req)) return refuse(res, 401);
@@ -674,10 +725,15 @@ export async function startEditorServer(opts: {
     socket.on("error", () => {});
     const url = new URL(req.url ?? "/", `http://${ADDRESS}`);
     const key = url.searchParams.get("doc") ?? "";
+    const id = cookieOf(req);
+    const signed = id === undefined ? undefined : live(id);
     const no =
-      refusal(req, true) || (signedIn(req) ? 0 : 401) || (url.pathname === "/ws" && docs.has(key) ? 0 : 404);
-    if (no) return socket.end(`HTTP/1.1 ${no} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
-    const render = sessionOf(req)?.render === true;
+      refusal(req, true) ||
+      (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) ||
+      (signed?.keys.has(key) ? 0 : 401);
+    if (no || id === undefined || !signed)
+      return socket.end(`HTTP/1.1 ${no || 401} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tab: Tab = { ws, render };
       // what booleans from the editor need, loaded while the person looks: write() is synchronous
@@ -697,6 +753,7 @@ export async function startEditorServer(opts: {
           if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
       });
       ws.on("message", (data) => {
+        if (!live(id)) return ws.close(4401, "signed out"); // the session ended: the tab must sign in again
         let m: Record<string, unknown>;
         try {
           m = JSON.parse(String(data));
@@ -704,11 +761,30 @@ export async function startEditorServer(opts: {
           return;
         }
         if (m?.type === "resync") snapshot(key, ws);
+        if (Number.isInteger(m?.n) && m.type === "at")
+          return send(ws, { type: "result", n: m.n, result: write(key, m) });
         if (
           Number.isInteger(m?.n) &&
-          ["apply", "undo", "redo", "revert", "at", "branch", "merge"].includes(m.type as string)
+          ["apply", "undo", "redo", "revert", "branch", "merge"].includes(m.type as string)
         )
-          return send(ws, { type: "result", n: m.n, result: write(key, m) });
+          return send(ws, {
+            type: "result",
+            n: m.n,
+            result: render
+              ? {
+                  ok: false,
+                  problems: [
+                    {
+                      opIndex: -1,
+                      code: "not-allowed",
+                      path: "op",
+                      message: "the render browser changes nothing",
+                    },
+                  ],
+                }
+              : write(key, m),
+          });
+        if (render && (m?.type === "approve" || m?.type === "approvals")) return; // only the person answers
         if (m?.type === "approve") return decide(key, m);
         if (m?.type === "tool" && Number.isInteger(m.n) && !render) {
           const n = m.n;
@@ -775,7 +851,7 @@ export async function startEditorServer(opts: {
       docs.set(keyOf(real), real);
       codes.set(code, {
         key: keyOf(real),
-        expires: now + (opts.codeTtlMs ?? 60_000),
+        expires: now + (opts.codeTtlMs ?? CODE_TTL_MS),
         render: how?.render === true,
       });
       return `http://${ADDRESS}:${port}/open?code=${code}`;

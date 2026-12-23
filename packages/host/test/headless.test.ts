@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { findChrome, headlessChrome } from "../src/headless.ts";
@@ -58,3 +58,41 @@ test("on Windows, Chrome is found where its installer puts it, which is not on P
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test.skipIf(process.platform === "win32")(
+  "the sign-in URL goes over the private pipe, never in the arguments other users can read (audit S2)",
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "klein-chrome-fake-"));
+    const out = join(dir, "seen");
+    const fake = join(dir, "chrome");
+    // stands in for Chrome: writes down its arguments and what it is sent on the debugging pipe (fd 3)
+    writeFileSync(
+      fake,
+      `#!${process.execPath}
+const { appendFileSync, createReadStream } = require("node:fs");
+appendFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+createReadStream(null, { fd: 3 }).on("data", (d) => appendFileSync(${JSON.stringify(out)}, d.toString()));
+setInterval(() => {}, 1000);
+`,
+      { mode: 0o755 },
+    );
+    const chrome = headlessChrome({ binary: fake, idleMs: 60_000, gpu: false });
+    try {
+      const url = "http://127.0.0.1:1/open?code=secret";
+      await chrome.ensure(() => url);
+      for (let i = 0; i < 100 && !(existsSync(out) && readFileSync(out, "utf8").includes("\0")); i++)
+        await new Promise((r) => setTimeout(r, 20));
+      const [argv = "", sent = ""] = readFileSync(out, "utf8").split("\n");
+      expect(argv).not.toContain("secret");
+      expect(JSON.parse(argv)).toContain("about:blank");
+      expect(JSON.parse(sent.replace(/\0$/, ""))).toEqual({
+        id: 1,
+        method: "Target.createTarget",
+        params: { url },
+      });
+    } finally {
+      await chrome.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

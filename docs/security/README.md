@@ -35,16 +35,21 @@ items from the last audit are in [audit-2026-12.md](../audit-2026-12.md).
   name that resolves to your machine is refused), and must not come from a web page of another origin; a body over
   256 kB is refused. The token names the persona: whoever holds the reviewer's token is a reviewer. Every client
   of one server is one agent to the daemon, so they share its leases and undo history.
-- The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (60 seconds,
+- The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (30 seconds,
   one use) that it trades for an `HttpOnly`, `SameSite=Strict` session cookie; the agent never sees the code or
-  the port. Every request and WebSocket upgrade must name the daemon's own host (so a DNS name that resolves to
+  the port. Your browser is started with the code in its URL, so another user of the same machine could read it
+  from the process list in the moment before your browser uses it; once used it is worth nothing, and a tab that
+  finds it already used says it is not signed in. The daemon's own headless browser is given its code over a
+  private pipe, never in its arguments. Every request and WebSocket upgrade must name the daemon's own host (so a DNS name that resolves to
   your machine is refused) and come from the editor's own origin (so a page on another site, or on another local
   port, cannot connect even though your browser holds the cookie). The page runs under a Content-Security-Policy
   with no inline script, no `eval` and no other origin, and cannot be framed. A signed-in tab works as you on the
   document it shows: it can edit, undo, redo and revert it, answer the agent's requests for approval on it, and run
-  its exports. It cannot act as an agent or call any other tool. The session is not tied to one document: it also
-  reaches any other document you have opened in the editor since the daemon started
-  ([audit-2026-12.md](../audit-2026-12.md), S2).
+  its exports. It cannot act as an agent or call any other tool. A session opens only the documents it was signed
+  in for: signing in again from the same browser adds one. It ends after 8 hours without use, and 24 hours after
+  its sign-in however busy it is; the tab then says you were signed out. The headless browser's session can read
+  and paint the document and nothing else: the daemon refuses its edits, its answers to approvals and its changes
+  to your settings.
 - A file changed by something else (a `git checkout`, another editor) is never overwritten: the daemon reloads
   it, and if it had an unsaved edit it writes that beside the file as `<name>.conflict.klein`.
 

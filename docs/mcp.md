@@ -603,7 +603,7 @@ the 5,000-token budget; the contract test holds it).
 | Tool | As built | Why |
 |---|---|---|
 | `klein_open_in_editor` | input `{doc}`, answer `{opened, attached}`. `attached: true, opened: false` when a tab already shows the document: no second tab is started. No `node`, `scene` or `t` | there is nothing to focus or play before M4 and M6 |
-| | the answer has no URL. The daemon gives the browser a URL with a one-time code (64 hex characters, one use, 60 seconds); the code is never in a tool answer, a log, or the page's address after sign-in | a code in the agent's context could be replayed by anything that reads the transcript |
+| | the answer has no URL. The daemon gives the browser a URL with a one-time code (64 hex characters, one use, 30 seconds); the code is never in a tool answer, a log, or the page's address after sign-in | a code in the agent's context could be replayed by anything that reads the transcript |
 | | the browser is started with `KLEIN_BROWSER <url>` if that is set, else the platform's opener (`xdg-open`, `open`, `start`). `opened` is whether that program started, not whether a tab appeared | the daemon cannot see a browser; `klein_get_editor_state` says whether a tab attached |
 | `klein_get_editor_state` | `{attached}` and, with a tab, `{visible, page, selection: [{id, name, kind}], viewport: [x, y, w, h]}`. No `open`, `scene`, `t` or `playing` | one document per call; scenes are M6 |
 | | selection ids that are no longer in the document are dropped; names are the person's data and the description says so | |
