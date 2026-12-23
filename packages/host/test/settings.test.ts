@@ -37,13 +37,13 @@ test("no file means the defaults, and no notice", () => {
 test("a written choice is read back; unknown keys from a newer Klein are kept", () => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, JSON.stringify({ accent: "teal", future: { a: 1 } }));
-  expect(writeSettings(dir, { backdrop: "black" })).toEqual({ accent: "teal", backdrop: "black" });
+  expect(writeSettings(dir, { backdrop: "black" })).toEqual({ accent: "teal", backdrop: "black", keys: {} });
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
     accent: "teal",
     backdrop: "black",
     future: { a: 1 },
   });
-  expect(readSettings(dir)).toEqual({ settings: { accent: "teal", backdrop: "black" } });
+  expect(readSettings(dir)).toEqual({ settings: { accent: "teal", backdrop: "black", keys: {} } });
   expect(readdirSync(dir)).toEqual(["editor.json"]); // written aside and renamed: no temp file stays
 });
 
@@ -82,4 +82,21 @@ test("a write is checked: a value no Klein knows, or not an object, is refused a
   expect(() => writeSettings(dir, [1])).toThrow(SettingsRefused);
   expect(() => writeSettings(dir, { surprise: true })).toThrow(SettingsRefused);
   expect(readSettings(dir)).toEqual({ settings: DEFAULT_SETTINGS });
+});
+
+test("keys: the differences are kept, ids from another version too; a conflict or a reserved key is refused", () => {
+  const keys = { duplicate: "Ctrl+Shift+D", "tool-hand": null, "from-later": "Ctrl+E" };
+  expect(writeSettings(dir, { keys }).keys).toEqual(keys);
+  expect(() => writeSettings(dir, { keys: { cut: "Ctrl+D" } })).toThrow("Ctrl+D is both Duplicate and Cut");
+  expect(() => writeSettings(dir, { keys: { cut: "Ctrl+W" } })).toThrow("Ctrl+W belongs to the browser");
+  expect(() => writeSettings(dir, { keys: { cut: 3 } })).toThrow(SettingsRefused);
+  expect(readSettings(dir).settings.keys).toEqual(keys);
+});
+
+test("a hand-edited conflict costs the keys only, with a notice that names it", () => {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, JSON.stringify({ accent: "teal", keys: { "tool-move": "R" } }));
+  const r = readSettings(dir);
+  expect(r.settings).toEqual({ ...DEFAULT_SETTINGS, accent: "teal" });
+  expect(r.notice).toMatch(/keys \(R is both Move tool and Rectangle tool\) could not be used/);
 });

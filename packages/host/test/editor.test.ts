@@ -571,10 +571,12 @@ describe("the person's settings", () => {
     const first = await get("/settings", { cookie });
     expect(first.status).toBe(200);
     expect(first.headers["content-type"]).toMatch(/^application\/json/);
-    expect(JSON.parse(first.body)).toEqual({ settings: { accent: "ultramarine", backdrop: "dark" } });
+    expect(JSON.parse(first.body)).toEqual({
+      settings: { accent: "ultramarine", backdrop: "dark", keys: {} },
+    });
     const r = await save(cookie, { accent: "teal", backdrop: "grey" });
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ settings: { accent: "teal", backdrop: "grey" } });
+    expect(JSON.parse(r.body)).toEqual({ settings: { accent: "teal", backdrop: "grey", keys: {} } });
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toEqual({ accent: "teal", backdrop: "grey" });
     expect(JSON.parse((await get("/settings", { cookie })).body).settings.accent).toBe("teal");
   });
@@ -609,7 +611,7 @@ describe("the person's settings", () => {
     mkdirSync(join(dir, "config"), { recursive: true });
     writeFileSync(settingsFile(), "{broken");
     const r = JSON.parse((await get("/settings", { cookie })).body);
-    expect(r.settings).toEqual({ accent: "ultramarine", backdrop: "dark" });
+    expect(r.settings).toEqual({ accent: "ultramarine", backdrop: "dark", keys: {} });
     expect(r.notice).toMatch(/editor\.json/);
   });
 });
