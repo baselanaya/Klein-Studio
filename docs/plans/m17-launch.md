@@ -330,3 +330,57 @@ Filled in as each task is built.
   hero still and from -21.7 to 0.2 in the MP4's frame at 2.6 s. The floor's shadow moved under the laptop, so
   about 39,000 pixels differ from the agent's export there. Files: `docs/demo/launch/` (`tidewell-launch.mp4`,
   `still-01-hero.png` to `still-04-title.png`, `transcript.md` as the run wrote it, `README.md`).
+- **Task 7, the budgets** (measured on 2026-12-23 at `2f57cb8` plus this entry's measuring changes, on the
+  development laptop (RTX 4070), Chrome, a 60 Hz display; nothing else measuring; load under 3 before each step).
+  Each row is the median of 5 runs and their range, unless it says otherwise. Chrome draws a frame in step with
+  the display, so a frame time cannot go below 16.7 ms and no spec can show more than 60 fps. Where a budget is
+  60 fps, the paint time shows the headroom.
+
+  | Budget | Target | Measured | Met | How |
+  |---|---|---|---|---|
+  | Pan/zoom, 5,000-node page | 60 fps, paint p95 under 12 ms | frame median 16.7 ms (60 fps) in every run, p95 16.8 (16.7 to 16.8); paint p95 2.1 ms panning (2.0 to 2.2), 1.8 zooming (1.8 to 1.9), 0.5 zoomed in | yes | `perf.spec.ts` "pan and zoom" on `grid-5000.klein` (5,052 nodes) |
+  | Pan/zoom, 10,000-node page | at least 30 fps | 60 fps panning, zooming and zoomed in, in every run; frame p95 16.8 (16.7 to 16.8); paint p95 2.7 ms (2.5 to 2.9) | yes | the same test on a 10,102-node grid (`node scripts/make-fixture.ts 100 <file>`, `KLEIN_PERF_FIXTURE=<file>`) |
+  | Open a 5,000-node file | under 1 s to first paint | 847 ms (827 to 859); 10,102 nodes: 1,052 (1,039 to 1,063) | yes | `perf.spec.ts` `load_ms`: from the `klein_open_in_editor` call to the first painted frame, so it includes the call and up to 50 ms of polling for the URL |
+  | Apply a 200-op batch | under 20 ms | 7.6 ms (7.5 to 7.8); the slowest of each 20, 9.7 (9.5 to 10.3). As one `klein_apply` through MCP: 27.8 ms (25.9 to 29.1) | yes | `scripts/bench-m17.ts`: core's `session.apply` of 200 creates on the 5,052-node grid, 20 timed after 5 warm-ups |
+  | One-`set` `klein_apply` with lint, 49,898 nodes | p50 under 100 ms, p95 under 250 | no rules: p50 89.4 ms (81.9 to 109.6), p95 126.1 (123.9 to 150.2); brand rules: p50 94.6 (92.3 to 98.6), p95 117.8 (110.8 to 122.0). 8 runs each | yes; no rules within M16's 92, brand +5.2 ms of its 10 | `node scripts/bench-m10.ts 49900` and `--brand`, alternating, load 0.8 to 2.9 |
+  | Drag preview per pointer move | under 4 ms | one layer: p50 2.4 ms (2.4 to 2.5), p95 3.1 (3.0 to 3.1); a whole frame of 100 layers: p50 2.4, p95 2.9 (2.9 to 3.0); frames 16.7 ms median | yes | `perf.spec.ts` "dragging on 5,000 nodes" |
+  | `evaluate`, 300-node scene | under 4 ms a frame | p50 0.63 ms (0.62 to 0.64), p95 1.5 (1.3 to 2.0), the slowest of 361 3.1 (2.8 to 4.1) | yes | `scripts/bench-m17.ts`: core's `evaluate` with CanvasKit text, in Node, at each of the 361 instants of `perf.spec.ts`'s 300-layer scene, after one pass that shapes the text. In Chrome the same scene showed 361 of 361 frames, median 16.7 ms, p95 16.8 |
+  | Timeline scrub | 60 fps at 1080p | 920 redrawn frames in every run, median 16.7 ms, p95 16.8 (16.7 to 16.8), none over 20 ms; playback of the same scene: median 16.7, p95 16.7 (16.7 to 16.8) | yes | new in `stage.spec.ts`'s 1080p test: the playhead dragged there and back with 1,200 pointer moves, counting the frames in which the stage drew again, held to the playback's limits |
+  | Export 1080p60 | at least 30 frames/s end to end | 10 s clip in 10.5 s (10.4 to 10.9) with `h264_nvenc`, 57 frames/s; with `libx264` 11.2 s (10.9 to 11.2); 4K60 32.2 s (31.8 to 32.4) | yes | `export.spec.ts`, with the encoder built in the clone (the packaged LGPL encoder has no x264) |
+  | 2D still through MCP | under 300 ms | the landing template's page: 38.3 ms (38.0 to 38.5), p95 39.4; a 100-layer grid frame: 44.7 (44.3 to 46.9), p95 57.3 | yes | `scripts/bench-m17.ts`: `klein_render_image` from a real MCP client over stdio to `klein mcp` and its daemon, 15 calls after one that loads CanvasKit and the fonts |
+  | MCP read tools | default under 2,000 tokens, cap 20,000 | largest on the templates and the 49,898-node board: outline 1,338 (launch-kit), find_nodes 1,802 (landing), get_nodes with one id 359 and with 50 ids 2,368, list_documents 350, check 7, history 17, editor state 6, render_image's text 12. **get_schema:** `frame` 2,794, the `ops` topic 2,490, `["frame", "text"]` (its description's example) 3,630. **check on the board: refused**, "about 605,400 tokens" | **no**: `klein_check` on the board, and `klein_get_schema` | `scripts/bench-m17.ts`, each read tool with only its required arguments, bytes / 3; the same in all 10 runs |
+  | Editor JavaScript before first paint | under 600 kB gzip, without the WASM | 358.8 kB: the 7 scripts Chrome fetched before the first paint (the entry and its 6 preloads), none in the 2 s after | yes | the built editor opened on `grid-5000.klein`, its requests recorded, each file gzipped at level 9 |
+  | `tools/list` | under 5,000 tokens, every mode and persona, with the preview | largest 4,987 (all/full, all/designer), smallest 2,093 (review/exporter); 4,953 without the preview | yes | `packages/mcp/test/preview.test.ts` and `mcp.test.ts` |
+
+  For information: the demo build's first paint needs the same chunks, 356 kB gzip. The viewer (`klein pack`) is one
+  page with everything inline: 2.0 MB of code, 540 kB gzipped without its data URLs, 862 kB with the fonts. It
+  opens from `file://`, so gzip does not apply to it. Back to back, 200-op batches grow by about 1 ms for every
+  450 nodes (16.9 ms by 8,852 nodes), so a 200-op batch would reach 20 ms at about 10,500 nodes (apply is
+  O(document), v1-product §3 row 8). In every zoom run the same frame (the 34th) took 33 ms, one missed refresh at
+  the same point each time, not load; p95 held. The first no-rules apply run (109.6) started at load 2.7, just
+  after other work.
+
+  **Findings, not fixed here:**
+  1. `klein_check` returns every issue in one answer, with no limit or cursor (`packages/host/src/tools.ts:2098`;
+     its input, lines 2069 to 2073, is `doc`, `target` and `boxes_for`). On the board, each card's 10 px label gives one
+     advisory `small-text` issue: 9,979 issues of about 182 bytes. The MCP layer refuses the answer as too large
+     (`packages/mcp/src/server.ts:50`), and its hint, "a smaller limit or depth, fewer ids, or only some props"
+     (line 54), names arguments `klein_check` does not take. An agent can narrow it only by target. Any page with
+     about 33 issues passes 2,000 tokens. bench-m10 calls the tool in-process, below the MCP cap, so its timing
+     never showed this.
+  2. `klein_get_schema` goes over 2,000 tokens for one large kind (`frame`), for the `ops` topic and for two kinds:
+     `schemaOf` lists every property with its default (`packages/host/src/tools.ts:1307`), and the topic is one text
+     (`packages/host/src/docs.ts:61`). Its description asks for it "all in one call" before the first apply, so
+     it is a reference read by design, under the cap. Whether §11's 2,000 applies to it is the owner's call.
+  - `klein_get_nodes` with 50 ids (2,368) is not counted as a failure: the default is one id at depth 0 (359),
+    and 50 ids is the most a caller may ask for, held to 15,000 tokens (`NODES_BUDGET`).
+
+  **Timed e2e** (`--workers=1 --grep` with the six timed tests): 6 of 6 passed in each of 6 runs, once together
+  (1.8 min) and 5 times spec by spec. Edit to screen (`live.spec.ts`): p50 42 ms (36 to 48), p95 55 (51 to 61),
+  budget 100.
+
+  **Changes for measuring:** `scripts/bench-m17.ts` (new), `scripts/make-fixture.ts` takes a frame count and a
+  path, `perf.spec.ts`'s pan test takes `KLEIN_PERF_FIXTURE` (and holds only the 5,000-node grid to 60 fps), and
+  `stage.spec.ts`'s 1080p test also scrubs. `docs/release.md` now has the repository made public (done), the
+  Codeberg mirror's force-push, and the launch video, each with a checklist line. Still to come in Task 7: the
+  paid benchmark and the tag.
