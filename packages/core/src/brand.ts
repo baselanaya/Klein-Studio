@@ -108,13 +108,39 @@ const NONE: readonly Found[] = [];
  * numbers. Make one per lint, not per layer.
  */
 export function brandCheck(rules: Brand): (doc: Doc, l: ResolvedLayer) => readonly Found[] {
-  const { palette } = rules;
+  const memo = memoOf(rules);
+  return (doc, l) => check(rules, memo, doc, l);
+}
+const memoOf = ({ palette }: Brand) => {
   let memo = palette && nearest.get(palette);
   if (palette && !memo) {
     memo = new Map();
     nearest.set(palette, memo);
   }
-  return (doc, l) => check(rules, memo, doc, l);
+  return memo;
+};
+
+type Run = { color?: string | undefined; size?: number | undefined; weight?: number | undefined };
+/**
+ * What checks one value a block gives a property against `rules`, as a layer drawn with it would be: colours
+ * (`fills`, `strokes`, `runs`) and type (`size`, `weight`, `runs`, on a text). Values are as a valid block holds them.
+ */
+export function brandOfValue(
+  rules: Brand,
+): (prop: string, value: unknown, text: boolean) => readonly Found[] {
+  const memo = memoOf(rules);
+  return (prop, value, text) => {
+    const paints = (prop === "fills" || prop === "strokes" ? value : []) as readonly Paint[];
+    const runs = prop === "runs" ? (value as readonly Run[]) : undefined;
+    const t = text
+      ? {
+          ...(prop === "size" ? { size: value as number } : {}),
+          ...(prop === "weight" ? { weight: value as number } : {}),
+          ...(runs ? { runs } : {}),
+        }
+      : undefined;
+    return looks(rules, memo, paints, [], runs, t) ?? NONE;
+  };
 }
 
 // a board has 50,000 layers: a layer on brand builds no message and no list
@@ -124,43 +150,8 @@ function check(
   doc: Doc,
   l: ResolvedLayer,
 ): readonly Found[] {
-  let out: Found[] | undefined;
-  const { palette, sizes, weights, grid } = rules;
-  if (palette && memo) {
-    const tolerance = rules.tolerance ?? TOLERANCE;
-    const far: Far = { palette, memo, hex: "", d: tolerance };
-    furthest(far, l.style.fills);
-    furthest(far, l.style.strokes);
-    if (l.text?.runs) for (const r of l.text.runs) if (r.color) nearer(far, r.color);
-    if (far.hex)
-      out = [
-        {
-          code: "brand-colour",
-          message: `${far.hex.slice(0, 7)} is not in the palette (ΔE ${far.d.toFixed(1)} from the nearest; at most ${tolerance})`,
-        },
-      ];
-  }
-  const t = l.text;
-  if (t && (sizes || weights)) {
-    let size: number | undefined;
-    let weight: number | undefined;
-    if (sizes && sizeOff(sizes, t.size)) size = t.size;
-    if (weights && !weights.includes(t.weight)) weight = t.weight;
-    if (t.runs)
-      for (const r of t.runs) {
-        if (size === undefined && sizes && r.size !== undefined && sizeOff(sizes, r.size)) size = r.size;
-        if (weight === undefined && weights && r.weight !== undefined && !weights.includes(r.weight))
-          weight = r.weight;
-      }
-    if (size !== undefined || weight !== undefined) {
-      const said = [
-        ...(size === undefined ? [] : [`size ${size}px is not one of ${list(sizes ?? [])}`]),
-        ...(weight === undefined ? [] : [`weight ${weight} is not one of ${list(weights ?? [])}`]),
-      ];
-      out ??= [];
-      out.push({ code: "brand-type", message: said.join("; ") });
-    }
-  }
+  let out = looks(rules, memo, l.style.fills, l.style.strokes, l.text?.runs, l.text);
+  const { grid } = rules;
   const n = grid === undefined ? undefined : doc.nodes.get(l.addr as Node["id"]);
   if (grid !== undefined && n) {
     const p = n.props;
@@ -182,4 +173,52 @@ function check(
     }
   }
   return out ?? NONE;
+}
+
+/** The colour and type issues of what a layer draws (type only on a text, `t`); undefined when on brand. */
+function looks(
+  rules: Brand,
+  memo: Map<string, number> | undefined,
+  fills: readonly Paint[],
+  strokes: readonly Paint[],
+  runs: readonly Run[] | undefined,
+  t: { size?: number; weight?: number; runs?: readonly Run[] } | undefined,
+): Found[] | undefined {
+  let out: Found[] | undefined;
+  const { palette, sizes, weights } = rules;
+  if (palette && memo) {
+    const tolerance = rules.tolerance ?? TOLERANCE;
+    const far: Far = { palette, memo, hex: "", d: tolerance };
+    furthest(far, fills);
+    furthest(far, strokes);
+    if (runs) for (const r of runs) if (r.color) nearer(far, r.color);
+    if (far.hex)
+      out = [
+        {
+          code: "brand-colour",
+          message: `${far.hex.slice(0, 7)} is not in the palette (ΔE ${far.d.toFixed(1)} from the nearest; at most ${tolerance})`,
+        },
+      ];
+  }
+  if (t && (sizes || weights)) {
+    let size: number | undefined;
+    let weight: number | undefined;
+    if (sizes && t.size !== undefined && sizeOff(sizes, t.size)) size = t.size;
+    if (weights && t.weight !== undefined && !weights.includes(t.weight)) weight = t.weight;
+    if (t.runs)
+      for (const r of t.runs) {
+        if (size === undefined && sizes && r.size !== undefined && sizeOff(sizes, r.size)) size = r.size;
+        if (weight === undefined && weights && r.weight !== undefined && !weights.includes(r.weight))
+          weight = r.weight;
+      }
+    if (size !== undefined || weight !== undefined) {
+      const said = [
+        ...(size === undefined ? [] : [`size ${size}px is not one of ${list(sizes ?? [])}`]),
+        ...(weight === undefined ? [] : [`weight ${weight} is not one of ${list(weights ?? [])}`]),
+      ];
+      out ??= [];
+      out.push({ code: "brand-type", message: said.join("; ") });
+    }
+  }
+  return out;
 }

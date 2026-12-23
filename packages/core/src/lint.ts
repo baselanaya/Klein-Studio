@@ -1,5 +1,5 @@
 import { type A11yCode, a11y } from "./a11y.ts";
-import { type BrandCode, brandCheck, brandOf } from "./brand.ts";
+import { type BrandCode, brandCheck, brandOf, brandOfValue } from "./brand.ts";
 import { evaluate } from "./evaluate.ts";
 import { childrenOf } from "./index-derived.ts";
 import { MAX_EXPORT_SECONDS } from "./limits.ts";
@@ -213,7 +213,7 @@ export function lint(
   }
   const checked = layers.length <= (opts.a11yUpTo ?? Number.POSITIVE_INFINITY);
   const brand = rules ? brandOfLayers(input, rules, doc, target, layers) : [];
-  const ends = rules && scene ? brandAtEnds(input, rules, doc, scene.id, target, env, checked) : [];
+  const ends = rules && scene ? brandAtEnds(input, rules, doc, scene.id, target, env, layers, checked) : [];
   for (const b of [...brand, ...ends])
     if (!seen.has(`${b.id} ${b.code}`)) {
       seen.add(`${b.id} ${b.code}`);
@@ -263,7 +263,7 @@ export function brandLint(
   const scene = sceneOf(doc, target);
   if (!scene) return out;
   const seen = new Set(out.map((i) => `${i.id} ${i.code}`));
-  for (const i of brandAtEnds(input, rules, doc, scene.id, target, env, checked))
+  for (const i of brandAtEnds(input, rules, doc, scene.id, target, env, layers, checked))
     if (!seen.has(`${i.id} ${i.code}`)) {
       seen.add(`${i.id} ${i.code}`);
       out.push(i);
@@ -278,15 +278,26 @@ const BLOCK_CODES: Readonly<Record<string, readonly BrandCode[]>> = {
   runs: ["brand-colour", "brand-type", "brand-contrast"],
   size: ["brand-type", "brand-contrast"],
   weight: ["brand-type", "brand-contrast"],
+  // a text hidden at t = 0 is first drawn when one of these ends
+  visible: ["brand-contrast"],
+  opacity: ["brand-contrast"],
 };
+const NOWHERE: Rect = { x: 0, y: 0, w: 0, h: 0 };
+const under = (doc: Doc, id: Id, target: Id) => {
+  for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
+    if (n.id === target) return true;
+  return false;
+};
+const BEFORE = 1e-6; // seconds: just before a later block takes a track over, its value is this block's end
 const atEnds = new WeakMap<Doc, Map<string, readonly LintIssue[]>>();
 /**
- * The brand issues a scene's blocks show at their ends, past what t = 0 shows: a block may take a fill or a size
- * off brand later. At an end only the block's own target and the codes its property bears are read, since another
- * block halfway at that moment shows a blend nobody chose (a tween between two palette colours is on brand). An
- * end past the scene's duration is read too: most of the way there is seen. One issue per node per code.
- * shortcut: a block on a background is not read for the contrast of the texts over it; read every text at a
- * colour block's end if a brand ever needs that
+ * The brand issues a scene's blocks bring, past what t = 0 shows. Colour and type are read from each block's own
+ * `from` and `to`, so no later block on the track hides one, an end past the scene's duration counts, and a layer
+ * on a frame a device shows is read too (only for the scene itself, as `target`). A tween between two ends on
+ * brand is on brand, though halfway it is a blend. Contrast needs what is under a text, so it is read at the
+ * moments the block's own ends are drawn, for the block's target only.
+ * shortcut: a block on a background, or on a device's screen, is not read for the contrast of the texts over it;
+ * read every text at a colour block's ends if a brand ever needs that
  */
 function brandAtEnds(
   input: Doc,
@@ -295,45 +306,50 @@ function brandAtEnds(
   scene: Id,
   target: Id,
   env: Env,
+  layers: readonly ResolvedLayer[],
   contrast: boolean,
 ): readonly LintIssue[] {
   const key = `${target} ${contrast}`;
   const known = atEnds.get(input)?.get(key);
   if (known) return known;
-  const when = new Map<number, Map<string, Set<BrandCode>>>();
-  for (const { target: on, prop, blocks } of tracksOf(doc, scene)) {
-    const codes = BLOCK_CODES[prop];
-    if (!codes) continue;
-    for (const b of blocks) {
-      const p = { ...DEFAULTS.block, ...b.props } as { t0: number; t1: number; from?: unknown };
-      // before its start a block with `from` shows it, so t0 matters only then; t = 0 is read whole
-      for (const t of p.from === undefined ? [p.t1] : [p.t0, p.t1]) {
-        if (t === 0) continue;
-        const ons = when.get(t) ?? new Map<string, Set<BrandCode>>();
-        when.set(t, ons);
-        ons.set(on, new Set([...(ons.get(on) ?? []), ...codes]));
-      }
-    }
-  }
-  const brand = brandCheck(rules);
+  const value = brandOfValue(rules);
+  const rest = new Map<string, ResolvedLayer>();
+  for (const l of layers) rest.set(l.addr, l);
   const out: LintIssue[] = [];
   const seen = new Set<string>();
-  const add = (code: BrandCode, l: ResolvedLayer, message: string) => {
-    if (seen.has(`${l.addr} ${code}`)) return;
-    seen.add(`${l.addr} ${code}`);
-    out.push({ code, id: l.addr as Id, message, rect: l.rect });
+  const add = (code: BrandCode, id: string, rect: Rect, message: string) => {
+    if (seen.has(`${id} ${code}`)) return;
+    seen.add(`${id} ${code}`);
+    out.push({ code, id: id as Id, message, rect });
   };
+  const when = new Map<number, Set<string>>(); // contrast: the texts to read at each moment
+  for (const { target: on, prop, blocks } of tracksOf(doc, scene)) {
+    const codes = BLOCK_CODES[prop];
+    const l = rest.get(on);
+    // a layer not drawn at t = 0 is still read if it is under `target`
+    if (!codes || (!l && target !== scene && !under(doc, on, target))) continue;
+    const text = doc.nodes.get(on)?.kind === "text";
+    blocks.forEach((b, i) => {
+      const p = { ...DEFAULTS.block, ...b.props } as { t0: number; t1: number; from?: unknown; to?: unknown };
+      for (const end of ["from", "to"] as const)
+        if (p[end] !== undefined)
+          for (const f of value(prop, p[end], text))
+            add(f.code, on, l?.rect ?? NOWHERE, `${end} of block ${JSON.stringify(b.name)}: ${f.message}`);
+      if (!contrast || !rules.contrast || !text || !codes.includes("brand-contrast")) return;
+      const next = blocks[i + 1];
+      const t0 = next === undefined ? undefined : ({ ...DEFAULTS.block, ...next.props } as { t0: number }).t0;
+      const ends = [
+        ...(p.from !== undefined && (t0 === undefined || t0 > p.t0) ? [p.t0] : []),
+        t0 === undefined || t0 > p.t1 ? p.t1 : t0 - BEFORE,
+      ];
+      for (const t of ends) if (t >= p.t0) when.set(t, (when.get(t) ?? new Set()).add(on));
+    });
+  }
   for (const [t, ons] of when) {
-    const { layers, background } = evaluate(doc, target, t, env);
-    for (const l of layers) {
-      const codes = ons.get(l.addr);
-      if (codes)
-        for (const f of brand(doc, l)) if (codes.has(f.code)) add(f.code, l, `at ${t} s: ${f.message}`);
-    }
-    if (contrast && rules.contrast)
-      for (const a of a11y(input, doc, target, layers, background, rules.contrast))
-        if (a.code === "brand-contrast" && a.layer && ons.get(a.layer.addr)?.has(a.code))
-          add(a.code, a.layer, `at ${t} s: ${a.message}`);
+    const now = evaluate(doc, target, t, env);
+    for (const a of a11y(input, doc, target, now.layers, now.background, rules.contrast))
+      if (a.code === "brand-contrast" && a.layer && ons.has(a.layer.addr))
+        add(a.code, a.layer.addr, a.layer.rect, `at ${Math.round(t * 1000) / 1000} s: ${a.message}`);
   }
   atEnds.set(input, (atEnds.get(input) ?? new Map<string, readonly LintIssue[]>()).set(key, out));
   return out;

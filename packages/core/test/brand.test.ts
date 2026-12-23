@@ -243,3 +243,85 @@ test("a scene is read at its blocks' ends too: a fill or a size moved off brand 
   expect(brandOnly(lint(ruled, "s1" as Id, fakeEnv)).toSorted()).toEqual(expected);
   expect(brandOnly(lint(ruled, "title" as Id, fakeEnv))).toEqual(["title brand-type"]);
 });
+
+test("a block's own ends are read: a later block cannot hide one, nor can a device's screen", () => {
+  const rules: Brand = { palette: ["#FFFFFF", "#1F6F6B", "#0F2A33"], grid: 8 };
+  const doc = sceneOf(
+    { w: 320, h: 240, duration: 4 },
+    ["rect", "box", { x: 8, y: 8, w: 16, h: 16, fills: solid("#FFFFFF") }],
+    ["block", "goesRed", { target: "box", prop: "fills", to: solid("#E0447C"), t0: 1, t1: 2 }],
+    // starts as the first ends, from white: at t = 2 the box is white, yet it was red just before
+    [
+      "block",
+      "backToWhite",
+      { target: "box", prop: "fills", from: solid("#FFFFFF"), to: solid("#FFFFFF"), t0: 2, t1: 3 },
+    ],
+    ["stage", "stage", {}, [["device", "phone", { screen: "app" }]]],
+    ["block", "appGreen", { target: "dot", prop: "fills", to: solid("#00FF00"), t0: 1, t1: 2 }],
+  );
+  const nodes = new Map(doc.nodes);
+  const root = nodes.get(doc.root);
+  if (!root) throw new Error("no root");
+  nodes.set(root.id, { ...root, props: { brand: rules } });
+  const app = {
+    id: "app" as Id,
+    kind: "frame" as const,
+    name: "app",
+    parent: "p1" as Id,
+    order: "a",
+    props: { w: 64, h: 64, fills: solid("#FFFFFF") },
+  };
+  nodes.set(app.id, app);
+  nodes.set("dot" as Id, {
+    id: "dot" as Id,
+    kind: "rect",
+    name: "dot",
+    parent: app.id,
+    order: "a",
+    props: { x: 8, y: 8, w: 8, h: 8, fills: solid("#FFFFFF") },
+  });
+  const ruled = { ...doc, nodes };
+  const expected = ["box brand-colour", "dot brand-colour"];
+  expect(brandOnly(brandLint(ruled, "s1" as Id, fakeEnv)).toSorted()).toEqual(expected);
+  expect(brandOnly(lint(ruled, "s1" as Id, fakeEnv)).toSorted()).toEqual(expected);
+});
+
+test("contrast is read where a block's own end is drawn, even when a later block takes the track over", () => {
+  const doc = sceneOf(
+    { w: 320, h: 240, duration: 4, background: "#FFFFFF" },
+    ["text", "title", { x: 8, y: 8, w: 160, h: 40, content: "Hi", size: 16, fills: solid("#000000") }],
+    ["block", "fades", { target: "title", prop: "fills", to: solid("#FFFFFF"), t0: 1, t1: 2 }],
+    [
+      "block",
+      "back",
+      { target: "title", prop: "fills", from: solid("#000000"), to: solid("#000000"), t0: 2, t1: 3 },
+    ],
+  );
+  const nodes = new Map(doc.nodes);
+  const root = nodes.get(doc.root);
+  if (!root) throw new Error("no root");
+  nodes.set(root.id, { ...root, props: { brand: { contrast: "AA" } } });
+  expect(brandOnly(brandLint({ ...doc, nodes }, "s1" as Id, fakeEnv))).toEqual(["title brand-contrast"]);
+});
+
+test("a text hidden at the start is read for contrast when a block shows it", () => {
+  for (const [rest, block] of [
+    [{ visible: false }, { prop: "visible", to: true }],
+    [{ opacity: 0 }, { prop: "opacity", to: 1 }],
+  ] as const) {
+    const doc = sceneOf(
+      { w: 320, h: 240, duration: 4, background: "#FFFFFF" },
+      [
+        "text",
+        "title",
+        { x: 8, y: 8, w: 160, h: 40, content: "Hi", size: 16, fills: solid("#FFFFFF"), ...rest },
+      ],
+      ["block", "shows", { target: "title", ...block, t0: 1, t1: 2 }],
+    );
+    const nodes = new Map(doc.nodes);
+    const root = nodes.get(doc.root);
+    if (!root) throw new Error("no root");
+    nodes.set(root.id, { ...root, props: { brand: { contrast: "AA" } } });
+    expect(brandOnly(brandLint({ ...doc, nodes }, "s1" as Id, fakeEnv))).toEqual(["title brand-contrast"]);
+  }
+});
