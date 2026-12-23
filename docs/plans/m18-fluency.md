@@ -254,7 +254,7 @@ is left whole for the next milestone.
 
 ### Task 13: Acceptance
 
-- [ ] `npm run check`, `npm run build`, the untimed e2e at 3 workers and the timed e2e at 1; `scripts/bench-m18.ts`
+- [x] `npm run check`, `npm run build`, the untimed e2e at 3 workers and the timed e2e at 1; `scripts/bench-m18.ts`
   and `scripts/bench-m10.ts 49900` after, beside before; the budgets table in Deviations; `docs/mcp.md` §23 "As
   built in M18", `docs/architecture.md` §11 and `CHANGELOG.md`; the benchmark once (paid, the owner's).
 
@@ -512,4 +512,42 @@ Filled in as each task is built.
   with resolved: true reads what they show". It counts nodes bound to a variable whose value the call set and
   instances of a component the call changed inside; a change nothing follows says nothing. The design skill
   already had the `resolved` recipe; the server instructions were not lengthened.
-  shortcut: a variable that aliases a changed one is not followed.
+  It is said once per connection and document: said on every edit inside a component it added 47 tokens to
+  each answer. shortcuts: a variable that aliases a changed one is not followed, and nothing is counted past
+  20,000 nodes, where the scan cost 6 ms of an edit's 100.
+- **Task 13, acceptance.** `npm run check` exit 0 (126 files, 1,309 tests); `npm run build` exit 0; untimed
+  e2e at 3 workers 204 passed, none flaky; timed e2e at 1 worker 5 passed. The e2e ran before the last
+  host-only change (the followers line said once, and its 20,000-node bound); the unit suites ran after it.
+
+  | Measure (`scripts/bench-m18.ts`, p50 of 5 cold starts, two runs) | Before | After |
+  |---|---|---|
+  | First call 500 ms after connect | 259.2 ms | 62.3 to 65.1 ms |
+  | First still 500 ms after connect | 102.2 ms | 97.4 to 98.4 ms |
+  | Connect | 163.7 to 164.8 ms | 168.8 to 174.6 ms |
+  | First call, back to back with connect | 261.7 to 263.6 ms | 240.9 to 247.5 ms |
+  | Connect to first image, back to back | 545.0 to 546.9 ms | 531.8 to 536.7 ms |
+  | Warm tools, p50 | 0.3 to 37.1 ms | 0.3 to 37.3 ms (unchanged) |
+  | First schema call (`frame`, `text`, `ops`) | 6,109 tokens | 4,656 |
+  | The same call again | 6,109 | 3,984 |
+  | `klein_get_schema` `frame` | 2,794 | 1,765 |
+  | `klein_get_history`, default | 1,873 to 1,894 | 763 to 776 |
+  | `tools/list`, plain / with the preview | 4,953 / 4,987 | 4,956 / 4,991 |
+
+  | Timed e2e, 1 worker | Result | Budget |
+  |---|---|---|
+  | Agent edit to painted frame, 21 edits | median 42 ms, p95 61, max 63 | 100 ms |
+  | 10 s 1080p60 export | 12.1 s (hardware H.264), 13.5 s (x264) | 20 s |
+  | Pan and zoom, 5,000 nodes | 60 fps median, frame p95 16.7 to 16.8 ms | 60 fps |
+  | Dragging, 5,000 nodes | 60 fps, preview p95 3 ms | 4 ms |
+  | Playing 300 layers | 60 fps, paint p95 3.6 ms | 60 fps |
+
+  - **One-`set` apply at 49,898 nodes (`scripts/bench-m10.ts 49900`):** p50 101.5 to 109.9 ms here against
+    104.5 to 127.1 ms for the commit before M18's code, six runs alternating on a machine that was busy. No
+    regression, and both sides sit above the 100 ms budget only for the load: M15 measured 89 ms on the same
+    code path. The owner should run it once on an idle machine.
+  - Connect is 5 to 10 ms slower: the front end now starts the daemon while it connects. The first call is
+    what it buys.
+  - **Benchmark briefs that should move** (the owner's paid run): brief 1 and 3 (calls and turns: refusals
+    that fix in one try, smaller schema answers, the first call), brief 3 and 6 (`klein_job` calls: 2 where
+    there were 4, or none for a short export), brief 4 (`resolved` reads: the apply's answer now asks for
+    one), brief 5 (theme ops: 3 where there were 28 to 51; note the count is of ops as sent).

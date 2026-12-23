@@ -311,11 +311,15 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
 const round = (n: number) => Math.round(n * 100) / 100;
 const posix = (path: string) => path.split(sep).join("/");
 
+/** The connections, per document, already told that untouched nodes follow their changes. */
+const toldFollow = new Set<string>();
 /**
  * How many nodes a transaction did not touch now show something else: those bound to a variable it changed and
  * the instances of a component it changed inside. The answer says so, since no `changes` line does and a
  * `resolved` read is the way to check them (M18).
  * shortcut: a variable that aliases a changed one is not followed; follow aliases if themes come to use them.
+ * shortcut: not counted past 20,000 nodes, where the scan costs every edit inside a component 6 ms of its
+ * 100 (measured at 49,898); index instances by component if large documents need the line.
  */
 function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): number {
   const variables = new Set<unknown>();
@@ -326,7 +330,7 @@ function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): nu
     for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
       if (n.props.component === true) components.add(n.id);
   }
-  if (!variables.size && !components.size) return 0;
+  if ((!variables.size && !components.size) || doc.nodes.size > 20_000) return 0;
   let count = 0;
   for (const n of doc.nodes.values()) {
     if (touched.has(n.id)) continue;
@@ -2277,11 +2281,16 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       }
       const count = (...what: Change["change"][]) =>
         [...per.values()].filter((p) => what.includes(p.change)).length;
-      const followers = followersOf(after, per);
-      if (followers)
+      // said once per connection and document: the count of every later edit would be re-read on every turn
+      const followKey = `${ctx.actor.id}\n${o.path}`;
+      const followers = toldFollow.has(followKey) ? 0 : followersOf(after, per);
+      if (followers) {
+        if (toldFollow.size >= 512) toldFollow.clear();
+        toldFollow.add(followKey);
         warnings.push(
           `${followers} untouched node${followers === 1 ? " now follows" : "s now follow"} what changed (a variable, a component): klein_get_nodes with resolved: true reads what they show`,
         );
+      }
       const changes = [...per].slice(0, 50).map(([id, c]) => ({
         id,
         name: cut((after.nodes.get(id) ?? before.nodes.get(id))?.name ?? "", 80),

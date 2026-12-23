@@ -238,6 +238,10 @@ test("an apply that changes a variable or a component says how many untouched no
   const said = (r.warnings as string[]).find((w) => w.includes("resolved: true")) ?? "";
   expect(Number(said.split(" ")[0])).toBe(ink);
   expect(await fill(WORDMARK)).toBe("#112233");
+  // once per connection and document: the next such change does not say it again
+  expect(
+    (await apply([{ op: "set", id: "n_eub4bk", props: { value: "#112244" } }])).warnings,
+  ).toBeUndefined();
   // a change nothing follows says nothing
   const plain = await apply([{ op: "set", id: WORDMARK, props: { content: "Tidewell!" } }]);
   expect(plain.warnings).toBeUndefined();
