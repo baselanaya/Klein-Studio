@@ -1,0 +1,356 @@
+{
+  "name": "Typography",
+  "document": {
+    "id": "0:0",
+    "name": "Document",
+    "type": "DOCUMENT",
+    "children": [
+      {
+        "id": "1:7",
+        "name": "Type",
+        "type": "CANVAS",
+        "backgroundColor": {
+          "r": 0.9607843137254902,
+          "g": 0.9607843137254902,
+          "b": 0.9607843137254902,
+          "a": 1
+        },
+        "children": [
+          {
+            "id": "1:1",
+            "name": "Article",
+            "type": "FRAME",
+            "absoluteBoundingBox": {
+              "x": 0,
+              "y": 0,
+              "width": 720,
+              "height": 376
+            },
+            "relativeTransform": [[1, 0, 0], [0, 1, 0]],
+            "size": {
+              "x": 720,
+              "y": 376
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 1,
+                  "b": 1,
+                  "a": 1
+                }
+              }
+            ],
+            "layoutSizingHorizontal": "FIXED",
+            "layoutSizingVertical": "HUG",
+            "layoutMode": "VERTICAL",
+            "itemSpacing": 16,
+            "paddingTop": 48,
+            "paddingRight": 48,
+            "paddingBottom": 48,
+            "paddingLeft": 48,
+            "primaryAxisAlignItems": "MIN",
+            "counterAxisAlignItems": "MIN",
+            "children": [
+              {
+                "id": "1:2",
+                "name": "Eyebrow",
+                "type": "TEXT",
+                "absoluteBoundingBox": {
+                  "x": 48,
+                  "y": 48,
+                  "width": 624,
+                  "height": 20
+                },
+                "relativeTransform": [[1, 0, 48], [0, 1, 48]],
+                "size": {
+                  "x": 624,
+                  "y": 20
+                },
+                "characters": "Field notes",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 700,
+                  "fontSize": 13,
+                  "lineHeightPx": 18,
+                  "lineHeightUnit": "PIXELS",
+                  "letterSpacing": 1.5,
+                  "textAlignHorizontal": "LEFT",
+                  "textAlignVertical": "TOP",
+                  "textAutoResize": "HEIGHT",
+                  "textCase": "UPPER"
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0,
+                      "g": 0.1843137254901961,
+                      "b": 0.6549019607843137,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characterStyleOverrides": [],
+                "styleOverrideTable": {},
+                "styles": {
+                  "text": "S:eyebrow"
+                },
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              },
+              {
+                "id": "1:3",
+                "name": "Title",
+                "type": "TEXT",
+                "absoluteBoundingBox": {
+                  "x": 48,
+                  "y": 84,
+                  "width": 624,
+                  "height": 56
+                },
+                "relativeTransform": [[1, 0, 48], [0, 1, 84]],
+                "size": {
+                  "x": 624,
+                  "y": 56
+                },
+                "characters": "How the harbour keeps time",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 800,
+                  "fontSize": 40,
+                  "lineHeightPx": 48,
+                  "lineHeightUnit": "PIXELS",
+                  "letterSpacing": -1,
+                  "textAlignHorizontal": "LEFT",
+                  "textAlignVertical": "TOP",
+                  "textAutoResize": "HEIGHT"
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.0784313725490196,
+                      "g": 0.08627450980392157,
+                      "b": 0.10196078431372549,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characterStyleOverrides": [],
+                "styleOverrideTable": {},
+                "styles": {
+                  "text": "S:h1"
+                },
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              },
+              {
+                "id": "1:4",
+                "name": "Lede",
+                "type": "TEXT",
+                "absoluteBoundingBox": {
+                  "x": 48,
+                  "y": 156,
+                  "width": 624,
+                  "height": 84
+                },
+                "relativeTransform": [[1, 0, 48], [0, 1, 156]],
+                "size": {
+                  "x": 624,
+                  "y": 84
+                },
+                "characters": "Every ferry reports its place twice a minute. We bold the late ones, colour the cancelled and link the timetable.",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 400,
+                  "fontSize": 18,
+                  "lineHeightPx": 25,
+                  "lineHeightUnit": "FONT_SIZE_%",
+                  "letterSpacing": 0,
+                  "textAlignHorizontal": "LEFT",
+                  "textAlignVertical": "TOP",
+                  "textAutoResize": "HEIGHT",
+                  "lineHeightPercentFontSize": 150
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.0784313725490196,
+                      "g": 0.08627450980392157,
+                      "b": 0.10196078431372549,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characterStyleOverrides": [
+                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                  1, 1, 1, 1, 1, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0,
+                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0
+                ],
+                "styleOverrideTable": {
+                  "1": {
+                    "fontWeight": 700
+                  },
+                  "2": {
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0.8627450980392157,
+                          "g": 0.14901960784313725,
+                          "b": 0.14901960784313725,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "italic": true,
+                    "fontStyle": "Italic"
+                  },
+                  "3": {
+                    "textDecoration": "UNDERLINE",
+                    "hyperlink": {
+                      "type": "URL",
+                      "url": "https://example.com/timetable"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ]
+                  }
+                },
+                "styles": {
+                  "text": "S:body"
+                },
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              },
+              {
+                "id": "1:5",
+                "name": "Quote",
+                "type": "TEXT",
+                "absoluteBoundingBox": {
+                  "x": 48,
+                  "y": 256,
+                  "width": 624,
+                  "height": 36
+                },
+                "relativeTransform": [[1, 0, 48], [0, 1, 256]],
+                "size": {
+                  "x": 624,
+                  "y": 36
+                },
+                "characters": "Nobody waits on the pier.",
+                "style": {
+                  "fontFamily": "Hanken Grotesk",
+                  "fontWeight": 400,
+                  "fontSize": 24,
+                  "lineHeightPx": 34,
+                  "lineHeightUnit": "PIXELS",
+                  "letterSpacing": 0,
+                  "textAlignHorizontal": "CENTER",
+                  "textAlignVertical": "TOP",
+                  "textAutoResize": "HEIGHT",
+                  "italic": true,
+                  "fontStyle": "Italic"
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.21568627450980393,
+                      "g": 0.2549019607843137,
+                      "b": 0.3176470588235294,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characterStyleOverrides": [],
+                "styleOverrideTable": {},
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              },
+              {
+                "id": "1:6",
+                "name": "Caption",
+                "type": "TEXT",
+                "absoluteBoundingBox": {
+                  "x": 48,
+                  "y": 308,
+                  "width": 624,
+                  "height": 20
+                },
+                "relativeTransform": [[1, 0, 48], [0, 1, 308]],
+                "size": {
+                  "x": 624,
+                  "y": 20
+                },
+                "characters": "Updated 07:40, Pier 3",
+                "style": {
+                  "fontFamily": "Roboto Mono",
+                  "fontWeight": 400,
+                  "fontSize": 13,
+                  "lineHeightPx": 18,
+                  "lineHeightUnit": "PIXELS",
+                  "letterSpacing": 0,
+                  "textAlignHorizontal": "RIGHT",
+                  "textAlignVertical": "TOP",
+                  "textAutoResize": "HEIGHT"
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.4196078431372549,
+                      "g": 0.4470588235294118,
+                      "b": 0.5019607843137255,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characterStyleOverrides": [],
+                "styleOverrideTable": {},
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "components": {},
+  "componentSets": {},
+  "styles": {
+    "S:eyebrow": {
+      "key": "e",
+      "name": "Label/Eyebrow",
+      "styleType": "TEXT"
+    },
+    "S:h1": {
+      "key": "h",
+      "name": "Heading/H1",
+      "styleType": "TEXT"
+    },
+    "S:body": {
+      "key": "b",
+      "name": "Body/Large",
+      "styleType": "TEXT"
+    }
+  }
+}

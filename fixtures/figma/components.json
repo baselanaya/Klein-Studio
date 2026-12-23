@@ -1,0 +1,1589 @@
+{
+  "name": "Components",
+  "document": {
+    "id": "0:0",
+    "name": "Document",
+    "type": "DOCUMENT",
+    "children": [
+      {
+        "id": "1:24",
+        "name": "Components",
+        "type": "CANVAS",
+        "backgroundColor": {
+          "r": 0.9607843137254902,
+          "g": 0.9607843137254902,
+          "b": 0.9607843137254902,
+          "a": 1
+        },
+        "children": [
+          {
+            "id": "1:1",
+            "name": "Button",
+            "type": "COMPONENT_SET",
+            "absoluteBoundingBox": {
+              "x": 0,
+              "y": 0,
+              "width": 400,
+              "height": 140
+            },
+            "relativeTransform": [[1, 0, 0], [0, 1, 0]],
+            "size": {
+              "x": 400,
+              "y": 140
+            },
+            "fills": [],
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0.592156862745098,
+                  "g": 0.2784313725490196,
+                  "b": 1,
+                  "a": 1
+                }
+              }
+            ],
+            "strokeDashes": [10, 5],
+            "componentPropertyDefinitions": {
+              "Size": {
+                "type": "VARIANT",
+                "defaultValue": "Small",
+                "variantOptions": ["Small", "Large"]
+              },
+              "Style": {
+                "type": "VARIANT",
+                "defaultValue": "Primary",
+                "variantOptions": ["Primary", "Ghost"]
+              },
+              "Label#1:0": {
+                "type": "TEXT",
+                "defaultValue": "Button"
+              },
+              "Show icon#2:0": {
+                "type": "BOOLEAN",
+                "defaultValue": true
+              }
+            },
+            "children": [
+              {
+                "id": "1:2",
+                "name": "Size=Small, Style=Primary",
+                "type": "COMPONENT",
+                "absoluteBoundingBox": {
+                  "x": 20,
+                  "y": 20,
+                  "width": 120,
+                  "height": 36
+                },
+                "relativeTransform": [[1, 0, 20], [0, 1, 20]],
+                "size": {
+                  "x": 120,
+                  "y": 36
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0,
+                      "g": 0.1843137254901961,
+                      "b": 0.6549019607843137,
+                      "a": 1
+                    }
+                  }
+                ],
+                "strokes": [],
+                "strokeWeight": 1,
+                "strokeAlign": "INSIDE",
+                "cornerRadius": 8,
+                "layoutSizingHorizontal": "FIXED",
+                "layoutSizingVertical": "FIXED",
+                "layoutMode": "HORIZONTAL",
+                "itemSpacing": 8,
+                "paddingTop": 8,
+                "paddingRight": 12,
+                "paddingBottom": 8,
+                "paddingLeft": 12,
+                "primaryAxisAlignItems": "CENTER",
+                "counterAxisAlignItems": "CENTER",
+                "children": [
+                  {
+                    "id": "1:3",
+                    "name": "Icon",
+                    "type": "ELLIPSE",
+                    "absoluteBoundingBox": {
+                      "x": 40,
+                      "y": 32,
+                      "width": 12,
+                      "height": 12
+                    },
+                    "relativeTransform": [[1, 0, 20], [0, 1, 12]],
+                    "size": {
+                      "x": 12,
+                      "y": 12
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 1,
+                          "g": 1,
+                          "b": 1,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "componentPropertyReferences": {
+                      "visible": "Show icon#2:0"
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "1:4",
+                    "name": "Label",
+                    "type": "TEXT",
+                    "absoluteBoundingBox": {
+                      "x": 60,
+                      "y": 28,
+                      "width": 60,
+                      "height": 20
+                    },
+                    "relativeTransform": [[1, 0, 40], [0, 1, 8]],
+                    "size": {
+                      "x": 60,
+                      "y": 20
+                    },
+                    "characters": "Button",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 600,
+                      "fontSize": 14,
+                      "lineHeightPx": 20,
+                      "lineHeightUnit": "PIXELS",
+                      "letterSpacing": 0,
+                      "textAlignHorizontal": "CENTER",
+                      "textAlignVertical": "TOP",
+                      "textAutoResize": "NONE"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 1,
+                          "g": 1,
+                          "b": 1,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characterStyleOverrides": [],
+                    "styleOverrideTable": {},
+                    "componentPropertyReferences": {
+                      "characters": "Label#1:0"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "1:5",
+                "name": "Size=Large, Style=Primary",
+                "type": "COMPONENT",
+                "absoluteBoundingBox": {
+                  "x": 200,
+                  "y": 20,
+                  "width": 160,
+                  "height": 48
+                },
+                "relativeTransform": [[1, 0, 200], [0, 1, 20]],
+                "size": {
+                  "x": 160,
+                  "y": 48
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0,
+                      "g": 0.1843137254901961,
+                      "b": 0.6549019607843137,
+                      "a": 1
+                    }
+                  }
+                ],
+                "strokes": [],
+                "strokeWeight": 1,
+                "strokeAlign": "INSIDE",
+                "cornerRadius": 10,
+                "layoutSizingHorizontal": "FIXED",
+                "layoutSizingVertical": "FIXED",
+                "layoutMode": "HORIZONTAL",
+                "itemSpacing": 8,
+                "paddingTop": 12,
+                "paddingRight": 20,
+                "paddingBottom": 12,
+                "paddingLeft": 20,
+                "primaryAxisAlignItems": "CENTER",
+                "counterAxisAlignItems": "CENTER",
+                "children": [
+                  {
+                    "id": "1:6",
+                    "name": "Icon",
+                    "type": "ELLIPSE",
+                    "absoluteBoundingBox": {
+                      "x": 232,
+                      "y": 36,
+                      "width": 16,
+                      "height": 16
+                    },
+                    "relativeTransform": [[1, 0, 32], [0, 1, 16]],
+                    "size": {
+                      "x": 16,
+                      "y": 16
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 1,
+                          "g": 1,
+                          "b": 1,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "componentPropertyReferences": {
+                      "visible": "Show icon#2:0"
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "1:7",
+                    "name": "Label",
+                    "type": "TEXT",
+                    "absoluteBoundingBox": {
+                      "x": 256,
+                      "y": 32,
+                      "width": 72,
+                      "height": 24
+                    },
+                    "relativeTransform": [[1, 0, 56], [0, 1, 12]],
+                    "size": {
+                      "x": 72,
+                      "y": 24
+                    },
+                    "characters": "Button",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 600,
+                      "fontSize": 16,
+                      "lineHeightPx": 22,
+                      "lineHeightUnit": "PIXELS",
+                      "letterSpacing": 0,
+                      "textAlignHorizontal": "CENTER",
+                      "textAlignVertical": "TOP",
+                      "textAutoResize": "NONE"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 1,
+                          "g": 1,
+                          "b": 1,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characterStyleOverrides": [],
+                    "styleOverrideTable": {},
+                    "componentPropertyReferences": {
+                      "characters": "Label#1:0"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "1:8",
+                "name": "Size=Small, Style=Ghost",
+                "type": "COMPONENT",
+                "absoluteBoundingBox": {
+                  "x": 20,
+                  "y": 80,
+                  "width": 120,
+                  "height": 36
+                },
+                "relativeTransform": [[1, 0, 20], [0, 1, 80]],
+                "size": {
+                  "x": 120,
+                  "y": 36
+                },
+                "fills": [],
+                "strokes": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0,
+                      "g": 0.1843137254901961,
+                      "b": 0.6549019607843137,
+                      "a": 1
+                    }
+                  }
+                ],
+                "strokeWeight": 1,
+                "strokeAlign": "INSIDE",
+                "cornerRadius": 8,
+                "layoutSizingHorizontal": "FIXED",
+                "layoutSizingVertical": "FIXED",
+                "layoutMode": "HORIZONTAL",
+                "itemSpacing": 8,
+                "paddingTop": 8,
+                "paddingRight": 12,
+                "paddingBottom": 8,
+                "paddingLeft": 12,
+                "primaryAxisAlignItems": "CENTER",
+                "counterAxisAlignItems": "CENTER",
+                "children": [
+                  {
+                    "id": "1:9",
+                    "name": "Icon",
+                    "type": "ELLIPSE",
+                    "absoluteBoundingBox": {
+                      "x": 40,
+                      "y": 92,
+                      "width": 12,
+                      "height": 12
+                    },
+                    "relativeTransform": [[1, 0, 20], [0, 1, 12]],
+                    "size": {
+                      "x": 12,
+                      "y": 12
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "componentPropertyReferences": {
+                      "visible": "Show icon#2:0"
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "1:10",
+                    "name": "Label",
+                    "type": "TEXT",
+                    "absoluteBoundingBox": {
+                      "x": 60,
+                      "y": 88,
+                      "width": 60,
+                      "height": 20
+                    },
+                    "relativeTransform": [[1, 0, 40], [0, 1, 8]],
+                    "size": {
+                      "x": 60,
+                      "y": 20
+                    },
+                    "characters": "Button",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 600,
+                      "fontSize": 14,
+                      "lineHeightPx": 20,
+                      "lineHeightUnit": "PIXELS",
+                      "letterSpacing": 0,
+                      "textAlignHorizontal": "CENTER",
+                      "textAlignVertical": "TOP",
+                      "textAutoResize": "NONE"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characterStyleOverrides": [],
+                    "styleOverrideTable": {},
+                    "componentPropertyReferences": {
+                      "characters": "Label#1:0"
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "1:11",
+                "name": "Size=Large, Style=Ghost",
+                "type": "COMPONENT",
+                "absoluteBoundingBox": {
+                  "x": 200,
+                  "y": 80,
+                  "width": 160,
+                  "height": 48
+                },
+                "relativeTransform": [[1, 0, 200], [0, 1, 80]],
+                "size": {
+                  "x": 160,
+                  "y": 48
+                },
+                "fills": [],
+                "strokes": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0,
+                      "g": 0.1843137254901961,
+                      "b": 0.6549019607843137,
+                      "a": 1
+                    }
+                  }
+                ],
+                "strokeWeight": 1,
+                "strokeAlign": "INSIDE",
+                "cornerRadius": 10,
+                "layoutSizingHorizontal": "FIXED",
+                "layoutSizingVertical": "FIXED",
+                "layoutMode": "HORIZONTAL",
+                "itemSpacing": 8,
+                "paddingTop": 12,
+                "paddingRight": 20,
+                "paddingBottom": 12,
+                "paddingLeft": 20,
+                "primaryAxisAlignItems": "CENTER",
+                "counterAxisAlignItems": "CENTER",
+                "children": [
+                  {
+                    "id": "1:12",
+                    "name": "Icon",
+                    "type": "ELLIPSE",
+                    "absoluteBoundingBox": {
+                      "x": 232,
+                      "y": 96,
+                      "width": 16,
+                      "height": 16
+                    },
+                    "relativeTransform": [[1, 0, 32], [0, 1, 16]],
+                    "size": {
+                      "x": 16,
+                      "y": 16
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "componentPropertyReferences": {
+                      "visible": "Show icon#2:0"
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "1:13",
+                    "name": "Label",
+                    "type": "TEXT",
+                    "absoluteBoundingBox": {
+                      "x": 256,
+                      "y": 92,
+                      "width": 72,
+                      "height": 24
+                    },
+                    "relativeTransform": [[1, 0, 56], [0, 1, 12]],
+                    "size": {
+                      "x": 72,
+                      "y": 24
+                    },
+                    "characters": "Button",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 600,
+                      "fontSize": 16,
+                      "lineHeightPx": 22,
+                      "lineHeightUnit": "PIXELS",
+                      "letterSpacing": 0,
+                      "textAlignHorizontal": "CENTER",
+                      "textAlignVertical": "TOP",
+                      "textAutoResize": "NONE"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characterStyleOverrides": [],
+                    "styleOverrideTable": {},
+                    "componentPropertyReferences": {
+                      "characters": "Label#1:0"
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "1:14",
+            "name": "Card",
+            "type": "COMPONENT",
+            "absoluteBoundingBox": {
+              "x": 480,
+              "y": 0,
+              "width": 280,
+              "height": 146
+            },
+            "relativeTransform": [[1, 0, 480], [0, 1, 0]],
+            "size": {
+              "x": 280,
+              "y": 146
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 1,
+                  "b": 1,
+                  "a": 1
+                }
+              }
+            ],
+            "cornerRadius": 12,
+            "effects": [
+              {
+                "type": "DROP_SHADOW",
+                "visible": true,
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.1
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 2
+                },
+                "radius": 8,
+                "spread": 0,
+                "blendMode": "NORMAL"
+              }
+            ],
+            "layoutSizingHorizontal": "FIXED",
+            "layoutSizingVertical": "HUG",
+            "layoutMode": "VERTICAL",
+            "itemSpacing": 12,
+            "paddingTop": 20,
+            "paddingRight": 20,
+            "paddingBottom": 20,
+            "paddingLeft": 20,
+            "primaryAxisAlignItems": "MIN",
+            "counterAxisAlignItems": "MIN",
+            "children": [
+              {
+                "id": "1:15",
+                "name": "Title",
+                "type": "TEXT",
+                "absoluteBoundingBox": {
+                  "x": 500,
+                  "y": 20,
+                  "width": 240,
+                  "height": 26
+                },
+                "relativeTransform": [[1, 0, 20], [0, 1, 20]],
+                "size": {
+                  "x": 240,
+                  "y": 26
+                },
+                "characters": "Morning crossing",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 700,
+                  "fontSize": 18,
+                  "lineHeightPx": 25,
+                  "lineHeightUnit": "PIXELS",
+                  "letterSpacing": 0,
+                  "textAlignHorizontal": "LEFT",
+                  "textAlignVertical": "TOP",
+                  "textAutoResize": "HEIGHT"
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.0784313725490196,
+                      "g": 0.08627450980392157,
+                      "b": 0.10196078431372549,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characterStyleOverrides": [],
+                "styleOverrideTable": {},
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              },
+              {
+                "id": "1:16",
+                "name": "Detail",
+                "type": "TEXT",
+                "absoluteBoundingBox": {
+                  "x": 500,
+                  "y": 58,
+                  "width": 240,
+                  "height": 20
+                },
+                "relativeTransform": [[1, 0, 20], [0, 1, 58]],
+                "size": {
+                  "x": 240,
+                  "y": 20
+                },
+                "characters": "Departs 07:40 from Pier 3",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 400,
+                  "fontSize": 14,
+                  "lineHeightPx": 20,
+                  "lineHeightUnit": "PIXELS",
+                  "letterSpacing": 0,
+                  "textAlignHorizontal": "LEFT",
+                  "textAlignVertical": "TOP",
+                  "textAutoResize": "HEIGHT"
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.29411764705882354,
+                      "g": 0.3333333333333333,
+                      "b": 0.38823529411764707,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characterStyleOverrides": [],
+                "styleOverrideTable": {},
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              },
+              {
+                "id": "1:17",
+                "name": "Action",
+                "type": "INSTANCE",
+                "absoluteBoundingBox": {
+                  "x": 500,
+                  "y": 90,
+                  "width": 120,
+                  "height": 36
+                },
+                "relativeTransform": [[1, 0, 20], [0, 1, 90]],
+                "size": {
+                  "x": 120,
+                  "y": 36
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0,
+                      "g": 0.1843137254901961,
+                      "b": 0.6549019607843137,
+                      "a": 1
+                    }
+                  }
+                ],
+                "strokes": [],
+                "strokeWeight": 1,
+                "strokeAlign": "INSIDE",
+                "cornerRadius": 8,
+                "layoutSizingHorizontal": "FIXED",
+                "layoutSizingVertical": "FIXED",
+                "layoutMode": "HORIZONTAL",
+                "itemSpacing": 8,
+                "paddingTop": 8,
+                "paddingRight": 12,
+                "paddingBottom": 8,
+                "paddingLeft": 12,
+                "primaryAxisAlignItems": "CENTER",
+                "counterAxisAlignItems": "CENTER",
+                "children": [
+                  {
+                    "id": "I1:17;1:3",
+                    "name": "Icon",
+                    "type": "ELLIPSE",
+                    "absoluteBoundingBox": {
+                      "x": 520,
+                      "y": 102,
+                      "width": 12,
+                      "height": 12
+                    },
+                    "relativeTransform": [[1, 0, 20], [0, 1, 12]],
+                    "size": {
+                      "x": 12,
+                      "y": 12
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 1,
+                          "g": 1,
+                          "b": 1,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "componentPropertyReferences": {
+                      "visible": "Show icon#2:0"
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "I1:17;1:4",
+                    "name": "Label",
+                    "type": "TEXT",
+                    "absoluteBoundingBox": {
+                      "x": 540,
+                      "y": 98,
+                      "width": 60,
+                      "height": 20
+                    },
+                    "relativeTransform": [[1, 0, 40], [0, 1, 8]],
+                    "size": {
+                      "x": 60,
+                      "y": 20
+                    },
+                    "characters": "Button",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 600,
+                      "fontSize": 14,
+                      "lineHeightPx": 20,
+                      "lineHeightUnit": "PIXELS",
+                      "letterSpacing": 0,
+                      "textAlignHorizontal": "CENTER",
+                      "textAlignVertical": "TOP",
+                      "textAutoResize": "NONE"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 1,
+                          "g": 1,
+                          "b": 1,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characterStyleOverrides": [],
+                    "styleOverrideTable": {},
+                    "componentPropertyReferences": {
+                      "characters": "Label#1:0"
+                    },
+                    "children": []
+                  }
+                ],
+                "componentId": "1:2"
+              }
+            ]
+          },
+          {
+            "id": "1:18",
+            "name": "Screen",
+            "type": "FRAME",
+            "absoluteBoundingBox": {
+              "x": 0,
+              "y": 240,
+              "width": 760,
+              "height": 278
+            },
+            "relativeTransform": [[1, 0, 0], [0, 1, 240]],
+            "size": {
+              "x": 760,
+              "y": 278
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0.9529411764705882,
+                  "g": 0.9568627450980393,
+                  "b": 0.9647058823529412,
+                  "a": 1
+                }
+              }
+            ],
+            "layoutSizingHorizontal": "FIXED",
+            "layoutSizingVertical": "HUG",
+            "layoutMode": "VERTICAL",
+            "itemSpacing": 20,
+            "paddingTop": 32,
+            "paddingRight": 32,
+            "paddingBottom": 32,
+            "paddingLeft": 32,
+            "primaryAxisAlignItems": "MIN",
+            "counterAxisAlignItems": "MIN",
+            "children": [
+              {
+                "id": "1:19",
+                "name": "Buttons",
+                "type": "FRAME",
+                "absoluteBoundingBox": {
+                  "x": 32,
+                  "y": 272,
+                  "width": 696,
+                  "height": 48
+                },
+                "relativeTransform": [[1, 0, 32], [0, 1, 32]],
+                "size": {
+                  "x": 696,
+                  "y": 48
+                },
+                "fills": [],
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "HUG",
+                "layoutMode": "HORIZONTAL",
+                "itemSpacing": 16,
+                "paddingTop": 0,
+                "paddingRight": 0,
+                "paddingBottom": 0,
+                "paddingLeft": 0,
+                "primaryAxisAlignItems": "MIN",
+                "counterAxisAlignItems": "CENTER",
+                "children": [
+                  {
+                    "id": "1:20",
+                    "name": "Buy",
+                    "type": "INSTANCE",
+                    "absoluteBoundingBox": {
+                      "x": 32,
+                      "y": 272,
+                      "width": 160,
+                      "height": 48
+                    },
+                    "relativeTransform": [[1, 0, 0], [0, 1, 0]],
+                    "size": {
+                      "x": 160,
+                      "y": 48
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "strokes": [],
+                    "strokeWeight": 1,
+                    "strokeAlign": "INSIDE",
+                    "cornerRadius": 10,
+                    "layoutSizingHorizontal": "FIXED",
+                    "layoutSizingVertical": "FIXED",
+                    "layoutMode": "HORIZONTAL",
+                    "itemSpacing": 8,
+                    "paddingTop": 12,
+                    "paddingRight": 20,
+                    "paddingBottom": 12,
+                    "paddingLeft": 20,
+                    "primaryAxisAlignItems": "CENTER",
+                    "counterAxisAlignItems": "CENTER",
+                    "children": [
+                      {
+                        "id": "I1:20;1:6",
+                        "name": "Icon",
+                        "type": "ELLIPSE",
+                        "absoluteBoundingBox": {
+                          "x": 64,
+                          "y": 288,
+                          "width": 16,
+                          "height": 16
+                        },
+                        "relativeTransform": [[1, 0, 32], [0, 1, 16]],
+                        "size": {
+                          "x": 16,
+                          "y": 16
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 1,
+                              "g": 1,
+                              "b": 1,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "componentPropertyReferences": {
+                          "visible": "Show icon#2:0"
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "I1:20;1:7",
+                        "name": "Label",
+                        "type": "TEXT",
+                        "absoluteBoundingBox": {
+                          "x": 88,
+                          "y": 284,
+                          "width": 72,
+                          "height": 24
+                        },
+                        "relativeTransform": [[1, 0, 56], [0, 1, 12]],
+                        "size": {
+                          "x": 72,
+                          "y": 24
+                        },
+                        "characters": "Buy ticket",
+                        "style": {
+                          "fontFamily": "Inter",
+                          "fontWeight": 600,
+                          "fontSize": 16,
+                          "lineHeightPx": 22,
+                          "lineHeightUnit": "PIXELS",
+                          "letterSpacing": 0,
+                          "textAlignHorizontal": "CENTER",
+                          "textAlignVertical": "TOP",
+                          "textAutoResize": "NONE"
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 1,
+                              "g": 1,
+                              "b": 1,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "characterStyleOverrides": [],
+                        "styleOverrideTable": {},
+                        "componentPropertyReferences": {
+                          "characters": "Label#1:0"
+                        },
+                        "children": []
+                      }
+                    ],
+                    "componentId": "1:5",
+                    "componentProperties": {
+                      "Size": {
+                        "type": "VARIANT",
+                        "value": "Large"
+                      },
+                      "Style": {
+                        "type": "VARIANT",
+                        "value": "Primary"
+                      },
+                      "Label#1:0": {
+                        "type": "TEXT",
+                        "value": "Buy ticket"
+                      },
+                      "Show icon#2:0": {
+                        "type": "BOOLEAN",
+                        "value": true
+                      }
+                    }
+                  },
+                  {
+                    "id": "1:21",
+                    "name": "Cancel",
+                    "type": "INSTANCE",
+                    "absoluteBoundingBox": {
+                      "x": 208,
+                      "y": 272,
+                      "width": 160,
+                      "height": 48
+                    },
+                    "relativeTransform": [[1, 0, 176], [0, 1, 0]],
+                    "size": {
+                      "x": 160,
+                      "y": 48
+                    },
+                    "fills": [],
+                    "strokes": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "strokeWeight": 1,
+                    "strokeAlign": "INSIDE",
+                    "cornerRadius": 10,
+                    "layoutSizingHorizontal": "FIXED",
+                    "layoutSizingVertical": "FIXED",
+                    "layoutMode": "HORIZONTAL",
+                    "itemSpacing": 8,
+                    "paddingTop": 12,
+                    "paddingRight": 20,
+                    "paddingBottom": 12,
+                    "paddingLeft": 20,
+                    "primaryAxisAlignItems": "CENTER",
+                    "counterAxisAlignItems": "CENTER",
+                    "children": [
+                      {
+                        "id": "I1:21;1:12",
+                        "name": "Icon",
+                        "type": "ELLIPSE",
+                        "absoluteBoundingBox": {
+                          "x": 240,
+                          "y": 288,
+                          "width": 16,
+                          "height": 16
+                        },
+                        "relativeTransform": [[1, 0, 32], [0, 1, 16]],
+                        "size": {
+                          "x": 16,
+                          "y": 16
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 0,
+                              "g": 0.1843137254901961,
+                              "b": 0.6549019607843137,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "componentPropertyReferences": {
+                          "visible": "Show icon#2:0"
+                        },
+                        "children": [],
+                        "visible": false
+                      },
+                      {
+                        "id": "I1:21;1:13",
+                        "name": "Label",
+                        "type": "TEXT",
+                        "absoluteBoundingBox": {
+                          "x": 264,
+                          "y": 284,
+                          "width": 72,
+                          "height": 24
+                        },
+                        "relativeTransform": [[1, 0, 56], [0, 1, 12]],
+                        "size": {
+                          "x": 72,
+                          "y": 24
+                        },
+                        "characters": "Cancel",
+                        "style": {
+                          "fontFamily": "Inter",
+                          "fontWeight": 600,
+                          "fontSize": 16,
+                          "lineHeightPx": 22,
+                          "lineHeightUnit": "PIXELS",
+                          "letterSpacing": 0,
+                          "textAlignHorizontal": "CENTER",
+                          "textAlignVertical": "TOP",
+                          "textAutoResize": "NONE"
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 0,
+                              "g": 0.1843137254901961,
+                              "b": 0.6549019607843137,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "characterStyleOverrides": [],
+                        "styleOverrideTable": {},
+                        "componentPropertyReferences": {
+                          "characters": "Label#1:0"
+                        },
+                        "children": []
+                      }
+                    ],
+                    "componentId": "1:11",
+                    "componentProperties": {
+                      "Size": {
+                        "type": "VARIANT",
+                        "value": "Large"
+                      },
+                      "Style": {
+                        "type": "VARIANT",
+                        "value": "Ghost"
+                      },
+                      "Label#1:0": {
+                        "type": "TEXT",
+                        "value": "Cancel"
+                      },
+                      "Show icon#2:0": {
+                        "type": "BOOLEAN",
+                        "value": false
+                      }
+                    }
+                  },
+                  {
+                    "id": "1:22",
+                    "name": "Danger",
+                    "type": "INSTANCE",
+                    "absoluteBoundingBox": {
+                      "x": 384,
+                      "y": 278,
+                      "width": 120,
+                      "height": 36
+                    },
+                    "relativeTransform": [[1, 0, 352], [0, 1, 6]],
+                    "size": {
+                      "x": 120,
+                      "y": 36
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0.8627450980392157,
+                          "g": 0.14901960784313725,
+                          "b": 0.14901960784313725,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "strokes": [],
+                    "strokeWeight": 1,
+                    "strokeAlign": "INSIDE",
+                    "cornerRadius": 8,
+                    "layoutSizingHorizontal": "FIXED",
+                    "layoutSizingVertical": "FIXED",
+                    "layoutMode": "HORIZONTAL",
+                    "itemSpacing": 8,
+                    "paddingTop": 8,
+                    "paddingRight": 12,
+                    "paddingBottom": 8,
+                    "paddingLeft": 12,
+                    "primaryAxisAlignItems": "CENTER",
+                    "counterAxisAlignItems": "CENTER",
+                    "children": [
+                      {
+                        "id": "I1:22;1:3",
+                        "name": "Icon",
+                        "type": "ELLIPSE",
+                        "absoluteBoundingBox": {
+                          "x": 404,
+                          "y": 290,
+                          "width": 12,
+                          "height": 12
+                        },
+                        "relativeTransform": [[1, 0, 20], [0, 1, 12]],
+                        "size": {
+                          "x": 12,
+                          "y": 12
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 1,
+                              "g": 1,
+                              "b": 1,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "componentPropertyReferences": {
+                          "visible": "Show icon#2:0"
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "I1:22;1:4",
+                        "name": "Label",
+                        "type": "TEXT",
+                        "absoluteBoundingBox": {
+                          "x": 424,
+                          "y": 286,
+                          "width": 60,
+                          "height": 20
+                        },
+                        "relativeTransform": [[1, 0, 40], [0, 1, 8]],
+                        "size": {
+                          "x": 60,
+                          "y": 20
+                        },
+                        "characters": "Delete",
+                        "style": {
+                          "fontFamily": "Inter",
+                          "fontWeight": 600,
+                          "fontSize": 14,
+                          "lineHeightPx": 20,
+                          "lineHeightUnit": "PIXELS",
+                          "letterSpacing": 0,
+                          "textAlignHorizontal": "CENTER",
+                          "textAlignVertical": "TOP",
+                          "textAutoResize": "NONE"
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 1,
+                              "g": 1,
+                              "b": 1,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "characterStyleOverrides": [],
+                        "styleOverrideTable": {},
+                        "componentPropertyReferences": {
+                          "characters": "Label#1:0"
+                        },
+                        "children": []
+                      }
+                    ],
+                    "componentId": "1:2",
+                    "overrides": [
+                      {
+                        "id": "1:22",
+                        "overriddenFields": ["fills"]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "1:23",
+                "name": "Trip card",
+                "type": "INSTANCE",
+                "absoluteBoundingBox": {
+                  "x": 32,
+                  "y": 340,
+                  "width": 280,
+                  "height": 146
+                },
+                "relativeTransform": [[1, 0, 32], [0, 1, 100]],
+                "size": {
+                  "x": 280,
+                  "y": 146
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 1,
+                      "g": 1,
+                      "b": 1,
+                      "a": 1
+                    }
+                  }
+                ],
+                "cornerRadius": 12,
+                "effects": [
+                  {
+                    "type": "DROP_SHADOW",
+                    "visible": true,
+                    "color": {
+                      "r": 0,
+                      "g": 0,
+                      "b": 0,
+                      "a": 0.1
+                    },
+                    "offset": {
+                      "x": 0,
+                      "y": 2
+                    },
+                    "radius": 8,
+                    "spread": 0,
+                    "blendMode": "NORMAL"
+                  }
+                ],
+                "layoutSizingHorizontal": "FIXED",
+                "layoutSizingVertical": "HUG",
+                "layoutMode": "VERTICAL",
+                "itemSpacing": 12,
+                "paddingTop": 20,
+                "paddingRight": 20,
+                "paddingBottom": 20,
+                "paddingLeft": 20,
+                "primaryAxisAlignItems": "MIN",
+                "counterAxisAlignItems": "MIN",
+                "children": [
+                  {
+                    "id": "I1:23;1:15",
+                    "name": "Title",
+                    "type": "TEXT",
+                    "absoluteBoundingBox": {
+                      "x": 52,
+                      "y": 360,
+                      "width": 240,
+                      "height": 26
+                    },
+                    "relativeTransform": [[1, 0, 20], [0, 1, 20]],
+                    "size": {
+                      "x": 240,
+                      "y": 26
+                    },
+                    "characters": "Evening crossing",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 700,
+                      "fontSize": 18,
+                      "lineHeightPx": 25,
+                      "lineHeightUnit": "PIXELS",
+                      "letterSpacing": 0,
+                      "textAlignHorizontal": "LEFT",
+                      "textAlignVertical": "TOP",
+                      "textAutoResize": "HEIGHT"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0.0784313725490196,
+                          "g": 0.08627450980392157,
+                          "b": 0.10196078431372549,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characterStyleOverrides": [],
+                    "styleOverrideTable": {},
+                    "layoutSizingHorizontal": "FILL",
+                    "layoutSizingVertical": "FIXED",
+                    "children": []
+                  },
+                  {
+                    "id": "I1:23;1:16",
+                    "name": "Detail",
+                    "type": "TEXT",
+                    "absoluteBoundingBox": {
+                      "x": 52,
+                      "y": 398,
+                      "width": 240,
+                      "height": 20
+                    },
+                    "relativeTransform": [[1, 0, 20], [0, 1, 58]],
+                    "size": {
+                      "x": 240,
+                      "y": 20
+                    },
+                    "characters": "Departs 18:10 from Pier 1",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 400,
+                      "fontSize": 14,
+                      "lineHeightPx": 20,
+                      "lineHeightUnit": "PIXELS",
+                      "letterSpacing": 0,
+                      "textAlignHorizontal": "LEFT",
+                      "textAlignVertical": "TOP",
+                      "textAutoResize": "HEIGHT"
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0.29411764705882354,
+                          "g": 0.3333333333333333,
+                          "b": 0.38823529411764707,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characterStyleOverrides": [],
+                    "styleOverrideTable": {},
+                    "layoutSizingHorizontal": "FILL",
+                    "layoutSizingVertical": "FIXED",
+                    "children": []
+                  },
+                  {
+                    "id": "I1:23;1:17",
+                    "name": "Action",
+                    "type": "INSTANCE",
+                    "absoluteBoundingBox": {
+                      "x": 52,
+                      "y": 430,
+                      "width": 120,
+                      "height": 36
+                    },
+                    "relativeTransform": [[1, 0, 20], [0, 1, 90]],
+                    "size": {
+                      "x": 120,
+                      "y": 36
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 0,
+                          "g": 0.1843137254901961,
+                          "b": 0.6549019607843137,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "strokes": [],
+                    "strokeWeight": 1,
+                    "strokeAlign": "INSIDE",
+                    "cornerRadius": 8,
+                    "layoutSizingHorizontal": "FIXED",
+                    "layoutSizingVertical": "FIXED",
+                    "layoutMode": "HORIZONTAL",
+                    "itemSpacing": 8,
+                    "paddingTop": 8,
+                    "paddingRight": 12,
+                    "paddingBottom": 8,
+                    "paddingLeft": 12,
+                    "primaryAxisAlignItems": "CENTER",
+                    "counterAxisAlignItems": "CENTER",
+                    "children": [
+                      {
+                        "id": "I1:23;1:17;1:3",
+                        "name": "Icon",
+                        "type": "ELLIPSE",
+                        "absoluteBoundingBox": {
+                          "x": 72,
+                          "y": 442,
+                          "width": 12,
+                          "height": 12
+                        },
+                        "relativeTransform": [[1, 0, 20], [0, 1, 12]],
+                        "size": {
+                          "x": 12,
+                          "y": 12
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 1,
+                              "g": 1,
+                              "b": 1,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "componentPropertyReferences": {
+                          "visible": "Show icon#2:0"
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "I1:23;1:17;1:4",
+                        "name": "Label",
+                        "type": "TEXT",
+                        "absoluteBoundingBox": {
+                          "x": 92,
+                          "y": 438,
+                          "width": 60,
+                          "height": 20
+                        },
+                        "relativeTransform": [[1, 0, 40], [0, 1, 8]],
+                        "size": {
+                          "x": 60,
+                          "y": 20
+                        },
+                        "characters": "Book",
+                        "style": {
+                          "fontFamily": "Inter",
+                          "fontWeight": 600,
+                          "fontSize": 14,
+                          "lineHeightPx": 20,
+                          "lineHeightUnit": "PIXELS",
+                          "letterSpacing": 0,
+                          "textAlignHorizontal": "CENTER",
+                          "textAlignVertical": "TOP",
+                          "textAutoResize": "NONE"
+                        },
+                        "fills": [
+                          {
+                            "type": "SOLID",
+                            "color": {
+                              "r": 1,
+                              "g": 1,
+                              "b": 1,
+                              "a": 1
+                            }
+                          }
+                        ],
+                        "characterStyleOverrides": [],
+                        "styleOverrideTable": {},
+                        "componentPropertyReferences": {
+                          "characters": "Label#1:0"
+                        },
+                        "children": []
+                      }
+                    ],
+                    "componentId": "1:2"
+                  }
+                ],
+                "componentId": "1:14"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "components": {
+    "1:2": {
+      "key": "k1:2",
+      "name": "Size=Small, Style=Primary",
+      "componentSetId": "1:1"
+    },
+    "1:5": {
+      "key": "k1:5",
+      "name": "Size=Large, Style=Primary",
+      "componentSetId": "1:1"
+    },
+    "1:8": {
+      "key": "k1:8",
+      "name": "Size=Small, Style=Ghost",
+      "componentSetId": "1:1"
+    },
+    "1:11": {
+      "key": "k1:11",
+      "name": "Size=Large, Style=Ghost",
+      "componentSetId": "1:1"
+    },
+    "1:14": {
+      "key": "k1:14",
+      "name": "Card"
+    }
+  },
+  "componentSets": {
+    "1:1": {
+      "key": "kset",
+      "name": "Button"
+    }
+  },
+  "styles": {}
+}

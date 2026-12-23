@@ -1,0 +1,156 @@
+{
+  "name": "Images",
+  "document": {
+    "id": "0:0",
+    "name": "Document",
+    "type": "DOCUMENT",
+    "children": [
+      {
+        "id": "1:5",
+        "name": "Images",
+        "type": "CANVAS",
+        "backgroundColor": {
+          "r": 0.12156862745098039,
+          "g": 0.1607843137254902,
+          "b": 0.21568627450980393,
+          "a": 1
+        },
+        "children": [
+          {
+            "id": "1:1",
+            "name": "Gallery",
+            "type": "FRAME",
+            "absoluteBoundingBox": {
+              "x": 0,
+              "y": 0,
+              "width": 640,
+              "height": 244
+            },
+            "relativeTransform": [[1, 0, 0], [0, 1, 0]],
+            "size": {
+              "x": 640,
+              "y": 244
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0.06666666666666667,
+                  "g": 0.09411764705882353,
+                  "b": 0.15294117647058825,
+                  "a": 1
+                }
+              }
+            ],
+            "layoutSizingHorizontal": "FIXED",
+            "layoutSizingVertical": "HUG",
+            "layoutMode": "HORIZONTAL",
+            "itemSpacing": 24,
+            "paddingTop": 32,
+            "paddingRight": 32,
+            "paddingBottom": 32,
+            "paddingLeft": 32,
+            "primaryAxisAlignItems": "MIN",
+            "counterAxisAlignItems": "MIN",
+            "children": [
+              {
+                "id": "1:2",
+                "name": "Cover",
+                "type": "RECTANGLE",
+                "absoluteBoundingBox": {
+                  "x": 32,
+                  "y": 32,
+                  "width": 240,
+                  "height": 180
+                },
+                "relativeTransform": [[1, 0, 32], [0, 1, 32]],
+                "size": {
+                  "x": 240,
+                  "y": 180
+                },
+                "fills": [
+                  {
+                    "type": "IMAGE",
+                    "imageRef": "img-sky",
+                    "scaleMode": "FILL"
+                  }
+                ],
+                "cornerRadius": 12,
+                "children": []
+              },
+              {
+                "id": "1:3",
+                "name": "Fit",
+                "type": "RECTANGLE",
+                "absoluteBoundingBox": {
+                  "x": 296,
+                  "y": 32,
+                  "width": 160,
+                  "height": 180
+                },
+                "relativeTransform": [[1, 0, 296], [0, 1, 32]],
+                "size": {
+                  "x": 160,
+                  "y": 180
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.12156862745098039,
+                      "g": 0.1607843137254902,
+                      "b": 0.21568627450980393,
+                      "a": 1
+                    }
+                  },
+                  {
+                    "type": "IMAGE",
+                    "imageRef": "img-sand",
+                    "scaleMode": "FIT"
+                  }
+                ],
+                "children": []
+              },
+              {
+                "id": "1:4",
+                "name": "Tile",
+                "type": "FRAME",
+                "absoluteBoundingBox": {
+                  "x": 480,
+                  "y": 32,
+                  "width": 128,
+                  "height": 180
+                },
+                "relativeTransform": [[1, 0, 480], [0, 1, 32]],
+                "size": {
+                  "x": 128,
+                  "y": 180
+                },
+                "fills": [
+                  {
+                    "type": "IMAGE",
+                    "imageRef": "img-sand",
+                    "scaleMode": "TILE"
+                  }
+                ],
+                "cornerRadius": 90,
+                "clipsContent": true,
+                "layoutSizingHorizontal": "FILL",
+                "layoutSizingVertical": "FIXED",
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "components": {},
+  "componentSets": {},
+  "styles": {},
+  "generator": "klein-plugin",
+  "images": {
+    "img-sky": "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAYAAAChS3wfAAAAgUlEQVR4nO3RsQ0AIADDME7lOZ5kgTOMRAbvVTPm2udnQw/QOkAX0DpAF9A6QBfQOkAX0DpAF9A6QBfQOkAX0DpAF9A6QBfQOkAX0DpAF9A6QBfQOkAX0DpAF9A6QBfQOkAX0DpAF9A6QBfQOkAX0DpAF9A6QBfQOkAX0DpgPlBBuncd6g65X2EBAAAAAElFTkSuQmCC",
+    "img-sand": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAbklEQVR4nO3RsQ3AMAwEMc+fQb2FkAzh4hyAxfcSb81+3j9v1Qd4oBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUoBZUYC5QPNkHb6PNwzMdoL8AAAAASUVORK5CYII="
+  }
+}
