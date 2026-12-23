@@ -266,6 +266,17 @@ export async function startEditorServer(opts: {
   const held = new Map<string, { verdict: "denied" | "pending"; expires: number }>();
   const hold = (r: Request, verdict: "denied" | "pending") =>
     held.set(r.doc, { verdict, expires: Date.now() + APPROVAL_KEPT_MS });
+  /**
+   * Documents whose person was signed out by a session's end, until they sign in to it again or for as long as an
+   * approval is kept: they may still be looking at the tab, so an agent that waits out a session does not find
+   * "nobody to ask". Past that time a document with no tab is as one nobody watches.
+   */
+  const signedOut = new Map<string, number>();
+  /** Ends a tab whose session has ended, and marks a person's document as signed out. */
+  const signOut = (key: string, t: { ws: WebSocket; render: boolean }) => {
+    if (!t.render) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
+    t.ws.close(4401, "signed out");
+  };
 
   const hosts = () => [`${ADDRESS}:${port}`, `localhost:${port}`];
   /** The status to refuse a request with, or 0. Host first: nothing else is looked at for a forged one. */
@@ -510,6 +521,7 @@ export async function startEditorServer(opts: {
       const session = randomBytes(32).toString("hex");
       const now = Date.now();
       sessions.set(session, { keys: new Set(keys), render: found.render, created: now, seen: now });
+      if (!found.render) signedOut.delete(found.key);
       const life = found.render ? "" : `; Max-Age=${Math.floor(maxMs / 1000)}`;
       return answer(res, 303, {
         Location: `/?doc=${found.key}${found.render ? "&render=1" : ""}`,
@@ -589,8 +601,7 @@ export async function startEditorServer(opts: {
   const poll = setInterval(() => {
     const now = Date.now();
     for (const [id, signed] of sessions) if (ended(signed, now)) sessions.delete(id);
-    for (const list of tabs.values())
-      for (const t of list) if (!sessions.has(t.session)) t.ws.close(4401, "signed out");
+    for (const [key, list] of tabs) for (const t of list) if (!sessions.has(t.session)) signOut(key, t);
     for (const [key, list] of tabs)
       if (list.length)
         try {
@@ -676,7 +687,8 @@ export async function startEditorServer(opts: {
     if (!(tabs.get(key) ?? []).some((t) => !t.render)) {
       if (r || [...requests.values()].some((x) => x.doc === key)) return Promise.resolve("pending");
       const h = held.get(key);
-      return Promise.resolve(h && h.expires > Date.now() ? h.verdict : "nobody");
+      if (h && h.expires > Date.now()) return Promise.resolve(h.verdict);
+      return Promise.resolve((signedOut.get(key) ?? 0) > Date.now() ? "pending" : "nobody");
     }
     if (!r) {
       const id = randomBytes(16).toString("hex");
@@ -760,7 +772,7 @@ export async function startEditorServer(opts: {
           if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
       });
       ws.on("message", (data) => {
-        if (!live(id)) return ws.close(4401, "signed out"); // the session ended: the tab must sign in again
+        if (!live(id)) return signOut(key, tab); // the session ended: the tab must sign in again
         let m: Record<string, unknown>;
         try {
           m = JSON.parse(String(data));

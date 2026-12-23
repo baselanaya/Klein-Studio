@@ -1007,6 +1007,22 @@ describe("a session is for what it was opened for, and ends (audit S2)", () => {
     }
     expect(await closed).toBe(4401);
     expect((await get("/", { cookie })).status).toBe(401);
+    // the person still has the editor open and believes they are watching: an agent waiting out the session
+    // is not let through as if nobody were there
+    const ask = { actor: bot, label: "Delete page", lines: ["Page"], key: "k" };
+    expect(await server.approve(file, ask, 50)).toBe("pending");
+    // until they sign in again: then they are asked
+    const again = await signIn();
+    const back = await tab(again.cookie, again.key);
+    const asked = server.approve(file, { ...ask, key: "k2" }, 2000);
+    await back.until(() => back.notes.some((m) => m.type === "approval"));
+    back.ws.send(
+      JSON.stringify({ type: "approve", id: back.notes.find((m) => m.type === "approval").id, allow: true }),
+    );
+    expect(await asked).toBe("allowed");
+    back.ws.close();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await server.approve(file, { ...ask, key: "k3" }, 50)).toBe("nobody");
   });
 
   test("a render session may read and paint, and may not write, answer an approval or change a setting", async () => {
