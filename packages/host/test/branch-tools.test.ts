@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Actor } from "@klein/core";
 import { z } from "zod";
+import type { Verdict } from "../src/editor.ts";
 import { PERSONAS, type Persona } from "../src/personas.ts";
 import { type Ctx, callTool, TOOLS } from "../src/tools.ts";
 import { openWorkspace, type WatchEvent } from "../src/workspace.ts";
@@ -162,4 +163,65 @@ test("a branch's commits, its making and its removal are told to the workspace's
     { path: join(root, "hello.klein"), branch: "w" },
     { path: join(root, "hello.klein"), branch: "w" },
   ]);
+});
+
+test("removing a branch with work in it is a destructive change: leases, approvals and staleness hold", async () => {
+  const strict = (policy: "deny" | "ask") => ({
+    ...(PERSONAS.full as Persona),
+    approvals: { ...(PERSONAS.full as Persona).approvals, delete: policy },
+  });
+  const remove = (as: Ctx) => apply(as, "hello.klein", [{ op: "branch", name: "v", remove: true }]);
+  await apply(a, "hello.klein", [{ op: "branch", name: "v" }]);
+  // an empty branch holds no work: nothing to ask about
+  expect(await remove({ ...a, persona: strict("deny") })).toMatchObject({ applied: true });
+  await apply(a, "hello.klein", [{ op: "branch", name: "v" }]);
+  await apply(a, "hello.klein#v", [set("n_card", { w: 5 })]);
+  expect(await remove({ ...a, persona: strict("deny") })).toEqual(["not-allowed"]);
+  // asked at the editor: refused, or still waiting
+  const asking = (verdict: Verdict, meanwhile = async () => {}): Ctx => ({
+    ...a,
+    persona: strict("ask"),
+    editor: {
+      show: async () => ({ opened: false, attached: true }),
+      state: () => undefined,
+      approve: async (_real, ask) => {
+        expect(ask.lines).toEqual(["Delete branch v and its 1 change"]);
+        await meanwhile();
+        return verdict;
+      },
+    },
+  });
+  expect(await remove(asking("denied"))).toEqual(["approval-denied"]);
+  expect(await remove(asking("pending"))).toEqual(["approval-pending"]);
+  // the branch moved on while the person decided: what they allowed is not what would go
+  const moved = asking("allowed", async () => {
+    await apply(b, "hello.klein#v", [set("n_card", { w: 6 })]);
+  });
+  expect(await remove(moved)).toEqual(["approval-stale"]);
+  // another connection's lease on the branch holds it; one's own does not, and goes with the branch
+  expect(await apply(b, "hello.klein#v", [{ op: "claim", id: "n_home" }])).toMatchObject({ applied: true });
+  expect(await remove(a)).toEqual(["locked"]);
+  expect(await call(a, "klein_get_outline", { doc: "hello.klein#v" })).not.toEqual(["not-found"]);
+  expect(await remove(b)).toMatchObject({ applied: true, changes: [{ change: "removed" }] });
+  expect(a.workspace.leases.has(join(root, "hello.klein#v"))).toBe(false);
+});
+
+test("a merge that deletes a page asks as any delete of a page does", async () => {
+  await apply(a, "hello.klein", [{ op: "create", kind: "page", name: "Spare", at: { parent: "doc" } }]);
+  await apply(a, "hello.klein", [{ op: "branch", name: "trim" }]);
+  const spare = (await call(a, "klein_get_outline", { doc: "hello.klein", depth: 1 })).nodes.find(
+    (n: Answer) => n.name === "Spare",
+  ).id;
+  await apply(a, "hello.klein#trim", [{ op: "delete", id: spare }]);
+  const deny = {
+    ...b,
+    persona: {
+      ...(PERSONAS.full as Persona),
+      approvals: { ...(PERSONAS.full as Persona).approvals, delete: "deny" },
+    },
+  } as Ctx;
+  expect(await apply(deny, "hello.klein", [{ op: "merge", branch: "trim" }])).toEqual(["not-allowed"]);
+  expect(await apply(b, "hello.klein", [{ op: "merge", branch: "trim" }])).toMatchObject({
+    summary: { deleted: 1 },
+  });
 });

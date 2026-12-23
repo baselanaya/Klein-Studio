@@ -494,11 +494,11 @@ function lease(
  * A call's branch or merge op (M15 Explorations), read strictly; it goes alone, as a claim does. A merge is
  * returned to go through klein_apply's checks; making or removing a branch is answered here: it adds no revision.
  */
-function branchOp(
+async function branchOp(
   ctx: Ctx,
-  args: { doc: string; dry_run?: boolean },
+  args: { doc: string; label: string; dry_run?: boolean },
   ops: Record<string, unknown>[],
-): Extract<BranchOp, { op: "merge" }> | ToolResult {
+): Promise<Extract<BranchOp, { op: "merge" }> | ToolResult> {
   if (ops.length !== 1)
     throw new Problems([problem("bad-value", "a branch or merge op goes in a call of its own", "op")]);
   const read = readBranchOp(ops[0]);
@@ -510,7 +510,35 @@ function branchOp(
   if (op.remove && p && (p.only_kinds || p.no_delete.length))
     throw new Problems([problem("not-allowed", `persona ${p.name} may not remove a branch`)]);
   const o = openDoc(ctx, args.doc);
-  if (!args.dry_run) ctx.workspace.branches(o.path).run(op, ctx.actor, o.branch);
+  if (op.remove && !args.dry_run && o.branch === undefined) {
+    // removing a branch deletes its work past any undo: leases and the delete approval hold as for a deleted page
+    const branches = ctx.workspace.branches(o.path);
+    const key = `${o.path}#${op.name}`;
+    const now = () => branches.list().find((b) => b.name === op.name);
+    const unleased = () => {
+      const other = [...(ctx.workspace.leases.get(key) ?? [])].find(([, who]) => who.id !== ctx.actor.id);
+      if (other) throw new Problems([locked(branches.session(op.name).doc, ...other)]);
+    };
+    const was = now();
+    if (!was) throw new Refused("not-found", `there is no branch "${op.name}"`);
+    unleased();
+    if (was.rev > was.fork) {
+      await approved(
+        ctx,
+        "delete",
+        o.path,
+        args.label,
+        [`Delete branch ${op.name} and its ${plural(was.rev - was.fork, "change")}`],
+        ["remove-branch", op.name, was.fork, was.rev],
+      );
+      // checked again with no await before the removal: the branch may have moved on while the person was asked
+      const after = now();
+      if (after?.fork !== was.fork || after.rev !== was.rev) throw stale();
+      unleased();
+    }
+    branches.remove(op.name);
+    ctx.workspace.leases.delete(key);
+  } else if (!args.dry_run) ctx.workspace.branches(o.path).run(op, ctx.actor, o.branch);
   return {
     structured: {
       rev: o.session.rev,
@@ -1570,7 +1598,7 @@ The result lists lint issues in what was touched: fix them. klein_revert undoes 
         return lease(ctx, args, ops);
       }
       const branching = ops.some(({ op }) => op === "branch" || op === "merge")
-        ? branchOp(ctx, args, ops)
+        ? await branchOp(ctx, args, ops)
         : undefined;
       if (branching && !("op" in branching)) return branching;
       const merge = branching;
