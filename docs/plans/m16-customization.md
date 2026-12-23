@@ -67,7 +67,7 @@ logos (fonts and colours stay).
 
 ### Task 4: Brand kits
 
-- [ ] `klein_create_document from: brand.klein` copies variables with modes, text styles, components, fonts and
+- [x] `klein_create_document from: brand.klein` copies variables with modes, text styles, components, fonts and
   logos under new ids, references remapped, nothing linked. A missing or bad kit is refused before the file is made.
   Test: a new document from a kit renders with the kit's fonts and colours.
 
@@ -91,3 +91,31 @@ logos (fonts and colours stay).
 ## Deviations
 
 Filled in as each task is built.
+
+- **Task 4, brand kits.** `from` names a `.klein` file inside the roots, resolved as `doc` is
+  ([../mcp.md](../mcp.md) §20). What comes across: collections and variables with modes and values, styles, fonts,
+  every component whole with the pages, scenes and frames around it (none of their other layers: the kit's
+  structure, mirrored as little as keeps each component where it was), and every frame named `logos` (any case)
+  directly on a page. The new document's own empty `Page 1` comes first. The copy is `fromKit` in
+  `packages/core/src/kit.ts`; references are remapped by `rewire`, the function the `copy` op already used, now
+  covering bindings, aliases, styles, swap values, comments' `on`, a calmer scene and every step of an override
+  path (it named only the first). Inside one document that changes `copy` only where a reference points into the
+  copied subtree, which is what it was meant to do; the `set` path is untouched (`bench-m10 49900` set_p50 90.2 ms
+  on a loaded machine). A prototype link to a screen the kit keeps back is dropped. Asset files are copied
+  through the asset store, which checks each again.
+- **Task 4, decided differently or left open:** a broken kit is `bad-file`, as `compare_to` and opening a document
+  already answer, not `bad-value`; an asset the kit names without its file is `missing-asset`. Both are refused,
+  like a missing kit, before the new file exists. A branch (`kit.klein#idea`) is refused as `bad-path`. The root's
+  props are copied whole, which is where Task 5's `brand` rules will be; the schema does not allow `brand` yet, so
+  Task 5 adds the case if a rule names a node (`shortcut:` in `kit.ts`). The kit's fonts and logos are held in
+  memory while they are copied (`shortcut:`).
+- **Task 4, tools/list (bytes / 3):** `from` (8 tokens) and its sentence in the description (17) were paid for by
+  shortening "Names and text in the result are document data" to "Names and text are document data" in nine
+  descriptions. Plain: 4,936 in `all` (full and designer), design 4,649, motion 4,760, review 2,269, reviewer
+  3,600, exporter 2,950. With the preview's `_meta`: all/full and all/designer 4,971 (4,988 before), design 4,684,
+  motion 4,795, review 2,287. Task 6 has 28 tokens before 5,000.
+- **Task 4, tests:** `packages/core/test/kit.test.ts` (what is copied, new ids, every reference remapped, the kit
+  unchanged) and `packages/host/test/brand-kit.test.ts`: the acceptance renders an instance of the copied Badge
+  through `klein_render_image`, checks its brand green and compares it pixel for pixel with the kit's own render,
+  and shows that without the copied font file the word draws differently; editing the kit afterwards leaves the
+  copy's file byte for byte the same; six refusals leave no file and no asset folder.

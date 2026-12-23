@@ -179,7 +179,7 @@ and show me a still."*
 
 | Tool | |
 |---|---|
-| `klein_list_documents`, `klein_create_document` | find and make `.klein` files |
+| `klein_list_documents`, `klein_create_document` | find and make `.klein` files; `from: "brand.klein"` starts one with a brand kit's variables, styles, components, fonts and logos |
 | `klein_get_outline`, `klein_get_nodes`, `klein_find_nodes` | read the tree, paginated and bounded |
 | `klein_get_schema` | properties, defaults and layout rules, generated from the same table that validates files |
 | `klein_apply` | the only way to change a document: one atomic batch of `create`, `set`, `move`, `copy`, `delete`, with dry run, lint of what it touched and an optional still |

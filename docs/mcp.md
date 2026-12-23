@@ -113,12 +113,13 @@ out: { documents: { doc: string; name: string; pages: number; scenes: number; no
                     open_in_editor: boolean; modified: string }[]; next_cursor?; has_more; total }
 ```
 
-**`klein_create_document`**: create a `.klein` file with one page, or from a template.
+**`klein_create_document`**: create a `.klein` file with one page, from a brand kit, or from a template.
 ```ts
-in:  { doc: string; name?: string; template?: "empty" | "mobile-app" | "launch-video" }
+in:  { doc: string; name?: string; from?: string /* a .klein brand kit */;
+       template?: "empty" | "mobile-app" | "launch-video" }
 out: { doc: string; root: Id; page: Id; rev: number }
 ```
-Fails if the file exists.
+Fails if the file exists. `from` is §20.
 
 **`klein_get_outline`**: the tree, compact. The first call an agent makes.
 ```ts
@@ -745,3 +746,13 @@ new ops go through `klein_apply` and new formats through `klein_export` and `kle
 | CLI | `klein export code <file> --node <id> --format react|html -o <dir>`: the same files as the tool, into a new or empty folder | code without an agent |
 | Figma plugin | `plugins/figma`: exports the selection as SVG that carries a JSON hint of its auto layout (inside the SVG, at most 256 KiB, checked against a strict schema; a bad hint is warned about and skipped). SVG import turns hinted groups into auto-layout frames. Built and unit-tested, not run inside Figma, not published | moving in from Figma |
 | Not built | live booleans; `<style>` blocks, grid, margins in markup import; webm and gif | see the plan's Deviations |
+
+## 20. As built in M16
+
+Customization and templates ([plans/m16-customization.md](plans/m16-customization.md)). No tool is added.
+
+| | As built | Why |
+|---|---|---|
+| `klein_create_document from` | A brand kit is an ordinary `.klein` file in the workspace, named as `doc` is. The new document has its own empty `Page 1`, then copies of the kit's collections and variables (modes and values), styles (text and effect), fonts, every component (whole, with the pages, scenes and frames around it but none of their other layers) and every frame named `logos` (any case) placed directly on a page, whole. The kit's root props come too (where M16's `brand` rules live). Every copied node has a new id, and every reference names the copy: bindings, aliases, `textStyle`, `effectStyle`, `component`, override paths at every step, swap values, a component's property nodes and variants, slots. A prototype link to a screen left in the kit is dropped. Fonts and images keep their hashes and their files are copied into the new document's assets. Nothing links back: editing the kit later changes nothing in the copy | an agent starts from the brand's colours, type and parts |
+| Refusals | before the new file is made, so a refusal leaves no file: a missing kit `not-found`, not `.klein` `bad-path`, not JSON or not a valid document `bad-file` (as `compare_to`), an asset the kit names but has no file for `missing-asset`, outside the roots `outside-root`. A branch (`kit.klein#idea`) is `bad-path`: a kit is what its file says, so merge the branch first | |
+| Budget | `from` costs 8 tokens and its sentence in the description 17; shortening the "document data" sentence in nine descriptions paid for it. `tools/list` is 4,936 tokens plain in `all` mode (full and designer personas), 4,971 with the preview's `_meta` | room for `template` |
