@@ -225,3 +225,32 @@ test("a merge that deletes a page asks as any delete of a page does", async () =
     summary: { deleted: 1 },
   });
 });
+
+test("a yes to removing one branch is no yes for another made again under its name, fork and rev", async () => {
+  // an editor that keeps the person's answers by key, as the editor server does for a late answer
+  const yes = new Set<string>();
+  const asked: string[] = [];
+  const person: Ctx = {
+    ...a,
+    editor: {
+      show: async () => ({ opened: false, attached: true }),
+      state: () => undefined,
+      approve: async (_real, ask) => {
+        asked.push(ask.key);
+        return yes.has(ask.key) ? "allowed" : "pending";
+      },
+    },
+  };
+  const make = async () => {
+    await apply(a, "hello.klein", [{ op: "branch", name: "v" }]);
+    await apply(a, "hello.klein#v", [set("n_card", { w: 5 })]);
+  };
+  const remove = () => apply(person, "hello.klein", [{ op: "branch", name: "v", remove: true }]);
+  await make();
+  expect(await remove()).toEqual(["approval-pending"]);
+  yes.add(asked.at(-1) as string);
+  expect(await remove()).toMatchObject({ applied: true });
+  await make();
+  expect(await remove()).toEqual(["approval-pending"]);
+  expect(new Set(asked).size).toBe(2);
+});

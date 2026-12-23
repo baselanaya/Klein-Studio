@@ -41,7 +41,7 @@ test("a branch forks main, takes its own transactions one line each, and leaves 
   const main = ws.use(file).session;
   main.apply(tx([set("n_card", { x: 1 })]));
   const text = readFileSync(file, "utf8");
-  expect(ws.branches(file).create("dark")).toEqual({ name: "dark", fork: 1, rev: 1 });
+  expect(ws.branches(file).create("dark")).toMatchObject({ name: "dark", fork: 1, rev: 1 });
   const dark = ws.branches(file).session("dark");
   expect(dark.apply(tx([set("n_card", { x: 2 })]))).toMatchObject({ ok: true, rev: 2 });
   expect(lines("dark")).toHaveLength(2);
@@ -49,7 +49,7 @@ test("a branch forks main, takes its own transactions one line each, and leaves 
   expect(lines("dark")).toHaveLength(3); // one more transaction is one more line
   expect(readFileSync(file, "utf8")).toBe(text);
   expect(main.doc.nodes.get("n_card" as Id)?.props).toEqual({ x: 1 });
-  expect(ws.branches(file).list()).toEqual([{ name: "dark", fork: 1, rev: 3 }]);
+  expect(ws.branches(file).list()).toMatchObject([{ name: "dark", fork: 1, rev: 3 }]);
 });
 
 test("a branch survives a restart: its document, its revisions and its undo", () => {
@@ -63,7 +63,9 @@ test("a branch survives a restart: its document, its revisions and its undo", ()
 
   const again = openWorkspace({ journalDir });
   again.use(file);
-  expect(again.branches(file).list()).toEqual([{ name: "dark", fork: 1, rev: 3 }]);
+  expect(again.branches(file).list()).toMatchObject([{ name: "dark", fork: 1, rev: 3 }]);
+  expect(again.branches(file).list()[0]?.id).toMatch(/^[0-9a-f]{32}$/);
+  expect(again.branches(file).list()[0]?.id).toBe(ws.branches(file).list()[0]?.id); // kept in the header
   const back = again.branches(file).session("dark");
   expect(serialize(back.doc)).toBe(before);
   expect(back.undo(me)).toMatchObject({ ok: true, rev: 4, skipped: [] });
@@ -88,7 +90,7 @@ test("a merge into main is one transaction there, saved and undone like any othe
 test("the branch and merge ops; a merge on a branch goes into that branch", () => {
   const b = ws.branches(file);
   ws.use(file);
-  expect(b.run({ op: "branch", name: "one" }, me)).toEqual({ name: "one", fork: 0, rev: 0 });
+  expect(b.run({ op: "branch", name: "one" }, me)).toMatchObject({ name: "one", fork: 0, rev: 0 });
   b.run({ op: "branch", name: "two" }, me);
   b.session("one").apply(tx([set("n_card", { x: 1 })]));
   b.session("one").apply(tx([set("n_card", { y: 1 })]));

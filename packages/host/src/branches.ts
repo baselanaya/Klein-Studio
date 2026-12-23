@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -19,7 +19,8 @@ import {
 import { Refused } from "./sandbox.ts";
 import { saveFile } from "./save.ts";
 
-export type BranchInfo = { name: string; fork: number; rev: number };
+/** `id` is random, made with the branch: one removed and made again under the same name is another branch. */
+export type BranchInfo = { name: string; id: string; fork: number; rev: number };
 /**
  * The branches of one document (M15 Explorations). Each forks main at a revision and has its own transactions and
  * session; main never sees them until one is merged.
@@ -52,7 +53,7 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
  */
 export const branchesDir = (journalDir: string, real: string) => join(journalDir, "branches", sha(real));
 
-type Header = { fork: number; hash: string };
+type Header = { id: string; fork: number; hash: string };
 type Open = { session: Session; header: Header; lines: Logged[]; saved: boolean };
 
 /** `main` is the document's live session, as the workspace has it now; `changed` hears of every commit, making and removal. */
@@ -83,6 +84,8 @@ export function openBranches(
     try {
       const header = JSON.parse(head) as Header;
       if (typeof header.fork !== "number" || typeof header.hash !== "string") return;
+      // a file from before ids: named by what it forked from, which no new branch's random id can equal
+      if (typeof header.id !== "string") header.id = `${header.fork}-${header.hash}`;
       const log: Logged[] = [];
       for (const line of rest) {
         if (!line) continue;
@@ -147,9 +150,10 @@ export function openBranches(
     list: () =>
       names().flatMap((name) => {
         const known = open.get(name);
-        if (known) return [{ name, fork: known.header.fork, rev: known.session.rev }];
+        if (known) return [{ name, id: known.header.id, fork: known.header.fork, rev: known.session.rev }];
         const found = read(name);
-        return found ? [{ name, fork: found.header.fork, rev: found.header.fork + found.log.length }] : [];
+        const { id, fork } = found?.header ?? { id: "", fork: 0 };
+        return found ? [{ name, id, fork, rev: fork + found.log.length }] : [];
       }),
     create(name) {
       const file = fileOf(name);
@@ -161,12 +165,16 @@ export function openBranches(
           `a document has at most ${MAX_BRANCHES} branches; merge or remove one first`,
         );
       const m = main();
-      const header: Header = { fork: m.rev, hash: sha(serialize(m.doc)) };
+      const header: Header = {
+        id: randomBytes(16).toString("hex"),
+        fork: m.rev,
+        hash: sha(serialize(m.doc)),
+      };
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       writeFileSync(file, `${JSON.stringify(header)}\n`, { flag: "wx", mode: 0o600 });
       attach(name, header, m.doc, []);
       changed(name);
-      return { name, fork: header.fork, rev: header.fork };
+      return { name, id: header.id, fork: header.fork, rev: header.fork };
     },
     session: (name) => entryOf(name).session,
     merge(name, actor, { into, pick, prefer, dryRun } = {}) {

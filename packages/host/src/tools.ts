@@ -529,11 +529,11 @@ async function branchOp(
         o.path,
         args.label,
         [`Delete branch ${op.name} and its ${plural(was.rev - was.fork, "change")}`],
-        ["remove-branch", op.name, was.fork, was.rev],
+        ["remove-branch", op.name, was.id, was.fork, was.rev],
       );
       // checked again with no await before the removal: the branch may have moved on while the person was asked
       const after = now();
-      if (after?.fork !== was.fork || after.rev !== was.rev) throw stale();
+      if (after?.id !== was.id || after.fork !== was.fork || after.rev !== was.rev) throw stale();
       unleased();
     }
     branches.remove(op.name);
