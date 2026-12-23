@@ -428,3 +428,36 @@ test("export code writes the same files as klein_export, into a new folder only"
   expect(exists("x")).toBe(false);
   expect(readdirSync(dir).filter((f) => f.endsWith(".part"))).toEqual([]);
 });
+
+test("import figma: a plugin export without a token; a link without FIGMA_TOKEN says where to make one", () => {
+  const r = run(["import", "figma", "figma/components.json", "-o", "c.klein"]);
+  expect([r.status, r.stdout]).toEqual([0, "c.klein: 15 nodes on 1 page, 0 images, 2 kinds of warning\n"]);
+  expect(r.stderr).toMatch(/^warning: font "Inter" is not bundled/);
+  expect(run(["check", "c.klein"]).status).toBe(0);
+  // never over an existing file
+  expect(run(["import", "figma", "figma/components.json", "-o", "c.klein"]).status).toBe(1);
+  const rest: NodeJS.ProcessEnv = { ...env() };
+  delete rest.FIGMA_TOKEN;
+  const noToken = spawnSync(
+    process.execPath,
+    [cliPath, "import", "figma", "https://www.figma.com/design/AbCdEf123456/x"],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: rest,
+    },
+  );
+  expect(noToken.status).toBe(2);
+  expect(noToken.stderr).toMatch(/FIGMA_TOKEN.*file_content:read/);
+  expect(existsSync(join(dir, "AbCdEf123456.klein"))).toBe(false);
+  noStack(noToken);
+});
+
+test("export figma: the document in Figma's file shape, which import figma reads back", () => {
+  const r = run(["export", "figma", "tidewell-landing.klein", "-o", "t.json"]);
+  expect(r.status).toBe(0);
+  const out = JSON.parse(read("t.json"));
+  expect(out).toMatchObject({ generator: "klein", document: { type: "DOCUMENT" } });
+  const back = run(["import", "figma", "t.json", "-o", "back.klein"]);
+  expect(back.status).toBe(0);
+});
