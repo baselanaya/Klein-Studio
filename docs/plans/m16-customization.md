@@ -60,7 +60,7 @@ logos (fonts and colours stay).
 
 ### Task 3: Workspace layouts
 
-- [ ] The side panels and the timeline resize by dragging and collapse; sizes are kept per user. Presets Design,
+- [x] The side panels and the timeline resize by dragging and collapse; sizes are kept per user. Presets Design,
   Motion and Review. Keyboard reachable, with sensible minimums. e2e: the layout survives a reload; a preset applies.
 
 ## M16b: an agent starts from something good
@@ -214,3 +214,44 @@ Filled in as each task is built.
   refuses the same conflict sent directly.
 - **Left out:** removing a command's key from the panel (`null` by hand in editor.json works); a command with
   several keys gets one in the panel. The present view's Escape and the agent lane's keys stay fixed.
+
+### Task 3: Workspace layouts
+
+- **The shape**, in `@klein/tokens` (`packages/tokens/src/layout.ts`) so the daemon and the tab share the limits:
+  `"layout": { "left": { "size": 248, "collapsed": false }, "right": { ... }, "timeline": { ... } }`. Limits:
+  layers 180 to 480, properties 240 to 480, timeline 120 to 640; the canvas keeps 320 by 160. The host schema
+  brings a size out of range within it, and a layout with a size that is not a number, or a panel missing, costs
+  the layout only (back to Design, with the notice that names it).
+- **The presets.** Design is today's layout (248, 264, 208, nothing folded) and the default, so no baseline moves.
+  Motion: layers 200 (the timeline's own labels name the layers), properties 264, timeline 360. Review: layers
+  and timeline folded, properties at their least, 240, to read a changed layer's values; what is left is the
+  canvas and the agent lane, which is the history. A preset is picked in Settings (a Layout control that shows
+  the one in use, none once the person drags) or the palette ("Layout: Design", "Motion", "Review"); the three
+  are in the command table with no keys.
+- **The UI.** Each edge is a `role="separator"` with `aria-valuenow` (its size, 0 when folded, as the window
+  splitter pattern has it), `aria-valuetext` (the panel and its size) and an orientation. It is named by where it is, "Left panel edge",
+  "Right panel edge", "Bottom panel edge": a panel's name in it made `getByLabel("Properties")` find two things. At rest it draws nothing, so the panels look as
+  they did; under the pointer or focus it shows a 1 px accent line. The three edges are absolutely placed grid
+  items (`grid-row: 2 / 3` and the like: an absolute item's end line is the edge unless named), inside one
+  `display: contents` region, "Panel edges", since axe wants every focusable thing in a landmark; so Tab reaches
+  them after the panels and the lane. Arrows move an edge 16 px (Shift 64), Home and End go to the least and the
+  most, Enter or Space folds and unfolds, a double click too; dragging a folded edge opens it from its least size.
+  A folded side panel leaves an 8 px strip at the window's edge to find it by; a folded timeline keeps its 36 px
+  head (play, time, record). The lane is not resized (its insides are another task's).
+- **Saving.** A drag is drawn by setting the grid's CSS variables on `.ed` directly, without React, which would
+  redraw every panel for every pixel, and kept once when the pointer lets go; keyboard steps and presets are
+  saved 300 ms after the last (`shortcut:` a change in the 300 ms before the tab closes is lost).
+- **The window.** `fit` draws a layout in the window: when the panels and the canvas's 320 px do not fit, the
+  properties give way first, then the layers, neither below its least; the timeline stops short of the canvas's
+  160 px. What is kept does not change, so a window made wide again gets the panels back.
+- **Tests:** `packages/tokens/test/layout.test.ts` (clamping, the presets within the limits and found again,
+  folded sizes, a narrow and a short window), one more in `packages/host/test/settings.test.ts` (out of range
+  brought in, bad layout refused on write and dropped with a notice on read), and `e2e/layout.spec.ts`: the
+  default is Design and writes nothing; a drag drawn as it goes and kept only on release, the properties folded
+  from the keyboard, axe on the whole editor, a reload keeps both, a double click unfolds; arrows, Shift, Home,
+  End and Enter on the timeline's edge and the side ones, and the canvas's least height in a short window; Motion
+  from the palette, Review from Settings, which shows the preset in use, kept across a reload; a narrow window
+  keeps the canvas and the panels come back when it widens.
+- **Left out:** the timeline's label column (`--tl-label`, 248 px) and the lane's agent column stay at the Design
+  width when the layers are resized, so they line up only in Design; resizing the lane; a "fold this panel"
+  palette command (the edge does it). Floating and docking windows are cut in the product plan.

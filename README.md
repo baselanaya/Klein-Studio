@@ -145,6 +145,15 @@ the keys for moving around (Tab, Escape, Enter, Space, the arrows, Page Up and D
 changed, as `"keys": { "tool-rect": "J", "tool-hand": null }` (`null`: no key); a hand-edited conflict puts
 the keys back to the defaults with a notice. Ctrl also means Cmd.
 
+**Layouts.** Drag the edge of the layers, the properties or the timeline to resize it; double-click the edge, or
+press Enter on it, to fold the panel away and back (a folded timeline keeps its play controls). From the keyboard,
+Tab reaches the edges after the panels: the arrows move one 16 px (64 with Shift), Home and End go to the least
+and most. Three presets, in Settings or the palette ("Layout: Design", "Motion", "Review"), which you can give
+keys: Design is the default; Motion makes the timeline taller and the layers narrower; Review folds the layers
+and the timeline and leaves the canvas, the agent lane and narrow properties. The file keeps
+`"layout": { "left": { "size": 248, "collapsed": false }, "right": …, "timeline": … }`; a size out of range is
+brought within it, and a layout that cannot be read goes back to Design with a notice.
+
 ## Connect an agent
 
 The server speaks MCP over stdio and must be started **in your project folder**: that folder is the only place it
