@@ -95,20 +95,20 @@ On an instance, `bind` merges per path over the component's; `{ "radius": null }
 
 **Theme a document (dark mode) in a handful of ops, never layer by layer.** A frame with `mode: "dark"` draws
 its subtree with each variable's `values.dark`. When the colours are already bound to variables (look with
-`klein_find_nodes { doc, where: { kind: "variable" } }`), one call does it, about N + 2 ops for N colour
-variables:
+`klein_find_nodes { doc, where: { kind: "variable" } }`), one call of three ops does it. The `mode` op gives
+every variable its value in the mode, named by id or by name:
 
 ```json
-[{ "op": "set", "id": "<ink variable id>", "props": { "values": { "dark": "#E8EEF0" } } },
- { "op": "set", "id": "<surface variable id>", "props": { "values": { "dark": "#0E1517" } } },
+[{ "op": "mode", "name": "dark", "values": { "color/ink": "#E8EEF0", "color/surface": "#0E1517" } },
  { "op": "copy", "id": "<page frame id>", "ref": "$dark", "at": { "parent": "<page id>" } },
  { "op": "set", "id": "$dark", "props": { "mode": "dark", "x": 1600 } }]
 ```
 
 A variable takes `values` in or outside a `collection` (a collection with `modes: ["light", "dark"]` names
 the modes for new files). The copy's instances share the components and follow the mode. Do not `set` fills
-on layers to darken them. Where colours are plain, first make one variable per distinct colour and bind each
-use by `"name:<variable>"` in one call. Text and effect styles (`kind: "style"`, used with `textStyle` or
+on layers to darken them. Where colours are plain, first make one variable per distinct colour, then
+`{ "op": "bind", "within": "<page frame id>" }` binds every fill, stroke and shadow that shows one of those
+colours, in the same call. Text and effect styles (`kind: "style"`, used with `textStyle` or
 `effectStyle`) restyle every user at once. After changing a variable, check both ways, without changing anything back:
 - `klein_get_nodes { doc, ids: ["<id>", "<instance id>/<node id>"], resolved: true, props: ["fills", "radius"] }`
   reads values as drawn, with bindings and overrides applied.

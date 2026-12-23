@@ -75,6 +75,7 @@ import "./icons.ts";
 import "./lower-markup.ts";
 import "./lower-path.ts";
 import "./lower-stagger.ts";
+import "./lower-theme.ts";
 import { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
 import { MAX_STEP, MIN_STEP, REPLAY_FPS, replayFrame, replayPlan, replayVtt } from "./replay.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
@@ -309,6 +310,32 @@ const fromCore = (p: Problem): ToolProblem => problem(p.code, p.message, p.path,
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const round = (n: number) => Math.round(n * 100) / 100;
 const posix = (path: string) => path.split(sep).join("/");
+
+/**
+ * How many nodes a transaction did not touch now show something else: those bound to a variable it changed and
+ * the instances of a component it changed inside. The answer says so, since no `changes` line does and a
+ * `resolved` read is the way to check them (M18).
+ * shortcut: a variable that aliases a changed one is not followed; follow aliases if themes come to use them.
+ */
+function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): number {
+  const variables = new Set<unknown>();
+  const components = new Set<unknown>();
+  for (const [id, { change }] of touched) {
+    if (change !== "set") continue;
+    if (doc.nodes.get(id)?.kind === "variable") variables.add(id);
+    for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
+      if (n.props.component === true) components.add(n.id);
+  }
+  if (!variables.size && !components.size) return 0;
+  let count = 0;
+  for (const n of doc.nodes.values()) {
+    if (touched.has(n.id)) continue;
+    const bound = Object.values((n.props.bind as Record<string, unknown> | undefined) ?? {});
+    if (bound.some((v) => variables.has(v)) || (n.kind === "instance" && components.has(n.props.component)))
+      count++;
+  }
+  return count;
+}
 
 /** A job as klein_job answers it: once done, with the file's size and how long the video is. */
 function jobOut(job: Job) {
@@ -1783,10 +1810,7 @@ export const TOOLS: Record<string, Tool> = {
           text: z.string().optional().describe("First 60 characters"),
         }),
       ),
-      comments: z
-        .number()
-        .optional()
-        .describe("Open comments in the document: klein_find_nodes kind comment"),
+      comments: z.number().optional().describe("Open comments: klein_find_nodes kind comment"),
       ...pageOut,
     },
     annotations: READ,
@@ -2042,10 +2066,10 @@ Ops:
 {"op":"icon","name":"search","at":{...},"props":{...}} (Lucide; names: klein://icons?q=)
 {"op":"markup","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
-{"op":"stagger","children_of":"<id>"} (topic motion)
+{"op":"stagger","children_of":"<id>"} (topic motion); {"op":"mode"|"bind"} (topic variables)
 {"op":"script","id":"<id>","src":"<JS>"}, {"op":"branch"|"merge"} (alone; topic ops)
 "at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
-Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or scene may ask the person first. ${DATA}`,
+Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or scene may ask the person. ${DATA}`,
     input: {
       doc,
       label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
@@ -2253,6 +2277,11 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       }
       const count = (...what: Change["change"][]) =>
         [...per.values()].filter((p) => what.includes(p.change)).length;
+      const followers = followersOf(after, per);
+      if (followers)
+        warnings.push(
+          `${followers} untouched node${followers === 1 ? " now follows" : "s now follow"} what changed (a variable, a component): klein_get_nodes with resolved: true reads what they show`,
+        );
       const changes = [...per].slice(0, 50).map(([id, c]) => ({
         id,
         name: cut((after.nodes.get(id) ?? before.nodes.get(id))?.name ?? "", 80),
@@ -2328,7 +2357,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       rev: z.number(),
       issues: z.array(
         issue.extend({
-          count: z.number().optional().describe("Advisories with this code and message"),
+          count: z.number().optional().describe("Advisories with this code, message"),
           ids: z.array(z.string()).optional().describe("The first of them"),
         }),
       ),
@@ -2401,7 +2430,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           z.array(z.number()).min(1).max(MAX_FILMSTRIP_FRAMES),
         ])
         .optional()
-        .describe("Filmstrip: n frames start to end, or these seconds"),
+        .describe("Filmstrip: n frames, or these seconds"),
       columns: z.number().int().min(1).max(12).optional(),
       suggest_camera: z
         .union([z.boolean(), z.number().min(0.05).max(1)])
@@ -2410,7 +2439,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       compare_to: z
         .union([z.number().int().min(0), z.string()])
         .optional()
-        .describe("A rev, .klein path or branch:<name>: adds before, a heat map and changed boxes"),
+        .describe("A rev, .klein path or branch:<name>: adds before, a heat map, changed boxes"),
     },
     output: {
       width: z.number(),
@@ -2708,7 +2737,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
   klein_job: {
     title: "Job",
     description:
-      "An export job's state and progress; cancel: true stops it and leaves no file. wait_seconds answers once it ends.",
+      "An export job's state; cancel: true stops it and leaves no file. wait_seconds answers once it ends.",
     input: {
       id: z.string(),
       cancel: z.boolean().optional(),

@@ -230,7 +230,7 @@ is left whole for the next milestone.
 
 ### Task 11: A dark theme in ten ops
 
-- [ ] Brief 5 (28 to 51 theme ops against 20; 37 reads).
+- [x] Brief 5 (28 to 51 theme ops against 20; 37 reads).
   - `{"op":"mode","collection":"<id>","name":"dark","values":{"<variable>":<value>,…}}`: makes the mode if the
     collection has none of that name and gives many variables their value in it. At most 200 variables.
   - `{"op":"rebind","within":"<id>","from":"<variable>","to":"<variable>","prop"?:"fills"}`: every binding to
@@ -245,7 +245,7 @@ is left whole for the next milestone.
 
 ### Task 12: Checking what instances show
 
-- [ ] Brief 4 (no `resolved` reads). When an apply changes a variable's value, a component or an override, the
+- [x] Brief 4 (no `resolved` reads). When an apply changes a variable's value, a component or an override, the
   server instructions and the `klein-design` skill's checking recipe say to read what the instances now show
   with `klein_get_nodes` `resolved: true`, and the apply's answer counts the nodes that now show something else
   (`affected`).
@@ -484,3 +484,32 @@ Filled in as each task is built.
     settings action is "Settings…". Three visual baselines changed for these and for "Zoom to selection" in
     the palette: `toast-and-menu`, `lane-kept`, `palette`.
   - Three key table entries were added (`?` for the shortcuts list, Export, `Shift+2` for zoom to selection).
+- **Task 11, a theme in three ops.** `packages/host/test/theme-ops.test.ts`: the landing fixture (13 colour
+  variables, 152 bound nodes) gets a dark copy in one call of 3 ops (`mode`, `copy`, `set mode`), checked with
+  one `resolved` read and undone by one revert. By the old recipe that is 15 ops.
+  - **`mode` as planned, and `collection` is optional.** The fixture's variables, like most documents', are
+    children of the document and in no collection. Without a collection the op gives values and adds no mode
+    name anywhere; with one, the mode is added to it and only its variables are meant. A variable is named by
+    id, `$ref` or its name.
+  - **`bind`, not `rebind`.** The plan's `rebind` moved bindings from one variable to another. The transcripts
+    did not do that: their 9 to 28 `set bind` ops bound plain colours to variables, one node at a time.
+    `{"op":"bind","within":"<id>"}` binds every fill, stroke and shadow colour in a subtree to the one
+    variable that holds that colour. A colour two variables hold is left and named in `warnings`; a property
+    bound already is left; nothing to bind is a refusal, not a silent success. At most 2,000 nodes.
+    shortcut: gradient stops and non-colour values (radii, spacing) are not bound by it.
+  - **Not built:** `klein_find_nodes` `where.bound`. With `bind` an agent no longer needs to ask which node
+    uses which colour, and the argument would have cost about 15 tokens of `tools/list` that are not there.
+  - The benchmark counts theme ops as the agent sends them, so `mode` and `bind` each count as none of its
+    "create variable" or "set bind/values/mode" ops. That is what the brief measures (ops written), but the
+    owner should read brief 5's count knowing it.
+  - Told in: the `variables` docs topic, the `klein-design` skill's theming recipe, the `theme_document`
+    prompt, and nine words in `klein_apply`'s description. `tools/list` is 4,956 tokens plain (4,953 at the
+    start of M18) and under 5,000 in every mode and persona with the preview's metadata; six phrases were
+    trimmed to pay.
+- **Task 12, what follows a change.** Not a new `affected` field: `klein_apply`'s output schema is published
+  in `tools/list`, where the field would cost 12 tokens that are not there. The count is a line in the
+  existing `warnings`: "13 untouched nodes now follow what changed (a variable, a component): klein_get_nodes
+  with resolved: true reads what they show". It counts nodes bound to a variable whose value the call set and
+  instances of a component the call changed inside; a change nothing follows says nothing. The design skill
+  already had the `resolved` recipe; the server instructions were not lengthened.
+  shortcut: a variable that aliases a changed one is not followed.

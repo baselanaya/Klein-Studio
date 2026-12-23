@@ -1,0 +1,244 @@
+// M18 Task 11: a theme in a few ops. `mode` gives many variables their value in a mode; `bind` makes the
+// colours a subtree already shows follow the variables that hold them.
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Ctx, callTool, type ToolProblem } from "../src/tools.ts";
+import { openWorkspace } from "../src/workspace.ts";
+
+let root: string;
+let state: string;
+let ctx: Ctx;
+const doc = "landing.klein";
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "klein-theme-")));
+  state = realpathSync(mkdtempSync(join(tmpdir(), "klein-theme-state-")));
+  cpSync("fixtures/tidewell-landing.klein", join(root, doc));
+  mkdirSync(join(root, ".git"));
+  ctx = {
+    actor: { kind: "agent", id: "a", name: "a" },
+    roots: [root],
+    workspace: openWorkspace({ journalDir: join(state, "journal") }),
+  };
+});
+afterEach(() => {
+  rmSync(root, { recursive: true });
+  rmSync(state, { recursive: true });
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: tests read the answers freely
+const call = async (name: string, args: Record<string, unknown>): Promise<any> => {
+  const r = await callTool(ctx, name, args);
+  if ("problems" in r) throw new Error(`${name}: ${JSON.stringify(r.problems)}`);
+  return r.structured;
+};
+const refused = async (ops: unknown[]): Promise<ToolProblem> => {
+  const r = await callTool(ctx, "klein_apply", { doc, label: "Try", ops });
+  if (!("problems" in r)) throw new Error("was not refused");
+  return r.problems[0] as ToolProblem;
+};
+const apply = (ops: unknown[]) => call("klein_apply", { doc, label: "Theme", ops });
+const fill = async (id: string) =>
+  (await call("klein_get_nodes", { doc, ids: [id], resolved: true })).nodes[0].props.fills[0].color as string;
+
+const DARK = {
+  "color/ink": "#F2F7F6",
+  "color/body": "#C3D2D6",
+  "color/muted": "#9FB3B9",
+  "color/tide": "#5CC5BD",
+  "color/tide-soft": "#17403D",
+  "color/foam": "#12292F",
+  "color/sand": "#0B1A1F",
+  "color/surface": "#10242A",
+  "color/line": "#24424A",
+  "color/coral": "#E58A6E",
+  "color/sun": "#F2C46D",
+  "color/night": "#06141A",
+  "color/night-text": "#A9BEC4",
+};
+const PAGE = "n_nmo7wd"; // the landing frame
+const WORDMARK = "n_5riu36"; // a text bound to color/ink
+
+test("a dark copy of the landing page: one call of three ops, one read to check, one revert to undo", async () => {
+  const before = (await call("klein_get_outline", { doc })).rev as number;
+  const made = await apply([
+    { op: "mode", name: "dark", values: DARK },
+    { op: "copy", id: PAGE, ref: "$dark", at: { parent: "p1" } },
+    { op: "set", id: "$dark", props: { mode: "dark", x: 1600 } },
+  ]);
+  // the light page is as it was; the copy's wordmark, bound as the original is, shows the dark ink
+  expect(await fill(WORDMARK)).toBe("#0E2A33");
+  const copy = (
+    await call("klein_find_nodes", { doc, where: { name: "wordmark", within: made.refs.$dark }, limit: 1 })
+  ).matches[0].id as string;
+  expect(copy).not.toBe(WORDMARK);
+  expect(await fill(copy)).toBe("#F2F7F6");
+  const undone = await call("klein_revert", { doc, steps: 1 });
+  expect(undone.reverted).toHaveLength(1);
+  expect((await call("klein_find_nodes", { doc, where: { name: "wordmark" } })).total).toBe(
+    (await call("klein_find_nodes", { doc, where: { name: "wordmark", within: PAGE } })).total,
+  );
+  expect(undone.rev).toBeGreaterThan(before);
+});
+
+test("mode in a collection: the mode is made once, a variable is named by id, $ref or name", async () => {
+  const made = await apply([
+    { op: "create", ref: "$c", kind: "collection", name: "Brand", at: { parent: "doc" } },
+    {
+      op: "create",
+      ref: "$bg",
+      kind: "variable",
+      name: "bg",
+      at: { parent: "$c" },
+      props: { value: "#FFFFFF" },
+    },
+    { op: "create", ref: "$gap", kind: "variable", name: "gap", at: { parent: "$c" }, props: { value: 8 } },
+    { op: "mode", collection: "$c", name: "dark", values: { $bg: "#000000", gap: 12 } },
+  ]);
+  const { $c, $bg, $gap } = made.refs as Record<string, string>;
+  const read = async () => (await call("klein_get_nodes", { doc, ids: [$c, $bg, $gap] })).nodes;
+  let [c, bg, gap] = await read();
+  expect(c.props.modes).toEqual(["Default", "dark"]);
+  expect([bg.props.values, gap.props.values]).toEqual([{ dark: "#000000" }, { dark: 12 }]);
+  // again: the mode is not listed twice, and a value given before stays
+  await apply([{ op: "mode", collection: $c, name: "dark", values: { [$gap as string]: 16 } }]);
+  await apply([{ op: "mode", collection: $c, name: "dim", values: { bg: "#111111" } }]);
+  [c, bg, gap] = await read();
+  expect(c.props.modes).toEqual(["Default", "dark", "dim"]);
+  expect(bg.props.values).toEqual({ dark: "#000000", dim: "#111111" });
+  expect(gap.props.values).toEqual({ dark: 16 });
+});
+
+test("mode refuses what it cannot mean, and says what the variable holds", async () => {
+  const made = await apply([
+    { op: "create", ref: "$c", kind: "collection", name: "Brand", at: { parent: "doc" } },
+    {
+      op: "create",
+      ref: "$bg",
+      kind: "variable",
+      name: "bg",
+      at: { parent: "$c" },
+      props: { value: "#FFFFFF" },
+    },
+  ]);
+  const { $c } = made.refs as Record<string, string>;
+  const mode = (more: object) => refused([{ op: "mode", collection: $c, name: "dark", values: {}, ...more }]);
+  expect(await mode({ values: { nope: "#000000" } })).toMatchObject({
+    path: "values.nope",
+    message: expect.stringContaining('has no variable "nope" (it has: bg)'),
+  });
+  // a variable of the document, not of this collection
+  expect((await mode({ values: { n_eub4bk: "#000000" } })).message).toContain("is in another collection");
+  expect((await mode({ values: { bg: 4 } })).message).toContain(
+    '"bg" holds a colour ("#FFFFFF"); 4 is a number',
+  );
+  expect((await mode({ values: { bg: [1] } })).message).toContain("a value is a colour, a number");
+  expect((await mode({ values: {} })).path).toBe("values");
+  expect((await mode({ name: "not a mode" })).path).toBe("name");
+  expect((await mode({ collection: PAGE })).message).toContain("is a frame, not a collection");
+  expect((await mode({ colour: "x" })).message).toContain('mode has no field "colour"');
+  const many = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`v${i}`, 1]));
+  expect((await mode({ values: many })).message).toContain("at most 200");
+});
+
+test("bind: the plain colours of a subtree follow the variables that hold them, in one op", async () => {
+  const made = await apply([
+    {
+      op: "create",
+      ref: "$f",
+      kind: "frame",
+      name: "Card",
+      at: { parent: "p1" },
+      props: { fills: [{ kind: "solid", color: "#ffffff" }] },
+    },
+    {
+      op: "create",
+      ref: "$t",
+      kind: "text",
+      name: "Title",
+      at: { parent: "$f" },
+      props: { content: "Hi", fills: [{ kind: "solid", color: "#0E2A33FF" }] },
+    },
+    {
+      op: "create",
+      ref: "$r",
+      kind: "rect",
+      name: "Rule",
+      at: { parent: "$f" },
+      props: {
+        w: 10,
+        h: 1,
+        fills: [{ kind: "solid", color: "#123456" }],
+        strokes: [{ kind: "solid", color: "#DCE7E4" }],
+      },
+    },
+    // bound already: left as it is
+    {
+      op: "create",
+      ref: "$k",
+      kind: "rect",
+      name: "Kept",
+      at: { parent: "$f" },
+      props: {
+        w: 1,
+        h: 1,
+        fills: [{ kind: "solid", color: "#FFFFFF" }],
+        bind: { "fills[0].color": "n_eub4bk" },
+      },
+    },
+    { op: "bind", within: "$f" },
+  ]);
+  const { $f, $t, $r, $k } = made.refs as Record<string, string>;
+  const [f, t, r, k] = (await call("klein_get_nodes", { doc, ids: [$f, $t, $r, $k] })).nodes;
+  const id = async (name: string) =>
+    (await call("klein_find_nodes", { doc, where: { kind: "variable", name }, limit: 1 })).matches[0].id;
+  expect(f.props.bind).toEqual({ "fills[0].color": await id("color/surface") });
+  expect(t.props.bind).toEqual({ "fills[0].color": "n_eub4bk" }); // #0E2A33FF is #0E2A33
+  expect(r.props.bind).toEqual({ "strokes[0].color": await id("color/line") }); // #123456 is no variable's
+  expect(k.props.bind).toEqual({ "fills[0].color": "n_eub4bk" });
+  // nothing left to bind: said, not a silent success
+  expect((await refused([{ op: "bind", within: $f }])).message).toContain("no plain colour");
+  expect((await refused([{ op: "bind", within: "nope" }])).path).toBe("within");
+});
+
+test("bind leaves a colour two variables hold, and says which", async () => {
+  const r = await apply([
+    {
+      op: "create",
+      kind: "variable",
+      name: "color/paper",
+      at: { parent: "doc" },
+      props: { value: "#ffffff" },
+    },
+    {
+      op: "create",
+      ref: "$f",
+      kind: "frame",
+      name: "Card",
+      at: { parent: "p1" },
+      props: { fills: [{ kind: "solid", color: "#FFFFFF" }], strokes: [{ kind: "solid", color: "#DCE7E4" }] },
+    },
+    { op: "bind", within: "$f" },
+  ]);
+  expect(r.warnings).toEqual([expect.stringMatching(/#FFFFFF \(color\/surface, color\/paper\)/)]);
+  const [f] = (await call("klein_get_nodes", { doc, ids: [r.refs.$f] })).nodes;
+  expect(Object.keys(f.props.bind)).toEqual(["strokes[0].color"]);
+});
+
+test("an apply that changes a variable or a component says how many untouched nodes follow, and how to read them (M18 Task 12)", async () => {
+  const file = JSON.parse(readFileSync("fixtures/tidewell-landing.klein", "utf8")) as {
+    nodes: { props: { bind?: Record<string, string> } }[];
+  };
+  const ink = Object.values(file.nodes).filter((n) =>
+    Object.values(n.props.bind ?? {}).includes("n_eub4bk"),
+  ).length;
+  expect(ink).toBeGreaterThan(3);
+  const r = await apply([{ op: "set", id: "n_eub4bk", props: { value: "#112233" } }]);
+  expect(r.summary.updated).toBe(1);
+  const said = (r.warnings as string[]).find((w) => w.includes("resolved: true")) ?? "";
+  expect(Number(said.split(" ")[0])).toBe(ink);
+  expect(await fill(WORDMARK)).toBe("#112233");
+  // a change nothing follows says nothing
+  const plain = await apply([{ op: "set", id: WORDMARK, props: { content: "Tidewell!" } }]);
+  expect(plain.warnings).toBeUndefined();
+});
