@@ -225,6 +225,117 @@ test("bind leaves a colour two variables hold, and says which", async () => {
   expect(Object.keys(f.props.bind)).toEqual(["strokes[0].color"]);
 });
 
+describe("a variable two roles share is split in one op (M18 bench)", () => {
+  // brief 5's page names its variables by colour, and six play two roles: white is the cards' fill and the text on
+  // the buttons, so no one dark value fits it. The agents moved each binding with a set of its own: 40 to 58 theme
+  // ops in one call, where the benchmark asks for at most 20
+  const bench = "bench.klein";
+  const WHITE = "n_7x6dce";
+  beforeEach(() => cpSync("docs/evaluation/samples/run1-landing.klein", join(root, bench)));
+  const run = (ops: unknown[]) => call("klein_apply", { doc: bench, label: "Theme", ops });
+  /** Where a variable is bound: own bindings by kind, "o:" in an instance, "@" in a variant; by property. */
+  const uses = (variable: string) => {
+    const out: Record<string, number> = {};
+    const file = ctx.workspace.use(join(root, bench)).session.doc;
+    const count = (where: string, bind: unknown) => {
+      for (const [path, v] of Object.entries((bind ?? {}) as Record<string, unknown>))
+        if (v === variable)
+          out[`${where}${path.split("[")[0]}`] = (out[`${where}${path.split("[")[0]}`] ?? 0) + 1;
+    };
+    const kindAt = (addr: string) => file.nodes.get(addr.split("/").pop() as never)?.kind;
+    const layer = (where: string, props: Record<string, unknown>, own: string) => {
+      count(`${where}${own}:`, props.bind);
+      for (const [k, v] of Object.entries(props)) {
+        const m = /^o:(.*):bind$/.exec(k);
+        if (m) count(`${where}o:${kindAt(m[1] as string)}:`, v);
+      }
+    };
+    for (const n of file.nodes.values()) {
+      layer("", n.props, n.kind);
+      for (const v of Object.values((n.props.variants ?? {}) as Record<string, Record<string, unknown>>))
+        layer("@", v, n.kind);
+    }
+    return out;
+  };
+
+  test("its text layers, in components, over them in instances and in variants, follow the new variable", async () => {
+    await run([
+      { op: "set", id: "n_bxy26l", props: { axes: { state: ["default", "hover"] } } },
+      { op: "set", id: "n_bxy26l@state=hover/n_y4hhqz", props: { bind: { "fills[0].color": WHITE } } },
+    ]);
+    const before = uses(WHITE);
+    const made = await run([
+      {
+        op: "create",
+        ref: "$text",
+        kind: "variable",
+        name: "on_accent",
+        at: { parent: "doc" },
+        props: { value: "#FFFFFF" },
+      },
+      { op: "bind", within: "p1", from: "white", to: "$text", kind: "text" },
+    ]);
+    const text = Object.fromEntries(Object.entries(before).filter(([k]) => /(^|:)text:/.test(k)));
+    expect(text).toEqual({ "text:fills": 4, "o:text:fills": 7, "@o:text:fills": 1 });
+    expect(uses(made.refs.$text)).toEqual(text);
+    expect(uses(WHITE)).toEqual(Object.fromEntries(Object.entries(before).filter(([k]) => !(k in text))));
+
+    // then the dark copy is the three ops it is on a page whose variables have one role each
+    const dark = await run([
+      { op: "mode", name: "dark", values: { white: "#10242A", on_accent: "#FFFFFF" } },
+      { op: "copy", id: "n_kafkhj", ref: "$dark", at: { parent: "p1" } },
+      { op: "set", id: "$dark", props: { mode: "dark", x: 3200 } },
+    ]);
+    const within = dark.refs.$dark as string;
+    const find = async (name: string) =>
+      (await call("klein_find_nodes", { doc: bench, where: { name, within }, limit: 1 })).matches[0]
+        .id as string;
+    const drawn = async (id: string) =>
+      (await call("klein_get_nodes", { doc: bench, ids: [id], resolved: true })).nodes[0].props.fills[0]
+        .color;
+    expect(await drawn(`${await find("Primary CTA")}/n_y4hhqz`)).toBe("#FFFFFF"); // the button's label
+    expect(await drawn(await find("App Window"))).toBe("#10242A"); // a surface
+    expect(await drawn("n_du4wr3")).toBe("#FFFFFF"); // the light page's
+  });
+
+  test("what it cannot mean is refused, and says why", async () => {
+    const problem = async (op: Record<string, unknown>) => {
+      const r = await callTool(ctx, "klein_apply", {
+        doc: bench,
+        label: "Try",
+        ops: [{ op: "bind", within: "p1", ...op }],
+      });
+      if (!("problems" in r)) throw new Error("was not refused");
+      return [r.problems[0]?.path, r.problems[0]?.message];
+    };
+    expect(await problem({ from: "white" })).toEqual(["to", expect.stringMatching(/to is the variable/)]);
+    expect(await problem({ from: "snow", to: "white" })).toEqual([
+      "from",
+      expect.stringMatching(/^the document has no variable "snow" \(it has: ink, /),
+    ]);
+    expect(await problem({ from: "white", to: "space_md" })).toEqual([
+      "to",
+      expect.stringMatching(/"white" holds a colour; "space_md" holds a number/),
+    ]);
+    expect(await problem({ from: "white", to: "white" })).toEqual([
+      "to",
+      expect.stringMatching(/same variable/),
+    ]);
+    expect(await problem({ from: "white", to: "ink", kind: "txt" })).toEqual([
+      "kind",
+      expect.stringMatching(/"txt" is not a kind/),
+    ]);
+    expect(await problem({ from: "white", to: "ink", collection: "n_x" })).toEqual([
+      "collection",
+      expect.stringMatching(/it has: within, from, to, kind/),
+    ]);
+    expect(await problem({ from: "ink_soft", to: "ink", kind: "rect" })).toEqual([
+      "within",
+      'no layer of kind rect in "Page 1" is bound to "ink_soft"',
+    ]);
+  });
+});
+
 test("an apply that changes a variable or a component says how many untouched nodes follow, and how to read them (M18 Task 12)", async () => {
   const file = JSON.parse(readFileSync("fixtures/tidewell-landing.klein", "utf8")) as {
     nodes: { props: { bind?: Record<string, string> } }[];
