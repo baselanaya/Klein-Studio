@@ -229,6 +229,22 @@ test("random tag soup never throws and never hangs: ops or plain problems", () =
   );
 });
 
+test("a tag named like an Object key is a tag like any other, not a crash (the fuzz above, M19)", () => {
+  const at = { at: { parent: "p1" }, warn: () => {} };
+  for (const syntax of ["jsx", "html"] as const)
+    for (const src of [
+      "<valueOf<div>",
+      "<valueOf>x</valueOf>",
+      "<constructor><p>x</p></constructor>",
+      "<toString/>",
+    ]) {
+      const r = markupOps(src, syntax, at);
+      expect("ops" in r || ("problems" in r && r.problems.every((p) => typeof p.message === "string"))).toBe(
+        true,
+      );
+    }
+});
+
 test("JSX string literals keep their escapes, as codegen writes them", () => {
   const r = parseMarkup(`<p>{"a \\"b\\"\\n\\u00e9"}</p>`, "jsx", () => {});
   expect(r).toEqual({ roots: [{ tag: "p", attrs: new Map(), style: [], children: ['a "b"\né'] }] });

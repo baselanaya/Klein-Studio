@@ -648,8 +648,9 @@ export function markupOps(
     if (known) return known;
     const out = new Map<string, string>();
     cascaded.set(el, out);
-    for (const [p, v] of [...(ALWAYS[el.tag] ?? []), ...(syntax === "html" ? (HTML_ONLY[el.tag] ?? []) : [])])
-      out.set(p, v);
+    // a tag is the author's text: "valueOf" names no entry, though every object answers to it
+    const by = (table: Record<string, Decl[]>) => (Object.hasOwn(table, el.tag) ? (table[el.tag] ?? []) : []);
+    for (const [p, v] of [...by(ALWAYS), ...(syntax === "html" ? by(HTML_ONLY) : [])]) out.set(p, v);
     const cls = el.attrs.get("class") ?? "";
     let classes = 0;
     for (const c of cls.split(/\s+/)) {
