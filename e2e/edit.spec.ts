@@ -186,7 +186,7 @@ test("undo everything, redo everything, reload: the document comes back the same
   }
   await expect(redo).toBeDisabled();
   await expect.poll(() => text("blank.klein")).toBe(made);
-  expect((await history("blank.klein")).every((e) => e.actor.name === "You")).toBe(true);
+  expect((await history("blank.klein")).every((e) => e.actor.name === "Owner")).toBe(true); // the owner, unnamed
 
   await page.reload();
   await page.waitForFunction(painted);
@@ -604,5 +604,5 @@ test("a card is designed with the keyboard alone", async ({ page }) => {
   await expect.poll(() => nodes("blank.klein").map((n) => n.name)).toContain("Hero");
 
   expect(await page.evaluate(() => (window as unknown as { pointers: number }).pointers)).toBe(0);
-  expect((await history("blank.klein")).every((e) => e.actor.name === "You")).toBe(true);
+  expect((await history("blank.klein")).every((e) => e.actor.name === "Owner")).toBe(true); // the owner, unnamed
 });

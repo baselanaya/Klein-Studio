@@ -3,6 +3,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -18,7 +19,7 @@ import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { actors, arbIntent, toOps, tx } from "../../core/test/intents.ts";
 import { assetStore } from "../src/assets.ts";
-import { type EditorServer, PERSON, startEditorServer } from "../src/editor.ts";
+import { type EditorServer, startEditorServer } from "../src/editor.ts";
 import { openWorkspace, type Workspace } from "../src/workspace.ts";
 
 let dir: string;
@@ -124,6 +125,14 @@ async function tab(cookie: string, key: string) {
 const me = actors[0];
 const bot = actors[1];
 const setX = (x: number) => tx(bot, [{ op: "set", id: "n_card" as Id, props: { x } }]);
+/** Whoever a sign-in code signs in, by the name their settings give: "Owner" until they set one. */
+const owner = { kind: "user", id: "editor", name: "Owner" };
+/** Every file under a folder, as text: what the daemon keeps there. */
+const kept = (folder: string): string =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => readFileSync(join(f.parentPath, f.name), "utf8"))
+    .join("\n");
 
 describe("who may talk to the editor server", () => {
   test("it listens on the loopback address only", () => {
@@ -409,7 +418,7 @@ describe("a tab may change the document, as the person", () => {
     expect(result.preview).toBeUndefined();
     expect(order).toEqual(["tx", "result"]);
     await b.until(() => b.replica.rev === 1);
-    expect(b.replica.history).toMatchObject([{ rev: 1, actor: PERSON, label: "Move Card" }]);
+    expect(b.replica.history).toMatchObject([{ rev: 1, actor: owner, label: "Move Card" }]);
     expect(b.results).toEqual([]);
     expect(readFileSync(file, "utf8")).toContain('"x":40');
   });
@@ -437,7 +446,7 @@ describe("a tab may change the document, as the person", () => {
       actor: bot,
       ops: [{ op: "set", id: "n_card", props: { x: 1 } }],
     });
-    expect(workspace.use(file).session.history()[0]?.actor).toEqual(PERSON);
+    expect(workspace.use(file).session.history()[0]?.actor).toEqual(owner);
     const bad = await t.ask({ type: "apply", label: "x", ops: [{ op: "delete", id: "n_elsewhere" }] });
     expect(bad).toMatchObject({ ok: false, problems: [{ code: "unknown-node" }] });
     expect(await t.ask({ type: "apply", label: "x", ops: "all of them" })).toMatchObject({ ok: false });
@@ -456,7 +465,71 @@ describe("a tab may change the document, as the person", () => {
     expect(session.doc.nodes.get("n_card" as Id)?.props).toEqual({ radius: 9, x: 40 });
     await t.ask({ type: "undo" });
     expect(await t.ask({ type: "undo" })).toBeNull(); // nothing of the person's is left to undo
-    expect(session.history().at(-1)?.actor).toEqual(PERSON);
+    expect(session.history().at(-1)?.actor).toEqual(owner);
+  });
+
+  test("a tab is told first who it is; its apply's transaction names the tab and the request, and is kept without it", async () => {
+    const { cookie, key } = await signIn();
+    const seen: { type: string }[] = [];
+    const first = new WebSocket(`ws://127.0.0.1:${server.port}/ws?doc=${key}`, {
+      headers: { cookie, origin },
+    });
+    sockets.push(first);
+    await new Promise<void>((done) =>
+      first.on("message", (d) => {
+        seen.push(JSON.parse(String(d)));
+        if (seen.at(-1)?.type === "snapshot") done();
+      }),
+    );
+    expect(seen.slice(0, 2)).toEqual([
+      { type: "hello", you: owner, role: "owner", tab: expect.stringMatching(/^[0-9a-f]{16}$/) },
+      expect.objectContaining({ type: "snapshot" }),
+    ]);
+    const a = await tab(cookie, key);
+    const b = await tab(cookie, key);
+    const ids = [seen[0], a.notes[0], b.notes[0]].map((m) => m.tab);
+    expect(new Set(ids).size).toBe(3); // one person, a tab of their own on each connection
+    await a.ask({ type: "apply", label: "Move Card", ops: [{ op: "set", id: "n_card", props: { x: 40 } }] });
+    await b.until(() => b.replica.rev === 1);
+    const tag = `${ids[1]}:${a.results[0].n}`;
+    expect([a.messages.at(-1).tag, b.messages.at(-1).tag]).toEqual([tag, tag]);
+    await a.ask({ type: "undo" });
+    await b.until(() => b.replica.rev === 2);
+    expect(b.messages.at(-1).tag).toBeUndefined(); // a tab holds no undo of its own to match
+    const history = JSON.stringify([workspace.use(file).session.history(), a.replica.history]);
+    expect(
+      [history, readFileSync(file, "utf8"), kept(join(dir, "journal"))].map((s) => s.includes(tag)),
+    ).toEqual([false, false, false]);
+  });
+
+  test("two people on one document each undo only their own step", async () => {
+    const { cookie, key } = await signIn();
+    const guest = { kind: "user", id: "guest:sam", name: "Sam" } as const;
+    const mine = await tab(cookie, key);
+    const theirs = await tab(`klein_session=${server.session(file, guest, "guest")}`, key);
+    expect([mine.notes[0], theirs.notes[0]]).toMatchObject([
+      { type: "hello", you: owner, role: "owner" },
+      { type: "hello", you: guest, role: "guest" },
+    ]);
+    await mine.ask({ type: "apply", label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 40 } }] });
+    await theirs.ask({
+      type: "apply",
+      label: "Round",
+      ops: [{ op: "set", id: "n_card", props: { radius: 9 } }],
+    });
+    const { session } = workspace.use(file);
+    const card = () => session.doc.nodes.get("n_card" as Id)?.props;
+    expect(await mine.ask({ type: "undo" })).toMatchObject({ ok: true, skipped: [] });
+    expect(card()).toEqual({ radius: 9 }); // the owner's step, not the later one of the guest
+    expect(await theirs.ask({ type: "undo" })).toMatchObject({ ok: true, skipped: [] });
+    expect(card()).toEqual({});
+    expect([await mine.ask({ type: "undo" }), await theirs.ask({ type: "undo" })]).toEqual([null, null]);
+    expect(session.history().map((e) => [e.label, e.actor.id])).toEqual([
+      ["Move", "editor"],
+      ["Round", "guest:sam"],
+      ["Undo: Move", "editor"],
+      ["Undo: Round", "guest:sam"],
+    ]);
   });
 });
 
@@ -467,8 +540,8 @@ describe("a tab exports video, as the person", () => {
     server = await startEditorServer({
       workspace,
       staticDir: join(dir, "static"),
-      tool: async (real, name, args) => {
-        calls.push([real, name, args]);
+      tool: async (real, name, args, actor) => {
+        calls.push([real, name, args, actor]);
         return { structured: { job: "j1" } };
       },
     });
@@ -483,7 +556,7 @@ describe("a tab exports video, as the person", () => {
     expect(await t.ask({ type: "tool", name: "klein_apply", args: {} })).toMatchObject({
       problems: [{ code: "bad-value" }],
     });
-    expect(calls).toEqual([[file, "klein_export", { target: "s", doc: "../other.klein" }]]);
+    expect(calls).toEqual([[file, "klein_export", { target: "s", doc: "../other.klein" }, owner]]); // as the tab's person
   });
 });
 
@@ -630,7 +703,7 @@ describe("a tab reviews agent work", () => {
     expect(r).toMatchObject({ ok: true, skipped: [{ id: "n_card", prop: "y" }] });
     expect(session.doc.nodes.get("n_card" as Id)?.props).toEqual({ y: 3 });
     await t.until(() => t.replica.rev === 3);
-    expect(t.replica.history.at(-1)).toMatchObject({ actor: PERSON, reverts: 1, skipped: [{ prop: "y" }] });
+    expect(t.replica.history.at(-1)).toMatchObject({ actor: owner, reverts: 1, skipped: [{ prop: "y" }] });
     expect(await t.ask({ type: "revert", rev: 1 })).toBeNull();
     expect(await t.ask({ type: "revert", rev: "1" })).toBeNull();
   });

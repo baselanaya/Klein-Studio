@@ -722,7 +722,7 @@ them.
 | | `frames = ceil(duration × fps)`, frame `i` at `t = i / fps`. Over the caps (side 4096, area 3840 × 2160, 120 fps, 120 s) is `too-large` before any work; no sidecar or no browser is `bad-value` with the fix in the message | |
 | `klein_job` | in `{id, cancel?}`; out `{id, state, frame, frames, path, encoder?, error?, seconds?}`. An unknown id, or a job of another workspace, is `unknown-node` | no long-poll: an agent polls; the CLI every 200 ms |
 | | cancel answers `cancelled` at once; the sidecar is killed and the temp file removed before the next job starts | |
-| Person's exports | the dialog asks the daemon over the tab's socket (`{type: "tool"}`, only these two tools), as `PERSON`, for the tab's own document | the same tool, so the same caps and paths |
+| Person's exports | the dialog asks the daemon over the tab's socket (`{type: "tool"}`, only these two tools), as the person the tab's session signs in, for the tab's own document | the same tool, so the same caps and paths |
 
 ## 16. As built in M9
 
