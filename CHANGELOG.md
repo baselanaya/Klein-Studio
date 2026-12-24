@@ -47,5 +47,7 @@ In M20 (live collaboration):
   edit, undo, redo and revert that document, and nothing of yours.
 - MCP: a read the daemon dropped as it restarted is asked again of the new daemon, so only a write in flight
   answers `daemon-restarted`.
+- Daemon: a document's history log stays under 64 MiB, so after a restart undo reaches back over fewer than 500
+  changes when they are large.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).

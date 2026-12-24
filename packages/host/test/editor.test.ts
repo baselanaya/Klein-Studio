@@ -1203,6 +1203,23 @@ describe("what people see of each other", () => {
     expect(pointers(b).length).toBeLessThan(30);
     expect(pointers(b).at(-1)).toBe(500);
   });
+
+  test("the system's clock put back an hour holds back no one's pointer", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    const b = await tab(asCookie(sam), key);
+    a.ws.send(state(1));
+    await b.until(() => pointers(b).length === 1);
+    const real = Date.now;
+    // by NTP, or by hand, while they work
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() - 3_600_000);
+    try {
+      a.ws.send(state(2));
+      await b.until(() => pointers(b).at(-1) === 2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });
 
 describe("a session is for what it was opened for, and ends (audit S2)", () => {
@@ -1394,7 +1411,12 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
   afterEach(() => {
     for (const s of shares.splice(0)) s.end();
   });
-  const restart = async (more: { inviteTtlMs?: number; joinWindowMs?: number; pollMs?: number }) => {
+  const restart = async (more: {
+    inviteTtlMs?: number;
+    joinWindowMs?: number;
+    pollMs?: number;
+    pingMs?: number;
+  }) => {
     await server.close();
     server = await startEditorServer({
       workspace,
@@ -1862,12 +1884,13 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     const t = await guestTab(s, cookie, key);
     const closed = new Promise<number>((done) => t.ws.on("close", (code) => done(code)));
     t.ws.pause();
-    // 90 snapshots in a second, the most a guest may ask for in that time
-    for (let burst = 0; burst < 3; burst++) {
+    // 30 snapshots twice a second, more than the guest's allowance lets through, until some 60 wait: a second and
+    // a half where each takes the daemon under 10 ms, longer where the machine is busy and each costs more
+    for (let burst = 0; burst < 20 && server.tabs > 0; burst++) {
       for (let i = 0; i < 30; i++) t.ws.send(JSON.stringify({ type: "resync" }));
       await new Promise((r) => setTimeout(r, 500));
     }
-    await expect.poll(() => server.tabs, { timeout: 10_000 }).toBe(0);
+    expect(server.tabs).toBe(0);
     t.ws.resume();
     expect(await closed).toBe(1006);
     expect(t.messages.length).toBeLessThan(91);
@@ -2000,15 +2023,16 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     const s = await share();
     const { cookie, key } = await enter(s);
     const t = await guestTab(s, cookie, key);
-    const move = (n: number) =>
+    const move = (n: number, id = "n_card") =>
       JSON.stringify({
         type: "apply",
         n,
         label: "Move",
-        ops: [{ op: "set", id: "n_card", props: { x: n } }],
+        ops: [{ op: "set", id, props: { x: n } }],
       });
-    // all at once, the snapshot a resync costs and a look back counted with the changes
-    for (let n = 1; n <= 70; n++) t.ws.send(move(n));
+    // all at once, the snapshot a resync costs and a look back counted with the changes. The moves are of a layer
+    // that is not there, so none waits on the disk and each costs one token
+    for (let n = 1; n <= 70; n++) t.ws.send(move(n, "n_none"));
     t.ws.send(JSON.stringify({ type: "resync" }));
     t.ws.send(JSON.stringify({ type: "at", rev: 1, n: 71 }));
     await t.until(() => t.results.length >= 71);
@@ -2048,5 +2072,155 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect([refused, opened >= 55]).toEqual([429, true]);
     await new Promise((r) => setTimeout(r, 100));
     await guestSocket(s, `/ws?doc=${key}`, headers);
+  });
+
+  test("a guest's change costs the daemon's time it takes: 24 that take a tenth of a second each meet the limit", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    // 4,000 layers, then one that cannot be made: the daemon does the work, and nothing is saved
+    const heavy = (n: number) =>
+      JSON.stringify({
+        type: "apply",
+        n,
+        label: "Paste",
+        ops: [
+          ...Array.from({ length: 4000 }, (_, i) => ({
+            op: "create",
+            ref: `$r${i}`,
+            kind: "rect",
+            name: `R${i}`,
+            at: { parent: "n_home" },
+            props: { w: 10, h: 10 },
+          })),
+          { op: "set", id: "n_none", props: { x: 1 } },
+        ],
+      });
+    for (let n = 1; n <= 24; n++) t.ws.send(heavy(n));
+    await expect.poll(() => t.results.length, { timeout: 10_000 }).toBe(24);
+    const refused = t.results.filter((r) => r.result?.problems?.[0]?.message === TOO_FAST);
+    expect(refused.length).toBeGreaterThanOrEqual(4);
+    // and the tab is not cut off: a change goes through once the limit has refilled
+    const move = { type: "apply", label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 1 } }] };
+    await expect.poll(async () => (await t.ask(move)).ok, { timeout: 5000, interval: 200 }).toBe(true);
+  });
+
+  test("a guest's tab that goes on sending once refused is cut off, and may open again once the limit has refilled", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    let closed = 0;
+    t.ws.on("close", (code) => {
+      closed = code;
+    });
+    // where they are, padded to most of a MiB of what JSON is slowest to read: never free, even refused
+    const slow = Buffer.from(
+      JSON.stringify({ type: "state", visible: true, selection: Array(300_000).fill({}) }),
+    );
+    for (const end = Date.now() + 10_000; !closed && Date.now() < end; )
+      if (t.ws.bufferedAmount < 4 * 2 ** 20) t.ws.send(slow);
+      else await new Promise((r) => setTimeout(r, 1));
+    expect(closed).toBe(1006);
+    const headers = { cookie, origin: new URL(s.link).origin };
+    await expect(guestSocket(s, `/ws?doc=${key}`, headers)).rejects.toBe(429);
+    const again = () =>
+      guestSocket(s, `/ws?doc=${key}`, headers).then(
+        () => true,
+        () => false,
+      );
+    await expect.poll(again, { timeout: 5000, interval: 250 }).toBe(true);
+  });
+
+  test("a guest's tab may send a MiB at once: a larger message closes it with 1009, as 4 MiB do the owner's", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    let closed = 0;
+    t.ws.on("close", (code) => {
+      closed = code;
+    });
+    const big = JSON.stringify({ type: "state", visible: true, selection: [], pad: "x".repeat(2 ** 20) });
+    t.ws.send(big);
+    await expect.poll(() => closed).toBe(1009);
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    mine.ws.send(big);
+    expect(await mine.ask({ type: "undo" })).toBeNull(); // still open
+  });
+
+  test("a guest's `state` refused by the limit is dropped, even one that carries a number", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    // 100 moves spend the allowance whatever one takes: each costs it 0.7 of a token at least
+    for (let n = 1; n <= 100; n++)
+      t.ws.send(
+        JSON.stringify({
+          type: "apply",
+          n,
+          label: "Move",
+          ops: [{ op: "set", id: "n_card", props: { x: n } }],
+        }),
+      );
+    for (let n = 101; n < 121; n += 2) {
+      t.ws.send(JSON.stringify({ type: "state", n, visible: true, selection: [] }));
+      t.ws.send(JSON.stringify({ type: "undo", n: n + 1 }));
+    }
+    await t.until(() => t.results.some((r) => r.n === 120));
+    const after = t.results.filter((r) => r.n > 100);
+    expect(after.filter((r) => r.result?.problems?.[0]?.message === TOO_FAST).length).toBeGreaterThan(0);
+    expect(after.filter((r) => r.n % 2 === 1)).toEqual([]);
+  });
+
+  test("a guest's tab that answers no ping is cut off, and its person leaves; an owner's tab is never pinged", async () => {
+    await restart({ pingMs: 250 });
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const o = await signIn();
+    // a tab whose network went away without a word: it answers no ping
+    const silent = (url: string, headers: Record<string, string>) =>
+      new Promise<{ ws: WebSocket; heard: { type: string; id?: string; you?: { id: string } }[] }>(
+        (done, fail) => {
+          const ws = new WebSocket(url, { headers, ca: tls.cert, autoPong: false });
+          sockets.push(ws);
+          const heard: { type: string }[] = [];
+          ws.on("message", (d) => heard.push(JSON.parse(String(d))));
+          ws.on("open", () => done({ ws, heard }));
+          ws.on("error", fail);
+        },
+      );
+    const mine = await silent(`ws://127.0.0.1:${server.port}/ws?doc=${o.key}`, { cookie: o.cookie, origin });
+    const theirs = await silent(`${wss(s)}/ws?doc=${key}`, { cookie, origin: new URL(s.link).origin });
+    let closed = 0;
+    theirs.ws.on("close", (code) => {
+      closed = code;
+    });
+    await expect.poll(() => closed, { timeout: 5000 }).toBe(1006);
+    const you = theirs.heard.find((m) => m.type === "hello")?.you?.id;
+    await expect.poll(() => mine.heard.some((m) => m.type === "peer-left" && m.id === you)).toBe(true);
+    const answers = await guestTab(s, cookie, key);
+    await new Promise((r) => setTimeout(r, 750)); // three pings, where two cut off a tab that answers none
+    expect([mine.ws.readyState, answers.ws.readyState]).toEqual([WebSocket.OPEN, WebSocket.OPEN]);
+  });
+
+  test("the system's clock put back an hour changes nothing: a guest's changes and tabs are let through", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const move = (x: number) => ({
+      type: "apply",
+      label: "Move",
+      ops: [{ op: "set", id: "n_card", props: { x } }],
+    });
+    expect(await t.ask(move(1))).toMatchObject({ ok: true });
+    const real = Date.now;
+    // by NTP, or by hand, while the share runs
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() - 3_600_000);
+    try {
+      expect(await t.ask(move(2))).toMatchObject({ ok: true });
+      expect((await guestTab(s, cookie, key)).messages[0]).toMatchObject({ type: "snapshot" });
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
