@@ -66,14 +66,14 @@ once, at the end.
 
 - [x] "A variant cannot set variant" (5 runs) and "<component> holds nothing at <address>" (5 runs), with the
   hint that names a form that does not work (4 runs).
-- [ ] Lucide names agents expect ("person-standing", "waves", "circle-alert"), and an icon lookup an agent can
+- [x] Lucide names agents expect ("person-standing", "waves", "circle-alert"), and an icon lookup an agent can
   reach through a tool.
-- [ ] The approval refused in a headless run (brief 4 run 3).
-- [ ] Stagger into an instance's layers, and the smaller refusals.
+- [x] The approval refused in a headless run (brief 4 run 3).
+- [x] Stagger into an instance's layers, and the smaller refusals.
 
 ### Task 5: The theme in few ops (brief 5)
 
-- [ ] Find why no agent used `bind`, and make the short path the natural one.
+- [x] Find why no agent used `bind`, and make the short path the natural one.
 
 ### Task 6: Fewer calls
 
@@ -119,6 +119,21 @@ once, at the end.
   copy, a dropped component, 8 tab instances for 4 tabs. Now a variant's address goes on through a nested
   instance, and the hint gives the `@` form that works. Replaying the transcripts' refused calls gives an
   estimate of 3 to 7 calls saved per pass.
+- **Icons (Task 4).** The names agents reached for were Lucide's own, before Lucide 1.94 renamed them ("waves" is
+  now "waves-horizontal"). The icon set kept the outlines and dropped the 325 old names. It keeps them now, from
+  Lucide's own export map. The hint pointed at `klein://icons`, a resource the benchmark's client may not read;
+  the search is now also `klein_get_schema` topic `icons:<word>`.
+- **The headless approval (Task 4).** Brief 4 run 3 removed a scratch branch it had made and changed itself.
+  Klein asked the client, and `claude -p` closes every question it is sent, 94 ms later; Klein read that as the
+  person's no. Two changes: a cancel now says that nobody answered (it still refuses, since a person pressing
+  Escape sends the same cancel), and removing a branch whose every change is the caller's own asks nobody, as
+  undoing those changes would not. A consequence to know: a persona whose delete policy is `deny` may now remove
+  a branch that holds only its own work.
+- **The theme (Task 5).** The M18 theme ops were built on a page where each variable has one role. Brief 5's page
+  names its variables by colour, and six play two roles: white is both the cards' fill and the buttons' text, so
+  no one dark value fits it. Agents moved each binding with a `set`. `bind` now takes `from`, `to` and `kind`, and
+  moves one role's bindings in one op: on the benchmark's page, 15 ops sent and 7 counted by the scorer, against
+  the limit of 20 (measured in a test, not by a paid run).
 - **Where the two met.** The component fix made the React export warn that it draws a variant's change to a
   nested instance as in the base. The box fix made the export draw a nested instance's place, size and
   visibility by variant. The warning now names only what the code still cannot draw, such as the nested
