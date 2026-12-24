@@ -141,8 +141,9 @@ with 429. A tab that stops reading, a guest's or yours, is cut off once 64 MiB w
 document when it connects again. Until a tab of yours does, a change that needs your approval waits, as after a
 sign-out: an agent that sends your tab more than it can draw does not find nobody to ask. A guest's session may make
 30 changes a second, and 60 at once. An undo, a redo, a revert, a look at an older revision and a request for the
-whole document each count as one. The rest are refused with "Too many changes at once. Wait a moment.", and the
-guest's editor shows that.
+whole document each count as one, and so does each tab the guest opens, as it is sent the whole document. The rest
+are refused with "Too many changes at once. Wait a moment.", which the guest's editor shows, and a tab that connects
+past the limit with 429: the editor tries again a moment later.
 
 What is left:
 

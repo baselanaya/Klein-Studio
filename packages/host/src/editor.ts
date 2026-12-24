@@ -1084,6 +1084,8 @@ export async function startEditorServer(opts: {
     if (no || id === undefined || !signed) return end(no || 401);
     if (signed.role === "guest" && (tabs.get(key) ?? []).filter((t) => t.session === id).length >= GUEST_TABS)
       return end(429);
+    // a new tab is sent the whole document, as a resync is: connecting again and again is no way round the limit
+    if (signed.role === "guest" && !spend(signed)) return end(429);
     const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex"), role: signed.role };

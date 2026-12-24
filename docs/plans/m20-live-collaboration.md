@@ -226,8 +226,10 @@ Filled in as each task is built.
   closed once answered. A share's end signs its guest out at once, not at the daemon's next look at its sessions,
   and a second later closes every connection to the listener still open, upgraded or not.
 - **Review: a guest's session may make 30 changes a second, and 60 at once.** One token bucket per guest session
-  counts apply, undo, redo, revert, `at` and `resync`; `state` is presence, which the tab limit bounds. The rest are
-  answered `not-allowed`, "Too many changes at once. Wait a moment.", and a `resync` is dropped. The editor sends one
+  counts apply, undo, redo, revert, `at` and `resync`, and each tab the guest opens, since a new tab is sent the
+  whole document; `state` is presence, which the tab limit bounds. The rest are answered `not-allowed`, "Too many
+  changes at once. Wait a moment.", a `resync` is dropped, and a tab's upgrade is refused with 429, after which the
+  editor tries again with its usual backoff. The editor sends one
   message for each repeat of a held key: an arrow, Ctrl+Z, a number field's arrows, or Left and Right through the
   lane. Windows, KDE and X11 repeat at 25 to 30 a second, under the limit. GNOME's default and macOS's fastest
   setting repeat at 33, so a key held for 20 seconds meets it. The client's `at` now gives the daemon's reason when

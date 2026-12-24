@@ -2003,7 +2003,7 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     await t.until(() => t.results.length >= 71);
     const refused = t.results.filter((r) => r.result?.problems?.[0]?.message === TOO_FAST).map((r) => r.n);
     expect(refused.length).toBeGreaterThanOrEqual(5);
-    expect(Math.min(...refused)).toBeGreaterThan(60);
+    expect(Math.min(...refused)).toBeGreaterThan(59); // the tab's own connecting was one
     expect(refused).toContain(71);
     expect(t.results.find((r) => r.n === 71).result).toEqual({
       ok: false,
@@ -2017,5 +2017,25 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect(mine.results.filter((r) => !r.result.ok)).toEqual([]);
     await new Promise((r) => setTimeout(r, 100));
     expect(JSON.stringify(await t.ask({ type: "undo" }))).not.toContain(TOO_FAST);
+  });
+
+  test("a tab a guest opens is sent the document and counted: reconnecting in a loop meets 429", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const headers = { cookie, origin: new URL(s.link).origin };
+    let opened = 0;
+    let refused: unknown;
+    while (opened < 100 && refused === undefined)
+      try {
+        (await guestSocket(s, `/ws?doc=${key}`, headers)).terminate();
+        opened++;
+        // one at a time, so the limit on open tabs is not what refuses, and faster than the bucket fills
+        await expect.poll(() => server.tabs, { interval: 1 }).toBe(0);
+      } catch (status) {
+        refused = status;
+      }
+    expect([refused, opened >= 55]).toEqual([429, true]);
+    await new Promise((r) => setTimeout(r, 100));
+    await guestSocket(s, `/ws?doc=${key}`, headers);
   });
 });
