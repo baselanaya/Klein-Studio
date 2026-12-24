@@ -646,12 +646,12 @@ describe("the person's settings", () => {
     expect(first.status).toBe(200);
     expect(first.headers["content-type"]).toMatch(/^application\/json/);
     expect(JSON.parse(first.body)).toEqual({
-      settings: { accent: "ultramarine", backdrop: "dark", keys: {}, layout: DEFAULT_LAYOUT },
+      settings: { accent: "ultramarine", backdrop: "dark", keys: {}, layout: DEFAULT_LAYOUT, name: "Owner" },
     });
     const r = await save(cookie, { accent: "teal", backdrop: "grey" });
     expect(r.status).toBe(200);
     expect(JSON.parse(r.body)).toEqual({
-      settings: { accent: "teal", backdrop: "grey", keys: {}, layout: DEFAULT_LAYOUT },
+      settings: { accent: "teal", backdrop: "grey", keys: {}, layout: DEFAULT_LAYOUT, name: "Owner" },
     });
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toEqual({ accent: "teal", backdrop: "grey" });
     expect(JSON.parse((await get("/settings", { cookie })).body).settings.accent).toBe("teal");
@@ -687,8 +687,33 @@ describe("the person's settings", () => {
     mkdirSync(join(dir, "config"), { recursive: true });
     writeFileSync(settingsFile(), "{broken");
     const r = JSON.parse((await get("/settings", { cookie })).body);
-    expect(r.settings).toEqual({ accent: "ultramarine", backdrop: "dark", keys: {}, layout: DEFAULT_LAYOUT });
+    expect(r.settings).toEqual({
+      accent: "ultramarine",
+      backdrop: "dark",
+      keys: {},
+      layout: DEFAULT_LAYOUT,
+      name: "Owner",
+    });
     expect(r.notice).toMatch(/editor\.json/);
+  });
+
+  test("the owner is named as their settings say: from sign-in, and from their next change once renamed", async () => {
+    mkdirSync(join(dir, "config"), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ name: "Sam" }));
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    const sam = { kind: "user", id: "editor", name: "Sam" };
+    expect(t.notes[0]).toMatchObject({ type: "hello", you: sam, role: "owner" });
+    await t.ask({ type: "apply", label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 1 } }] });
+    expect(JSON.parse((await save(cookie, { name: " Sam\tLee " })).body).settings.name).toBe("Sam Lee");
+    await t.ask({ type: "apply", label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 2 } }] });
+    const { session } = workspace.use(file);
+    expect(session.history().map((e) => e.actor)).toEqual([sam, { ...sam, name: "Sam Lee" }]);
+    // the same person by either name: their undo takes back both
+    expect([await t.ask({ type: "undo" }), await t.ask({ type: "undo" })]).toMatchObject([
+      { ok: true },
+      { ok: true },
+    ]);
   });
 });
 

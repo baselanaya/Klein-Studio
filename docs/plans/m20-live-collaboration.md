@@ -90,7 +90,7 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 - [x] A tab is told who it is (`hello`). A transaction from a tab names the tab and the request (`tag`), and the
   overlay matches its own edit by the tag. A test with two tabs of one person first shows the flicker.
-- [ ] The person's actor comes from the session. Undo, revert, merge, comments and the lane use it, and the
+- [x] The person's actor comes from the session. Undo, revert, merge, comments and the lane use it, and the
   owner is `editor` as before. "You" is said by the tab. The owner's name is set in Settings and is "Owner" until
   then, so a guest's tab names the owner's edits.
 - [ ] An MCP client cannot call itself `klein-cli`: only the CLI is a person at a terminal.
@@ -138,3 +138,11 @@ Filled in as each task is built.
   as one made offline is.
 - **Task 1: only an apply is tagged.** An undo, redo, revert or merge from a tab carries no tag. The overlay holds
   only applies, so nothing waits to match the others, and the core's undo and merge take no tag.
+- **Task 1: no person is named on screen yet.** Only the undo counts read the tab's own actor. The lane, the
+  activity chips and approvals name agents only, so the tab draws no "You" today. Task 4 names peers by `you`.
+- **Task 1: the owner's name is read at sign-in.** The daemon reads it from the settings when a code is redeemed,
+  and a saved name changes every owner session at once, so the next change carries it. A tab keeps the `you` its
+  `hello` gave until it connects again; it reads only the id.
+- **Task 1: `session()` on the editor server.** The one function that makes a session is inside the editor
+  server. `EditorServer.session(real, actor, role)` lets the daemon make one with no code, so the test of two
+  people signs in a second actor before invites exist. Nothing a tab or an agent sends reaches it.

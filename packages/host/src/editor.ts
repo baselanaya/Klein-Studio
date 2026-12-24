@@ -16,9 +16,9 @@ import type { Workspace } from "./workspace.ts";
 /** What a session signs someone in as: the owner of the documents, or a guest they let in (M20). */
 export type Role = "owner" | "guest";
 /**
- * The owner of the documents, by name. Every tab of theirs writes as this one actor, chosen here and never
- * by the tab, so their undo history is theirs across tabs and apart from every agent's; `editor`, as it has always
- * been, so the history and undo stacks of documents made before still match.
+ * The owner of the documents, by the name their settings give. Every tab of theirs writes as this one actor,
+ * chosen here and never by the tab, so their undo history is theirs across tabs and apart from every agent's;
+ * `editor`, as it has always been, so the history and undo stacks of documents made before still match.
  */
 const owner = (name: string): Actor => ({ kind: "user", id: "editor", name });
 
@@ -514,7 +514,10 @@ export async function startEditorServer(opts: {
     req.on("end", () => {
       if (res.headersSent) return;
       try {
-        json({ settings: writeSettings(settingsDir, JSON.parse(Buffer.concat(chunks).toString("utf8"))) });
+        const saved = writeSettings(settingsDir, JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        // what the owner changes from now on carries the name, from every tab of theirs
+        for (const signed of sessions.values()) if (signed.role === "owner") signed.actor = owner(saved.name);
+        json({ settings: saved });
       } catch (e) {
         if (e instanceof SettingsRefused || e instanceof SyntaxError)
           return answer(res, 400, {}, `Refused: ${e.message}.\n`);
@@ -559,7 +562,7 @@ export async function startEditorServer(opts: {
       const had = sessionOf(req);
       const keys = had && had.render === found.render ? [...had.keys, found.key] : [found.key];
       // a code is the owner's: the daemon gives it to their browser, and to its own
-      const session = sign(owner("Owner"), "owner", keys, found.render);
+      const session = sign(owner(readSettings(settingsDir).settings.name), "owner", keys, found.render);
       const life = found.render ? "" : `; Max-Age=${Math.floor(maxMs / 1000)}`;
       return answer(res, 303, {
         Location: `/?doc=${found.key}${found.render ? "&render=1" : ""}`,

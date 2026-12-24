@@ -316,10 +316,10 @@ slot: `{"op":"set","id":"<Music slot id>","props":{"asset":"<hash>"}}`.
 
 ## Settings
 
-The editor keeps your accent colour, canvas backdrop, shortcuts and panel layout in `editor.json` in your config
-directory: `$XDG_CONFIG_HOME/klein` or `~/.config/klein` on Linux, `~/Library/Application Support/klein` on macOS,
-`%APPDATA%\klein` on Windows. `KLEIN_CONFIG_DIR` overrides the place. Open **Settings** from the command palette
-(`Ctrl K`) or the View menu. No document holds your settings. The details are in
+The editor keeps your name, accent colour, canvas backdrop, shortcuts and panel layout in `editor.json` in your
+config directory: `$XDG_CONFIG_HOME/klein` or `~/.config/klein` on Linux, `~/Library/Application Support/klein` on
+macOS, `%APPDATA%\klein` on Windows. `KLEIN_CONFIG_DIR` overrides the place. Open **Settings** from the command
+palette (`Ctrl K`) or the View menu. No document holds your settings. The details are in
 [docs/settings.md](docs/settings.md).
 
 These environment variables change where Klein Studio looks for things:

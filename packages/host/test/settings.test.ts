@@ -44,6 +44,7 @@ test("a written choice is read back; unknown keys from a newer Klein are kept", 
     backdrop: "black",
     keys: {},
     layout: DEFAULT_LAYOUT,
+    name: "Owner",
   });
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
     accent: "teal",
@@ -51,7 +52,7 @@ test("a written choice is read back; unknown keys from a newer Klein are kept", 
     future: { a: 1 },
   });
   expect(readSettings(dir)).toEqual({
-    settings: { accent: "teal", backdrop: "black", keys: {}, layout: DEFAULT_LAYOUT },
+    settings: { accent: "teal", backdrop: "black", keys: {}, layout: DEFAULT_LAYOUT, name: "Owner" },
   });
   expect(readdirSync(dir)).toEqual(["editor.json"]); // written aside and renamed: no temp file stays
 });
@@ -91,6 +92,16 @@ test("a write is checked: a value no Klein knows, or not an object, is refused a
   expect(() => writeSettings(dir, [1])).toThrow(SettingsRefused);
   expect(() => writeSettings(dir, { surprise: true })).toThrow(SettingsRefused);
   expect(readSettings(dir)).toEqual({ settings: DEFAULT_SETTINGS });
+});
+
+test("name: one plain line of at most 64 characters, none cut in half; with nothing left, the owner is Owner", () => {
+  expect(writeSettings(dir, { name: "  Sam\n\u0007 Lee\u200b " }).name).toBe("Sam Lee");
+  expect(writeSettings(dir, { name: "😀".repeat(70) }).name).toBe("😀".repeat(64));
+  expect(writeSettings(dir, { name: `${"a".repeat(63)} b` }).name).toBe("a".repeat(63)); // no space left at the end
+  expect(writeSettings(dir, { name: " \t\u200b " }).name).toBe("Owner");
+  expect(() => writeSettings(dir, { name: ["Sam"] })).toThrow(SettingsRefused);
+  writeFileSync(file, JSON.stringify({ name: `\u001b[31m${"x".repeat(100)}` })); // by hand
+  expect(readSettings(dir).settings.name).toBe(`[31m${"x".repeat(60)}`);
 });
 
 test("keys: the differences are kept, ids from another version too; a conflict or a reserved key is refused", () => {
