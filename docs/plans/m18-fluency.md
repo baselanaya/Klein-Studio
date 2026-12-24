@@ -552,7 +552,10 @@ Filled in as each task is built.
     there were 4, or none for a short export), brief 4 (`resolved` reads: the apply's answer now asks for
     one), brief 5 (theme ops: 3 where there were 28 to 51; note the count is of ops as sent).
 
-- **Task 13, the benchmark.** At `6b7bdf5`, Opus 5.5, sealed as in M12, `--boxes`. 21 runs, $32.57 (M17: $34.29).
+- **Task 13, the benchmark.** At `6b7bdf5`, Opus 5.6 (`claude-opus-5-6`), sealed as in M12, `--boxes`. 21 runs,
+  $32.57 (M17: $34.29). The runner asked for the alias `opus`, which had moved: M16 and M17 ran `claude-opus-5-5`
+  (read from each transcript's init event). This entry first said Opus 5.5; M19 found the change and pinned the
+  model.
 
   | Brief | Runs passed | Cost per run | Calls per run | What failed | M17 |
   |---|---|---|---|---|---|
@@ -566,10 +569,17 @@ Filled in as each task is built.
 
   Per pass (briefs 1 to 5): 184, 192 and 189 calls, $9.37, $9.16 and $8.98. Every pass meets the $10 limit and
   none meets 170 calls (M17: passes 2 and 3 met both). 13 of 21 runs pass (M17: 11). 0 non-Klein tool calls.
-  Briefs 3 and 4 moved as planned: the export wait ends the extra `klein_job` calls, and the apply's answer
-  gets `resolved` reads. Brief 5 did not: every run used the `mode` op (3 each) and none used `bind`; the file's
+
+  Read against M17 with care, because the model changed (M19's analysis, measured). Opus 5.6 makes 2.8 tool
+  calls per response where 5.5 made 1.35: per pass, 67, 69 and 66 rounds against 138, 117 and 122, for about
+  the same calls, lower cost and about 300 s less wall time. So the call limit now counts calls a response
+  makes at once. Brief 3's gain is Klein's: the export now waits, so `klein_job` is called less. Brief 4's is
+  not shown to be: the apply's hint to read `resolved` came 12 times and was followed once, and briefs 1 to 5
+  hold 2 resolved reads in all. M19's scorer review found three of the brief 1 and 2 failures were the
+  scorer's: brief 1 run 3's icons came through `icon` ops inside scripts, and brief 2's "hand-built cards"
+  were a variant board and library sections. Rescored, brief 1 passes 2 of 3 and brief 2 passes 3 of 3.
+
+  Brief 5 did not move: every run used the `mode` op (3 each) and none used `bind`; the file's
   colours are plain hex, so each run made 13 or so variables and bound them one `set` at a time. The fix is
   to point at `bind` where agents look first (the refusal or advisory after a plain colour, the `variables`
-  topic), not a new op. Briefs 1 and 2 fell from 5 / 6 to 2 / 6, on boxes, icons and hand-built cards: no M18
-  task touched them, so this is read as run-to-run spread until a second benchmark says otherwise (a guess).
-  Calls went up on brief 3 (31 to 35 against 28 to 45) and brief 2 (31 to 38 against 25 to 26).
+  topic), not a new op. Brief 1 run 2's boxes (60.2 %) are a real miss, taken up in M19.
