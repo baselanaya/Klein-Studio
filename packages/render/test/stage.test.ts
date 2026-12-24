@@ -351,20 +351,20 @@ test("a browser that gives no WebGL says so, and that the document is fine (M20 
   expect(said.length).toBeLessThanOrEqual(300);
 });
 
-test("a context lost while painting is an error that says WebGL, not a black stage (M20 review)", async () => {
+test("a read that finds nothing, as on a lost context, is no picture, not a black stage (M20 review)", async () => {
   const { readStage } = await import("../src/stage/painter.ts");
-  // 1 x 2, red at the bottom as GL reads it, blue on top
-  const gl = (lost: boolean) =>
+  // 1 x 2, red at the bottom as GL reads it, blue on top; `said`: whether the browser says the context is lost yet
+  const gl = (read: boolean, said = !read) =>
     ({
       RGBA: 0x1908,
       UNSIGNED_BYTE: 0x1401,
       readPixels(_x: number, _y: number, _w: number, _h: number, _f: number, _t: number, out: Uint8Array) {
-        if (!lost) out.set([255, 0, 0, 255, 0, 0, 255, 255]);
+        if (read) out.set([255, 0, 0, 255, 0, 0, 255, 255]);
       },
-      isContextLost: () => lost,
+      isContextLost: () => said,
     }) as unknown as WebGL2RenderingContext;
-  expect([...readStage(gl(false), 1, 2)]).toEqual([0, 0, 255, 255, 255, 0, 0, 255]);
-  expect(() => readStage(gl(true), 1, 2)).toThrow(
-    /^the browser that paints 3D lost its WebGL context while painting, .+The document is fine/,
-  );
+  expect([...(readStage(gl(true), 1, 2) ?? [])]).toEqual([0, 0, 255, 255, 255, 0, 0, 255]);
+  expect(readStage(gl(false), 1, 2)).toBeNull();
+  // Chrome says a context is lost in a task of its own, after the read that found nothing
+  expect(readStage(gl(false, false), 1, 2)).toBeNull();
 });

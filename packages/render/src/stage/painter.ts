@@ -66,16 +66,20 @@ function webgl(params: THREE.WebGLRendererParameters): THREE.WebGLRenderer {
     throw noWebgl(`could not start WebGL (${(e as Error).message})`);
   }
 }
-/** What `gl` drew, RGBA rows top first. */
+/**
+ * What `gl` drew, RGBA rows top first, or null if nothing was read: on a lost context three draws nothing and
+ * readPixels reads zeros, a black stage an agent would blame on the scene.
+ */
 export function readStage(
   gl: WebGLRenderingContext | WebGL2RenderingContext,
   w: number,
   h: number,
-): Uint8Array {
+): Uint8Array | null {
   const raw = new Uint8Array(w * h * 4);
   gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-  // on a lost context three draws nothing and readPixels reads zeros: a black stage, which an agent blames on the scene
-  if (gl.isContextLost()) throw noWebgl("lost its WebGL context while painting");
+  // the context has no alpha (createStagePainter), so a pixel read is opaque. Chrome may say the context is lost
+  // only in a later task, after a read that found nothing
+  if (gl.isContextLost() || raw[3] === 0) return null;
   // GL's rows run bottom first
   const out = new Uint8Array(raw.length);
   const row = w * 4;
@@ -322,12 +326,10 @@ export function createStagePainter(opts: {
       return lost;
     },
     pixels() {
-      try {
-        return readStage(renderer.getContext(), size.w, size.h);
-      } catch (e) {
-        lost = true; // before the browser's event says so: the next ask makes a painter of its own (stage.ts)
-        throw e;
-      }
+      const out = readStage(renderer.getContext(), size.w, size.h);
+      if (out) return out;
+      lost = true; // before the browser's event says so: the next ask makes a painter of its own (stage.ts)
+      throw noWebgl("lost its WebGL context while painting");
     },
     dispose() {
       for (const p of placed.values()) p.texture?.dispose();
