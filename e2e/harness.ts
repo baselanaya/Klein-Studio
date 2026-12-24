@@ -127,6 +127,7 @@ export type Probe = {
   building: number;
   assembled: number;
   cursors: { name: string; said: string; shown: boolean; busy: boolean; x: number; y: number }[];
+  peers: { id: string; name: string; shown: boolean; x: number; y: number; outlined: string[] }[];
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   handles: { handle: string; x: number; y: number }[];
   drag: string | null;
