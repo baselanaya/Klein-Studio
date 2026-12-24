@@ -1756,14 +1756,15 @@ dialog.k-cmd::backdrop {
   background: var(--k-canvas-playhead);
   pointer-events: none;
 }
-/* another person's: their colour, with a cap narrower than your own head so the two are told apart */
+/* another person's: their colour, its cap just under the ruler, which covers the line's top, so it never hides your
+   own head */
 .tl-peer {
   background: var(--peer-line);
 }
 .tl-peer::before {
   content: "";
   position: absolute;
-  top: 14px;
+  top: var(--k-size-timeline-ruler);
   left: -3px;
   width: 7px;
   height: 7px;
