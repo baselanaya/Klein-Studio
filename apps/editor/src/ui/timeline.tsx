@@ -8,6 +8,7 @@ import type { ClientGesture, DocClient } from "../doc-client.ts";
 import { blockOf, minorTicks, retime, sceneOf, timelineGroups, timelineRows } from "../motion.ts";
 import { type Store, useUi } from "../store.ts";
 import { ExportDialog } from "./export-dialog.tsx";
+import { PeerHeads } from "./peers.tsx";
 import { Tip, tip } from "./tip.tsx";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -412,6 +413,7 @@ export function Timeline({
               </div>
             ))}
           </div>
+          <PeerHeads store={store} page={page} duration={scene.duration} />
           <div ref={head} className="tl-playhead" aria-hidden="true" />
         </div>
       </div>

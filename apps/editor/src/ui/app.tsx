@@ -23,6 +23,7 @@ import { useLandmark } from "./landmark.ts";
 import { Lane } from "./lane.tsx";
 import { Layers } from "./layers.tsx";
 import { Palette } from "./palette.tsx";
+import { PeerStatus } from "./peers.tsx";
 import { Present } from "./present.tsx";
 import { SettingsDialog } from "./settings.tsx";
 import { Splitter } from "./splitter.tsx";
@@ -482,6 +483,7 @@ export function App(props: {
               </Menu.Content>
             </Menu.Portal>
           </Menu.Root>
+          <PeerStatus client={props.client} store={store} canvas={canvas} />
           <AgentStatus client={props.client} />
         </div>
       </header>

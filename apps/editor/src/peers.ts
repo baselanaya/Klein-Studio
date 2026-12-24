@@ -102,3 +102,11 @@ export function viewAfter(s: {
   if (theirs) return "hold";
   return s.following && !s.agent && s.grown ? "follow" : "none";
 }
+
+/** One line for a screen reader about who has come and gone, by name under actor id; empty when no one has. */
+export function cameAndWent(was: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>): string {
+  const only = (of: ReadonlyMap<string, string>, not: ReadonlyMap<string, string>) =>
+    [...of].flatMap(([id, name]) => (not.has(id) ? [] : name)).join(" and ");
+  const [joined, left] = [only(now, was), only(was, now)];
+  return [joined && `${joined} joined`, left && `${left} left`].filter(Boolean).join(", ");
+}

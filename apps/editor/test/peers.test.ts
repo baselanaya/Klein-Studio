@@ -2,6 +2,7 @@ import { accents } from "@klein/tokens";
 import { expect, test } from "vitest";
 import { displayName, monogram } from "../src/model.ts";
 import {
+  cameAndWent,
   cursorShown,
   headAt,
   hearPeers,
@@ -85,4 +86,11 @@ test("a person's name keeps its letters in any script", () => {
   expect([displayName("Zoë"), monogram("Zoë")]).toEqual(["Zoë", "ZO"]);
   expect([displayName("Sam O'Brien"), monogram("Sam O'Brien")]).toEqual(["Sam O'Brien", "SO"]);
   expect(displayName("claude-code")).toBe("Claude Code");
+});
+
+test("who came and went is one line, and nothing when the same people are here", () => {
+  const here = (...names: string[]) => new Map(names.map((n) => [n.toLowerCase(), n]));
+  expect(cameAndWent(here(), here("Sam"))).toBe("Sam joined");
+  expect(cameAndWent(here("Sam"), here("Ana", "Bo"))).toBe("Ana and Bo joined, Sam left");
+  expect(cameAndWent(here("Sam"), here("Sam"))).toBe("");
 });
