@@ -1,22 +1,13 @@
 // A guest let in by `klein share` (M20), in a real Chrome: the link comes from another site, as a chat or a mail
 // would send it, and the guest's editor offers only what the daemon lets a guest do. packages/host/test/
 // editor.test.ts holds the daemon's rules request by request.
-import { type ChildProcess, spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { join, resolve } from "node:path";
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { selfSigned } from "../packages/host/test/tls.ts";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { guestBrowser, pem, type Share, share } from "./guest.ts";
 import { type Klein, ready, startKlein } from "./harness.ts";
 
-const pem = selfSigned();
 const doc = "hello.klein";
 let klein: Klein;
-let sharing: ChildProcess;
-let link: string;
-/** Another site's page with the link on it: 127.0.0.1 is not the guest listener's site, localhost. */
-let elsewhere: Server;
+let shared: Share;
 let problems: string[];
 
 test.skip(!pem, "openssl is not on PATH: no certificate to serve the guest with");
@@ -35,35 +26,11 @@ test.beforeEach(async () => {
     },
   ]);
   await agent.apply(doc, "Fork try", [{ op: "branch", name: "try" }]);
-  writeFileSync(join(klein.run, "cert.pem"), pem?.cert ?? "");
-  writeFileSync(join(klein.run, "key.pem"), pem?.key ?? "");
-  sharing = spawn(
-    process.execPath,
-    [
-      resolve("packages/mcp/src/cli.ts"),
-      ...["share", doc, "--listen", "localhost", "--name", "Sam"],
-      ...["--cert", join(klein.run, "cert.pem"), "--key", join(klein.run, "key.pem")],
-    ],
-    { cwd: klein.root, env: klein.env },
-  );
-  link = await new Promise<string>((done, fail) => {
-    let out = "";
-    sharing.stdout?.on("data", (d) => {
-      out += d;
-      const found = /https:\/\/\S+/.exec(out);
-      if (found) done(found[0]);
-    });
-    sharing.on("exit", (code) => fail(new Error(`klein share exited ${code}`)));
-  });
-  elsewhere = createServer((_req, res) =>
-    res.writeHead(200, { "Content-Type": "text/html" }).end(`<title>chat</title><a href="${link}">Join</a>`),
-  );
-  await new Promise<void>((done) => elsewhere.listen(0, "127.0.0.1", done));
+  shared = await share(klein, doc, "Sam");
 });
 test.afterEach(async () => {
-  if (sharing.exitCode === null) sharing.kill();
+  await shared.stop();
   await klein.stop();
-  await new Promise((done) => elsewhere.close(done));
   expect(problems).toEqual([]);
 });
 
@@ -72,8 +39,6 @@ const watch = (page: Page) => {
   page.on("pageerror", (e) => problems.push(String(e)));
   return page;
 };
-/** The guest's own browser: nobody's cookies, and the share's certificate, which no authority signed. */
-const guestBrowser = (browser: Browser) => browser.newContext({ ignoreHTTPSErrors: true });
 /** The guest follows the link from the other site's page; each navigation's path, and how it was sent. */
 async function follow(context: BrowserContext) {
   const page = watch(await context.newPage());
@@ -87,8 +52,7 @@ async function follow(context: BrowserContext) {
       entry[1] = value;
     });
   });
-  await page.goto(`http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}/`);
-  await page.getByRole("link", { name: "Join" }).click();
+  await shared.follow(page);
   return { page, sent };
 }
 
@@ -105,7 +69,7 @@ test("a guest lands from a link on another site; the invite works once", async (
     ["/join", "cross-site"],
     ["/", "same-origin"],
   ]);
-  const cookies = await context.cookies(new URL(link).origin);
+  const cookies = await context.cookies(new URL(shared.link).origin);
   expect(cookies).toMatchObject([
     { name: "__Host-klein_guest", httpOnly: true, secure: true, sameSite: "Strict", path: "/" },
   ]);
@@ -114,7 +78,7 @@ test("a guest lands from a link on another site; the invite works once", async (
   // the link again, from another browser: it worked once
   const later = await guestBrowser(browser);
   const again = await later.newPage();
-  const answer = await again.goto(link);
+  const answer = await again.goto(shared.link);
   expect(answer?.status()).toBe(401);
   await expect(again.locator("body")).toContainText("An invite link works once");
   await later.close();
@@ -189,7 +153,7 @@ test("a guest's editor draws and edits, and offers none of the owner's things", 
   }
 
   // Ctrl-C at the command: the guest is signed out, and told where a new link comes from
-  sharing.kill("SIGINT");
+  shared.sharing.kill("SIGINT");
   await expect(guest.getByRole("alert")).toContainText("Ask whoever shared the document for a new link");
   await context.close();
 });
