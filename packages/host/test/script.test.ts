@@ -366,6 +366,38 @@ describe("a script among other ops (M19)", () => {
   });
 });
 
+describe("a script's answer (M19)", () => {
+  test("refs: the call's own and those its source spells out; changes: top levels first, the rest by parent", async () => {
+    const src = `emit({ op: "create", ref: "$hero", kind: "frame", name: "Hero", at: { parent: snapshot.id } });
+      for (let s = 0; s < 3; s++) {
+        const section = "$s" + s;
+        emit({ op: "create", ref: section, kind: "frame", name: "Section " + s, at: { parent: snapshot.id } });
+        for (let i = 0; i < 30; i++)
+          emit({ op: "create", ref: section + "_" + i, kind: "rect", name: "Cell " + i, at: { parent: section } });
+      }`;
+    const r = (await apply(ctx, [
+      { op: "create", ref: "$sheet", kind: "frame", name: "Sheet", at: { parent: "p1" } },
+      { op: "script", id: "$sheet", src },
+    ])) as Answer & { summary: { created: number }; changes_truncated: boolean };
+    expect(Object.keys(r.refs).sort()).toEqual(["$hero", "$sheet"]);
+    expect(r.summary.created).toBe(95);
+    expect(r.changes).toHaveLength(50);
+    expect(r.changes_truncated).toBe(true);
+    const section0 = r.changes[2]?.id;
+    expect(r.changes.slice(0, 6)).toEqual([
+      { id: r.refs.$sheet, name: "Sheet", change: "created" },
+      { id: r.refs.$hero, name: "Hero", change: "created" },
+      ...[0, 1, 2].map((s) => ({
+        id: expect.any(String),
+        name: `Section ${s}`,
+        change: "created",
+        parent: r.refs.$sheet,
+      })),
+      { id: expect.any(String), name: "Cell 0", change: "created", parent: section0 },
+    ]);
+  });
+});
+
 describe("personas", () => {
   const src = `emit({ op: "create", kind: "comment", at: { parent: "doc" }, props: { text: "hi", on: snapshot.id } })`;
   test("a reviewer never runs a script, even one that only writes comments", async () => {

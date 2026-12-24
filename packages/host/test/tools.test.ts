@@ -353,16 +353,30 @@ describe("write tools", () => {
       issues: [],
     });
     expect(r.refs.$c).toMatch(/^n_/);
-    expect(r.changes).toEqual(
-      [
-        { id: r.refs.$c, name: "Plan", change: "created" },
-        { id: expect.any(String), name: "Price", change: "created", props: undefined },
-        { id: "n_card", name: "Old card", change: "renamed", props: ["x", "y"] },
-        { id: "n_title", name: "Title", change: "moved" },
-      ].map((c) => (c.props === undefined ? { id: c.id, name: c.name, change: c.change } : c)),
-    );
+    // what it made comes top levels first; the node no ref names says its parent
+    expect(r.changes).toEqual([
+      { id: r.refs.$c, name: "Plan", change: "created" },
+      { id: "n_card", name: "Old card", change: "renamed", props: ["x", "y"] },
+      { id: "n_title", name: "Title", change: "moved" },
+      { id: expect.any(String), name: "Price", change: "created", parent: r.refs.$c },
+    ]);
     expect(disk()).toContain('"name":"Old card"');
     expect(readdirSync(root).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("apply: a copy says what each node it made copies, and the nodes no ref names say their parent", async () => {
+    const r = await ok("klein_apply", {
+      doc,
+      label: "Copy home",
+      ops: [{ op: "copy", id: "n_home", ref: "$twin", at: { parent: "p1" } }],
+    });
+    const twin = r.refs.$twin;
+    expect(r.changes).toMatchObject([
+      { id: twin, change: "created", from: "n_home" },
+      { change: "created", parent: twin, from: "n_title" },
+      { change: "created", parent: twin, from: "n_card" },
+    ]);
+    expect(r.changes[0]).not.toHaveProperty("parent");
   });
 
   test("apply: a failing batch reports every problem with its op and a hint, and changes nothing", async () => {

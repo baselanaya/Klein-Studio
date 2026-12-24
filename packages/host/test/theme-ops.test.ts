@@ -338,16 +338,26 @@ describe("a variable two roles share is split in one op (M18 bench)", () => {
 
 test("an apply that changes a variable or a component says how many untouched nodes follow, and how to read them (M18 Task 12)", async () => {
   const file = JSON.parse(readFileSync("fixtures/tidewell-landing.klein", "utf8")) as {
-    nodes: { props: { bind?: Record<string, string> } }[];
+    nodes: { id: string; props: { bind?: Record<string, string> } }[];
   };
-  const ink = Object.values(file.nodes).filter((n) =>
-    Object.values(n.props.bind ?? {}).includes("n_eub4bk"),
-  ).length;
+  const followers = new Set(
+    Object.values(file.nodes)
+      .filter((n) => Object.values(n.props.bind ?? {}).includes("n_eub4bk"))
+      .map((n) => n.id),
+  );
+  const ink = followers.size;
   expect(ink).toBeGreaterThan(3);
   const r = await apply([{ op: "set", id: "n_eub4bk", props: { value: "#112233" } }]);
   expect(r.summary.updated).toBe(1);
   const said = (r.warnings as string[]).find((w) => w.includes("resolved: true")) ?? "";
   expect(Number(said.split(" ")[0])).toBe(ink);
+  // M19: it names the first ten, so the read they ask for needs no lookup
+  const named = JSON.parse(said.slice(said.lastIndexOf(": ") + 2)) as string[];
+  expect(named).toHaveLength(Math.min(ink, 10));
+  expect(named.filter((id) => !followers.has(id))).toEqual([]);
+  expect(said.includes("(the first 10)")).toBe(ink > 10);
+  const read = await call("klein_get_nodes", { doc, ids: named, resolved: true });
+  expect(read.nodes).toHaveLength(named.length);
   expect(await fill(WORDMARK)).toBe("#112233");
   // once per connection and document: the next such change does not say it again
   expect(

@@ -336,14 +336,15 @@ const MAX_ICON_SEARCHES = 8;
 /** The connections, per document, already told that untouched nodes follow their changes. */
 const toldFollow = new Set<string>();
 /**
- * How many nodes a transaction did not touch now show something else: those bound to a variable it changed and
- * the instances of a component it changed inside. The answer says so, since no `changes` line does and a
- * `resolved` read is the way to check them (M18).
+ * How many nodes a transaction did not touch now show something else, and the first ten of them: those bound to
+ * a variable it changed and the instances of a component it changed inside. The answer names them, since no
+ * `changes` line does and a `resolved` read of those ids is the way to check them (M18, M19: a count alone was
+ * followed once in twelve).
  * shortcut: a variable that aliases a changed one is not followed; follow aliases if themes come to use them.
  * shortcut: not counted past 20,000 nodes, where the scan costs every edit inside a component 6 ms of its
  * 100 (measured at 49,898); index instances by component if large documents need the line.
  */
-function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): number {
+function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): { count: number; first: Id[] } {
   const variables = new Set<unknown>();
   const components = new Set<unknown>();
   for (const [id, { change }] of touched) {
@@ -352,15 +353,18 @@ function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): nu
     for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
       if (n.props.component === true) components.add(n.id);
   }
-  if ((!variables.size && !components.size) || doc.nodes.size > 20_000) return 0;
+  const first: Id[] = [];
+  if ((!variables.size && !components.size) || doc.nodes.size > 20_000) return { count: 0, first };
   let count = 0;
   for (const n of doc.nodes.values()) {
     if (touched.has(n.id)) continue;
     const bound = Object.values((n.props.bind as Record<string, unknown> | undefined) ?? {});
-    if (bound.some((v) => variables.has(v)) || (n.kind === "instance" && components.has(n.props.component)))
-      count++;
+    if (!bound.some((v) => variables.has(v)) && !(n.kind === "instance" && components.has(n.props.component)))
+      continue;
+    if (count < 10) first.push(n.id);
+    count++;
   }
-  return count;
+  return { count, first };
 }
 
 /** A job as klein_job answers it: once done, with the file's size and how long the video is. */
@@ -2150,8 +2154,8 @@ export const TOOLS: Record<string, Tool> = {
     title: "Apply ops",
     description: `The only way to change a document: one atomic, undoable transaction. If any op fails, nothing is applied.
 Ops:
-{"op":"create","ref":"$card","kind":"frame","name":"Card","at":{"parent":"<id or $ref>"},"props":{...}}
-{"op":"set","id":"<id or $ref>","name":"New","props":{"gap":12,"x":null}} (null resets)
+{"op":"create","ref":"$card","kind":"frame","name":"Card","at":{"parent":"<id>"},"props":{...}}
+{"op":"set","id":"<id>","name":"New","props":{"gap":12,"x":null}} (null resets)
 {"op":"move","id":"<id>","at":{"parent":"<id>","after":"<sibling id>"}}
 {"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}}
 {"op":"delete","id":"<id>"}
@@ -2160,15 +2164,15 @@ Ops:
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
 {"op":"stagger","children_of":"<id>"} (topic motion); {"op":"mode"|"bind"} (topic variables)
 {"op":"script","id":"<id>","src":"<JS>"} (topic ops); {"op":"branch"|"merge"} (alone)
-"at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
+"at" places last by default; "after": null is first; "before"/"after" name a sibling. Any id may be a $ref made earlier in the call. Props: klein_get_schema.
 Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or scene may ask the person. ${DATA}`,
     input: {
       doc,
-      label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add pricing card"'),
+      label: z.string().min(1).max(200).describe('Shown to the person, e.g. "Add card"'),
       ops: z.array(z.record(z.string(), z.unknown())).min(1).max(500),
       dry_run: z.boolean().optional().describe("Validate only"),
       base_rev: z.number().int().optional().describe("Fail with stale-rev unless the document is at it"),
-      key: z.string().max(100).optional().describe("A retry with the same key is not applied twice"),
+      key: z.string().max(100).optional().describe("A retry with the same key applies once"),
       render: z.string().optional().describe("Id or $ref to return a still of"),
       ...stillIn,
     },
@@ -2184,9 +2188,11 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
             name: z.string(),
             change: z.string(),
             props: z.array(z.string()).optional(),
+            parent: z.string().optional(),
+            from: z.string().optional(),
           }),
         )
-        .describe("First 50"),
+        .max(50),
       changes_truncated: z.boolean(),
       issues: z.array(issue).describe("Lint of what was touched, at most 20"),
       issues_repeated: z.number().optional(),
@@ -2403,20 +2409,50 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         [...per.values()].filter((p) => what.includes(p.change)).length;
       // said once per connection and document: the count of every later edit would be re-read on every turn
       const followKey = `${ctx.actor.id}\n${o.path}`;
-      const followers = toldFollow.has(followKey) ? 0 : followersOf(after, per);
-      if (followers) {
+      const followers = toldFollow.has(followKey) ? { count: 0, first: [] } : followersOf(after, per);
+      if (followers.count) {
         if (toldFollow.size >= 512) toldFollow.clear();
         toldFollow.add(followKey);
+        const { count: n, first } = followers;
         warnings.push(
-          `${followers} untouched node${followers === 1 ? " now follows" : "s now follow"} what changed (a variable, a component): klein_get_nodes with resolved: true reads what they show`,
+          `${n} untouched node${n === 1 ? " now follows" : "s now follow"} what changed (a variable, a component): klein_get_nodes with resolved: true reads what they show; ids${n > first.length ? ` (the first ${first.length})` : ""}: ${JSON.stringify(first)}`,
         );
       }
-      const changes = [...per].slice(0, 50).map(([id, c]) => ({
-        id,
-        name: cut((after.nodes.get(id) ?? before.nodes.get(id))?.name ?? "", 80),
-        change: c.change,
-        ...(c.props.length ? { props: c.props } : {}),
-      }));
+      // a script's refs are names inside it: the answer keeps those its source spells out, and every other op's
+      const inScript = new Set(
+        script
+          ? tx.ops.slice(script.at, script.at + script.count).map((op) => (op as { ref?: unknown }).ref)
+          : [],
+      );
+      const refs = Object.fromEntries(
+        Object.entries(r.refs).filter(([ref]) => !inScript.has(ref) || script?.spelled.has(ref)),
+      );
+      // what the call made comes top levels first, and a node no ref names says its parent, so a script's work
+      // is named, not looked up (M19: a parent id is a quarter of a path of names, and exact where names repeat)
+      const made = (id: Id) => per.get(id)?.change === "created";
+      const depth = (id: Id) => {
+        let d = 0;
+        for (let up = after.nodes.get(id)?.parent; up && made(up); up = after.nodes.get(up)?.parent) d++;
+        return d;
+      };
+      const named = new Set(Object.values(refs));
+      const changes = [...per]
+        .map(([id, c]) => ({ id, c, depth: c.change === "created" ? depth(id) : 0 }))
+        .sort((a, b) => a.depth - b.depth)
+        .slice(0, 50)
+        .map(({ id, c }) => {
+          const node = after.nodes.get(id) ?? before.nodes.get(id);
+          const parent = c.change === "created" && !named.has(id) ? node?.parent : undefined;
+          const from = c.change === "created" ? r.copied?.[id] : undefined;
+          return {
+            id,
+            name: cut(node?.name ?? "", 80),
+            change: c.change,
+            ...(c.props.length ? { props: c.props } : {}),
+            ...(parent ? { parent } : {}),
+            ...(from ? { from } : {}),
+          };
+        });
 
       // lint each screen (a node directly on a page) and each scene that holds something this transaction touched
       const screens = screensOf(after, per.keys());
@@ -2453,7 +2489,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         structured: {
           rev: r.rev,
           applied: r.applied,
-          refs: r.refs,
+          refs,
           summary: {
             created: count("created"),
             updated: count("set", "renamed"),
