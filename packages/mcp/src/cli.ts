@@ -410,7 +410,7 @@ async function daemon(): Promise<void> {
   };
   /**
    * The document as a share starts, beside the history logs: a guest's changes can push the owner's own out of the
-   * 500 revisions the daemon remembers. Its images stay in the document's assets folder, which Klein only adds to.
+   * 500 revisions the daemon remembers. Its assets stay in the document's assets folder, which Klein only adds to.
    * shortcut: a copy is never removed; keep only the newest few if people share often.
    */
   const keepCopy = (real: string) => {

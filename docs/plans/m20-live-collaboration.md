@@ -246,4 +246,4 @@ Filled in as each task is built.
   some 15). The daemon copies the file to `journal/shared/<name>.<time>.klein` in the state folder, beside the
   history logs, before it tells the link, and `klein share` prints the copy's path in one line. A copy that cannot
   be made ends the share before it starts. The asset store only adds files, and a guest may not add one, so the
-  copy's images stay reachable.
+  copy's assets stay reachable.
