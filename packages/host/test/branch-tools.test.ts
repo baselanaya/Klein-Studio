@@ -175,7 +175,11 @@ test("removing a branch with work in it is a destructive change: leases, approva
   // an empty branch holds no work: nothing to ask about
   expect(await remove({ ...a, persona: strict("deny") })).toMatchObject({ applied: true });
   await apply(a, "hello.klein", [{ op: "branch", name: "v" }]);
-  await apply(a, "hello.klein#v", [set("n_card", { w: 5 })]);
+  // only its own work: no one else's is lost, and it could undo each change without asking
+  await apply(a, "hello.klein#v", [set("n_card", { w: 4 })]);
+  expect(await remove({ ...a, persona: strict("deny") })).toMatchObject({ applied: true });
+  await apply(a, "hello.klein", [{ op: "branch", name: "v" }]);
+  await apply(b, "hello.klein#v", [set("n_card", { w: 5 })]);
   expect(await remove({ ...a, persona: strict("deny") })).toEqual(["not-allowed"]);
   // asked at the editor: refused, or still waiting
   const asking = (verdict: Verdict, meanwhile = async () => {}): Ctx => ({
@@ -204,6 +208,22 @@ test("removing a branch with work in it is a destructive change: leases, approva
   expect(await call(a, "klein_get_outline", { doc: "hello.klein#v" })).not.toEqual(["not-found"]);
   expect(await remove(b)).toMatchObject({ applied: true, changes: [{ change: "removed" }] });
   expect(a.workspace.leases.has(join(root, "hello.klein#v"))).toBe(false);
+});
+
+test("removing a branch that holds only the caller's own work asks nobody (M18 bench)", async () => {
+  // brief 4 branched to draw a before still and changed one variable there. Removing its own branch asked the
+  // person; its client, run with nobody at it, closed the question, and the answer said the person refused
+  const asks: Ctx = { ...a, client: {} };
+  const remove = () => apply(asks, "hello.klein", [{ op: "branch", name: "before", remove: true }]);
+  await apply(a, "hello.klein", [{ op: "branch", name: "before" }]);
+  await apply(a, "hello.klein#before", [set("n_card", { w: 5 })]);
+  await call(a, "klein_revert", { doc: "hello.klein#before", steps: 1 });
+  expect(await remove()).toMatchObject({ applied: true, changes: [{ change: "removed" }] });
+  // a change of someone else's on it is asked about, as before
+  await apply(a, "hello.klein", [{ op: "branch", name: "before" }]);
+  await apply(a, "hello.klein#before", [set("n_card", { w: 5 })]);
+  await apply(b, "hello.klein#before", [set("n_title", { content: "Hi" })]);
+  expect(await remove()).toEqual(["approval-pending"]);
 });
 
 test("a merge that deletes a page asks as any delete of a page does", async () => {
@@ -243,7 +263,7 @@ test("a yes to removing one branch is no yes for another made again under its na
   };
   const make = async () => {
     await apply(a, "hello.klein", [{ op: "branch", name: "v" }]);
-    await apply(a, "hello.klein#v", [set("n_card", { w: 5 })]);
+    await apply(b, "hello.klein#v", [set("n_card", { w: 5 })]);
   };
   const remove = () => apply(person, "hello.klein", [{ op: "branch", name: "v", remove: true }]);
   await make();

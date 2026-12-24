@@ -1221,7 +1221,12 @@ describe("approval without an editor: the client asks the person (input_required
       ] as ElicitResult[]) {
         answer = no;
         const kept = await addPage(client, "Keep");
-        expect((await remove(client, kept)).codes, JSON.stringify(no)).toEqual(["approval-denied"]);
+        const r = await remove(client, kept);
+        expect(r.codes, JSON.stringify(no)).toEqual(["approval-denied"]);
+        // a cancel is no one's answer: a client with nobody at it (claude -p, M18 bench) closes every question
+        expect(JSON.parse(r.text).problems[0].message, JSON.stringify(no)).toMatch(
+          no.action === "cancel" ? /^nobody answered/ : /^the person in the client refused/,
+        );
         expect(disk()).toContain(kept);
       }
 
