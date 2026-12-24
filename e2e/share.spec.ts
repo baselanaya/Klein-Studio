@@ -131,7 +131,8 @@ test("a guest's editor draws and edits, and offers none of the owner's things", 
   await guest.waitForFunction(ready);
 
   // the guest draws a frame and nudges it; the owner sees both, made by the guest
-  const canvas = guest.locator("canvas");
+  // a scene page adds the stage's own canvas once it loads: the editor's is the first
+  const canvas = guest.locator("canvas").first();
   const box = await canvas.boundingBox();
   if (!box) throw new Error("no canvas");
   await canvas.focus();
@@ -180,7 +181,7 @@ test("a guest's editor draws and edits, and offers none of the owner's things", 
       .click();
     await expect(who.getByRole("region", { name: "Timeline" })).toBeVisible();
     await expect(who.getByRole("button", { name: "Export", exact: true })).toHaveCount(has ? 1 : 0);
-    await who.locator("canvas").press("Control+k");
+    await who.locator("canvas").first().press("Control+k");
     const palette = who.getByRole("dialog", { name: "Command palette" });
     await palette.getByRole("combobox").fill("export");
     await expect(palette.getByRole("option", { name: /^Export…/ })).toHaveCount(has ? 1 : 0);
