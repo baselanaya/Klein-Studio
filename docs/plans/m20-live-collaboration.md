@@ -280,7 +280,10 @@ Filled in as each task is built.
   `grid-5000.klein` are 0.94 MiB, and the 5,000 its clipboard holds at most 0.95 MiB. Layers like those of
   `tidewell-landing.klein` take 246 bytes each, so a paste of more than about 4,300 of them is over 1 MiB. In a real
   Chrome, a guest's change padded past 1 MiB closed the tab with 1009, the tab connected again with the document as
-  the daemon has it, showed "Klein is not answering. The change was not made", and its next change landed.
+  the daemon has it, showed "Klein is not answering. The change was not made", and its next change landed. So the
+  daemon's `hello` now says `most`, the most the tab may send, and the editor refuses a larger change itself: "This
+  change is too large to send at once. Change fewer layers at a time." It drops a larger `state` too, which it would
+  otherwise send again on each reconnect.
 - **Review: the history log is cut back by its size too.** A line holds a whole transaction, and the log was cut
   only at 1,000 lines, so a guest, an agent or the owner could grow it to gigabytes: 40 changes of a MiB of text
   made it 79 MiB, and a restart reads all of it. Past 64 MiB it now keeps the newest lines that fit in 32, at most

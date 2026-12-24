@@ -158,9 +158,9 @@ many changes at once. Wait a moment.", which the guest's editor shows, a `state`
 connects is refused with 429: the editor tries again a moment later. A tab that takes the allowance below -60 is
 cut off, as even a refused message costs the daemon its reading. So a guest takes about a third of the daemon's
 time at most: one who kept it as busy as they could for 20 seconds had it a third of the time, and a request of
-yours made meanwhile waited 1 ms at the median. A guest's message may be 1 MiB, and a larger one closes its tab
-with 1009 before the daemon reads it: the editor connects again and says the change was not made. Yours may be
-4 MiB.
+yours made meanwhile waited 1 ms at the median. A guest's message may be 1 MiB, and yours 4 MiB. The daemon's
+`hello` tells each tab its own, and the editor refuses a larger change itself and says it is too large. A tab that
+sends one anyway is closed with 1009 before the daemon reads it.
 
 What is left:
 
