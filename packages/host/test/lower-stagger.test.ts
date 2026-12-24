@@ -228,3 +228,48 @@ test("layers on a page a device in a scene shows are staggered in that scene, ea
   expect(kids.problems).toBeUndefined();
   expect((await apply({ op: "stagger", children_of: "n_title", by: "line" })).problems?.[0]?.[1]).toBe("by");
 });
+
+test("layers inside an instance a device shows are staggered by address, as blocks take them (M18 bench)", async () => {
+  // brief 5 showed a live instance of the page in the laptop: its stagger of the hero was refused, so the agents
+  // wrote 12 blocks by hand
+  const { refs } = await made(
+    { op: "set", id: "n_home", props: { component: true } },
+    { op: "create", ref: "$screen", kind: "frame", at: { parent: "p1" }, props: { w: 390, h: 844 } },
+    {
+      op: "create",
+      ref: "$live",
+      kind: "instance",
+      at: { parent: "$screen" },
+      props: { component: "n_home", "o:n_card:y": 60 },
+    },
+    scene,
+    { op: "create", ref: "$st", kind: "stage", at: { parent: "$s" } },
+    { op: "create", ref: "$dv", kind: "device", at: { parent: "$st" }, props: { screen: "$screen" } },
+  );
+  const live = refs.$live as Id;
+  const r = await apply({ op: "stagger", targets: [`${live}/n_title`, `${live}/n_card`], start: 1 });
+  expect(r.problems).toBeUndefined();
+  expect(
+    blocks(refs.$s as Id).map(([name, p]) => {
+      const { target, prop, from, to } = p as Record<string, unknown>;
+      return [name, target, prop, from, to];
+    }),
+  ).toEqual([
+    ["Fade in", `${live}/n_title`, "opacity", 0, 1],
+    ["Rise", `${live}/n_title`, "y", 24, 0],
+    // the card rises to its y in this instance, not the component's
+    ["Fade in", `${live}/n_card`, "opacity", 0, 1],
+    ["Rise", `${live}/n_card`, "y", 84, 60],
+  ]);
+  // an address the instance does not show says so, with the hint for a missing node, not one about types
+  const gone = await callTool(ctx, "klein_apply", {
+    doc,
+    label: "t",
+    ops: [{ op: "stagger", targets: [`${live}/n_gone`] }],
+  });
+  expect("problems" in gone && gone.problems[0]).toMatchObject({
+    path: "targets[0]",
+    message: `node "${live}/n_gone" does not exist`,
+    hint: expect.stringContaining("klein_get_outline"),
+  });
+});
