@@ -155,6 +155,7 @@ Run `klein --help` for the full list with every flag.
 |---|---|
 | `klein new <file>` | Makes a new document with one page |
 | `klein open <file>` | Shows the document in the browser, live |
+| `klein share <file> --listen <addr> --cert <cert.pem> --key <key.pem>` | Lets one guest edit the document with you over TLS, while it runs. Prints a link that works once, for 15 minutes ([the guest's limits](docs/security/README.md#a-guest-let-in-by-klein-share)) |
 | `klein validate <file>` | Checks a file against the format and lists every problem with its path |
 | `klein check <file> [--node <id>]` | Lint: overflow, clipped text, overlapping text, missing fonts and assets |
 | `klein render <file> --node <id> -o out.png` | Draws a page or a node to PNG or SVG, with no browser |

@@ -71,3 +71,83 @@ Other clients take the same URL and an `Authorization: Bearer <token>` header in
 fresh token when it starts (`http-<port>.token` beside the daemon's discovery file) and removes it when it stops,
 so add the client again after a restart. `--listen <addr> --cert <cert.pem> --key <key.pem>` serves another
 address, over TLS only, for a remote agent reaching your machine through your own tunnel; it still needs the token.
+
+## A guest, let in by `klein share`
+
+`klein share <file> --listen <addr> --cert <cert.pem> --key <key.pem>` lets one person edit one document with you
+from their own browser, for as long as the command runs. That person is a guest. This section is the threat model
+of the guest's door.
+
+How a guest gets in:
+
+- The daemon opens a second listener at `<addr>`, over TLS only, with the certificate you give. `--port` picks
+  its port; by default any free one. The command prints one link, `https://<addr>:<port>/join?invite=<token>`,
+  and nothing else secret.
+- The token is 32 random bytes. It works once, for 15 minutes. The daemon keeps only its SHA-256, so a token that
+  is nearly right takes no longer to refuse than any other.
+- Opening the link signs the guest in to that document only, under the name `--name` gives (`Guest` if none).
+  The cookie is `__Host-klein_guest`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`. The session ends 8 hours
+  after its last use, and 24 hours after sign-in, as yours does.
+- The link comes from another site (a chat, a mail), and a browser sends no `Strict` cookie with that click. So
+  `/join` answers with a page of the listener's own origin that goes on to the editor. That request is
+  same-origin and carries the cookie. A redirect would not: it is still the other site's navigation.
+- Ctrl-C, or the daemon going, ends the share. The invite is void, the guest is signed out, and the listener
+  closes once no share uses it.
+
+What a guest may do. The daemon checks each request and message, whatever the guest's page says:
+
+| Request or message | Your tab | A guest's tab |
+|---|---|---|
+| The editor's own files (`GET`) | Yes | Yes |
+| `GET /asset/<doc>/<hash>`: the document's images, fonts and sounds | Yes | Their document's only |
+| `POST /asset/<doc>`: an image added | Yes | Refused (403) |
+| `/rendered/` and `/frames/`: stills and video frames for the daemon | The daemon's render tab | Refused (403) |
+| `/devices/`: your device models | Yes | Refused (403); the editor draws its own |
+| `GET` and `POST /settings` | Yes | Refused (403) |
+| `apply`, `undo`, `redo`, `revert`, `at`, `resync`, `state` | Yes | Yes, on their document; a `script` op is refused |
+| `approve`, `approvals`, `tool`, `branch`, `merge`, `render-failed`, `frames-failed`, and any message added later | Yes | Refused; a request is answered `not-allowed` |
+| Told of an agent's requests for approval, the approvals setting and the branches | Yes | Never |
+| Told what an agent is doing | Every call | Only a call that named their document itself (not a branch of it), with only that document's node ids |
+| Counts as you: an open editor, the tab a still is painted from, the editor state an agent reads | Yes | Never |
+
+A guest's cookie works only at the guest listener, and yours only on `127.0.0.1`.
+
+What holds each threat:
+
+- Someone on the network between you and the guest: TLS. With a certificate the guest's browser does not trust
+  (a self-signed one), the guest clicks through a warning, and then cannot tell your listener from another. Give
+  a certificate their browser trusts if that matters.
+- Someone who guesses or floods invites: 32 random bytes cannot be guessed. After 20 wrong invites in a minute,
+  wrong ones are answered 429 for a minute. A good invite is always let in, so a flood cannot lock the guest out.
+- Someone who reads the link before the guest opens it: they get in instead, once. The guest's click then says
+  the link works once; stop sharing and share again. Once used, the link is worth nothing.
+- Another site in the guest's browser: the rules of the loopback listener, for the guest's address. A request
+  must name the listener as its `Host`, one with an `Origin` must come from `https://<addr>:<port>`, and a
+  cross-site request is refused, the click on the link itself excepted.
+- A request or message made to break the daemon: a target it cannot read is refused with 400. A request, an
+  upgrade or a message that throws closes its own connection and nothing else. The guest's messages are checked
+  by their type, which must be a string, and nothing from the wire is coerced.
+- An agent that wants to let someone in: `share` is not a tool. The daemon takes it only from the CLI's own
+  connection, and only while that call is open. An MCP client that names itself `klein-cli` is renamed and stays
+  an agent. Out of scope: an agent with a shell can run `klein share`, as it can run anything you can.
+
+Limits: one guest listener at a time. A second share at the same address uses it; one at another address is
+refused, and the message says where Klein shares. A request's headers must arrive within 10 seconds and the whole
+request within 30.
+
+What is left:
+
+- A guest sees all of the document: every page, its assets, and its history in the lane, with the name of whoever
+  made each change, agents included.
+- The limit on wrong invites holds for the listener, not for each client, and nothing limits how many TLS
+  connections one client opens.
+- A second share at the same address keeps the first share's certificate.
+- No log says who joined, or when.
+
+The branch's security review found four problems. Each is fixed, with a test in
+[editor.test.ts](../../packages/host/test/editor.test.ts) that failed before its fix:
+
+1. High: a request target such as `http://[` threw in the request and upgrade handlers, which ended the daemon.
+2. Medium: a guest's `{"type":{"toString":1}}` threw in the message check.
+3. Medium: the limit on failed joins was global, so wrong invites locked out the guest whose invite was good.
+4. Medium: a guest's tab heard of agents' calls that named no document, or a branch.
