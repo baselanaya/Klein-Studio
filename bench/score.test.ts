@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
-import { type Id, parse } from "@klein/core";
+import { type Id, orderBetween, parse } from "@klein/core";
 import { stillEnv } from "@klein/host";
 import { aggregate, type RunScore, readStream, scoreRun, spacers } from "./score.ts";
 
@@ -59,18 +59,18 @@ const stream = (uses: Use[], result: Record<string, unknown> = { subtype: "succe
 
 const k = (name: string) => `mcp__klein__${name}`;
 type N = { id: string; kind: string; name?: string; parent: string | null; props?: Record<string, unknown> };
-const klein = (nodes: N[]) =>
-  JSON.stringify({
+const klein = (nodes: N[]) => {
+  const all = [{ id: "doc", kind: "document", parent: null }, ...nodes];
+  // `a${i}` stops being an order key at the eleventh node
+  const orders: string[] = [];
+  for (const _ of all) orders.push(orderBetween(orders.at(-1) ?? null, null));
+  return JSON.stringify({
     format: "klein",
     version: 1,
     root: "doc",
-    nodes: [{ id: "doc", kind: "document", parent: null }, ...nodes].map((n, i) => ({
-      name: n.id,
-      order: `a${i}`,
-      props: {},
-      ...n,
-    })),
+    nodes: all.map((n, i) => ({ name: n.id, order: orders[i], props: {}, ...n })),
   });
+};
 
 /** A run folder: brief<N>-run<K> with its stream and the brief's .klein file. */
 function run(brief: number, uses: Use[], file?: [string, string], result?: Record<string, unknown>) {
@@ -163,7 +163,7 @@ describe("brief 1: landing page + export", () => {
   it("records whether icons came from the icon op (v1-product §6: not from ellipses)", async () => {
     const r = await exported();
     expect(crit(r, "icons from the icon op")).toMatchObject({ pass: false });
-    expect(crit(r, "icons from the icon op")?.detail).toMatch(/^0 icon ops; \d+ ellipses/);
+    expect(crit(r, "icons from the icon op")?.detail).toMatch(/^0 icon ops, 0 icon layers; \d+ ellipses/);
     const doc = readFileSync(join(samples, "run1-landing.klein"), "utf8");
     const icon = { op: "icon", name: "leaf", at: { parent: page } };
     const withIcon = await scoreRun(
@@ -171,6 +171,24 @@ describe("brief 1: landing page + export", () => {
     );
     expect(crit(withIcon, "icons from the icon op")).toMatchObject({ pass: true });
     expect(crit(withIcon, "icons from the icon op")?.detail).toMatch(/^2 icon ops/);
+  });
+
+  it("counts icons a script made, which reach the file but not the transcript", async () => {
+    const file = (name: string) =>
+      klein([
+        { id: "p1", kind: "page", parent: "doc" },
+        { id: "pg", kind: "frame", parent: "p1", props: { w: 1440, h: 900 } },
+        { id: "ic", kind: "path", name, parent: "pg", props: { w: 24, h: 24, d: "M0 0L24 24" } },
+      ]);
+    const script = [{ name: k("klein_apply"), input: { ops: [{ op: "script", src: "emit(icon)" }] } }];
+    const leaf = await scoreRun(run(1, script, ["landing.klein", file("leaf")]));
+    expect(crit(leaf, "icons from the icon op")).toMatchObject({
+      pass: true,
+      detail: "0 icon ops, 1 icon layers; 0 ellipses of 48 px or less",
+    });
+    // a path named after something else is a drawing, not an icon
+    const wave = await scoreRun(run(1, script, ["landing.klein", file("Backdrop wave")]));
+    expect(crit(wave, "icons from the icon op")?.pass).toBe(false);
   });
 
   it("reads fonts and images from the folder the daemon keeps them in, <file>.assets", async () => {
@@ -256,6 +274,49 @@ describe("brief 2: five-screen flow", () => {
     expect(crit(r, "cards are instances")?.pass).toBe(true);
     expect(crit(r, "a card takes its content")).toMatchObject({ pass: true, detail: "Week Card" });
     expect(r.pass).toBe(true);
+  });
+});
+
+describe("brief 2: only the screens' cards", () => {
+  const library = [
+    { id: "p1", kind: "page", parent: "doc" },
+    { id: "card", kind: "frame", name: "Card", parent: "p1", props: { component: true, w: 350, h: 100 } },
+    { id: "title", kind: "text", parent: "card", props: { content: "Title" } },
+    // M18 run 3's library sheet: a section named after the card around the component, and a radius swatch
+    { id: "sec", kind: "frame", name: "Card", parent: "p1", props: { w: "hug", h: "hug" } },
+    { id: "swatch", kind: "frame", name: "radius-card", parent: "p1", props: { w: 92, h: 40 } },
+    // M18 run 2's variant board, laying out card instances
+    { id: "board", kind: "frame", name: "Card, tone", parent: "p1", props: { w: "hug", h: "hug" } },
+    { id: "b1", kind: "instance", name: "Card", parent: "board", props: { component: "card" } },
+    { id: "home", kind: "frame", name: "Home", parent: "p1", props: { w: 390, h: 844, layout: "column" } },
+    { id: "list", kind: "frame", name: "Habit cards", parent: "home", props: { layout: "column" } },
+    { id: "c1", kind: "instance", name: "Streak Card", parent: "list", props: { component: "card" } },
+    { id: "c2", kind: "instance", name: "Week Card", parent: "list", props: { component: "card" } },
+    { id: "chart", kind: "rect", parent: "c2", props: { w: 200, h: 80 } },
+  ];
+
+  it("passes a library whose sections, swatches and boards are named after cards", async () => {
+    const r = await scoreRun(run(2, [], ["app.klein", klein(library)]));
+    expect(crit(r, "cards are instances")).toMatchObject({
+      pass: true,
+      detail: "2 card instances, hand-built: none",
+    });
+    expect(crit(r, "a card takes its content")).toMatchObject({ pass: true, detail: "Week Card" });
+  });
+
+  it("fails a card built by hand on a screen, and card instances only off the screens", async () => {
+    const hand = { id: "hb", kind: "frame", name: "Progress Card", parent: "home", props: { w: 350, h: 90 } };
+    const r = await scoreRun(run(2, [], ["app.klein", klein([...library, hand])]));
+    expect(crit(r, "cards are instances")).toMatchObject({
+      pass: false,
+      detail: "2 card instances, hand-built: Progress Card",
+    });
+    const offScreen = library.filter((n) => !["list", "c1", "c2", "chart"].includes(n.id));
+    const none = await scoreRun(run(2, [], ["app.klein", klein(offScreen)]));
+    expect(crit(none, "cards are instances")).toMatchObject({
+      pass: false,
+      detail: "0 card instances, hand-built: none",
+    });
   });
 });
 

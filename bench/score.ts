@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
 import { type Doc, type Id, type Node, parse } from "@klein/core";
-import { stillEnv } from "@klein/host";
+import { searchIcons, stillEnv } from "@klein/host";
 
 export type Call = { name: string; input: Record<string, unknown>; isError: boolean; result: string };
 export type Stream = {
@@ -158,6 +158,8 @@ export function spacers(doc: Doc): Node[] {
 
 const has = (pass: boolean, name: string, detail: string): Criterion => ({ name, pass, detail });
 
+const isIcon = (name: string | undefined) => !!name && searchIcons(name, 1)[0]?.name === name;
+
 async function brief1(x: Ctx): Promise<Criterion[]> {
   const out: Criterion[] = [];
   const sets = appliedOps(x.calls).filter((o) => o.op === "set");
@@ -168,13 +170,22 @@ async function brief1(x: Ctx): Promise<Criterion[]> {
       x.doc?.nodes.get(String(o.id).split("/")[0] as Id)?.kind === "instance",
   ).length;
   out.push(has(overrides <= 30, "override sets ≤ 30", `${overrides} of ${sets.length} sets`));
-  // v1-product §6: the rerun draws icons with the set, not ellipses
+  // v1-product §6: the rerun draws icons with the set, not ellipses. The icon op makes a path named after its icon,
+  // and the file is what counts: a script's icon ops never show in the transcript (M18 brief 1 run 3)
   const icons = appliedOps(x.calls).filter((o) => o.op === "icon").length;
-  const dots = [...(x.doc?.nodes.values() ?? [])].filter((n) => {
+  const nodes = [...(x.doc?.nodes.values() ?? [])];
+  const drawn = nodes.filter((n) => n.kind === "path" && isIcon(n.name)).length;
+  const dots = nodes.filter((n) => {
     const p = n.props as Record<string, unknown>;
     return n.kind === "ellipse" && [p.w, p.h].every((v) => typeof v === "number" && v <= 48);
   }).length;
-  out.push(has(icons > 0, "icons from the icon op", `${icons} icon ops; ${dots} ellipses of 48 px or less`));
+  out.push(
+    has(
+      icons + drawn > 0,
+      "icons from the icon op",
+      `${icons} icon ops, ${drawn} icon layers; ${dots} ellipses of 48 px or less`,
+    ),
+  );
 
   const exports = [
     ...kleinCalls(x.calls, "klein_export"),
@@ -242,16 +253,25 @@ function exportDir(dir: string, call: Call): string {
 function brief2(x: Ctx): Criterion[] {
   if (!x.doc) return [has(false, "app.klein", "no app.klein")];
   const doc = x.doc;
-  const { ancestors } = tree(doc);
+  const { ancestors, subtree } = tree(doc);
+  const nodes = [...doc.nodes.values()];
   const inComponent = (n: Node) =>
     n.props.component === true || ancestors(n.id).some((a) => a.props.component);
   const card = (n: Node | undefined) => !!n && /card/i.test(n.name);
-  const handmade = [...doc.nodes.values()].filter((n) => n.kind === "frame" && card(n) && !inComponent(n));
-  const instances = [...doc.nodes.values()].filter(
-    (n) => n.kind === "instance" && card(doc.nodes.get(n.props.component as Id)),
+  const cardInstance = (n: Node) => n.kind === "instance" && card(doc.nodes.get(n.props.component as Id));
+  // The cards the brief means are on its five 390 × 844 screens. A library's section frames, variant boards and
+  // swatches named after cards are not cards (M18 runs 2 and 3), nor is a frame that lays card instances out.
+  const screens = new Set(
+    nodes.filter((n) => n.kind === "frame" && n.props.w === 390 && n.props.h === 844).map((n) => n.id),
   );
+  const onScreen = (n: Node) => !screens.size || ancestors(n.id).some((a) => screens.has(a.id));
+  const handmade = nodes.filter(
+    (n) =>
+      n.kind === "frame" && card(n) && !inComponent(n) && onScreen(n) && !subtree(n.id).some(cardInstance),
+  );
+  const instances = nodes.filter((n) => cardInstance(n) && onScreen(n));
   // v1-product §4.3: cards with different content are instances that take it through a slot (M12)
-  const slotted = instances.filter((n) => [...doc.nodes.values()].some((k) => k.parent === n.id));
+  const slotted = instances.filter((n) => nodes.some((k) => k.parent === n.id));
   const gaps = spacers(doc);
   return [
     has(
