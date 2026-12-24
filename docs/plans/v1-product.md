@@ -33,7 +33,7 @@ It is measured by a repeatable agent benchmark (§4.10), not by a feature count.
 - A hosted service or an AI vendor. There are no accounts, credits or built-in models; the user's agent is the AI.
 - A Figma clone. There are no vector networks, no `.fig` parsing and no plugin marketplace.
 - A multiplayer tool for people at the v1 launch. Collaboration is a person and agents on one document, plus git;
-  live person-to-person editing follows as M18, right after launch (§12.1).
+  live person-to-person editing follows after launch, as M20 (§12.1).
 - An HTML canvas. Markup is an import and export format, not the storage model (landscape §7.3).
 - A light-themed app. The editor stays dark (decision 9).
 
@@ -75,7 +75,7 @@ Status comes from the eval's Part 3 unless marked. **Works**: an agent used it o
 | REST API | missing | **cut**: MCP over stdio and HTTP, the CLI and the published `@klein/core` are the API |
 | TS SDK | missing | M17 (publish `@klein/core`: schema, ops, evaluate) |
 | GitHub Action | missing | M17 (render and diff on a pull request) |
-| Live multiplayer, playheads | missing | **M18, after launch** (§12.1), on the replica protocol. Until then comments in the file (M15), per-transaction review and Explorations (M15) |
+| Live multiplayer, playheads | missing | **M20, after launch** (§12.1), on the replica protocol. Until then comments in the file (M15), per-transaction review and Explorations (M15) |
 | Review links, free viewers and commenters | missing | **cut** as hosted pages. Substitutes: rendered diffs (M11), the MCP App preview (M15), comments (M15) |
 | MP4 1080p60, preview equals export | works, 36 fps render | M14 (render speed) |
 | 4K60 | works, 11 to 12 fps render | M14 (render speed) |
@@ -372,7 +372,8 @@ Size **M** (about 12 days with `klein pack`, §13.5). Steps marked **public** ne
 M10 fix first ─► M11 agent surface ─► M12 design system ─► M13 vector + interchange ─► M14 motion + media
                     │ (0.x preview, §12.8)                                                   │
                     └──────────────────────────────► M15 trust + reach ◄────────────────────┘
-                                                        ─► M16 customization ─► M17 launch ─► M18 live collaboration
+                                                        ─► M16 customization ─► M17 launch ─► M18 fluency
+                                                        ─► M19 the benchmark ─► M20 live collaboration
 ```
 
 | Phase | One line | Size | Days (± a third) |
@@ -386,7 +387,9 @@ M10 fix first ─► M11 agent surface ─► M12 design system ─► M13 vecto
 | M16 | Accent, shortcuts, layouts, brand kits, brand guard, templates | M | 11 |
 | M17 | Public launch: npm, registry, docs, demo, Action, launch video, `klein pack` | M | 12 |
 | **Total to launch** | | | **about 149 days (30 weeks full-time)** |
-| M18 | After launch: two people live on one document (presence, cursors, playheads) on the replica protocol | M | 10 |
+| M18 | After launch: a faster first call, smaller answers, exports in fewer calls, sessions that outlive a daemon restart, the editor's keyboard, `mode` and `bind` | M | built |
+| M19 | Pass the benchmark: what agents trip on in the M18 run, and what the scorer gets wrong | M | 8 |
+| M20 | Two people live on one document (presence, cursors, playheads) on the replica protocol | M | 10 |
 
 Why this order:
 
@@ -397,8 +400,9 @@ Why this order:
   variants and modes.
 - **M15 after M14:** the script op and the MCP App are better once there is more to script and preview.
 - **M16 just before launch:** templates are the showcase of everything before them.
-- **M18 right after launch:** live collaboration reuses the replica protocol the editor and agents already share;
-  it waits until the single-person product is public and measured (§12.1).
+- **M18 and M19 before live collaboration:** the launch benchmark failed on three briefs, and an agent is every
+  user's first collaborator. Live collaboration (M20) reuses the replica protocol the editor and agents already
+  share; it waits until the single-person product is public and measured (§12.1).
 
 Each phase ends with the benchmark and a tagged release, so the product is usable at every step.
 
@@ -407,8 +411,8 @@ Each phase ends with the benchmark and a tagged release, so the product is usabl
 The owner delegated every product decision to the lead. These answers are final and are recorded as
 [../decisions.md](../decisions.md) rows 10 to 20.
 
-1. **Real-time collaboration between people:** out of the v1 launch, planned as **M18** right after it, on the
-   existing replica protocol: presence, cursors and two people live on one document. Comments (M15),
+1. **Real-time collaboration between people:** out of the v1 launch, planned after it as **M20** (M18 and M19
+   went to the agent surface and the benchmark first), on the existing replica protocol: presence, cursors and two people live on one document. Comments (M15),
    per-transaction review and git cover v1. decisions.md row 6 is updated to match.
 2. **Remote mode:** yes. Loopback Streamable HTTP, plus an opt-in remote `--listen` with TLS and a token (M15). No
    hosted service, no accounts.

@@ -186,7 +186,7 @@ not fully build names the milestone that delivers the rest, e.g. "MVP (part); M1
 | Human and agent editing the same live document | MVP |
 | Design review through plain `git diff` (one node per line) | MVP |
 | `klein diff`: a rendered before/after | v1 |
-| Real-time multiplayer between people (relay server, cursors) | after launch: M18, on the replica protocol (decisions 10) |
+| Real-time multiplayer between people (relay server, cursors) | after launch: M20, on the replica protocol (decisions 10) |
 | Share links with scrubbing and comments | later |
 | Branching and merging beyond git | cut |
 

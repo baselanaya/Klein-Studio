@@ -9,7 +9,7 @@ features."
 
 **The name.** [v1-product.md](v1-product.md) §11 and decision 10 gave "M18" to live person-to-person
 collaboration. The owner asked for this upgrade first, so this plan takes the number and live collaboration
-moves to M19 unchanged (Deviations, "The name").
+moves to M19 unchanged (Deviations, "The name"), and on to M20 when the owner put the benchmark first.
 
 **What the measurements say** (the M17 benchmark's 21 transcripts, `scripts/bench-m17.ts`, the new
 `scripts/bench-m18.ts`, and an audit of the editor driven with Playwright and axe; the method and the raw numbers
