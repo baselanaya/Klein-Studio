@@ -240,6 +240,12 @@ const GUEST_TABS = 4;
 const GUEST_CONNECTIONS_EACH = 16;
 /** How long a share's guest has to hear they are signed out before its listener's close ends their tab. */
 const GUEST_CLOSE_GRACE_MS = 1000;
+/**
+ * What a guest's session may send of what changes the document or costs a whole snapshot, all but `state` of
+ * GUEST_MESSAGES: this many a second, and up to GUEST_BURST at once. A held key sends one each time it repeats.
+ */
+const GUEST_RATE = 30;
+const GUEST_BURST = 60;
 /** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
 const JOIN_LIMIT = 20;
 const JOIN_WINDOW_MS = 60_000;
@@ -356,6 +362,23 @@ export async function startEditorServer(opts: {
     door: Door;
   };
   const sessions = new Map<string, Signed>();
+  /** What each guest's session has left of GUEST_BURST, and when it was counted. */
+  const allowance = new WeakMap<Signed, { left: number; at: number }>();
+  /**
+   * Whether a guest's session may send one more message that costs the daemon, and if so counts it.
+   * shortcut: counts messages, not the time they take, so a guest on a very large document can still slow the daemon;
+   * give each guest a budget of time instead if large shared documents appear.
+   */
+  const spend = (s: Signed) => {
+    const now = Date.now();
+    const a = allowance.get(s) ?? { left: GUEST_BURST, at: now };
+    a.left = Math.min(GUEST_BURST, a.left + ((now - a.at) * GUEST_RATE) / 1000);
+    a.at = now;
+    allowance.set(s, a);
+    if (a.left < 1) return false;
+    a.left -= 1;
+    return true;
+  };
   /** A new session, and the cookie value that names it: the one place sessions are made. */
   const sign = (
     actor: Actor,
@@ -1104,6 +1127,15 @@ export async function startEditorServer(opts: {
               type: "result",
               n: m.n,
               result: notAllowed("only the owner of the document may do this"),
+            });
+          return;
+        }
+        if (tab.role === "guest" && m.type !== "state" && !spend(signed)) {
+          if (Number.isInteger(m.n))
+            send(ws, {
+              type: "result",
+              n: m.n,
+              result: notAllowed("Too many changes at once. Wait a moment."),
             });
           return;
         }

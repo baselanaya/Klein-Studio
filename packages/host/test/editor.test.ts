@@ -1388,6 +1388,7 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
   const tls = pem ?? { cert: "", key: "" };
   const PNG_BYTES = new Uint8Array(readFileSync("fixtures/stills/card.png"));
   const ONLY_OWNER = "only the owner of the document may do this";
+  const TOO_FAST = "Too many changes at once. Wait a moment.";
   const shares: Shared[] = [];
   afterEach(() => {
     for (const s of shares.splice(0)) s.end();
@@ -1982,5 +1983,39 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     s.end();
     await expect.poll(() => server.tabs, { timeout: 3000 }).toBe(0);
     await expect.poll(() => silent.destroyed, { timeout: 1000 }).toBe(true);
+  });
+
+  test("a guest's session may send 60 changes at once and 30 a second; the rest are refused, the owner's never", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const move = (n: number) =>
+      JSON.stringify({
+        type: "apply",
+        n,
+        label: "Move",
+        ops: [{ op: "set", id: "n_card", props: { x: n } }],
+      });
+    // all at once, the snapshot a resync costs and a look back counted with the changes
+    for (let n = 1; n <= 70; n++) t.ws.send(move(n));
+    t.ws.send(JSON.stringify({ type: "resync" }));
+    t.ws.send(JSON.stringify({ type: "at", rev: 1, n: 71 }));
+    await t.until(() => t.results.length >= 71);
+    const refused = t.results.filter((r) => r.result?.problems?.[0]?.message === TOO_FAST).map((r) => r.n);
+    expect(refused.length).toBeGreaterThanOrEqual(5);
+    expect(Math.min(...refused)).toBeGreaterThan(60);
+    expect(refused).toContain(71);
+    expect(t.results.find((r) => r.n === 71).result).toEqual({
+      ok: false,
+      problems: [{ opIndex: -1, code: "not-allowed", path: "op", message: TOO_FAST }],
+    });
+    expect(t.messages.filter((m) => m.type === "snapshot")).toHaveLength(1); // the resync was dropped
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    for (let n = 1; n <= 70; n++) mine.ws.send(move(n));
+    await mine.until(() => mine.results.length >= 70);
+    expect(mine.results.filter((r) => !r.result.ok)).toEqual([]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(JSON.stringify(await t.ask({ type: "undo" }))).not.toContain(TOO_FAST);
   });
 });

@@ -139,7 +139,10 @@ upgrade it refuses once it has answered. A request's headers must arrive within 
 within 30. An open tab is never closed for being quiet. A guest may have 4 tabs open at once; a fifth is refused
 with 429. A tab that stops reading, a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole
 document when it connects again. Until a tab of yours does, a change that needs your approval waits, as after a
-sign-out: an agent that sends your tab more than it can draw does not find nobody to ask.
+sign-out: an agent that sends your tab more than it can draw does not find nobody to ask. A guest's session may make
+30 changes a second, and 60 at once. An undo, a redo, a revert, a look at an older revision and a request for the
+whole document each count as one. The rest are refused with "Too many changes at once. Wait a moment.", and the
+guest's editor shows that.
 
 What is left:
 
@@ -149,6 +152,9 @@ What is left:
   connections, so someone who can reach it from 4 addresses, or from a block of IPv6 addresses, can hold them all
   and keep the guest out. They cannot reach your own listener, and the daemon keeps the open files its saves and
   your tabs need.
+- The limit counts changes, not the time they take. On a 5,000-layer document, 60 changes at once hold the daemon
+  for about a fifth of a second, and 30 a second take a tenth of its time. On a much larger document a guest can
+  still slow it.
 - A second share at the same address keeps the first share's certificate.
 - No log says who joined, or when.
 
@@ -161,9 +167,11 @@ The branch's security review found four problems. Each is fixed, with a test in
 4. Medium: a guest's tab heard of agents' calls that named no document, or a branch.
 
 A second review looked at what a guest can make the daemon spend, and at what you can get back. Each finding is
-fixed, with a test in the same file that failed before its fix:
+fixed, with a test that failed before its fix:
 
 1. High: a tab that stopped reading made the daemon keep everything sent to it. A guest who sent `resync` 200
    times without reading held 669 MiB of the daemon's memory on a 5,000-layer document.
-3. Medium: the guest listener never closed a connection that sent nothing. 3,000 idle TLS connections held 197
-   MiB, and enough of them would leave the daemon no file descriptors for its saves.
+3. Medium: the guest listener never closed a connection that sent nothing. 1,000 idle TLS connections held 1,026
+   file descriptors and 194 MiB, and enough of them would leave the daemon none for its saves.
+4. Medium: nothing limited how fast a guest wrote. 300 renames on a 5,000-layer document held the daemon for 0.9
+   seconds, and a request of yours made meanwhile waited as long.
