@@ -155,14 +155,15 @@ test("M14: a scene's block animates the page its phone shows; an edit to the pag
 test("M14: a device's scroll moves down a frame taller than its screen", async () => {
   const agent = await klein.agent("claude-code");
   const ids = await stageScene(agent);
-  // blue above 844, the app's near-black below: the phone shows about 1,300 of the 1,688
+  // blue above 844, the app's near-black below: a page takes the phone's usual 390 x 844 screen, so the phone
+  // shows 844 of the 1,688 and a scroll of 844 shows the rest
   await agent.apply(doc, "A long page, scrolled", [
     { op: "set", id: ids.$app, props: { h: 1688 } },
     {
       op: "create",
       kind: "block",
       at: { parent: ids.$scene },
-      props: { target: ids.$phone, prop: "scroll", from: 0, to: 388, t0: 0, t1: 1, ease: "linear" },
+      props: { target: ids.$phone, prop: "scroll", from: 0, to: 844, t0: 0, t1: 1, ease: "linear" },
     },
   ]);
   expect(blueish(await middle(agent, ids.$scene, 0))).toBe(true);
