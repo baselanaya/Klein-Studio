@@ -88,7 +88,7 @@ once, at the end.
 
 ### Task 7: The stage
 
-- [ ] The camera suggestion that only centres the device or cuts it off (6 to 9 runs a milestone), the device's
+- [x] The camera suggestion that only centres the device or cuts it off (6 to 9 runs a milestone), the device's
   screen size agents cannot find (6), and 2D layers that draw over the 3D stage (5).
 
 ### Task 8: Acceptance
@@ -162,6 +162,15 @@ once, at the end.
   verdict. Left for later: no export reads `reducedMotion` yet, so the advisory that remains for a scene shipped
   as code asks for a prop nothing uses; and the code export still makes an empty frame named "Content Button" a
   `<button>`, which lint no longer takes for a control.
+- **The stage (Task 7).** The camera suggestion cut off a laptop's lid because the laptop's box was wrong: its
+  centre sat 5 to 7 cm low and it was 6 to 7 cm too shallow, against the laptop the painter builds. The fit used
+  the box's height alone, at 16:9 whatever the scene's shape. It now fits the device's real points, turned and in
+  perspective, in the scene's shape, and three views join: `screen`, `device-left` and `device-right` (the device
+  in one half, the other left for a headline). A page on a laptop was shown 1440 × 1200, the narrowest screen
+  the model allows; it now takes the laptop's usual 16:10, 1440 × 900, as the docs had said. That 2D layers
+  draw over the stage is now written where agents read. Letting a layer draw behind the 3D is a design change of
+  about 2 to 3 days (depth of field, bloom and the floor's shadows assume an opaque stage) and waits for the
+  owner; a cheaper first step is a check warning when an opaque layer covers a stage.
 - **A flaky test.** A daemon test slept 30 and 50 ms for events and failed one run in three while other test
   runs loaded the machine, on m19 as on every branch. It now waits for the events.
 - **Concat (ideas only).** One agent studied Concat, an AGPL-3.0 video editor with an MCP surface, for ideas. No
