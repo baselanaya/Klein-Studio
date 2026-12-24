@@ -113,6 +113,8 @@ type Op = {
   op?: string;
   id?: string;
   kind?: string;
+  name?: string;
+  values?: Record<string, unknown>;
   props?: Record<string, unknown>;
   jsx?: unknown;
   svg?: unknown;
@@ -340,13 +342,29 @@ function brief5(x: Ctx): Criterion[] {
   // theme ops: variables and collections made, M18's mode and bind ops, and the sets that bind, give mode values or
   // pick a mode
   const sent = appliedOps(x.calls);
+  // a mode given numbers only is a layout, as every M19 run gave the 390 px page of item 2: not the theme
+  const given = new Map<unknown, unknown[]>();
+  for (const o of sent) {
+    if (o.op === "mode") given.set(o.name, [...(given.get(o.name) ?? []), ...Object.values(o.values ?? {})]);
+    const values = o.op === "set" ? o.props?.values : undefined;
+    if (values && typeof values === "object")
+      for (const [m, v] of Object.entries(values)) given.set(m, [...(given.get(m) ?? []), v]);
+  }
+  const layout = new Set(
+    [...given].filter(([, vs]) => vs.every((v) => typeof v === "number")).map(([m]) => m),
+  );
+  const themed = (k: string, v: unknown) =>
+    k === "mode"
+      ? !layout.has(v)
+      : k === "values"
+        ? Object.keys(v ?? {}).some((m) => !layout.has(m))
+        : ["bind", "modes"].includes(k);
   const ops = sent.filter(
     (o) =>
-      o.op === "mode" ||
+      (o.op === "mode" && !layout.has(o.name)) ||
       o.op === "bind" ||
       (o.op === "create" && (o.kind === "variable" || o.kind === "collection")) ||
-      (o.op === "set" &&
-        Object.keys(o.props ?? {}).some((k) => ["bind", "mode", "values", "modes"].includes(k))),
+      (o.op === "set" && Object.entries(o.props ?? {}).some(([k, v]) => themed(k, v))),
   ).length;
   // shortcut: what a script emits reaches the file but not the transcript, so its ops are named, not counted
   const scripts = sent.filter((o) => o.op === "script").length;

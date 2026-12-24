@@ -429,6 +429,48 @@ describe("brief 5: edit someone's file", () => {
     });
   });
 
+  it("leaves out a mode of numbers only, the mobile page's, with its values and the frame that picks it (M19)", async () => {
+    // every M19 run gave the 390 px page a mode of spacing values: item 2 of the brief, not the dark theme
+    const theme = [
+      ...Array.from({ length: 17 }, (_, i) => ({
+        op: "create",
+        kind: "variable",
+        name: `role_${i}`,
+        at: { parent: "doc" },
+        props: { value: "#FFFFFF" },
+      })),
+      { op: "mode", name: "dark", values: { white: "#10242A" } },
+      { op: "set", id: "page", props: { mode: "dark" } },
+    ];
+    const mobile = [
+      { op: "mode", name: "mobile", values: { page_margin: 20, space_xl: 64 } },
+      { op: "set", id: "space_md", props: { values: { mobile: 16 } } },
+      { op: "set", id: "m", props: { w: 390, mode: "mobile" } },
+    ];
+    const dark = klein([
+      { id: "p1", kind: "page", parent: "doc" },
+      { id: "page", kind: "frame", parent: "p1", props: { w: 1440, h: 900, mode: "dark" } },
+    ]);
+    const score = async (ops: unknown[]) =>
+      crit(
+        await scoreRun(run(5, [{ name: k("klein_apply"), input: { ops } }], ["landing.klein", dark])),
+        "dark theme",
+      );
+    expect(await score([...theme, ...mobile])).toMatchObject({
+      pass: true,
+      detail: "mode set: true; 19 ops",
+    });
+    // a mode that gives any colour is the theme's
+    const dusk = [
+      { op: "mode", name: "dusk", values: { white: "#20343A", page_margin: 24 } },
+      { op: "set", id: "m", props: { mode: "dusk" } },
+    ];
+    expect(await score([...theme, ...mobile, ...dusk])).toMatchObject({
+      pass: false,
+      detail: "mode set: true; 21 ops",
+    });
+  });
+
   it("fails a device that shows a copy inside the scene", async () => {
     const r = await scoreRun(run(5, [], ["landing.klein", file(true)]));
     expect(crit(r, "the promo")).toMatchObject({
