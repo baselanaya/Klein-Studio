@@ -97,20 +97,20 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 ### Task 2: A guest reaches the document
 
-- [ ] `klein share <doc> --listen <host:port> --cert <file> --key <file> [--name <guest>]`. The daemon serves the
+- [x] `klein share <doc> --listen <host:port> --cert <file> --key <file> [--name <guest>]`. The daemon serves the
   editor over TLS at that address and prints one invite link.
-- [ ] `/join?invite=` signs in a guest to that document only, with a `Secure` cookie. Host and Origin are the
+- [x] `/join?invite=` signs in a guest to that document only, with a `Secure` cookie. Host and Origin are the
   listen address's. An invite works once, within its time limit, and a guest session ends as an owner's does
   (8 h idle, 24 h).
-- [ ] Every route and message is checked for a guest, by the daemon, and the owner's things are refused.
-- [ ] The threat model in docs/security, a security review of the branch, and limits on failed joins and on
+- [x] Every route and message is checked for a guest, by the daemon, and the owner's things are refused.
+- [x] The threat model in docs/security, a security review of the branch, and limits on failed joins and on
   guest sessions.
 
 ### Task 3: Presence between people
 
 - [x] `presence` from each tab, relayed as `peer` to the document's other tabs, `peers` on connect and
   `peer-left` on close, bounded as `cleanState` bounds the state today.
-- [ ] Approvals go to the owner's tabs, and `klein_get_editor_state` reads them.
+- [x] Approvals go to the owner's tabs, and `klein_get_editor_state` reads them (built in Task 2).
 
 ### Task 4: Seeing each other
 
@@ -146,6 +146,38 @@ Filled in as each task is built.
 - **Task 1: `session()` on the editor server.** The one function that makes a session is inside the editor
   server. `EditorServer.session(real, actor, role)` lets the daemon make one with no code, so the test of two
   people signs in a second actor before invites exist. Nothing a tab or an agent sends reaches it.
+- **Approvals and editor state moved to Task 2.** They are role checks beside a guest's other refusals, in the
+  same handler, so one agent built them all and the presence relay of Task 3 touched none of them.
+- **Task 2: `--listen <addr>` and `--port <n>`.** Not `--listen <host:port>`: the flags follow `klein serve`'s.
+  `--port` is 0 unless given, any free port, and the link names the one taken.
+- **Task 2: `share` is a daemon method, not a tool.** `tools/list` is unchanged. The CLI's call stays open while
+  sharing, and the daemon sends the link to that connection alone, as an event. The open connection keeps the
+  daemon from exiting when idle.
+- **Task 2: a session belongs to the listener that made it.** A cookie is taken only at that listener, whatever
+  its role, so a guest's does nothing on loopback and the owner's nothing at the guest listener. The binding is by
+  listener, not by role, so `session(real, actor, "guest")` still signs in a guest on loopback for tests.
+- **Task 2: `/join` answers with a page, not a redirect.** Measured in Chrome with Playwright, from a link on
+  another site: a 303 to the editor is still a cross-site navigation. With `SameSite=Strict` it carries no cookie;
+  with `Lax` it carries one, and the Fetch Metadata check refuses it. A page of the listener's own origin that goes
+  on with `<meta http-equiv="refresh">` makes the next request same-origin, which carries the Strict cookie. So
+  the cookie stays Strict. e2e/share.spec.ts checks it.
+- **Task 2: the cookie is `__Host-klein_guest`.** With that prefix the browser takes the cookie only if it is
+  `Secure`, has no `Domain` and has `Path=/`.
+- **Task 2: `guest=1` in the editor's URL.** The join page sends the guest on with it. The tab then asks for none
+  of the owner's things (settings, devices, uploads) and offers no export, approvals setting, image tool or name.
+  It is only a hint: the daemon decides what a guest may do.
+- **Task 2: an agent's activity reaches a guest only from a call on their document.** A call that names no
+  document is told at every document in the agent's folders, and a branch call at the last document the agent
+  worked on, so a guest heard of work elsewhere. `trackActivity` now marks the events of a call that named the
+  document itself, and a guest's tab gets only those, with only that document's node ids.
+- **Task 2: a good invite gets through the limit.** After 20 wrong invites in a minute, only wrong ones are
+  answered 429. A limit that shut joining for everyone would let whoever sends wrong ones lock the guest out.
+- **Task 2: the render tab is not the owner either.** The owner's things (approvals, settings, branches, the
+  replay of requests) now go to the owner's tabs only, which leaves out the daemon's render tab. It never used
+  them.
+- **Task 2: the review's four findings are fixed.** A target `new URL()` could not read ended the daemon; a
+  type that was not a string threw in the guest's check; wrong invites locked out a good one; a guest heard of
+  agents' work across the folder and on branches. docs/security lists them, and a test of each failed first.
 - **A peer's `at` is stamped by the tab that receives it** (Task 4), not by the daemon. A guest's machine has
   its own clock, and the fade and the playing playhead compare `at` with the viewer's.
 - **Colours are kept while a person is there** (Task 4). A newcomer takes the lowest free one, so no one changes

@@ -55,6 +55,9 @@ export const fromDaemon =
 
 /** Stores an image file with the document; answers its hash or rejects with a sentence for the person. */
 export type PutAsset = (bytes: Uint8Array<ArrayBuffer>) => Promise<string>;
+/** A guest's tab (M20): only the owner adds files to the document, so none is sent. */
+export const ownerOnly: PutAsset = () =>
+  Promise.reject(new Error("Only whoever shared the document can add images to it"));
 /** The daemon checks the file and keeps it beside the document (`POST /asset/<doc key>`). */
 export const toDaemon =
   (key: string): PutAsset =>

@@ -30,9 +30,13 @@ const TOOLS: { id: Tool; label: string; Icon: LucideIcon; group: number }[] = [
   { id: "image", label: "Image", Icon: Image, group: 1 },
   { id: "hand", label: "Hand", Icon: Hand, group: 2 },
 ];
-/** The image tool is the file chooser: picking a file places it, and the Move tool comes back. */
-export function Tools({ store, onImage }: { store: Store; onImage(file: File): void }) {
+/**
+ * The image tool is the file chooser: picking a file places it, and the Move tool comes back. Without `onImage`
+ * (a guest's tab, M20) there is no image tool.
+ */
+export function Tools({ store, onImage }: { store: Store; onImage?: ((file: File) => void) | undefined }) {
   const tool = useUi(store, (s) => s.tool);
+  const tools = onImage ? TOOLS : TOOLS.filter((t) => t.id !== "image");
   const ref = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const onKeyDown = (e: KeyboardEvent) => {
@@ -68,9 +72,9 @@ export function Tools({ store, onImage }: { store: Store; onImage(file: File): v
       onKeyDown={onKeyDown}
       {...({ focusgroup: "toolbar wrap" } as object)}
     >
-      {TOOLS.map(({ id, label, Icon, group }, i) => (
+      {tools.map(({ id, label, Icon, group }, i) => (
         <span key={id} style={{ display: "contents" }}>
-          {i > 0 && TOOLS[i - 1]?.group !== group && <span className="k-toolbar-sep" aria-hidden="true" />}
+          {i > 0 && tools[i - 1]?.group !== group && <span className="k-toolbar-sep" aria-hidden="true" />}
           <button
             type="button"
             className="k-iconbtn"
@@ -100,7 +104,7 @@ export function Tools({ store, onImage }: { store: Store; onImage(file: File): v
         onChange={(e) => {
           const picked = e.target.files?.[0];
           e.target.value = ""; // the same file can be placed twice
-          if (picked) onImage(picked);
+          if (picked) onImage?.(picked);
         }}
       />
     </div>

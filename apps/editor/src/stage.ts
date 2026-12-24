@@ -35,8 +35,14 @@ let loading: Promise<StagePainter> | undefined;
 /** Bought models named in the editor server's devices folder, if it has any (docs/devices.md). */
 async function models(m: typeof import("@klein/render/stage")): Promise<Map<string, DeviceAsset>> {
   const found = new Map<string, DeviceAsset>();
-  // a pack opened from a file asks nothing outside its folder, and the hosted demo has no server: procedural devices
-  if (location.protocol === "file:" || import.meta.env.MODE === "demo") return found;
+  // a pack opened from a file asks nothing outside its folder, the hosted demo has no server, and the devices folder
+  // is the owner's, not a guest's (M20, main.tsx): procedural devices
+  if (
+    location.protocol === "file:" ||
+    import.meta.env.MODE === "demo" ||
+    new URLSearchParams(location.search).get("guest") === "1"
+  )
+    return found;
   try {
     const response = await fetch("/devices/manifest.json");
     if (!response.ok) return found; // none installed: procedural devices

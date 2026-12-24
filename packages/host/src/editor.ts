@@ -1,17 +1,36 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttps, type Server as HttpsServer } from "node:https";
+import { type AddressInfo, isIP } from "node:net";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
-import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
-import { type WebSocket, WebSocketServer } from "ws";
+import {
+  type Actor,
+  type Id,
+  type Op,
+  type Session,
+  serialize,
+  snapshotOf,
+  type TxResult,
+  txOf,
+} from "@klein/core";
+import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { AgentActivity, Where } from "./activity.ts";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import { lowerFor, lowerNow } from "./lower.ts";
 import "./lower-path.ts";
 import { presenceOf, presenceRelay } from "./peers.ts";
-import { configDir, MAX_SETTINGS_BYTES, readSettings, SettingsRefused, writeSettings } from "./settings.ts";
+import { Refused } from "./sandbox.ts";
+import {
+  configDir,
+  MAX_SETTINGS_BYTES,
+  nameOf,
+  readSettings,
+  SettingsRefused,
+  writeSettings,
+} from "./settings.ts";
 import type { Workspace } from "./workspace.ts";
 
 /** What a session signs someone in as: the owner of the documents, or a guest they let in (M20). */
@@ -42,11 +61,19 @@ export interface EditorServer {
    */
   link(real: string, opts?: { render?: boolean }): string;
   /**
-   * Signs `actor` in to the document at a real path as `role`, with no code: the session cookie's value. Every
-   * session is made as this one is, a sign-in code's when the browser redeems it. The daemon's own: no tab or agent
-   * reaches it.
+   * Signs `actor` in to the document at a real path as `role`, with no code: the session cookie's value, at the
+   * loopback listener. Every session is made as this one is, a sign-in code's when the browser redeems it. The
+   * daemon's own: no tab or agent reaches it.
    */
   session(real: string, actor: Actor, role: Role): string;
+  /**
+   * Lets one guest in to the document at a real path, for `klein share` (M20). The editor is served to them over
+   * TLS at `listen` and `port`: the first share opens that listener, a share at the same address uses it, and one
+   * at another address is refused while it is open. The link holds an invite that works once, for 15 minutes, and
+   * signs in a guest named `name` to this document only. `end()` voids the invite, signs the guest out, and
+   * closes the listener once no share holds it. The daemon's own: no tab or agent reaches it.
+   */
+  share(real: string, req: ShareRequest): Promise<Shared>;
   /**
    * A still painted in a browser tab of the document: a visible tab of the person's, or a render tab. PNG bytes,
    * or null if there is no such tab or it gave no picture in time. Throws with the tab's own reason if it failed.
@@ -82,11 +109,12 @@ export interface EditorServer {
   approve(real: string, ask: Approval, waitMs?: number): Promise<Verdict>;
   /**
    * Tells the person's tabs what an agent is doing (activity.ts): a document's, or those of every document under
-   * the roots given. Nothing is kept.
+   * the roots given. Nothing is kept. A guest's tab hears only what is `exact` about their document, with only its
+   * nodes' ids (M20): not what agents do across the workspace, in other documents or on branches.
    * shortcut: a tab that opens while a call is in flight hears only of the next one; send what is in flight
    * with the snapshot if long calls (an export) should show from the start.
    */
-  activity(where: Where, a: AgentActivity): void;
+  activity(where: Where, a: AgentActivity, exact?: boolean): void;
   close(): Promise<void>;
 }
 
@@ -99,6 +127,13 @@ export type Approval = {
   key: string;
 };
 export type Verdict = "none" | "nobody" | "allowed" | "denied" | "pending";
+/**
+ * What `klein share` asks for (M20): the name or address the guest's browser uses (bound as given), a port (0: a
+ * free one), the PEM text of the certificate and its key, and the guest's name.
+ */
+export type ShareRequest = { listen: string; port: number; cert: string; key: string; name: string };
+/** A share while it runs: its link, whom the invite names, until when it works, and the end of it. */
+export type Shared = { link: string; name: string; expires: number; end(): void };
 /** What a tab is asked to paint: a target at a time, its long edge at most `maxSide`. */
 export type RenderRequest = { target: string; t: number; maxSide: number };
 /** What a render tab is asked to paint for a video: `frames` frames of `target` at `fps`, each w × h. */
@@ -177,6 +212,60 @@ const REASONS: Record<number, string> = {
   409: "Refused: not the frame expected next.",
   421: "Refused: this server answers only as 127.0.0.1 or localhost.",
 };
+/** A guest's session cookie (M20). `__Host-`: their browser keeps it to this one origin, over TLS only. */
+const GUEST_COOKIE = "__Host-klein_guest";
+/** How long an invite is good for, once. */
+const INVITE_TTL_MS = 15 * 60_000;
+/** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
+const JOIN_LIMIT = 20;
+const JOIN_WINDOW_MS = 60_000;
+/** What the guest listener says instead: a guest has no agent and no `klein open`. */
+const GUEST_REASONS: Record<number, string> = {
+  ...REASONS,
+  401: "Not signed in. An invite link works once: ask whoever shared the document for a new one.",
+  421: "Refused: this server answers only at the address of its invite links.",
+  429: "Refused: too many wrong invites. Wait a minute and try again.",
+};
+/**
+ * What a guest's tab may send (decision 4): their own edits and undo, a revert, a look at a revision, and where
+ * they are. Anything else is the owner's, a message added later included, until it is named here.
+ */
+const GUEST_MESSAGES: ReadonlySet<string> = new Set([
+  "apply",
+  "undo",
+  "redo",
+  "revert",
+  "at",
+  "resync",
+  "state",
+]);
+/** The path and query a request names, or undefined for a target that is none (`http://[`, say). */
+const targetOf = (req: IncomingMessage) => URL.parse(req.url ?? "/", `http://${ADDRESS}`) ?? undefined;
+/** What a guest listener serves its TLS with: PEM text. */
+type TlsPem = { cert: string; key: string };
+/**
+ * `listen` as a browser writes it in a URL: lowercased, an IPv6 address bracketed and shortened. Refused unless
+ * it is one plain name or address, and not one that means every address.
+ */
+function hostOf(listen: string): string {
+  let url: URL | undefined;
+  try {
+    url = new URL(`https://${isIP(listen) === 6 ? `[${listen}]` : listen}/`);
+  } catch {
+    // not a name or an address
+  }
+  if (
+    !url ||
+    url.href !== `https://${url.hostname}/` ||
+    url.hostname === "0.0.0.0" ||
+    url.hostname === "[::]"
+  )
+    throw new Refused(
+      "bad-value",
+      `--listen ${listen}: give the one name or address the guest's browser uses`,
+    );
+  return url.hostname;
+}
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const keyOf = (real: string) => createHash("sha256").update(real).digest("hex").slice(0, 16);
@@ -220,13 +309,18 @@ export async function startEditorServer(opts: {
   tool?: (real: string, name: string, args: unknown, actor: Actor) => Promise<unknown>;
   /** Where the person's editor.json is (settings.ts); their config directory if absent. */
   configDir?: string;
+  /** How long an invite is good for (M20). */
+  inviteTtlMs?: number;
+  /** The window in which JOIN_LIMIT wrong invites are counted, and how long wrong ones are then answered 429. */
+  joinWindowMs?: number;
 }): Promise<EditorServer> {
   const { workspace } = opts;
   const settingsDir = opts.configDir ?? configDir();
   const codes = new Map<string, { key: string; expires: number; render: boolean }>();
   /**
    * Session cookie → the documents it was signed in for, whether it belongs to the daemon's own headless browser
-   * (which may read and paint, and nothing else), when it began and was last used, and whom it signs in, as what.
+   * (which may read and paint, and nothing else), when it began and was last used, whom it signs in, as what, and
+   * the listener it was made at, the only one that honours it (M20).
    */
   type Signed = {
     keys: Set<string>;
@@ -235,13 +329,20 @@ export async function startEditorServer(opts: {
     seen: number;
     actor: Actor;
     role: Role;
+    door: Door;
   };
   const sessions = new Map<string, Signed>();
   /** A new session, and the cookie value that names it: the one place sessions are made. */
-  const sign = (actor: Actor, role: Role, keys: Iterable<string>, render = false): string => {
+  const sign = (
+    actor: Actor,
+    role: Role,
+    keys: Iterable<string>,
+    render = false,
+    door = loopback,
+  ): string => {
     const session = randomBytes(32).toString("hex");
     const now = Date.now();
-    sessions.set(session, { keys: new Set(keys), render, created: now, seen: now, actor, role });
+    sessions.set(session, { keys: new Set(keys), render, created: now, seen: now, actor, role, door });
     return session;
   };
   const idleMs = opts.sessionIdleMs ?? SESSION_IDLE_MS;
@@ -279,9 +380,15 @@ export async function startEditorServer(opts: {
   /**
    * `session`: the id it connected with, so that a tab which only listens is closed when that session ends. `id`:
    * this connection's own, random, which the tab is told first (`hello`) and which tags its transactions.
+   * `role`: its session's.
    */
-  type Tab = { ws: WebSocket; state?: EditorState; render: boolean; session: string; id: string };
+  type Tab = { ws: WebSocket; state?: EditorState; render: boolean; session: string; id: string; role: Role };
   const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
+  /**
+   * A tab of the owner's: not a guest's (M20), nor the daemon's render tab. Approvals, the approvals setting,
+   * branches and what the person looks at are theirs.
+   */
+  const owns = (t: Tab) => !t.render && t.role === "owner";
   const gone = new Set<string>(); // keys whose tabs have been told the document is gone
   let port = 0;
   /** The person's setting, the same for every document; a tab keeps it across daemons and says it on connecting. */
@@ -309,45 +416,66 @@ export async function startEditorServer(opts: {
   const signedOut = new Map<string, number>();
   /** Who else is on each document, for its people's tabs (peers.ts). */
   const peers = presenceRelay();
-  /** Ends a tab whose session has ended, and marks a person's document as signed out. */
-  const signOut = (key: string, t: { ws: WebSocket; render: boolean }) => {
-    if (!t.render) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
+  /** Ends a tab whose session has ended, and marks the owner's document as signed out. */
+  const signOut = (key: string, t: Tab) => {
+    if (owns(t)) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
     peers.leave(t.ws); // at once: the socket may take its time to close
     t.ws.close(4401, "signed out");
   };
 
-  const hosts = () => [`${ADDRESS}:${port}`, `localhost:${port}`];
+  /**
+   * A listener and its rules (M20): loopback, where the owner signs in with a code, and the guest listener that
+   * `klein share` opens, where a guest signs in with an invite. A session is honoured only at the door it was
+   * made at, so an owner's never reaches the guest listener and a guest's never reaches loopback.
+   */
+  type Door = {
+    /** What Host must say. An Origin, where one is needed, is one of these with `scheme`. */
+    hosts: () => string[];
+    scheme: "http" | "https";
+    cookie: string;
+    /** The sign-in: the one path a link from another site may open. */
+    signIn: "/open" | "/join";
+    reasons: Record<number, string>;
+  };
+  const loopback: Door = {
+    hosts: () => [`${ADDRESS}:${port}`, `localhost:${port}`],
+    scheme: "http",
+    cookie: COOKIE,
+    signIn: "/open",
+    reasons: REASONS,
+  };
   /** The status to refuse a request with, or 0. Host first: nothing else is looked at for a forged one. */
-  const refusal = (req: IncomingMessage, upgrade: boolean): number => {
-    if (!hosts().includes(req.headers.host ?? "")) return 421;
+  const refusal = (req: IncomingMessage, upgrade: boolean, door: Door): number => {
+    const hosts = door.hosts();
+    if (!hosts.includes(req.headers.host ?? "")) return 421;
     const { origin } = req.headers;
-    if (origin === undefined ? upgrade : !hosts().some((h) => origin === `http://${h}`)) return 403;
+    if (origin === undefined ? upgrade : !hosts.some((h) => origin === `${door.scheme}://${h}`)) return 403;
     // a link on another site may lead here, but only to the sign-in URL
-    const signIn = req.headers["sec-fetch-mode"] === "navigate" && req.url?.startsWith("/open?");
+    const signIn = req.headers["sec-fetch-mode"] === "navigate" && req.url?.startsWith(`${door.signIn}?`);
     if (req.headers["sec-fetch-site"] === "cross-site" && !(signIn && req.method === "GET")) return 403;
     return 0;
   };
-  /** The session id the request's cookie gives, if it names one of ours. */
-  const cookieOf = (req: IncomingMessage) => {
+  /** The session id the request's cookie gives, if it names one of ours made at this door. */
+  const cookieOf = (req: IncomingMessage, door: Door) => {
     for (const part of (req.headers.cookie ?? "").split(";")) {
       const [name, value] = part.trim().split("=");
-      if (name === COOKIE && value && sessions.has(value)) return value;
+      if (name === door.cookie && value && sessions.get(value)?.door === door) return value;
     }
     return undefined;
   };
-  /** The live session the request's cookie names, if any. */
-  const sessionOf = (req: IncomingMessage) => {
-    const id = cookieOf(req);
+  /** The live session the request's cookie names at this door, if any. */
+  const sessionOf = (req: IncomingMessage, door: Door) => {
+    const id = cookieOf(req, door);
     return id === undefined ? undefined : live(id);
   };
-  const signedIn = (req: IncomingMessage) => sessionOf(req) !== undefined;
   /** For a render session: refused, as it may read and paint only. */
   const readOnly = (res: ServerResponse) =>
     answer(res, 403, {}, "Refused: the render browser changes nothing.\n");
 
   const answer = (res: ServerResponse, status: number, headers: Record<string, string> = {}, body = "") =>
     res.writeHead(status, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", ...headers }).end(body);
-  const refuse = (res: ServerResponse, status: number) => answer(res, status, {}, `${REASONS[status]}\n`);
+  const refuse = (res: ServerResponse, status: number, reasons = REASONS) =>
+    answer(res, status, {}, `${reasons[status]}\n`);
 
   /** The file in the bundle a URL path names, or undefined. Never outside it, by `..` or by a link. */
   const bundled = (pathname: string): string | undefined => {
@@ -361,17 +489,26 @@ export async function startEditorServer(opts: {
       return; // not there, or not a path
     }
   };
+  /** A file checked as one of ours, as its type. One gone or unreadable since the check ends this answer only. */
+  const sendFile = (res: ServerResponse, file: string) => {
+    res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+    pipeline(createReadStream(file), res, () => {});
+  };
 
   /**
    * A document's images: read by hash, added as bytes. The URL names a document by its key and an image by
    * its hash and never becomes a path; the asset store checks what it reads and what it writes (a regular
    * file, not a link, an image by its signature, bytes that hash to the name).
    */
-  const asset = (req: IncomingMessage, res: ServerResponse, [key = "", hash, ...more]: string[]) => {
+  const asset = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    signed: Signed,
+    [key = "", hash, ...more]: string[],
+  ) => {
     const real = docs.get(key);
     if (!real || more.length) return refuse(res, 404);
-    const signed = sessionOf(req);
-    if (!signed?.keys.has(key)) return refuse(res, 401);
+    if (!signed.keys.has(key)) return refuse(res, 401);
     const dir = `${real}.assets`;
     if (req.method === "GET") {
       const image = hash === undefined ? null : assetStore(dir).read(hash);
@@ -413,11 +550,11 @@ export async function startEditorServer(opts: {
   };
 
   /** A still a tab painted, posted back by the id it was asked with. Only a PNG, only once, only so big. */
-  const rendered = (req: IncomingMessage, res: ServerResponse, id: string) => {
+  const rendered = (req: IncomingMessage, res: ServerResponse, signed: Signed, id: string) => {
     if (req.method !== "POST") return refuse(res, 405);
     if (req.headers.origin === undefined) return refuse(res, 403); // see asset(): a form from elsewhere says nothing
     const waiting = pictures.get(id);
-    if (!waiting || !sessionOf(req)?.keys.has(waiting.key)) return refuse(res, 404);
+    if (!waiting || !signed.keys.has(waiting.key)) return refuse(res, 404);
     if (Number(req.headers["content-length"]) > MAX_IMAGE_BYTES)
       return res.writeHead(413, { ...HEADERS, Connection: "close" }).end(`${REASONS[413]}\n`);
     const chunks: Buffer[] = [];
@@ -444,10 +581,14 @@ export async function startEditorServer(opts: {
    * its size, and only one of the next few: a tab sends several at once, as one upload alone spends most of its
    * time waiting in the browser. Each is given to the encoder in order and answered once the encoder has taken it.
    */
-  const frame = (req: IncomingMessage, res: ServerResponse, [id = "", index = "", ...more]: string[]) => {
+  const frame = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    signed: Signed,
+    [id = "", index = "", ...more]: string[],
+  ) => {
     if (req.method !== "POST") return refuse(res, 405);
-    const signed = sessionOf(req);
-    if (req.headers.origin === undefined || signed?.render !== true) return refuse(res, 403);
+    if (req.headers.origin === undefined || !signed.render) return refuse(res, 403);
     const job = filming.get(id);
     if (!job || more.length || !signed.keys.has(job.key)) return refuse(res, 404);
     const i = /^(0|[1-9]\d{0,8})$/.test(index) ? Number(index) : -1;
@@ -494,13 +635,13 @@ export async function startEditorServer(opts: {
     });
   };
   /** The person's settings, the same for every document: read and written by a tab of theirs, as anything else is. */
-  const settings = (req: IncomingMessage, res: ServerResponse) => {
+  const settings = (req: IncomingMessage, res: ServerResponse, signed: Signed) => {
     const json = (body: unknown) =>
       answer(res, 200, { "Content-Type": "application/json" }, JSON.stringify(body));
     if (req.method === "GET") return json(readSettings(settingsDir));
     if (req.method !== "POST") return refuse(res, 405);
     if (req.headers.origin === undefined) return refuse(res, 403); // see asset(): a form from elsewhere says nothing
-    if (sessionOf(req)?.render) return readOnly(res);
+    if (signed.render) return readOnly(res);
     const tooBig = () =>
       res
         .writeHead(413, { ...HEADERS, Connection: "close" })
@@ -520,7 +661,7 @@ export async function startEditorServer(opts: {
       try {
         const saved = writeSettings(settingsDir, JSON.parse(Buffer.concat(chunks).toString("utf8")));
         // what the owner changes from now on carries the name, from every tab of theirs
-        for (const signed of sessions.values()) if (signed.role === "owner") signed.actor = owner(saved.name);
+        for (const s of sessions.values()) if (s.role === "owner") s.actor = owner(saved.name);
         json({ settings: saved });
       } catch (e) {
         if (e instanceof SettingsRefused || e instanceof SyntaxError)
@@ -548,23 +689,96 @@ export async function startEditorServer(opts: {
     } catch {
       return none();
     }
-    res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-    pipeline(createReadStream(file), res, () => {}); // a file gone or unreadable since the stat ends this answer only
+    sendFile(res, file);
   };
 
-  const server = createServer((req, res) => {
-    const no = refusal(req, false);
-    if (no) return refuse(res, no);
-    const url = new URL(req.url ?? "/", `http://${ADDRESS}`);
-    if (url.pathname === "/open") {
+  /**
+   * The guests `klein share` lets in (M20): each share's invite until it is used, by the SHA-256 of its token, so a
+   * token is looked up by its hash and never compared. `session`: the one it made, which the share's end ends.
+   */
+  type Invite = { id: string; key: string; name: string; expires: number; session?: string };
+  const invites = new Map<string, Invite>();
+  const digest = (token: string) => createHash("sha256").update(token).digest("hex");
+  const inviteTtlMs = opts.inviteTtlMs ?? INVITE_TTL_MS;
+  const joinWindowMs = opts.joinWindowMs ?? JOIN_WINDOW_MS;
+  /** When wrong invites came in the last window; at JOIN_LIMIT, wrong ones are answered 429 until `shutUntil`. */
+  let refusedJoins: number[] = [];
+  let shutUntil = 0;
+  /**
+   * A guest signs in at the guest listener, `door`, with an invite: once, and in its time. A good invite is let in
+   * whatever else comes: the limit on wrong ones must not let whoever sends them lock the guest out.
+   */
+  const admit = (req: IncomingMessage, res: ServerResponse, url: URL, door: Door) => {
+    if (req.method !== "GET") return refuse(res, 405);
+    const now = Date.now();
+    const hash = digest(url.searchParams.get("invite") ?? "");
+    const invite = invites.get(hash);
+    invites.delete(hash); // once, whatever happens next
+    if (!invite || invite.expires < now) {
+      if (now < shutUntil)
+        return answer(
+          res,
+          429,
+          { "Retry-After": String(Math.ceil((shutUntil - now) / 1000)) },
+          `${door.reasons[429]}\n`,
+        );
+      refusedJoins = [...refusedJoins.filter((t) => now - t < joinWindowMs), now];
+      if (refusedJoins.length >= JOIN_LIMIT) {
+        shutUntil = now + joinWindowMs;
+        refusedJoins = [];
+      }
+      return refuse(res, 401, door.reasons);
+    }
+    const actor: Actor = { kind: "user", id: `guest:${invite.id}`, name: invite.name };
+    invite.session = sign(actor, "guest", [invite.key], false, door);
+    // `guest=1` only tells the tab to ask for none of the owner's things; the daemon refuses them whatever it says
+    const to = `/?doc=${invite.key}&amp;guest=1`;
+    // a page of this origin that goes on, not a redirect: a redirect is still the other site's navigation, which
+    // carries no Strict cookie and which refusal() turns away (e2e/share.spec.ts)
+    return answer(
+      res,
+      200,
+      {
+        "Content-Type": "text/html; charset=utf-8",
+        "Set-Cookie": `${GUEST_COOKIE}=${invite.session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${Math.floor(maxMs / 1000)}`,
+      },
+      // an icon of its own, as the editor's page has: else the browser asks for a /favicon.ico there is none of
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${to}"><link rel="icon" href="data:,"><title>Klein Studio</title><p><a href="${to}">Open the document</a></p>\n`,
+    );
+  };
+  /**
+   * A guest's request (decision 4): the editor's own files and their document's images, to read. The rest is the
+   * owner's: uploads, stills and frames, the bought device models, the settings, and a route added later, which a
+   * guest's request never reaches as it is not listed here.
+   */
+  const guestRoute = (req: IncomingMessage, res: ServerResponse, signed: Signed, url: URL) => {
+    const owners = ["/rendered/", "/frames/", "/devices/", "/settings"].some((p) =>
+      url.pathname.startsWith(p),
+    );
+    if (req.method !== "GET" || owners)
+      return answer(res, 403, {}, "Refused: only the owner of the document may do this.\n");
+    if (url.pathname.startsWith("/asset/")) return asset(req, res, signed, url.pathname.split("/").slice(2));
+    const file = bundled(url.pathname);
+    return file ? sendFile(res, file) : refuse(res, 404);
+  };
+
+  /** One listener's requests, checked by its door's rules: the loopback one, and the guest one (M20). */
+  const route = (door: Door, req: IncomingMessage, res: ServerResponse) => {
+    const no = refusal(req, false, door);
+    if (no) return refuse(res, no, door.reasons);
+    const url = targetOf(req);
+    if (!url) return answer(res, 400, {}, "Refused: not a path this server knows.\n");
+    if (url.pathname === door.signIn) {
+      if (door !== loopback) return admit(req, res, url, door);
       const code = url.searchParams.get("code") ?? "";
       const found = codes.get(code);
       codes.delete(code); // once, whatever happens next
       if (req.method !== "GET" || !found || found.expires < Date.now()) return refuse(res, 401);
       // a browser signed in already keeps its documents: the new session opens them and this one. The old one
       // stays for the tabs connected with it, until its own limits end it
-      const had = sessionOf(req);
-      const keys = had && had.render === found.render ? [...had.keys, found.key] : [found.key];
+      const had = sessionOf(req, loopback);
+      const keys =
+        had && had.role === "owner" && had.render === found.render ? [...had.keys, found.key] : [found.key];
       // a code is the owner's: the daemon gives it to their browser, and to its own
       const session = sign(owner(readSettings(settingsDir).settings.name), "owner", keys, found.render);
       const life = found.render ? "" : `; Max-Age=${Math.floor(maxMs / 1000)}`;
@@ -573,13 +787,15 @@ export async function startEditorServer(opts: {
         "Set-Cookie": `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/${life}`,
       });
     }
-    if (!signedIn(req)) return refuse(res, 401);
-    if (url.pathname.startsWith("/asset/")) return asset(req, res, url.pathname.split("/").slice(2));
+    const signed = sessionOf(req, door);
+    if (!signed) return refuse(res, 401, door.reasons);
+    if (signed.role === "guest") return guestRoute(req, res, signed, url);
+    if (url.pathname.startsWith("/asset/")) return asset(req, res, signed, url.pathname.split("/").slice(2));
     if (url.pathname.startsWith("/rendered/"))
-      return rendered(req, res, url.pathname.slice("/rendered/".length));
-    if (url.pathname.startsWith("/frames/")) return frame(req, res, url.pathname.split("/").slice(2));
+      return rendered(req, res, signed, url.pathname.slice("/rendered/".length));
+    if (url.pathname.startsWith("/frames/")) return frame(req, res, signed, url.pathname.split("/").slice(2));
     if (url.pathname.startsWith("/devices/")) return device(req, res, url.pathname.slice("/devices/".length));
-    if (url.pathname === "/settings") return settings(req, res);
+    if (url.pathname === "/settings") return settings(req, res, signed);
     if (req.method !== "GET") return refuse(res, 405);
     const file = bundled(url.pathname);
     if (!file)
@@ -591,9 +807,17 @@ export async function startEditorServer(opts: {
             "The editor is not built. Run `npm run build` in the Klein Studio repository.\n",
           )
         : refuse(res, 404);
-    res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-    pipeline(createReadStream(file), res, () => {}); // a file gone or unreadable since the stat ends this answer only
-  });
+    sendFile(res, file);
+  };
+  /** A request that throws ends its own connection and nothing else: the guest listener's come from the network. */
+  const handle = (door: Door) => (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      route(door, req, res);
+    } catch {
+      res.destroy();
+    }
+  };
+  const server = createServer(handle(loopback));
 
   const send = (ws: WebSocket, message: unknown) => ws.send(JSON.stringify(message));
   let told = 0; // snapshots the watcher has broadcast
@@ -628,7 +852,7 @@ export async function startEditorServer(opts: {
     if (!listeners.length) return;
     if ("branch" in e) {
       const message = JSON.stringify(branchList(key));
-      for (const t of listeners) if (!t.render) t.ws.send(message);
+      for (const t of listeners) if (owns(t)) t.ws.send(message);
     } else if ("event" in e) {
       const message = JSON.stringify(txOf(e.event));
       for (const t of listeners) t.ws.send(message);
@@ -710,9 +934,10 @@ export async function startEditorServer(opts: {
     return rest;
   };
 
+  /** Tells the owner's tabs of a document: approvals and the approvals setting are theirs. */
   const tell = (key: string, message: unknown) => {
     const text = JSON.stringify(message);
-    for (const t of tabs.get(key) ?? []) t.ws.send(text);
+    for (const t of tabs.get(key) ?? []) if (owns(t)) t.ws.send(text);
   };
   /** The end of a request, however it ends: off every screen, and whoever still waits is answered. */
   const settle = (r: Request, verdict: Verdict) => {
@@ -731,7 +956,7 @@ export async function startEditorServer(opts: {
     // the same request asked again while it is still on screen waits on that one
     let r = [...requests.values()].find((x) => x.key === ask.key && x.doc === key);
     // a question still open when its tab closed is not "nobody to ask": that would let it go ahead unanswered
-    if (!(tabs.get(key) ?? []).some((t) => !t.render)) {
+    if (!(tabs.get(key) ?? []).some(owns)) {
       if (r || [...requests.values()].some((x) => x.doc === key)) return Promise.resolve("pending");
       const h = held.get(key);
       if (h && h.expires > Date.now()) return Promise.resolve(h.verdict);
@@ -761,7 +986,7 @@ export async function startEditorServer(opts: {
       made.expiry.unref();
       r = made;
       requests.set(id, made);
-      for (const t of tabs.get(key) ?? []) if (!t.render) t.ws.send(message);
+      for (const t of tabs.get(key) ?? []) if (owns(t)) t.ws.send(message);
     }
     const request = r;
     return new Promise<Verdict>((done) => {
@@ -786,32 +1011,41 @@ export async function startEditorServer(opts: {
     settle(r, allow ? "allowed" : "denied");
   };
 
+  /** The answer to a change, or a call, this tab may not ask for. */
+  const notAllowed = (message: string) => ({
+    ok: false,
+    problems: [{ opIndex: -1, code: "not-allowed", path: "op", message }],
+  });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    socket.on("error", () => {});
-    const url = new URL(req.url ?? "/", `http://${ADDRESS}`);
+  /** One listener's WebSocket upgrade, checked by its door's rules: a tab of the document it names. */
+  const attach = (door: Door, req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const end = (status: number) =>
+      socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    const refused = refusal(req, true, door);
+    if (refused) return end(refused);
+    const url = targetOf(req);
+    if (!url) return end(400);
     const key = url.searchParams.get("doc") ?? "";
-    const id = cookieOf(req);
+    const id = cookieOf(req, door);
     const signed = id === undefined ? undefined : live(id);
     const no =
-      refusal(req, true) ||
-      (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) ||
-      (signed?.keys.has(key) ? 0 : 401);
-    if (no || id === undefined || !signed)
-      return socket.end(`HTTP/1.1 ${no || 401} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) || (signed?.keys.has(key) ? 0 : 401);
+    if (no || id === undefined || !signed) return end(no || 401);
     const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex") };
+      const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex"), role: signed.role };
       // before anything else, who the tab is: it says "You" of this actor and knows its own edits by its id
       send(ws, { type: "hello", you: signed.actor, role: signed.role, tab: tab.id });
       // what booleans from the editor need, loaded while the person looks: write() is synchronous
       if (!render) lowerFor(`${docs.get(key)}.assets`).catch(() => {});
       snapshot(key, ws);
-      send(ws, { type: "settings", approvals });
-      if (!render) send(ws, branchList(key));
-      for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
+      if (owns(tab)) {
+        send(ws, { type: "settings", approvals });
+        send(ws, branchList(key));
+        for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
+      }
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
-      if (!render) signedOut.delete(key); // the person is back: from now on approve() finds their tab
+      if (owns(tab)) signedOut.delete(key); // the owner is back: from now on approve() finds their tab
       if (!render) peers.join(key, ws, signed);
       ws.on("error", () => {});
       ws.on("close", () => {
@@ -823,12 +1057,22 @@ export async function startEditorServer(opts: {
         for (const job of filming.values())
           if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
       });
-      ws.on("message", (data) => {
+      const heard = (data: RawData) => {
         if (!live(id)) return signOut(key, tab); // the session ended: the tab must sign in again
         let m: Record<string, unknown>;
         try {
           m = JSON.parse(String(data));
         } catch {
+          return;
+        }
+        if (tab.role === "guest" && !(typeof m?.type === "string" && GUEST_MESSAGES.has(m.type))) {
+          // a request is answered; a message nobody waits on is dropped, as the owner's would be from a render tab
+          if (Number.isInteger(m?.n))
+            send(ws, {
+              type: "result",
+              n: m.n,
+              result: notAllowed("only the owner of the document may do this"),
+            });
           return;
         }
         if (m?.type === "resync") snapshot(key, ws);
@@ -842,17 +1086,7 @@ export async function startEditorServer(opts: {
             type: "result",
             n: m.n,
             result: render
-              ? {
-                  ok: false,
-                  problems: [
-                    {
-                      opIndex: -1,
-                      code: "not-allowed",
-                      path: "op",
-                      message: "the render browser changes nothing",
-                    },
-                  ],
-                }
+              ? notAllowed("the render browser changes nothing")
               : write(key, m, signed.actor, tab.id),
           });
         if (render && (m?.type === "approve" || m?.type === "approvals")) return; // only the person answers
@@ -898,9 +1132,27 @@ export async function startEditorServer(opts: {
         tab.state = state;
         peers.say(ws, presenceOf(state, m));
         tabs.set(key, [...(tabs.get(key) ?? []).filter((t) => t !== tab), tab]);
+      };
+      // a message that throws closes its own tab's socket and nothing else
+      ws.on("message", (data) => {
+        try {
+          heard(data);
+        } catch {
+          ws.close(1011, "internal error");
+        }
       });
     });
-  });
+  };
+  /** An upgrade that throws ends its own connection and nothing else. */
+  const upgrade = (door: Door) => (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on("error", () => {});
+    try {
+      attach(door, req, socket, head);
+    } catch {
+      socket.destroy();
+    }
+  };
+  server.on("upgrade", upgrade(loopback));
 
   await new Promise<void>((done, fail) => {
     server.once("error", fail);
@@ -908,8 +1160,115 @@ export async function startEditorServer(opts: {
   });
   port = (server.address() as { port: number }).port;
 
-  /** The person's tabs of a document: the daemon's own render tab is not one. */
-  const tabsOf = (real: string) => (tabs.get(keyOf(real)) ?? []).filter((t) => !t.render);
+  /**
+   * The guest listener (M20): one at a time, at the address of the share that opened it. `holders`: the shares
+   * that use it, the last of which closes it. `open` is set once it listens.
+   */
+  type Guests = { host: string; holders: number; ready: Promise<GuestDoor>; open?: GuestDoor };
+  type GuestDoor = { door: Door; server: HttpsServer; port: number; at: string };
+  let guests: Guests | undefined;
+  /** Opens the guest listener at `listen`, bound as given: the guest's browser must reach it by that name. */
+  const openGuests = async (
+    listen: string,
+    host: string,
+    wanted: number,
+    tls: TlsPem,
+  ): Promise<GuestDoor> => {
+    let at = "";
+    const door: Door = {
+      hosts: () => [at],
+      scheme: "https",
+      cookie: GUEST_COOKIE,
+      signIn: "/join",
+      reasons: GUEST_REASONS,
+    };
+    let server: HttpsServer;
+    try {
+      server = createHttps(tls, handle(door));
+    } catch (e) {
+      throw new Refused("bad-value", `the certificate or its key cannot be used: ${(e as Error).message}`);
+    }
+    // a guest's connection that sends nothing, or sends slowly, is ended: they come from the network
+    server.headersTimeout = 10_000;
+    server.requestTimeout = 30_000;
+    server.on("upgrade", upgrade(door));
+    await new Promise<void>((done, fail) => {
+      server.once("error", (e: NodeJS.ErrnoException) =>
+        fail(
+          new Refused(
+            "io",
+            e.code === "EADDRINUSE"
+              ? `port ${wanted} at ${listen} is in use: choose another with --port, or leave --port out`
+              : e.code === "EADDRNOTAVAIL" || e.code === "ENOTFOUND"
+                ? `${listen} is not an address of this machine: give one it has, or a name that leads to one`
+                : `cannot listen at ${listen}: ${e.message}`,
+          ),
+        ),
+      );
+      server.listen(wanted, listen, done);
+    });
+    const { port: bound } = server.address() as AddressInfo;
+    // as the guest's browser writes it in Host and Origin: the default port left out
+    const url = new URL(`https://${host}`);
+    url.port = String(bound);
+    at = url.host;
+    return { door, server, port: bound, at };
+  };
+  const closeGuests = (g: GuestDoor) =>
+    new Promise<void>((done) => {
+      g.server.close(() => done());
+      g.server.closeAllConnections();
+    });
+  /** The guest listener for one more share: the open one if it is at this address, else a new one. */
+  const holdGuests = async (
+    listen: string,
+    host: string,
+    wanted: number,
+    tls: TlsPem,
+  ): Promise<{ held: Guests; open: GuestDoor }> => {
+    // one still opening is waited for: whether it opens, and where, decides what this share may do
+    while (guests && !guests.open) await guests.ready.catch(() => {});
+    if (guests?.open) {
+      const { open } = guests;
+      if (guests.host !== host || (wanted !== 0 && wanted !== open.port))
+        throw new Refused(
+          "bad-value",
+          `Klein already shares at https://${open.at}: share at that address, or stop the klein share that uses it first`,
+        );
+      guests.holders++;
+      return { held: guests, open };
+    }
+    const opening: Guests = { host, holders: 1, ready: openGuests(listen, host, wanted, tls) };
+    // before any other share's wait: it finds the listener open, or gone
+    opening.ready.then(
+      (g) => {
+        opening.open = g;
+      },
+      () => {
+        if (guests === opening) guests = undefined;
+      },
+    );
+    guests = opening;
+    return { held: opening, open: await opening.ready };
+  };
+  const releaseGuests = (held: Guests) => {
+    if (--held.holders > 0 || guests !== held) return;
+    guests = undefined;
+    if (held.open) void closeGuests(held.open);
+  };
+
+  /** The ids of an agent's call a guest may hear of: those of nodes in their document. */
+  const ownIds = (real: string, ids: readonly string[] | undefined): { ids?: string[] } => {
+    if (!ids) return {};
+    try {
+      const { nodes } = workspace.use(real).session.doc;
+      return { ids: ids.filter((id) => nodes.has(id as Id)) };
+    } catch {
+      return { ids: [] }; // the file cannot be opened: its tabs have been told
+    }
+  };
+  /** The owner's tabs of a document: neither a guest's (M20) nor the daemon's own render tab. */
+  const tabsOf = (real: string) => (tabs.get(keyOf(real)) ?? []).filter(owns);
   return {
     address: (server.address() as { address: string }).address,
     port,
@@ -932,8 +1291,36 @@ export async function startEditorServer(opts: {
       docs.set(keyOf(real), real);
       return sign(actor, role, [keyOf(real)]);
     },
+    async share(real, { listen, port: wanted, cert, key: pem, name }) {
+      const { held, open } = await holdGuests(listen, hostOf(listen), wanted, { cert, key: pem });
+      const key = keyOf(real);
+      docs.set(key, real);
+      const token = randomBytes(32).toString("hex");
+      const hash = digest(token);
+      const invite: Invite = {
+        id: randomBytes(8).toString("hex"),
+        key,
+        name: nameOf(name, "Guest"),
+        expires: Date.now() + inviteTtlMs,
+      };
+      invites.set(hash, invite);
+      let ended = false;
+      return {
+        link: `https://${open.at}/join?invite=${token}`,
+        name: invite.name,
+        expires: invite.expires,
+        end() {
+          if (ended) return;
+          ended = true;
+          invites.delete(hash);
+          // the guest's tabs are signed out as any ended session's are
+          if (invite.session !== undefined) sessions.delete(invite.session);
+          releaseGuests(held);
+        },
+      };
+    },
     attached: (real) => tabsOf(real).length > 0,
-    activity(where, a) {
+    activity(where, a, exact = false) {
       const under = (real: string) =>
         (where as readonly string[]).some((root) => {
           const rest = relative(root, real);
@@ -947,13 +1334,23 @@ export async function startEditorServer(opts: {
       // a count a tab will show: a whole number, never less than none
       const count = (n: number | undefined) =>
         typeof n === "number" && Number.isFinite(n) ? Math.min(1e7, Math.max(0, Math.round(n))) : 0;
-      const message = JSON.stringify({
+      const told = {
         type: "activity",
         ...a,
         name: oneLine(a.name).slice(0, 100),
         ...(a.state === "job" ? { frame: count(a.frame), frames: count(a.frames) } : {}),
-      });
-      for (const key of keys) for (const t of tabs.get(key) ?? []) if (!t.render) t.ws.send(message);
+      };
+      const message = JSON.stringify(told);
+      // a guest's tab hears only of a call on their own document, with its nodes, and of nothing else (M20)
+      const theirs = exact && typeof where === "string" ? where : undefined;
+      let toGuest: string | undefined;
+      for (const key of keys)
+        for (const t of tabs.get(key) ?? [])
+          if (owns(t)) t.ws.send(message);
+          else if (theirs !== undefined && t.role === "guest") {
+            toGuest ??= JSON.stringify({ ...told, ...ownIds(theirs, a.ids) });
+            t.ws.send(toGuest);
+          }
     },
     rendering: (real) => (tabs.get(keyOf(real)) ?? []).some((t) => t.render),
     render(real, req, from, waitMs) {
@@ -962,7 +1359,7 @@ export async function startEditorServer(opts: {
       const tab =
         from === "render"
           ? list.findLast((t) => t.render)
-          : list.findLast((t) => !t.render && t.state?.visible === true);
+          : list.findLast((t) => owns(t) && t.state?.visible === true);
       if (!tab) return Promise.resolve(null);
       const id = randomBytes(16).toString("hex");
       return new Promise((done, fail) => {
@@ -1032,10 +1429,15 @@ export async function startEditorServer(opts: {
       unwatch();
       for (const list of tabs.values()) for (const t of list) t.ws.terminate();
       wss.close();
-      return new Promise((done) => {
-        server.close(() => done());
-        server.closeAllConnections();
-      });
+      const shared = guests?.ready.then(closeGuests, () => {});
+      guests = undefined;
+      return Promise.all([
+        shared,
+        new Promise<void>((done) => {
+          server.close(() => done());
+          server.closeAllConnections();
+        }),
+      ]).then(() => {});
     },
   };
 }

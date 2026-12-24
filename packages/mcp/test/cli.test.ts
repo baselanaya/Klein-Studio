@@ -12,9 +12,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { callTool, openWorkspace } from "@klein/host";
+import { callTool, connectDaemon, openWorkspace } from "@klein/host";
+import { selfSigned } from "../../host/test/tls.ts";
+import pkg from "../package.json" with { type: "json" };
 
 const cliPath = resolve("packages/mcp/src/cli.ts");
 let dir: string;
@@ -115,6 +118,8 @@ test("usage errors exit 2", () => {
     ["export", "code", "hello.klein", "--node", "n_home", "-o", "out"],
     ["export", "code", "hello.klein", "--node", "n_home", "--format", "vue", "-o", "out"],
     ["export", "code", "hello.klein", "--format", "html", "-o", "out"],
+    ["share"],
+    ["share", "hello.klein", "other.klein", "--listen", "127.0.0.1"],
   ]) {
     const r = run(args);
     expect(r.status).toBe(2);
@@ -460,4 +465,172 @@ test("export figma: the document in Figma's file shape, which import figma reads
   expect(out).toMatchObject({ generator: "klein", document: { type: "DOCUMENT" } });
   const back = run(["import", "figma", "t.json", "-o", "back.klein"]);
   expect(back.status).toBe(0);
+});
+
+test("share: a flag it lacks or a file it cannot read is a usage error that names it, before any daemon starts", () => {
+  const tls = ["--cert", "cert.pem", "--key", "key.pem"];
+  write("cert.pem", "");
+  write("key.pem", "");
+  for (const [args, said] of [
+    [["share", "hello.klein", ...tls], /give --listen/],
+    [["share", "hello.klein", "--listen", "127.0.0.1"], /over TLS only: give --cert and --key/],
+    [["share", "hello.klein", "--listen", "127.0.0.1", "--cert", "cert.pem"], /give --cert and --key/],
+    [["share", "hello.klein", "--listen", "127.0.0.1", ...tls, "--port", "8o"], /--port is a whole number/],
+    [
+      ["share", "hello.klein", "--listen", "127.0.0.1", ...tls, "--port", "65536"],
+      /--port is a whole number/,
+    ],
+    [
+      ["share", "hello.klein", "--listen", "127.0.0.1", "--cert", "nope.pem", "--key", "key.pem"],
+      /--cert nope\.pem: /,
+    ],
+    [
+      ["share", "hello.klein", "--listen", "127.0.0.1", "--cert", "cert.pem", "--key", "nope.pem"],
+      /--key nope\.pem: /,
+    ],
+  ] as const) {
+    const r = run([...args]);
+    expect([args, r.status]).toEqual([args, 2]);
+    expect(r.stderr).toMatch(said);
+    noStack(r);
+  }
+  expect(existsSync(join(runtime, "daemon.json"))).toBe(false);
+});
+
+const pem = selfSigned();
+describe.skipIf(!pem)("klein share (M20)", () => {
+  const tls = ["--cert", "cert.pem", "--key", "key.pem"];
+  const running: ChildProcess[] = [];
+  beforeEach(() => {
+    write("cert.pem", pem?.cert ?? "");
+    write("key.pem", pem?.key ?? "");
+  });
+  afterEach(async () => {
+    for (const child of running.splice(0))
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    const pid = pidOf();
+    if (pid !== undefined && alive(pid)) process.kill(pid); // the daemon a share started, and only that one
+  });
+  const pidOf = (): number | undefined =>
+    existsSync(join(runtime, "daemon.json"))
+      ? JSON.parse(readFileSync(join(runtime, "daemon.json"), "utf8")).pid
+      : undefined;
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const until = async (ok: () => boolean | Promise<boolean>) => {
+    for (const end = Date.now() + 5000; !(await ok()); await new Promise((r) => setTimeout(r, 25)))
+      if (Date.now() > end) throw new Error("not within 5 seconds");
+  };
+  /** `klein share hello.klein`, running: what it has said, its link once it is printed, and its exit code. */
+  const sharing = (args: string[], more: Record<string, string> = {}) => {
+    const child = spawn(process.execPath, [cliPath, "share", "hello.klein", ...tls, ...args], {
+      cwd: dir,
+      env: { ...env(), ...more },
+    });
+    running.push(child);
+    const said = { out: "", err: "" };
+    child.stderr.on("data", (d) => {
+      said.err += d;
+    });
+    const exited = new Promise<number | null>((done) => child.on("exit", done));
+    const link = new Promise<string>((done, fail) => {
+      child.stdout.on("data", (d) => {
+        said.out += d;
+        if (said.out.includes("Ctrl-C")) done(/https:\/\/\S+/.exec(said.out)?.[0] ?? "");
+      });
+      child.on("exit", () => fail(new Error(`klein share ended: ${said.err}`)));
+    });
+    return { child, said, link, exited };
+  };
+  /** A GET at the guest listener, trusting the certificate the share serves: the status. */
+  const visit = (url: string) =>
+    new Promise<number>((done, fail) => {
+      httpsRequest(url, { ca: pem?.cert }, (res) => {
+        res.resume();
+        done(res.statusCode ?? 0);
+      })
+        .on("error", fail)
+        .end();
+    });
+  const refused = (url: string) =>
+    visit(url).then(
+      () => false,
+      (e) => e.code === "ECONNREFUSED",
+    );
+
+  test("prints the link and no other secret, keeps the daemon while it runs, and at Ctrl-C stops sharing", async () => {
+    const s = sharing(["--listen", "127.0.0.1", "--name", "Sam"], { KLEIN_IDLE_MS: "400" });
+    const link = await s.link;
+    expect(link).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/join\?invite=[0-9a-f]{64}$/);
+    expect(s.said).toEqual({
+      out: `Sharing hello.klein with Sam. Send them this link: it works once, for 15 minutes.\n\n  ${link}\n\nCtrl-C stops sharing and signs Sam out.\n`,
+      err: "",
+    });
+    expect(await visit(link)).toBe(200);
+    expect(await visit(link)).toBe(401);
+    const pid = pidOf() ?? 0;
+    await new Promise((r) => setTimeout(r, 1200)); // three times the daemon's idle time: the share's call keeps it
+    expect(alive(pid)).toBe(true);
+    s.child.kill("SIGINT");
+    expect(await s.exited).toBe(0);
+    await until(() => refused(link));
+    await until(() => !alive(pid)); // with nothing left to serve, the daemon goes when idle
+  });
+
+  test("a second share at the same address uses the same listener; one at another address is refused", async () => {
+    const a = sharing(["--listen", "127.0.0.1", "--name", "Ana"]);
+    const { port } = new URL(await a.link);
+    const b = sharing(["--listen", "127.0.0.1", "--name", "Bo"]);
+    expect(new URL(await b.link).port).toBe(port);
+    const c = run(["share", "hello.klein", ...tls, "--listen", "localhost"]);
+    expect(c.status).toBe(2);
+    expect(c.stderr).toContain(
+      `klein share: Klein already shares at https://127.0.0.1:${port}: share at that address`,
+    );
+    noStack(c);
+    a.child.kill("SIGINT");
+    expect(await a.exited).toBe(0);
+    expect(await visit(await b.link)).toBe(200); // the listener stays while a share holds it
+    b.child.kill("SIGINT");
+    expect(await b.exited).toBe(0);
+  });
+
+  test("when the daemon goes, so does the share, and the command says so", async () => {
+    const s = sharing(["--listen", "127.0.0.1"]);
+    const link = await s.link;
+    process.kill(pidOf() ?? 0);
+    expect(await s.exited).toBe(2);
+    expect(s.said.err).toBe("klein share: the Klein daemon stopped, and sharing with it\n");
+    expect(await refused(link)).toBe(true);
+  });
+
+  test("the daemon lets a guest in only for the CLI's own connection: never for an agent's", async () => {
+    await startDaemon();
+    const agent = await connectDaemon({
+      runtimeDir: runtime,
+      version: pkg.version,
+      name: "claude-code",
+      roots: [realpathSync(dir)],
+      spawn() {},
+    });
+    try {
+      const ask = {
+        doc: "hello.klein",
+        listen: "127.0.0.1",
+        port: 0,
+        cert: pem?.cert,
+        key: pem?.key,
+        name: "",
+      };
+      await expect(agent.call("share", ask)).rejects.toMatchObject({ code: "not-allowed" });
+    } finally {
+      agent.close();
+    }
+  });
 });

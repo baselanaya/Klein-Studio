@@ -314,6 +314,8 @@ export function remoteDoc(
   let socket: WebSocket | undefined;
   /** Who is at the tab, and the tab's id on this connection: the daemon's `hello`, the first thing it says. */
   let you: Actor | null = null;
+  /** A guest let in by `klein share` (M20), as the daemon's `hello` says: signed out, they need a new link. */
+  let guest = false;
   let tab = "";
   /** Connected and told who it is: only then may the tab ask, so each request's tag is known as it goes. */
   let open = false;
@@ -399,6 +401,7 @@ export function remoteDoc(
       if (m.type === "hello") {
         you = m.you;
         tab = m.tab;
+        guest = m.role === "guest";
         open = true;
         if (lastState) ws.send(lastState);
         // the setting is the person's: this browser keeps it and tells each daemon it meets
@@ -470,7 +473,9 @@ export function remoteDoc(
       if (e?.code === 4401) {
         // the session ended (editor.ts): trying again cannot help, signing in again does
         status = "gone";
-        message = "You were signed out. Open the document again with `klein open` or from your agent.";
+        message = guest
+          ? "The share ended, or you were signed out. Ask whoever shared the document for a new link"
+          : "You were signed out. Open the document again with `klein open` or from your agent.";
         return tell();
       }
       lostAt ||= Date.now();

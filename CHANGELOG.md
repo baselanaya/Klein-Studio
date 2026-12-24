@@ -42,6 +42,9 @@ In M20 (live collaboration):
 
 - Editor: people on one document see each other live: cursor, selection, page and playhead, and who is here.
   Nothing of it is kept, and no tool reads it.
+- CLI: `klein share <file> --listen <addr> --cert <cert.pem> --key <key.pem>` lets one guest edit a document with
+  you from their browser, over TLS, while it runs. It prints a link that works once, for 15 minutes. A guest may
+  edit, undo, redo and revert that document, and nothing of yours.
 - MCP: a read the daemon dropped as it restarted is asked again of the new daemon, so only a write in flight
   answers `daemon-restarted`.
 

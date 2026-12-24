@@ -73,6 +73,11 @@ export function App(props: {
    * and nothing is saved: neither the document nor the settings.
    */
   inTab?: ReactNode;
+  /**
+   * A guest let in by `klein share` (M20): the owner's things are not offered (export, branches, the approvals
+   * setting, an image to add), and the settings are kept in this tab only.
+   */
+  guest?: boolean;
 }) {
   const { store } = props;
   const client = useClient(props.client);
@@ -142,7 +147,9 @@ export function App(props: {
   /** The settings dialog: closed, open, or open at its list of shortcuts. */
   const [settingsOpen, setSettingsOpen] = useState<false | "all" | "keys">(false);
   const save = (change: Partial<Settings>) =>
-    props.inTab ? undefined : void saveSettings(change).then((problem) => problem && setNotice(problem));
+    props.inTab || props.guest
+      ? undefined
+      : void saveSettings(change).then((problem) => problem && setNotice(problem));
   const changeSettings = (change: Partial<Settings>) => {
     const next = { ...settings, ...change };
     setSettings(next);
@@ -391,6 +398,7 @@ export function App(props: {
     present: setPresenting,
     settings: (at?: "keys") => setSettingsOpen(at ?? "all"),
     layout: (p: keyof typeof presets) => changeLayout(presets[p]),
+    guest: !!props.guest,
   };
   const selected = useUi(store, (s) => s.selection);
   const presented = doc ? presentedFrame(doc, selected[0] ?? null, page) : null;
@@ -507,18 +515,22 @@ export function App(props: {
                   </Menu.Item>
                 ))}
                 <Menu.Separator className="k-menu-sep" />
-                <Menu.CheckboxItem
-                  className="k-menu-item"
-                  checked={client.approvals === "ask"}
-                  disabled={!!props.inTab}
-                  onCheckedChange={(on) => props.client.setApprovals(on ? "ask" : "auto")}
-                >
-                  Ask before destructive changes
-                  <Menu.ItemIndicator style={{ marginLeft: "auto" }}>
-                    <Check className="i" aria-hidden="true" />
-                  </Menu.ItemIndicator>
-                </Menu.CheckboxItem>
-                <Menu.Separator className="k-menu-sep" />
+                {!props.guest && (
+                  <>
+                    <Menu.CheckboxItem
+                      className="k-menu-item"
+                      checked={client.approvals === "ask"}
+                      disabled={!!props.inTab}
+                      onCheckedChange={(on) => props.client.setApprovals(on ? "ask" : "auto")}
+                    >
+                      Ask before destructive changes
+                      <Menu.ItemIndicator style={{ marginLeft: "auto" }}>
+                        <Check className="i" aria-hidden="true" />
+                      </Menu.ItemIndicator>
+                    </Menu.CheckboxItem>
+                    <Menu.Separator className="k-menu-sep" />
+                  </>
+                )}
                 <Menu.Item className="k-menu-item" onSelect={() => setSettingsOpen("all")}>
                   Settings…
                 </Menu.Item>
@@ -539,7 +551,7 @@ export function App(props: {
       />
 
       <main className="ed-canvas">
-        <Tools store={store} onImage={(file) => canvas?.placeImage(file)} />
+        <Tools store={store} onImage={props.guest ? undefined : (file) => canvas?.placeImage(file)} />
         <canvas
           ref={canvasRef}
           tabIndex={0}
@@ -608,7 +620,9 @@ export function App(props: {
             {client.status === "gone"
               ? `This is the last version Klein could read: ${client.message}.`
               : client.status === "stopped"
-                ? "Klein stopped. Run klein open again."
+                ? props.guest
+                  ? "Klein stopped. Ask whoever shared the document for a new link."
+                  : "Klein stopped. Run klein open again."
                 : "Klein is not answering. Trying again."}
           </div>
         )}
@@ -622,6 +636,7 @@ export function App(props: {
           // a layout goes the way a drag's does, so a save still waiting cannot land after it
           onChange={(change) => (change.layout ? changeLayout(change.layout) : changeSettings(change))}
           onClose={() => setSettingsOpen(false)}
+          guest={!!props.guest}
         />
       )}
       <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(0)} />
@@ -656,6 +671,7 @@ export function App(props: {
         env={props.env}
         assets={props.assets}
         onError={setNotice}
+        guest={!!props.guest}
       />
       {/* the edges are grid items, so their region draws no box of its own */}
       <section className="ed-edges" aria-label="Panel edges">

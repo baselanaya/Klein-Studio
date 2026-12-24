@@ -10,17 +10,23 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { type IncomingHttpHeaders, request } from "node:http";
+import { type IncomingHttpHeaders, type IncomingMessage, request } from "node:http";
+import { request as requestTls } from "node:https";
+import { connect as connectNet, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { connect as connectTls } from "node:tls";
 import { type Id, openReplica, parse, type Replica, serialize } from "@klein/core";
 import { DEFAULT_LAYOUT } from "@klein/tokens";
 import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { actors, arbIntent, toOps, tx } from "../../core/test/intents.ts";
+import { trackActivity } from "../src/activity.ts";
 import { assetStore } from "../src/assets.ts";
-import { type EditorServer, startEditorServer } from "../src/editor.ts";
+import { type EditorServer, type Shared, type ShareRequest, startEditorServer } from "../src/editor.ts";
+import { lowerFor } from "../src/lower.ts";
 import { openWorkspace, type Workspace } from "../src/workspace.ts";
+import { selfSigned } from "./tls.ts";
 
 let dir: string;
 let file: string;
@@ -55,17 +61,21 @@ afterEach(async () => {
 });
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: string; raw: Buffer };
+/** The whole of an answer, once it has come. */
+const collect = (res: IncomingMessage, done: (a: Answer) => void) => {
+  const chunks: Buffer[] = [];
+  res.on("data", (chunk) => chunks.push(chunk));
+  res.on("end", () => {
+    const raw = Buffer.concat(chunks);
+    done({ status: res.statusCode ?? 0, headers: res.headers, body: raw.toString("utf8"), raw });
+  });
+};
 /** A raw request, so that Host, Origin and Cookie can be anything. */
 const get = (path: string, headers: Record<string, string> = {}, method = "GET", send?: Uint8Array) =>
   new Promise<Answer>((done, fail) => {
-    const req = request({ host: "127.0.0.1", port: server.port, path, method, headers }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on("data", (chunk) => chunks.push(chunk));
-      res.on("end", () => {
-        const raw = Buffer.concat(chunks);
-        done({ status: res.statusCode ?? 0, headers: res.headers, body: raw.toString("utf8"), raw });
-      });
-    });
+    const req = request({ host: "127.0.0.1", port: server.port, path, method, headers }, (res) =>
+      collect(res, done),
+    );
     req.on("error", fail);
     req.end(send);
   });
@@ -85,8 +95,11 @@ const socket = (path: string, headers: Record<string, string>) =>
     ws.on("unexpected-response", (_, res) => fail(res.statusCode));
     ws.on("error", (e) => fail(e));
   });
-/** A tab: a socket and everything it has been sent, with a replica kept the way the editor keeps one. */
-async function tab(cookie: string, key: string) {
+/**
+ * A tab: a socket and everything it has been sent, with a replica kept the way the editor keeps one. `at`: the
+ * listener it connects to, loopback unless a guest's (M20).
+ */
+async function tab(cookie: string, key: string, at?: { url: string; origin: string; ca: string }) {
   // biome-ignore lint/suspicious/noExplicitAny: everything but answers, read freely
   const messages: any[] = [];
   // biome-ignore lint/suspicious/noExplicitAny: settings and approval requests
@@ -95,7 +108,9 @@ async function tab(cookie: string, key: string) {
   const results: any[] = [];
   const replica: Replica = openReplica();
   const waiting: (() => void)[] = [];
-  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws?doc=${key}`, { headers: { cookie, origin } });
+  const ws = at
+    ? new WebSocket(`${at.url}/ws?doc=${key}`, { headers: { cookie, origin: at.origin }, ca: at.ca })
+    : new WebSocket(`ws://127.0.0.1:${server.port}/ws?doc=${key}`, { headers: { cookie, origin } });
   sockets.push(ws);
   ws.on("message", (data) => {
     const m = JSON.parse(String(data));
@@ -1344,4 +1359,464 @@ test("with no device models installed the list is empty, not missing; any other 
   expect((await get("/devices/manifest.json", { cookie }, "POST")).status).toBe(405);
   // and it is the session's to read, as every other path is
   expect((await get("/devices/manifest.json")).status).not.toBe(200);
+});
+
+const pem = selfSigned();
+// the guest listener is TLS only: without openssl there is no certificate to try it with
+describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
+  const tls = pem ?? { cert: "", key: "" };
+  const PNG_BYTES = new Uint8Array(readFileSync("fixtures/stills/card.png"));
+  const ONLY_OWNER = "only the owner of the document may do this";
+  const shares: Shared[] = [];
+  afterEach(() => {
+    for (const s of shares.splice(0)) s.end();
+  });
+  const restart = async (more: { inviteTtlMs?: number; joinWindowMs?: number }) => {
+    await server.close();
+    server = await startEditorServer({
+      workspace,
+      staticDir: join(dir, "static"),
+      codeTtlMs: 300,
+      pollMs: 40,
+      configDir: join(dir, "config"),
+      ...more,
+    });
+    origin = `http://127.0.0.1:${server.port}`;
+  };
+  /** Lets a guest in to the document as `klein share` does: at 127.0.0.1 on a free port, unless told. */
+  const share = async (req: Partial<ShareRequest> = {}, real = file) => {
+    const s = await server.share(real, { listen: "127.0.0.1", port: 0, name: "Sam", ...tls, ...req });
+    shares.push(s);
+    return s;
+  };
+  /** A raw request to the listener a share's link names, as `get` is to loopback. */
+  const visit = (
+    link: string,
+    path: string,
+    headers: Record<string, string> = {},
+    method = "GET",
+    send?: Uint8Array,
+  ) =>
+    new Promise<Answer>((done, fail) => {
+      const { hostname, port, host } = new URL(link);
+      const req = requestTls(
+        // the certificate is checked; its name is not, as a test sends a Host it does not hold
+        {
+          host: hostname,
+          port,
+          path,
+          method,
+          headers: { host, ...headers },
+          ca: tls.cert,
+          checkServerIdentity: () => undefined,
+        },
+        (res) => collect(res, done),
+      );
+      req.on("error", fail);
+      req.end(send);
+    });
+  /** Opens a share's link: the guest's cookie, and the key of the document it goes on to. */
+  const enter = async (s: Shared, headers: Record<string, string> = {}) => {
+    const { pathname, search } = new URL(s.link);
+    const r = await visit(s.link, pathname + search, headers);
+    const cookie = (r.headers["set-cookie"]?.[0] ?? "").split(";")[0] as string;
+    return { r, cookie, key: /\?doc=([0-9a-f]+)/.exec(r.body)?.[1] ?? "" };
+  };
+  const wss = (s: Shared) => new URL(s.link).origin.replace("https:", "wss:");
+  const guestTab = (s: Shared, cookie: string, key: string) =>
+    tab(cookie, key, { url: wss(s), origin: new URL(s.link).origin, ca: tls.cert });
+  /** As `socket`, at the share's listener. */
+  const guestSocket = (s: Shared, path: string, headers: Record<string, string>) =>
+    new Promise<WebSocket>((done, fail) => {
+      const ws = new WebSocket(`${wss(s)}${path}`, { headers, ca: tls.cert });
+      sockets.push(ws);
+      ws.on("open", () => done(ws));
+      ws.on("unexpected-response", (_, res) => fail(res.statusCode));
+      ws.on("error", (e) => fail(e));
+    });
+
+  test("an invite signs one guest in, once, as the guest the share names", async () => {
+    const s = await share({ name: " Sam\u0007\n  Lee " });
+    expect(s.link).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/join\?invite=[0-9a-f]{64}$/);
+    expect(s.name).toBe("Sam Lee");
+    const { r, cookie, key } = await enter(s);
+    expect(r.status).toBe(200);
+    expect(r.headers["set-cookie"]).toEqual([
+      expect.stringMatching(
+        /^__Host-klein_guest=[0-9a-f]{64}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=86400$/,
+      ),
+    ]);
+    // a page of the listener's own that goes on to the document: e2e/share.spec.ts says why not a redirect
+    expect(r.body).toContain(`<meta http-equiv="refresh" content="0; url=/?doc=${key}&amp;guest=1">`);
+    expect((await enter(s)).r.status).toBe(401);
+    const t = await guestTab(s, cookie, key);
+    expect(t.notes[0]).toMatchObject({
+      type: "hello",
+      you: { kind: "user", id: expect.stringMatching(/^guest:[0-9a-f]{16}$/), name: "Sam Lee" },
+      role: "guest",
+    });
+    expect((await visit(s.link, `/?doc=${key}&guest=1`, { cookie })).status).toBe(200);
+    expect((await share({ name: " \n " })).name).toBe("Guest");
+  });
+
+  test("a guest's session opens the shared document and no other", async () => {
+    const other = join(dir, "other.klein");
+    cpSync("fixtures/hello.klein", other);
+    const theirs = await signIn(other); // the owner's: a document the daemon knows
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const at = new URL(s.link).origin;
+    await expect(guestSocket(s, `/ws?doc=${theirs.key}`, { cookie, origin: at })).rejects.toBe(401);
+    const hash = assetStore(`${other}.assets`).add(PNG_BYTES);
+    expect((await visit(s.link, `/asset/${theirs.key}/${hash}`, { cookie })).status).toBe(401);
+    const own = assetStore(`${file}.assets`).add(PNG_BYTES);
+    expect((await visit(s.link, `/asset/${key}/${own}`, { cookie })).status).toBe(200);
+  });
+
+  test("an invite is good for its time only", async () => {
+    await restart({ inviteTtlMs: 100 });
+    const s = await share();
+    await new Promise((r) => setTimeout(r, 150));
+    expect((await enter(s)).r.status).toBe(401);
+  });
+
+  test("an invite whose share has ended is void, while another share keeps the listener open", async () => {
+    const kept = await share();
+    const ended = await share();
+    ended.end();
+    expect((await enter(ended)).r.status).toBe(401);
+    expect((await enter(kept)).r.status).toBe(200);
+  });
+
+  test("the guest listener answers only at its own address, and a link from elsewhere only at the invite", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const at = new URL(s.link);
+    const page = `/?doc=${key}`;
+    for (const host of ["evil.example", `localhost:${at.port}`, `127.0.0.1:${server.port}`])
+      expect((await visit(s.link, page, { cookie, host })).status).toBe(421);
+    for (const from of ["https://evil.example", `http://${at.host}`, origin])
+      expect((await visit(s.link, page, { cookie, origin: from })).status).toBe(403);
+    expect((await visit(s.link, page, { cookie, origin: at.origin })).status).toBe(200);
+    const elsewhere = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" };
+    expect((await visit(s.link, page, { cookie, ...elsewhere })).status).toBe(403);
+    expect((await enter(await share(), elsewhere)).r.status).toBe(200);
+    await expect(guestSocket(s, `/ws?doc=${key}`, { cookie })).rejects.toBe(403);
+    await expect(guestSocket(s, `/ws?doc=${key}`, { cookie, origin: "https://evil.example" })).rejects.toBe(
+      403,
+    );
+    (await guestSocket(s, `/ws?doc=${key}`, { cookie, origin: at.origin })).close();
+  });
+
+  test("a session is honoured only at the listener it was made at", async () => {
+    const mine = await signIn();
+    const s = await share();
+    const theirs = await enter(s);
+    const at = new URL(s.link).origin;
+    const [, ownerId] = mine.cookie.split("=");
+    const [, guestId] = theirs.cookie.split("=");
+    for (const cookie of [mine.cookie, `__Host-klein_guest=${ownerId}`]) {
+      expect((await visit(s.link, `/?doc=${mine.key}`, { cookie })).status).toBe(401);
+      await expect(guestSocket(s, `/ws?doc=${mine.key}`, { cookie, origin: at })).rejects.toBe(401);
+    }
+    for (const cookie of [theirs.cookie, `klein_session=${guestId}`]) {
+      expect((await get(`/?doc=${theirs.key}`, { cookie })).status).toBe(401);
+      await expect(socket(`/ws?doc=${theirs.key}`, { cookie, origin })).rejects.toBe(401);
+    }
+  });
+
+  test("a guest is refused every route that is the owner's, and reads the editor and their images", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const headers = { cookie, origin: new URL(s.link).origin, "content-type": "application/json" };
+    const id = "f".repeat(32);
+    for (const [path, method, body] of [
+      [`/asset/${key}`, "POST", PNG_BYTES],
+      [`/rendered/${id}`, "POST", PNG_BYTES],
+      [`/frames/${id}/0`, "POST", PNG_BYTES],
+      ["/devices/manifest.json", "GET"],
+      ["/settings", "GET"],
+      ["/settings", "POST", new TextEncoder().encode('{"name":"Mallory"}')],
+    ] as const) {
+      const r = await visit(s.link, path, headers, method, body);
+      expect([path, method, r.status, r.body]).toEqual([path, method, 403, `Refused: ${ONLY_OWNER}.\n`]);
+    }
+    expect(JSON.parse((await get("/settings", { cookie: (await signIn()).cookie })).body).settings.name).toBe(
+      "Owner",
+    );
+    expect((await visit(s.link, "/assets/app.js", { cookie })).status).toBe(200);
+    const hash = assetStore(`${file}.assets`).add(PNG_BYTES);
+    expect((await visit(s.link, `/asset/${key}/${hash}`, { cookie })).status).toBe(200);
+  });
+
+  test("a guest's tab edits, undoes, reverts and looks back as the guest, and is refused the owner's messages", async () => {
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    await mine.ask({ type: "apply", label: "Move", ops: [{ op: "set", id: "n_card", props: { x: 40 } }] });
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const round = { type: "apply", label: "Round", ops: [{ op: "set", id: "n_card", props: { radius: 9 } }] };
+    expect(await t.ask(round)).toMatchObject({ ok: true });
+    expect(await t.ask({ type: "undo" })).toMatchObject({ ok: true });
+    expect(await t.ask({ type: "redo" })).toMatchObject({ ok: true });
+    expect(await t.ask({ type: "at", rev: 0 })).toMatchObject({ doc: expect.any(String) });
+    expect(await t.ask({ type: "revert", rev: 1 })).toMatchObject({ ok: true });
+    const guest = t.notes[0].you.id;
+    const { session } = workspace.use(file);
+    expect(session.history().map((e) => [e.label, e.actor.id])).toEqual([
+      ["Move", "editor"],
+      ["Round", guest],
+      ["Undo: Round", guest],
+      ["Redo: Round", guest],
+      ["Revert: Move", guest],
+    ]);
+    for (const m of [
+      { type: "branch", name: "b" },
+      { type: "merge", name: "b" },
+      { type: "tool", name: "klein_export", args: {} },
+      { type: "approve", id: "x", allow: true },
+      { type: "approvals", value: "auto" },
+      { type: "render-failed", id: "x" },
+      { type: "frames-failed", id: "x" },
+      { type: "a-message-added-later" },
+    ])
+      expect([m.type, await t.ask(m)]).toEqual([
+        m.type,
+        { ok: false, problems: [{ opIndex: -1, code: "not-allowed", path: "op", message: ONLY_OWNER }] },
+      ]);
+    expect(workspace.branches(file).list()).toEqual([]);
+    expect(mine.notes.filter((m) => m.type === "settings")).toEqual([{ type: "settings", approvals: "ask" }]);
+  });
+
+  test("a guest's script op is refused, as any tab's is: a script is an agent's, through klein_apply", async () => {
+    await lowerFor(`${file}.assets`); // as a tab finds it a moment after connecting
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const before = readFileSync(file, "utf8");
+    const script = {
+      op: "script",
+      id: "n_card",
+      src: "emit({ op: 'set', id: snapshot.id, props: { x: 1 } })",
+    };
+    expect(await t.ask({ type: "apply", label: "Script", ops: [script] })).toMatchObject({
+      ok: false,
+      problems: [{ message: expect.stringContaining('there is no op "script"') }],
+    });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  test("approvals, branches, stills and what the owner looks at are the owner's: a guest's tab is never asked", async () => {
+    const owners = ["approval", "approval-done", "settings", "branches", "render"];
+    const ask = (key: string, waitMs: number) =>
+      server.approve(file, { actor: bot, label: "Delete page", lines: ["Page"], key }, waitMs);
+    const still = { target: "n_home", t: 0, maxSide: 64 };
+    const s = await share();
+    const g = await enter(s);
+    const theirs = await guestTab(s, g.cookie, g.key);
+    theirs.ws.send(JSON.stringify({ type: "state", visible: true, selection: ["n_card"] }));
+    await new Promise((r) => setTimeout(r, 50));
+    // alone, a guest is nobody to ask, not the owner's browser, not what the owner looks at, not a tab to paint
+    expect(await ask("k", 100)).toBe("nobody");
+    expect(server.attached(file)).toBe(false);
+    expect(server.state(file)).toBeUndefined();
+    expect(await server.render(file, still, "visible", 100)).toBeNull();
+    expect(server.rendering(file)).toBe(false);
+
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    mine.ws.send(JSON.stringify({ type: "state", visible: true, selection: [] }));
+    await new Promise((r) => setTimeout(r, 50));
+    theirs.ws.send(JSON.stringify({ type: "state", visible: true, selection: ["n_card"] }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.attached(file)).toBe(true);
+    expect(server.state(file)).toEqual({ visible: true, selection: [] });
+    const painted = server.render(file, still, "visible", 2000);
+    await mine.until(() => mine.notes.some((m) => m.type === "render"));
+    mine.ws.send(
+      JSON.stringify({
+        type: "render-failed",
+        id: mine.notes.find((m) => m.type === "render").id,
+        message: "no",
+      }),
+    );
+    await expect(painted).rejects.toThrow("no");
+    const pending = ask("k2", 2000);
+    await mine.until(() => mine.notes.some((m) => m.type === "approval"));
+    const { id } = mine.notes.find((m) => m.type === "approval");
+    theirs.ws.send(JSON.stringify({ type: "approve", id, allow: true }));
+    mine.ws.send(JSON.stringify({ type: "approve", id, allow: false }));
+    expect(await pending).toBe("denied");
+    expect(theirs.notes.filter((m) => owners.includes(m.type))).toEqual([]);
+  });
+
+  test("the end of a share signs its guest out and closes the listener", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const closed = new Promise<number>((done) => t.ws.on("close", (code) => done(code)));
+    expect(server.tabs).toBe(1); // a guest's tab keeps the daemon from going idle, as any tab does
+    s.end();
+    expect(await closed).toBe(4401);
+    await expect(visit(s.link, "/")).rejects.toThrow(/ECONNREFUSED/);
+  });
+
+  test("a share at the same address uses the open listener; one at another is refused", async () => {
+    const a = await share();
+    const { host, port } = new URL(a.link);
+    expect(new URL((await share({ name: "Lee" })).link).host).toBe(host);
+    expect(new URL((await share({ port: Number(port) })).link).host).toBe(host);
+    for (const other of [{ listen: "localhost" }, { port: Number(port) + 1 }])
+      await expect(share(other)).rejects.toThrow(`Klein already shares at https://${host}`);
+    a.end();
+    expect((await enter(shares[1] as Shared)).r.status).toBe(200);
+  });
+
+  test("a share is at one name or address, with a certificate that works", async () => {
+    for (const listen of ["", "0.0.0.0", "::", "127.0.0.1:8443", "https://example.com", "a b", "user@host"])
+      await expect(share({ listen })).rejects.toThrow(
+        "give the one name or address the guest's browser uses",
+      );
+    await expect(share({ cert: "not a certificate" })).rejects.toThrow(
+      "the certificate or its key cannot be used",
+    );
+    expect((await share()).link).toMatch(/^https:\/\/127\.0\.0\.1:/); // and nothing above held a listener
+  });
+
+  test("past 20 wrong invites in a minute, wrong ones are answered 429 for a minute; a right one still joins", async () => {
+    await restart({ joinWindowMs: 300 });
+    const s = await share();
+    const wrong = `/join?invite=${"0".repeat(64)}`;
+    for (let i = 0; i < 20; i++) expect((await visit(s.link, wrong)).status).toBe(401);
+    const shut = await visit(s.link, wrong);
+    expect([shut.status, shut.headers["retry-after"]]).toEqual([429, "1"]);
+    expect(shut.body).toContain("too many wrong invites");
+    // whoever floods the listener with wrong invites does not lock the guest out
+    expect((await enter(s)).r.status).toBe(200);
+    expect((await visit(s.link, wrong)).status).toBe(429);
+    await new Promise((r) => setTimeout(r, 350));
+    expect((await visit(s.link, wrong)).status).toBe(401);
+  });
+
+  /** All a listener says to a request sent as bytes, on a socket of its own, once it closes. */
+  const raw = (socket: Socket, text: string) =>
+    new Promise<string>((done) => {
+      let got = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (d: string) => {
+        got += d;
+      });
+      socket.on("close", () => done(got));
+      socket.on("error", () => {});
+      socket.write(text);
+    });
+  const socketTo = (s: Shared) => {
+    const { hostname, port } = new URL(s.link);
+    return connectTls({
+      host: hostname,
+      port: Number(port),
+      ca: tls.cert,
+      checkServerIdentity: () => undefined,
+    });
+  };
+
+  test("a request the server cannot read is refused, and both listeners go on answering", async () => {
+    const s = await share();
+    const { host } = new URL(s.link);
+    const unreadable = "GET http://[ HTTP/1.1\r\n";
+    const closing = `${unreadable}Host: ${host}\r\nConnection: close\r\n\r\n`;
+    expect(await raw(socketTo(s), closing)).toMatch(/^HTTP\/1\.1 400 /);
+    const upgrading = [
+      `Host: ${host}`,
+      `Origin: https://${host}`,
+      "Connection: Upgrade",
+      "Upgrade: websocket",
+      "Sec-WebSocket-Version: 13",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+    ];
+    expect(await raw(socketTo(s), `${unreadable}${upgrading.join("\r\n")}\r\n\r\n`)).toMatch(
+      /^HTTP\/1\.1 400 /,
+    );
+    const loopback = connectNet(server.port, "127.0.0.1");
+    const here = `${unreadable}Host: 127.0.0.1:${server.port}\r\nConnection: close\r\n\r\n`;
+    expect(await raw(loopback, here)).toMatch(/^HTTP\/1\.1 400 /);
+    expect((await enter(s)).r.status).toBe(200);
+    expect((await get("/")).status).toBe(401);
+  });
+
+  test("a message whose type is not a string is refused as any other, and the daemon goes on", async () => {
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    const s = await share();
+    const g = await enter(s);
+    const theirs = await guestTab(s, g.cookie, g.key);
+    const unprintable = { type: { toString: 1 } };
+    expect(await theirs.ask(unprintable)).toMatchObject({ ok: false, problems: [{ code: "not-allowed" }] });
+    theirs.ws.send(JSON.stringify(unprintable));
+    expect(await mine.ask({ type: "undo" })).toBeNull();
+    expect(await theirs.ask({ type: "undo" })).toBeNull();
+  });
+
+  test("a message that throws closes its own tab's socket, and nothing else", async () => {
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    const other = await tab(o.cookie, o.key);
+    mine.ws.send(JSON.stringify({ type: "state", visible: true, selection: [] }));
+    await new Promise((r) => setTimeout(r, 50));
+    const painted = server.render(file, { target: "n_home", t: 0, maxSide: 64 }, "visible", 300);
+    await mine.until(() => mine.notes.some((m) => m.type === "render"));
+    const closed = new Promise<number>((done) => mine.ws.on("close", (code) => done(code)));
+    const { id } = mine.notes.find((m) => m.type === "render");
+    mine.ws.send(JSON.stringify({ type: "render-failed", id, message: { toString: 1 } }));
+    expect(await closed).toBe(1011);
+    expect(await painted).toBeNull();
+    expect(await other.ask({ type: "undo" })).toBeNull();
+  });
+
+  test("an agent's work reaches a guest's tab only when its call names the shared document itself", async () => {
+    const other = join(dir, "other.klein");
+    cpSync("fixtures/hello.klein", other);
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    const elsewhere = await signIn(other);
+    const theirsToo = await tab(elsewhere.cookie, elsewhere.key);
+    const s = await share();
+    const g = await enter(s);
+    const theirs = await guestTab(s, g.cookie, g.key);
+    const track = trackActivity((where, a, exact) => server.activity(where, a, exact));
+    const agent = { kind: "agent", id: "agent:claude-code:c1", name: "claude-code" } as const;
+    const conn = { id: "c1", roots: [dir] };
+    track.began({ id: "c0", roots: [dir] }, agent, "klein_get_schema", {})(); // the whole workspace
+    track.began(conn, agent, "klein_get_outline", { doc: "other.klein" })();
+    track.began(conn, agent, "klein_get_nodes", { doc: "hello.klein", ids: ["n_card", "n_nowhere"] })();
+    track.began(conn, agent, "klein_get_outline", { doc: "hello.klein#try" })(); // a branch: told at hello.klein
+    track.left(conn, agent);
+    const heard = (t: { notes: { type: string; tool?: string; state: string; ids?: string[] }[] }) =>
+      t.notes.filter((m) => m.type === "activity").map((m) => [m.state, m.tool, m.ids]);
+    const gone = (t: typeof mine) =>
+      t.until(() => t.notes.some((m) => m.type === "activity" && m.state === "gone"));
+    await Promise.all([gone(mine), gone(theirsToo)]);
+    await theirs.ask({ type: "undo" }); // its answer comes after whatever the guest was sent before it
+    expect(heard(mine)).toEqual([
+      ["start", "klein_get_schema", undefined],
+      ["end", "klein_get_schema", undefined],
+      ["start", "klein_get_nodes", ["n_card", "n_nowhere"]],
+      ["end", "klein_get_nodes", undefined],
+      ["start", "klein_get_outline", undefined],
+      ["end", "klein_get_outline", undefined],
+      ["gone", undefined, undefined],
+    ]);
+    expect(heard(theirsToo).map(([state, tool]) => [state, tool])).toEqual([
+      ["start", "klein_get_schema"],
+      ["end", "klein_get_schema"],
+      ["start", "klein_get_outline"],
+      ["end", "klein_get_outline"],
+      ["gone", undefined],
+    ]);
+    expect(heard(theirs)).toEqual([
+      ["start", "klein_get_nodes", ["n_card"]],
+      ["end", "klein_get_nodes", undefined],
+    ]);
+  });
 });

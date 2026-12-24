@@ -53,11 +53,13 @@ import {
   type Persona,
   personaOf,
   publishHttpToken,
+  Refused,
   type RenderRequest,
   readDiscovery,
   renderDiff,
   renderStill,
   report,
+  resolveInside,
   runtimeDir,
   saveFile,
   startDaemon,
@@ -90,6 +92,10 @@ const USAGE = `usage:
   klein diff <a.klein> <b.klein> [-o <diff.png>] [--node <id>]
                                            compare the pictures: exit 0 the same, 1 changed, 2 error
   klein open <file>                        show the document in the browser, live
+  klein share <file> --listen <addr> --cert <cert.pem> --key <key.pem> [--port <n>] [--name <guest>]
+                                           let one guest edit the document with you, over TLS at the
+                                           address their browser reaches: prints a link that works once,
+                                           for 15 minutes. Ctrl-C stops sharing
   klein export video <file> --scene <id> -o <name.mp4> [--scale <n>] [--codec h264|hevc|av1]
                                            an MP4 in klein-out/ beside the file
   klein export code <file> --node <id> --format react|html -o <dir>
@@ -341,14 +347,52 @@ async function daemon(): Promise<void> {
   };
   mkdirSync(join(dir, "calls"), { recursive: true, mode: 0o700 });
   // what each agent is doing, for the tabs that watch it; with no editor served there is nobody to tell
-  const activity = trackActivity((where, a) => serving?.activity(where, a));
+  const activity = trackActivity((where, a, exact) => serving?.activity(where, a, exact));
   jobs.onChange(activity.job);
+  /**
+   * `klein share` (M20): one guest let in to a document for as long as this call runs, which is as long as the
+   * command does. A method of the CLI's and not a tool: only the CLI names itself klein-cli (frontEnd renames an
+   * MCP client that tries), so no agent lets anyone in. The link goes to this connection alone, as an event.
+   */
+  const share = async (conn: Conn, args: unknown, signal?: AbortSignal) => {
+    if (conn.name !== CLI_NAME || !signal)
+      throw new Refused("not-allowed", "only the klein share command lets a guest in");
+    const { doc, listen, port, cert, key, name } = (args ?? {}) as Record<string, unknown>;
+    if (
+      [doc, listen, cert, key, name].some((v) => typeof v !== "string") ||
+      !Number.isInteger(port) ||
+      (port as number) < 0 ||
+      (port as number) > 65535
+    )
+      throw new Refused("bad-value", "share takes doc, listen, port, cert, key and name");
+    const { real } = resolveInside(conn.roots, doc as string, { mustExist: true });
+    if (!real.endsWith(".klein")) throw new Refused("bad-value", `${doc} is not a .klein document`);
+    const shared = await (await serve()).share(real, {
+      listen: listen as string,
+      port: port as number,
+      cert: cert as string,
+      key: key as string,
+      name: name as string,
+    });
+    try {
+      const { link, expires } = shared;
+      started?.tell((c) => c === conn, { share: { link, name: shared.name, expires } });
+      await new Promise((done) =>
+        signal.aborted ? done(null) : signal.addEventListener("abort", done, { once: true }),
+      );
+    } finally {
+      shared.end();
+    }
+    return null;
+  };
   const started = await startDaemon({
     runtimeDir: dir,
     version: pkg.version,
     idleMs: Number(process.env.KLEIN_IDLE_MS) || 600_000,
     busy: () => (serving?.tabs ?? 0) > 0 || jobs.busy(),
     async handler(conn, tool, args, ask, signal) {
+      // not a tool: neither an agent's activity nor a line of the call log
+      if (tool === "share") return share(conn, args, signal);
       const actor = actorOf(conn);
       const began = performance.now();
       let outcome = "threw";
@@ -441,6 +485,77 @@ async function open(file: string): Promise<void> {
       2,
       "klein open: could not start a browser. Set KLEIN_BROWSER to the command that opens a URL.",
     );
+}
+
+/**
+ * Lets one guest in to a document through the daemon (started if needed), until Ctrl-C or until the daemon goes:
+ * the share lasts as long as this command's call. The invite link is the one secret it prints.
+ */
+async function share(
+  file: string,
+  o: { listen?: string; port?: string; cert?: string; key?: string; name?: string },
+): Promise<void> {
+  if (o.listen === undefined)
+    throw new Failure(
+      2,
+      "klein share: give --listen: the name or address the guest's browser reaches you at",
+    );
+  if (o.cert === undefined || o.key === undefined)
+    throw new Failure(2, "klein share: a guest is reached over TLS only: give --cert and --key (PEM files)");
+  const port = Number(o.port ?? 0);
+  if (!/^\d+$/.test(o.port ?? "0") || port > 65535)
+    throw new Failure(2, "klein share: --port is a whole number from 0 (any free port) to 65535");
+  const pem = (flag: string, path: string) => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch (e) {
+      throw new Failure(2, `klein share: ${flag} ${path}: ${(e as Error).message}`);
+    }
+  };
+  const [cert, key] = [pem("--cert", o.cert), pem("--key", o.key)];
+  let real: string;
+  try {
+    real = realpathSync(file);
+  } catch {
+    throw new Failure(1, `${file}: not-found: the file does not exist`);
+  }
+  const doc = basename(real);
+  const client = await connectDaemon({
+    runtimeDir: runtimeDir(),
+    version: pkg.version,
+    name: CLI_NAME,
+    roots: [dirname(real)],
+    spawn: spawnDaemon,
+    onEvent(event) {
+      const told = (event as { share?: { link?: unknown; name?: unknown; expires?: unknown } }).share;
+      if (typeof told?.link !== "string" || typeof told.name !== "string" || typeof told.expires !== "number")
+        return;
+      const minutes = Math.round((told.expires - Date.now()) / 60_000);
+      console.log(`Sharing ${doc} with ${told.name}. Send them this link: it works once, for ${minutes} minutes.
+
+  ${told.link}
+
+Ctrl-C stops sharing and signs ${told.name} out.`);
+    },
+  }).catch((e) => {
+    throw new Failure(2, `klein share: ${(e as Error).message}`);
+  });
+  const stop = () => {
+    client.close();
+    process.exit(0);
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    await client.call("share", { doc, listen: o.listen, port, cert, key, name: o.name ?? "" });
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (code === "daemon-restarted")
+      throw new Failure(2, "klein share: the Klein daemon stopped, and sharing with it");
+    throw new Failure(code === "not-found" ? 1 : 2, `klein share: ${(e as Error).message}`);
+  } finally {
+    client.close(); // a refused share must not keep the process open on its connection
+  }
 }
 
 /** The daemon, for a command on the file at a real path, started if there is none. */
@@ -855,6 +970,7 @@ async function main(argv: string[]): Promise<void> {
     render: 2,
     check: 2,
     open: 2,
+    share: 2,
     mcp: 1,
     serve: 1,
     daemon: 1,
@@ -896,6 +1012,7 @@ async function main(argv: string[]): Promise<void> {
   }
   if (!file) throw new Failure(2, USAGE);
   if (command === "open") return open(file);
+  if (command === "share") return share(file, values);
   if (command === "pack") {
     if (!values.out) throw new Failure(2, USAGE);
     return packFile(file, values.out, values.force ?? false);

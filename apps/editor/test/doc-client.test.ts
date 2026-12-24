@@ -34,7 +34,7 @@ class FakeSocket {
   closed = false;
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e?: { code: number }) => void) | null = null;
   url: string;
   constructor(url: string) {
     this.url = url;
@@ -124,6 +124,24 @@ test("a tab asks for nothing until the daemon has said who it is", async () => {
   expect([socket.sent, client.you]).toEqual([[], null]);
   socket.receive(hello("t1"));
   expect([socket.sent, client.you]).toEqual([[{ type: "state", visible: true, selection: [] }], person]);
+});
+
+test("signed out, a guest is told to ask for a new link and the owner to open it again: neither tries again", () => {
+  const told = {
+    guest: "The share ended, or you were signed out. Ask whoever shared the document for a new link",
+    owner: "You were signed out. Open the document again with `klein open` or from your agent.",
+  };
+  for (const role of ["guest", "owner"] as const) {
+    const client = connect();
+    const socket = FakeSocket.all.at(-1);
+    socket?.receive({ ...hello("t1"), role });
+    socket?.receive(snapshotOf(openSession(base())));
+    socket?.onclose?.({ code: 4401 });
+    expect([client.status, client.message]).toEqual(["gone", told[role]]);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all.at(-1)).toBe(socket);
+    client.close();
+  }
 });
 
 test("a lost connection is offline, keeps the document, and connects again", () => {

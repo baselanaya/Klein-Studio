@@ -19,6 +19,13 @@ export const SETTINGS_FILE = "editor.json";
 export const MAX_SETTINGS_BYTES = 64 * 1024;
 
 /**
+ * A person's name as their changes carry it (M20): one plain line of at most 64 characters, as oneLine in
+ * editor.ts makes it (that file reads this one), or `none` when nothing is left. The owner's, and a guest's.
+ */
+export const nameOf = (s: string, none: string) =>
+  [...s.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()].slice(0, 64).join("").trim() || none;
+
+/**
  * Every setting, each with its own schema: a bad one costs only itself. A later setting (the keymap, the
  * layout) is one more field here and in DEFAULT_SETTINGS.
  */
@@ -41,15 +48,8 @@ const fields = {
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   }),
   layout: z.object({ left: panel("left"), right: panel("right"), timeline: panel("timeline") }),
-  /**
-   * The owner's name, which their changes carry (M20): one plain line of at most 64 characters, as oneLine in
-   * editor.ts makes it (that file reads this one); "Owner" when nothing is left.
-   */
-  name: z
-    .string()
-    .transform(
-      (s) => [...s.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()].slice(0, 64).join("").trim() || "Owner",
-    ),
+  /** The owner's name, which their changes carry (M20). */
+  name: z.string().transform((s) => nameOf(s, "Owner")),
 };
 export type Settings = { [K in keyof typeof fields]: z.infer<(typeof fields)[K]> };
 export const DEFAULT_SETTINGS: Settings = {
