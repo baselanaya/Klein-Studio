@@ -507,6 +507,14 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     alphaType: ck.AlphaType.Unpremul,
     colorSpace: ck.ColorSpace.SRGB,
   });
+  /**
+   * The x and y scales that stretch a scene over w × h whole pixels. A picture is its size times one scale, each
+   * side rounded up: drawn at that one scale, a side that is not whole leaves a strip of background under a pixel
+   * wide along its edge, which reads as a line (D1, M18). The two differ by under a pixel across the picture.
+   */
+  const fill = (scene: { size: { w: number; h: number } }, w: number, h: number) =>
+    [w / scene.size.w, h / scene.size.h] as const;
+
   function toRgba(scene: ResolvedScene, w: number, h: number): Uint8Array {
     const surface = ck.MakeSurface(w, h);
     if (!surface) throw new Error(`cannot make a ${w} x ${h} surface`);
@@ -523,10 +531,11 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     }
   }
 
-  /** The scene at `scale` on a `width` × `height` surface: background, the stage's pixels, the layers. */
+  /** The scene scaled by sx, sy on a `width` × `height` surface: background, the stage's pixels, the layers. */
   function paintScene<T>(
     scene: ResolvedScene,
-    scale: number,
+    sx: number,
+    sy: number,
     width: number,
     height: number,
     under: Uint8Array | undefined,
@@ -548,7 +557,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
         canvas.drawImage(stage, 0, 0, null);
         stage.delete();
       }
-      canvas.scale(scale, scale);
+      canvas.scale(sx, sy);
       draw(canvas, scene.layers);
       return out(surface);
     } finally {
@@ -559,7 +568,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
   function toPng(scene: ResolvedScene, scale: number, under?: Uint8Array): Uint8Array {
     const width = Math.ceil(scene.size.w * scale);
     const height = Math.ceil(scene.size.h * scale);
-    return paintScene(scene, scale, width, height, under, (surface) => {
+    return paintScene(scene, ...fill(scene, width, height), width, height, under, (surface) => {
       const image = surface.makeImageSnapshot();
       const png = image.encodeToBytes();
       image.delete();
@@ -570,7 +579,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
 
   function toFrame(scene: ResolvedScene, w: number, h: number, under?: Uint8Array): Uint8Array {
     const scale = Math.min(w / scene.size.w, h / scene.size.h);
-    return paintScene(scene, scale, w, h, under, (surface) => {
+    return paintScene(scene, scale, scale, w, h, under, (surface) => {
       const pixels = surface.getCanvas().readPixels(0, 0, rgbaInfo(w, h));
       if (!pixels) throw new Error("reading the frame's pixels failed");
       return pixels as Uint8Array;
@@ -622,7 +631,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
         } else {
           canvas.drawColor(color(frame.background));
           canvas.translate(x, y);
-          canvas.scale(scale, scale);
+          canvas.scale(...fill(frame, w, h));
           draw(canvas, frame.layers);
         }
         canvas.restore();
@@ -652,7 +661,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     if (!scene) return { w: 0, h: 0, data: new Uint8Array(0) };
     const w = Math.ceil(scene.size.w * scale);
     const h = Math.ceil(scene.size.h * scale);
-    const data = paintScene(scene, scale, w, h, undefined, (surface) => {
+    const data = paintScene(scene, ...fill(scene, w, h), w, h, undefined, (surface) => {
       const pixels = surface.getCanvas().readPixels(0, 0, rgbaInfo(w, h));
       if (!pixels) throw new Error("reading the picture's pixels failed");
       return pixels as Uint8Array;

@@ -11,6 +11,7 @@ import {
   renderFilmstrip,
   renderStill,
 } from "../src/index.ts";
+import { decodePng } from "./png.ts";
 
 type T = [kind: Kind, id: string, props?: Record<string, unknown>, children?: T[]];
 /** A document with one page `p1` holding the given trees. */
@@ -135,6 +136,33 @@ describe("scenes", () => {
     expect(Buffer.from(await sheet([0, 1])).equals(Buffer.from(await sheet([0, 0])))).toBe(false);
     const small = size(await sheet([0, 1, 2, 2], 4, 400));
     expect(Math.max(...(small as number[]))).toBeLessThanOrEqual(400);
+  });
+
+  test("a layer that fills the scene fills its frame on the sheet to the last pixel: no strip of background (D1)", async () => {
+    const nodes = new Map(scene.nodes);
+    const add = (kind: Kind, id: string, parent: string, props: Record<string, unknown>) =>
+      nodes.set(id as Id, { id: id as Id, kind, name: id, parent: parent as Id, order: id, props });
+    add("scene", "s2", "doc", { w: 1920, h: 1080, duration: 1, background: "#FFFFFF" });
+    add("rect", "card", "s2", { w: 1920, h: 1080, fills: [{ kind: "solid", color: "#1D4ED8" }] });
+    const doc = { ...scene, nodes };
+    // four across a 1,600 px sheet: the frames are 382 px wide, and 1080 × 382 / 1920 = 214.9 px tall
+    const png = decodePng(await renderFilmstrip(doc, "s2" as Id, { assetsDir, times: [0, 0.5, 1, 1] }));
+    const cell = { x: 12, y: 12, w: (png.w - 2 * 12 - 3 * 12) / 4, h: png.h - 2 * 12 - 22 };
+    const rgb = (x: number, y: number) => {
+      const i = (Math.floor(y) * png.w + Math.floor(x)) * 4;
+      return [...png.rgba.subarray(i, i + 3)];
+    };
+    const blue = [0x1d, 0x4e, 0xd8];
+    expect(rgb(cell.x + cell.w / 2, cell.y + cell.h / 2)).toEqual(blue);
+    expect(rgb(cell.x + cell.w / 2, cell.y + cell.h - 1)).toEqual(blue);
+    expect(rgb(cell.x + cell.w - 1, cell.y + cell.h / 2)).toEqual(blue);
+    // a still at a scale whose sides do not come out whole fills its pixels too
+    const still = decodePng(
+      (await renderStill(doc, "s2" as Id, { assetsDir, format: "png", maxSide: 1000 })) as Uint8Array,
+    );
+    const px = (x: number, y: number) => [...still.rgba.subarray((y * still.w + x) * 4, (y * still.w + x) * 4 + 3)];
+    expect([still.w, still.h]).toEqual([1000, 563]);
+    expect(px(500, still.h - 1)).toEqual(blue);
   });
 
   test("a filmstrip has at most 24 frames and needs a scene", async () => {
