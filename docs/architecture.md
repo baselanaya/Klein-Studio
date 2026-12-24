@@ -526,9 +526,10 @@ the cursor's words. The editor shows it as the agent's cursor ([plans/agent-pres
 `peers.ts`). Each tab says where its person is (`state`: page, selection, viewport, pointer, playhead), and the
 daemon tells the tabs of the document's other people: `peers` on connect, in the order people joined, then `peer`
 and `peer-left`. It is told and forgotten, like `activity`: nothing is stored and no tool reads another person's
-view. A person with several tabs is one peer. Agents and render tabs are never peers. Each tab is relayed at most
-30 times a second, and only its newest state is kept, so the ceiling for `n` people with one tab each is
-`30 × n × (n − 1)` messages a second: 60 for two people and 1,680 for eight.
+view. A person with several tabs is one peer. Agents and render tabs are never peers. A tab tells its state at most
+30 times a second, and the daemon relays each tab at most once every 30 ms, so a tab at its limit never waits;
+only its newest state is kept. The ceiling for `n` people with one tab each is `30 × n × (n − 1)` messages a
+second, 60 for two people and 1,680 for eight, or `33 × n × (n − 1)` from tabs that ignore the editor's limit.
 
 **v1, people on different machines:** the same single-writer protocol does not survive network latency, so each
 client gets its own Session: a relay orders resolved ops and broadcasts them, and each client resolves conflicts last-writer-wins per `(id, prop)`, ignoring incoming values for cells it has

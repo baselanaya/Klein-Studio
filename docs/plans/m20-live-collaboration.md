@@ -201,10 +201,11 @@ Filled in as each task is built.
 - **Task 5: two people in e2e, measured on this machine.** `e2e/together.spec.ts` has the owner on loopback and a
   guest from a real `klein share` over TLS. A pointer move is heard in the other tab at p50 12 to 20 ms and p95 25
   to 30 ms, 20 moves each way, in 5 runs alone and 1 beside four other specs at three workers. The wire takes
-  about 1 ms. The rest is the two limits of 30 a second: a move soon after the last waits in its tab, and the
-  daemon's limit is 34 ms, a little longer than the tab's 33.3 ms, so a steady pointer waits there too, from 0 to
-  34 ms, a little longer with each message. The spec's budget is 150 ms here and 1 s on CI, whose two shared cores
-  draw in software, as `e2e/live.spec.ts` does.
+  about 1 ms. The rest was the two limits of 30 a second: a move soon after the last waits in its tab, and the
+  daemon's limit was 34 ms, a little longer than the tab's 33.3 ms, so a steady pointer waited there too, from 0
+  to 34 ms, a little longer with each message. The daemon's limit is now 30 ms, shorter than the tab's, and in 3
+  runs after it p95 was 19 to 25 ms, p50 11 to 18 ms: what is left is the tab's own limit. The spec's budget is
+  150 ms here and 1 s on CI, whose two shared cores draw in software, as `e2e/live.spec.ts` does.
 - **Task 5: an edit in flight, frame by frame.** With the guest's socket held 150 ms each way, in one run timed
   frame by frame the owner's change landed on the guest's tab 150 ms after the guest's nudge was drawn, and the
   guest's own 283 ms after. In 3 more runs the nudge stayed drawn through the 7 or 8 frames between. With the

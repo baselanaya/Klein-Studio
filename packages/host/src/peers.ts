@@ -28,8 +28,12 @@ export function presenceOf({ visible: _, ...seen }: EditorState, m: Record<strin
   };
 }
 
-/** A tab's state is relayed at most 30 times a second; what comes between is replaced by the newest. */
-const EVERY_MS = Math.ceil(1000 / 30);
+/**
+ * A tab's state is relayed at most once every 30 ms; what comes between is replaced by the newest. The editor tells
+ * it at most every 33 ms (app.tsx), so a tab at its own limit never waits here: a limit longer than the tab's held
+ * each message a little longer than the last, up to a whole interval (M20 Task 5).
+ */
+const EVERY_MS = 30;
 /**
  * shortcut: a tab this far behind in reading misses updates until the next one; send it the newest once it has
  * caught up if a slow link leaves cursors in the wrong place.

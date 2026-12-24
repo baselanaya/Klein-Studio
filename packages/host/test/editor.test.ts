@@ -1174,7 +1174,7 @@ describe("what people see of each other", () => {
     expect(told(b).filter((m) => m.type === "peer-left")).toEqual([]);
   });
 
-  test("a flood is relayed about 30 times a second at most, and the last state arrives", async () => {
+  test("a flood is relayed at most once every 30 ms, and the last state arrives", async () => {
     const { cookie, key } = await signIn();
     const a = await tab(cookie, key);
     const b = await tab(asCookie(sam), key);
@@ -1182,7 +1182,7 @@ describe("what people see of each other", () => {
     for (let x = 1; x <= 500; x++) a.ws.send(state(x));
     await b.until(() => pointers(b).at(-1) === 500);
     await rest();
-    expect(pointers(b).length).toBeLessThanOrEqual(2 + Math.floor((Date.now() - began) / 33));
+    expect(pointers(b).length).toBeLessThanOrEqual(2 + Math.floor((Date.now() - began) / 30));
     expect(pointers(b).length).toBeLessThan(30);
     expect(pointers(b).at(-1)).toBe(500);
   });
