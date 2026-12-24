@@ -869,6 +869,22 @@ describe("approval of a destructive transaction", () => {
     );
   });
 
+  test("a tab the daemon cut off for not reading is not the person leaving: the change waits for them", async () => {
+    cpSync("fixtures/grid-5000.klein", file); // a snapshot of 1.1 MiB
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    t.ws.pause();
+    for (let i = 0; i < 90; i++) t.ws.send(JSON.stringify({ type: "resync" }));
+    await expect.poll(() => server.tabs, { timeout: 10_000 }).toBe(0);
+    expect(await ask("k", 60)).toBe("pending");
+    const back = await tab(cookie, key);
+    expect(await ask("k", 60)).toBe("pending");
+    await back.until(() => !!got(back, "approval"));
+    back.ws.send(JSON.stringify({ type: "approve", id: got(back, "approval").id, allow: true }));
+    await back.until(() => !!got(back, "approval-done"));
+    expect(await ask("k", 60)).toBe("allowed");
+  });
+
   test("an approval shows every effect, or says how many more, and the agent's words as one plain line", async () => {
     const { cookie, key } = await signIn();
     const t = await tab(cookie, key);

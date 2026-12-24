@@ -167,14 +167,18 @@ export function shown(lines: readonly string[]): string[] {
 const MAX_MESSAGE = 4 * 2 ** 20;
 /** Unread bytes a tab may have waiting at the daemon: some 50 snapshots of a 5,000-layer document. */
 const MAX_BACKLOG = 64 * 2 ** 20;
+/** Tabs deliver() cut off: the person did not leave, so an approval waits for them as after a sign-out. */
+const cutOff = new WeakSet<WebSocket>();
 /**
  * Every message to a tab goes this way. One that has stopped reading is cut off instead once MAX_BACKLOG waits for
  * it, as the daemon would otherwise keep all it is sent: it connects again, and is sent the whole document, once it
  * reads.
  */
 function deliver(ws: WebSocket, text: string): void {
-  if (ws.bufferedAmount > MAX_BACKLOG) ws.terminate();
-  else ws.send(text);
+  if (ws.bufferedAmount > MAX_BACKLOG) {
+    cutOff.add(ws);
+    ws.terminate();
+  } else ws.send(text);
 }
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -422,9 +426,10 @@ export async function startEditorServer(opts: {
   const hold = (r: Request, verdict: "denied" | "pending") =>
     held.set(r.doc, { verdict, expires: Date.now() + APPROVAL_KEPT_MS });
   /**
-   * Documents whose person was signed out by a session's end, until a tab of theirs connects again or for as long
-   * as an approval is kept: they may still be looking at the tab, so an agent that waits out a session does not
-   * find "nobody to ask". Past that time a document with no tab is as one nobody watches.
+   * Documents whose person was signed out by a session's end, or whose tab deliver() cut off, until a tab of theirs
+   * connects again or for as long as an approval is kept: they may still be looking at the tab, so an agent that
+   * waits out a session, or floods a tab, does not find "nobody to ask". Past that time a document with no tab is as
+   * one nobody watches.
    */
   const signedOut = new Map<string, number>();
   /** Who else is on each document, for its people's tabs (peers.ts). */
@@ -1069,6 +1074,8 @@ export async function startEditorServer(opts: {
           key,
           (tabs.get(key) ?? []).filter((t) => t !== tab),
         );
+        // else an agent's destructive change would find nobody to ask until the tab is back
+        if (owns(tab) && cutOff.has(ws)) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
         for (const job of filming.values())
           if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
       });

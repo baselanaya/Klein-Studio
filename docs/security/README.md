@@ -135,8 +135,10 @@ Limits: one guest listener at a time. A second share at the same address uses it
 refused, and the message says where Klein shares. The listener keeps at most 64 connections. It closes one whose
 TLS handshake takes more than 10 seconds, or that sends nothing for 10 seconds. A request's headers must arrive
 within 10 seconds and the whole request within 30. An open tab is never closed for being quiet. A guest may have 4
-tabs open at once; a fifth is refused with 429. A tab that stops reading,
-a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole document when it connects again.
+tabs open at once; a fifth is refused with 429. A tab that stops reading, a guest's or yours, is cut off once 64 MiB
+wait for it, and is sent the whole document when it connects again. Until a tab of yours does, a change that needs
+your approval waits, as after a sign-out: an agent that sends your tab more than it can draw does not find nobody to
+ask.
 
 What is left:
 
