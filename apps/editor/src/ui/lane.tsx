@@ -29,7 +29,8 @@ function DiffThumb(props: { client: DocClient; chip: Chip; renderer: Renderer; e
     let live = true;
     let made: string | undefined;
     Promise.all([client.at(chip.rev - 1), client.at(chip.rev)])
-      .then(([before, after]) => {
+      .then((docs) => {
+        const [before, after] = docs.map((d) => (typeof d === "string" ? null : d)); // refused: no picture
         const target = before && after && diffTarget(before, after, chip.ids);
         if (!live || !before || !after || !target) return;
         const scene = (doc: Doc) => {
@@ -130,7 +131,8 @@ export function Lane(props: {
   const before = async (c: Chip) => {
     if (peek?.rev === c.rev) return store.set({ peek: null });
     const doc = await client.at(c.rev - 1);
-    if (doc) store.set({ peek: { rev: c.rev, label: c.label, doc } });
+    if (typeof doc === "string") props.onNotice(doc);
+    else if (doc) store.set({ peek: { rev: c.rev, label: c.label, doc } });
     else props.onNotice("Klein no longer remembers the document that far back");
   };
   /**
