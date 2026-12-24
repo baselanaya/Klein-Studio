@@ -48,7 +48,13 @@ export function SettingsDialog(props: {
   onClose(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const name = useRef<HTMLInputElement>(null);
   const ids = useId();
+  // kept when it is done with, not per key: a save per key could land out of order
+  const keepName = () => {
+    const value = name.current?.value;
+    if (value !== undefined && value !== props.settings.name) props.onChange({ name: value });
+  };
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
     if (props.at === "keys") dialog.current?.querySelector<HTMLElement>(".st-key")?.focus();
@@ -58,12 +64,34 @@ export function SettingsDialog(props: {
       ref={dialog}
       className="k-dialog st-dialog"
       aria-labelledby={`${ids}-title`}
-      onClose={props.onClose}
+      onClose={() => {
+        keepName();
+        props.onClose();
+      }}
     >
       <h1 id={`${ids}-title`} className="t-title">
         Settings
       </h1>
       <div className="ex-form">
+        <label className="ex-label" htmlFor={`${ids}-name`}>
+          Your name
+        </label>
+        <span className="k-field k-field--md">
+          <input
+            ref={name}
+            id={`${ids}-name`}
+            defaultValue={props.settings.name}
+            maxLength={64}
+            spellCheck={false}
+            autoComplete="name"
+            aria-describedby={`${ids}-name-hint`}
+            onBlur={keepName}
+            onKeyDown={(e) => e.key === "Enter" && keepName()}
+          />
+        </span>
+        <p id={`${ids}-name-hint`} className="ex-hint">
+          Your changes carry it, so agents see who made them.
+        </p>
         <span className="ex-label">Accent</span>
         <Seg<Accent>
           label="Accent"

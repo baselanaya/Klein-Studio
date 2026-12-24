@@ -8,6 +8,11 @@ reads and writes the file for the editor tab only, behind the tab's own checks, 
 file over 64 kB, or one that is not JSON, gives you the defaults and a notice; the next save keeps it as
 `editor.json.bad`.
 
+## Your name
+
+Settings also keeps your name. Your changes carry it, so an agent reading a document's history sees who made
+them. It is one plain line of at most 64 characters, "Owner" until you set it; the file keeps `"name": "Sam Lee"`.
+
 ## Shortcuts
 
 Settings lists every command with its key. Choose a key's button and press the new key (Escape

@@ -150,7 +150,7 @@ test("draw a frame and three layers in it, move one, resize it: each drag is one
     "Resize Rectangle 1",
     "Rotate Rectangle 1",
   ]);
-  expect(new Set(entries.map((e) => `${e.actor.kind} ${e.actor.name}`))).toEqual(new Set(["user You"]));
+  expect(new Set(entries.map((e) => `${e.actor.kind} ${e.actor.name}`))).toEqual(new Set(["user Owner"]));
   // what the person did is theirs: the agent lane lists agents' changes only
   await expect(page.getByLabel("Agent lane")).toContainText("No agent has changed this document");
 });
@@ -186,7 +186,7 @@ test("undo everything, redo everything, reload: the document comes back the same
   }
   await expect(redo).toBeDisabled();
   await expect.poll(() => text("blank.klein")).toBe(made);
-  expect((await history("blank.klein")).every((e) => e.actor.name === "You")).toBe(true);
+  expect((await history("blank.klein")).every((e) => e.actor.name === "Owner")).toBe(true); // the owner, unnamed
 
   await page.reload();
   await page.waitForFunction(painted);
@@ -604,5 +604,5 @@ test("a card is designed with the keyboard alone", async ({ page }) => {
   await expect.poll(() => nodes("blank.klein").map((n) => n.name)).toContain("Hero");
 
   expect(await page.evaluate(() => (window as unknown as { pointers: number }).pointers)).toBe(0);
-  expect((await history("blank.klein")).every((e) => e.actor.name === "You")).toBe(true);
+  expect((await history("blank.klein")).every((e) => e.actor.name === "Owner")).toBe(true); // the owner, unnamed
 });

@@ -17,6 +17,10 @@ const base = (): Doc => {
   return r.doc;
 };
 const bot = { kind: "agent" as const, id: "a1", name: "bot" };
+/** Whoever signs in with the daemon's code: its owner, by the name the settings give. */
+const person = { kind: "user" as const, id: "editor", name: "Owner" };
+/** What the daemon says first on a connection: who the tab is, and the tab's own name for this connection. */
+const hello = (tab: string) => ({ type: "hello", you: person, role: "owner", tab });
 const setX = (x: number) => ({
   actor: bot,
   label: `x ${x}`,
@@ -95,6 +99,7 @@ test("what the person looks at is sent, and only when it changed", () => {
   const client = connect();
   const socket = FakeSocket.all[0]!;
   socket.onopen?.();
+  socket.receive(hello("t1"));
   const state = {
     visible: true,
     page: "p1",
@@ -108,6 +113,17 @@ test("what the person looks at is sent, and only when it changed", () => {
     { type: "state", ...state },
     { type: "state", ...state, selection: [] },
   ]);
+});
+
+test("a tab asks for nothing until the daemon has said who it is", async () => {
+  const client = connect();
+  const socket = FakeSocket.all[0] as FakeSocket;
+  socket.onopen?.();
+  client.send({ visible: true, selection: [] });
+  expect(await client.apply("Move Card", moveCard(5))).toMatchObject({ ok: false }); // said at once
+  expect([socket.sent, client.you]).toEqual([[], null]);
+  socket.receive(hello("t1"));
+  expect([socket.sent, client.you]).toEqual([[{ type: "state", visible: true, selection: [] }], person]);
 });
 
 test("a lost connection is offline, keeps the document, and connects again", () => {
@@ -186,16 +202,19 @@ test("a local document is a session in the tab behind the same interface", () =>
 });
 
 // --- writing: the same behaviour whether the Session is in the daemon or in the tab -------------------
-const person = { kind: "user" as const, id: "editor", name: "You" };
 const x = (id: string) => (client: { doc: Doc | null }) => client.doc?.nodes.get(id as Id)?.props.x;
 const moveCard = (to: number) => [{ op: "set" as const, id: "n_card" as Id, props: { x: to } }];
 
-/** A remote client with the test playing the daemon: `answer` handles what the tab has asked for so far. */
-function remote() {
+/**
+ * A remote client with the test playing the daemon: `answer` handles what the tab has asked for so far, and the
+ * transaction of an apply names the tab and the request it answers, as the daemon's does.
+ */
+function remote(tab = "t1") {
   const session = openSession(base());
   const client = connect();
   const socket = FakeSocket.all.at(-1)!;
   socket.onopen?.();
+  socket.receive(hello(tab));
   socket.receive(snapshotOf(session));
   session.subscribe((e) => socket.receive(txOf(e)));
   let handled = 0;
@@ -204,7 +223,7 @@ function remote() {
       handled++;
       const result =
         m.type === "apply"
-          ? session.apply({ actor: person, label: m.label, ops: m.ops })
+          ? session.apply({ actor: person, label: m.label, ops: m.ops, tag: `${tab}:${m.n}` })
           : m.type === "undo"
             ? session.undo(person)
             : m.type === "redo"
@@ -362,6 +381,53 @@ describe.each([
     answer();
     expect(await twice[1]).toBeNull(); // nothing left to undo
   });
+});
+
+test("two tabs of one person: a tab's change stays on screen until its own transaction lands, not the other tab's", async () => {
+  const { client, session, answer } = remote("A");
+  const g = client.gesture("Move Card");
+  g.preview(moveCard(5));
+  const done = g.commit(); // sent, and the daemon has not got round to it
+  // the same person's other tab: the same actor, its own tag
+  const round = [{ op: "set" as const, id: "n_card" as Id, props: { radius: 8 } }];
+  session.apply({ actor: person, label: "Round", ops: round, tag: "B:1" });
+  expect([client.doc?.nodes.get("n_card" as Id)?.props, client.busy]).toEqual([{ radius: 8, x: 5 }, true]);
+  answer();
+  expect(await done).toMatchObject({ ok: true });
+  expect([client.doc?.nodes.get("n_card" as Id)?.props, client.busy]).toEqual([{ radius: 8, x: 5 }, false]);
+  expect(client.you).toEqual(person); // as the daemon said
+});
+
+test("a new connection is a new tab: a change sent on the old one fails, and the new name is the one matched", async () => {
+  const session = openSession(base());
+  const client = connect();
+  /** The daemon takes the newest connection: it says who the tab is, then sends the document. */
+  const accept = (tab: string) => {
+    const socket = FakeSocket.all.at(-1) as FakeSocket;
+    socket.onopen?.();
+    socket.receive(hello(tab));
+    socket.receive(snapshotOf(session));
+    return socket;
+  };
+  const old = accept("A");
+  const lost = client.apply("Move Card", moveCard(5));
+  old.close(); // before the daemon answered
+  expect(await lost).toMatchObject({ ok: false });
+  expect([x("n_card")(client), client.busy]).toEqual([undefined, false]);
+  vi.advanceTimersByTime(600);
+  const now = accept("A2");
+  session.subscribe((e) => now.receive(txOf(e)));
+  const sent = client.apply("Move Card", moveCard(7));
+  const asked = now.sent.find((m) => (m as { type: string }).type === "apply") as { n: number };
+  const ops = [{ op: "set" as const, id: "n_card" as Id, props: { y: 1 } }];
+  session.apply({ actor: person, label: "Lift", ops, tag: `A:${asked.n}` }); // the old name: not this change
+  expect([x("n_card")(client), client.busy]).toEqual([7, true]);
+  const busy: boolean[] = [];
+  client.subscribe((c) => c.tx && busy.push(client.busy));
+  const result = session.apply({ actor: person, label: "Move Card", ops: moveCard(7), tag: `A2:${asked.n}` });
+  expect(busy).toEqual([false]); // done with when its transaction lands, before the answer comes
+  now.receive({ type: "result", n: asked.n, result });
+  expect(await sent).toMatchObject({ ok: true });
 });
 
 test("a connection lost while a change is on its way fails the change and drops its preview", async () => {

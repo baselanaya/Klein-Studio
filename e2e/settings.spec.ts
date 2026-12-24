@@ -87,3 +87,33 @@ test("an accent and a backdrop apply at once and survive a reload", async ({ pag
   await expect(dialog.getByRole("radio", { name: "Teal" })).toHaveAttribute("aria-checked", "true");
   await expect(dialog.getByRole("radio", { name: "Grey" })).toHaveAttribute("aria-checked", "true");
 });
+
+test("the owner's name is kept when the dialog closes, and their changes carry it from then on", async ({
+  page,
+}) => {
+  await openSettings(page);
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const name = dialog.getByRole("textbox", { name: "Your name" });
+  await expect(name).toHaveValue("Owner");
+  await name.fill("Sam Lee");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  const file = join(klein.run, "config", "editor.json");
+  await expect
+    .poll(() => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null))
+    .toEqual({ name: "Sam Lee" });
+
+  const canvas = page.locator("canvas");
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("no canvas");
+  await canvas.focus();
+  await page.keyboard.press("r");
+  await page.mouse.move(box.x + 300, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 400, box.y + 260, { steps: 8 });
+  await page.mouse.up();
+  const agent = await klein.agent("claude-code");
+  await expect
+    .poll(async () => (await agent.call("klein_get_history", { doc: "blank.klein" })).entries)
+    .toMatchObject([{ actor: { kind: "user", name: "Sam Lee" } }]);
+});

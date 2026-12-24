@@ -5,11 +5,12 @@ import type { Doc } from "./types.ts";
 
 /**
  * What the owner of a document sends to a read-only copy of it: the whole document once, then each committed
- * transaction's resolved ops, in the owner's order (architecture §2, §8).
+ * transaction's resolved ops, in the owner's order (architecture §2, §8). `tag`: the transaction's own (session.ts),
+ * which a replica does not keep.
  */
 export type ReplicaMessage =
   | { type: "snapshot"; rev: number; doc: string; history: readonly HistoryEntry[] }
-  | ({ type: "tx"; ops: readonly ResolvedOp[] } & HistoryEntry);
+  | ({ type: "tx"; ops: readonly ResolvedOp[]; tag?: string } & HistoryEntry);
 
 export const snapshotOf = (session: Session): ReplicaMessage => ({
   type: "snapshot",
@@ -29,6 +30,7 @@ export const txOf = (e: SessionEvent): ReplicaMessage => ({
   ...(e.skipped ? { skipped: e.skipped } : {}),
   ...(e.script ? { script: e.script } : {}),
   ...(e.brand ? { brand: e.brand } : {}),
+  ...(e.tag === undefined ? {} : { tag: e.tag }),
   ops: e.ops,
 });
 
@@ -80,7 +82,7 @@ export function openReplica(): Replica {
       if (m.rev <= rev) return "ok"; // already in the snapshot we started from
       doc = applyResolved(doc, m.ops);
       rev = m.rev;
-      const { type: _, ops: __, ...entry } = m;
+      const { type: _, ops: __, tag: ___, ...entry } = m;
       history = [...history.slice(-(HISTORY - 1)), entry];
       return "ok";
     },

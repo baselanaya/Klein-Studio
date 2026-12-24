@@ -50,7 +50,6 @@ import {
   importFromJson,
   journalDir,
   openWorkspace,
-  PERSON,
   type Persona,
   personaOf,
   publishHttpToken,
@@ -249,7 +248,7 @@ async function daemon(): Promise<void> {
       staticDir: fileURLToPath(new URL("../editor", import.meta.url)),
       ...(devices && existsSync(devices) ? { devicesDir: devices } : {}),
       // the export dialog: the person's own export of the tab's document, into klein-out/ beside it
-      tool: async (real, name, args) => {
+      tool: async (real, name, args, actor) => {
         let roots: string[];
         try {
           roots = [checkRoot(dirname(real))];
@@ -257,7 +256,7 @@ async function daemon(): Promise<void> {
           return { problems: [{ code: "bad-root", message: (e as Error).message }] };
         }
         const own = name === "klein_export" ? { doc: basename(real) } : {};
-        return callTool({ actor: PERSON, roots, workspace, editor, video }, name, {
+        return callTool({ actor, roots, workspace, editor, video }, name, {
           ...(args as Record<string, unknown>),
           ...own,
         });
@@ -687,10 +686,13 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
     if (job) for (const fn of following) fn(job);
   };
   const call = async (tool: string, args: unknown, name: string, ask?: Ask, signal?: AbortSignal) => {
+    // the client chose its name, and the daemon makes a person of the CLI's (actorOf): read as the daemon reads
+    // it, a client that chose the CLI's is renamed and stays an agent
+    const own = String(name ?? "client").slice(0, 64);
     client ??= connectDaemon({
       runtimeDir: runtimeDir(),
       version: pkg.version,
-      name,
+      name: own === CLI_NAME ? `${CLI_NAME} (an MCP client)` : own,
       roots: [root],
       ...(as === undefined ? {} : { as }),
       spawn: spawnDaemon,

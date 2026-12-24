@@ -92,7 +92,7 @@ export function App(props: {
   }, [notice]);
   /** What an undo or redo just did, for a screen reader: the canvas cannot say it. */
   const [said, setSaid] = useState("");
-  const steps = undoable(props.client.history);
+  const steps = undoable(props.client.history, props.client.you?.id);
   const travel = async (way: "undo" | "redo") => {
     const before = props.client.history.length;
     const r = await props.client[way]();

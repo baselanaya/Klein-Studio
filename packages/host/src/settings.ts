@@ -41,6 +41,15 @@ const fields = {
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   }),
   layout: z.object({ left: panel("left"), right: panel("right"), timeline: panel("timeline") }),
+  /**
+   * The owner's name, which their changes carry (M20): one plain line of at most 64 characters, as oneLine in
+   * editor.ts makes it (that file reads this one); "Owner" when nothing is left.
+   */
+  name: z
+    .string()
+    .transform(
+      (s) => [...s.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()].slice(0, 64).join("").trim() || "Owner",
+    ),
 };
 export type Settings = { [K in keyof typeof fields]: z.infer<(typeof fields)[K]> };
 export const DEFAULT_SETTINGS: Settings = {
@@ -48,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   backdrop: "dark",
   keys: {},
   layout: DEFAULT_LAYOUT,
+  name: "Owner",
 };
 
 /** Why a value cannot be used: the field's own sentence (a key conflict, say) if it has one. */

@@ -188,9 +188,10 @@ test("the tree's keys: up and down move, right opens then enters, left closes th
 });
 
 describe("what the person can undo and redo, read from the history", () => {
-  const you = { kind: "user" as const, id: "editor", name: "You" };
+  const you = { kind: "user" as const, id: "editor", name: "Owner" };
   const bot = { kind: "agent" as const, id: "a", name: "bot" };
-  const h = (actor: typeof you | typeof bot, label: string, rev: number) => ({
+  const guest = { kind: "user" as const, id: "guest:sam", name: "Sam" };
+  const h = (actor: typeof you | typeof bot | typeof guest, label: string, rev: number) => ({
     rev,
     actor,
     label,
@@ -198,17 +199,24 @@ describe("what the person can undo and redo, read from the history", () => {
     ids: [],
   });
   test("counts the person's own steps and nobody else's", () => {
-    expect(undoable([])).toEqual({ undo: 0, redo: 0 });
+    expect(undoable([], you.id)).toEqual({ undo: 0, redo: 0 });
     const list = [h(you, "Move A", 1), h(bot, "Recolour", 2), h(you, "Move B", 3)];
-    expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
+    expect(undoable(list, you.id)).toEqual({ undo: 2, redo: 0 });
     list.push(h(you, "Undo: Move B", 4));
-    expect(undoable(list)).toEqual({ undo: 1, redo: 1 });
+    expect(undoable(list, you.id)).toEqual({ undo: 1, redo: 1 });
     list.push(h(bot, "Undo: Recolour", 5)); // an agent's undo is not the person's
-    expect(undoable(list)).toEqual({ undo: 1, redo: 1 });
+    expect(undoable(list, you.id)).toEqual({ undo: 1, redo: 1 });
     list.push(h(you, "Redo: Move B", 6));
-    expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
+    expect(undoable(list, you.id)).toEqual({ undo: 2, redo: 0 });
     list.push(h(you, "Undo: Move B", 7), h(you, "Draw frame", 8)); // a new change ends what could be redone
-    expect(undoable(list)).toEqual({ undo: 2, redo: 0 });
+    expect(undoable(list, you.id)).toEqual({ undo: 2, redo: 0 });
+  });
+
+  test("another person's steps are theirs: each tab counts its own person's, and none before it knows who", () => {
+    const list = [h(you, "Move A", 1), h(guest, "Round", 2), h(guest, "Undo: Round", 3)];
+    expect(undoable(list, you.id)).toEqual({ undo: 1, redo: 0 });
+    expect(undoable(list, guest.id)).toEqual({ undo: 0, redo: 1 });
+    expect(undoable(list, undefined)).toEqual({ undo: 0, redo: 0 });
   });
 });
 

@@ -297,8 +297,6 @@ export function createCanvas(
     client: DocClient;
     assets: Assets;
     onView(): void;
-    /** This tab's own actor id. */
-    me?: string;
   },
 ): CanvasView {
   const { ck, renderer, env, store } = deps;
@@ -2857,7 +2855,8 @@ export function createCanvas(
           fitted,
           following,
           from,
-          me: deps.me ?? "editor",
+          // a document comes after `hello`, so the tab knows who it is; if not, every transaction is someone else's
+          me: deps.client.you?.id ?? "",
           agent: !!by,
           samePage,
           grown: bounds !== fittedTo,

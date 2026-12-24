@@ -13,11 +13,14 @@ import "./lower-path.ts";
 import { configDir, MAX_SETTINGS_BYTES, readSettings, SettingsRefused, writeSettings } from "./settings.ts";
 import type { Workspace } from "./workspace.ts";
 
+/** What a session signs someone in as: the owner of the documents, or a guest they let in (M20). */
+export type Role = "owner" | "guest";
 /**
- * Whoever is at the editor. Every tab writes as this one actor, chosen here and never by the tab, so the
- * person's undo history is theirs across tabs and stays apart from every agent's.
+ * The owner of the documents, by the name their settings give. Every tab of theirs writes as this one actor,
+ * chosen here and never by the tab, so their undo history is theirs across tabs and apart from every agent's;
+ * `editor`, as it has always been, so the history and undo stacks of documents made before still match.
  */
-export const PERSON: Actor = { kind: "user", id: "editor", name: "You" };
+const owner = (name: string): Actor => ({ kind: "user", id: "editor", name });
 
 /** What the person has in front of them in one tab. Sent by the tab; never trusted for anything but reading. */
 export type EditorState = {
@@ -37,6 +40,12 @@ export interface EditorServer {
    * headless browser; its tab paints stills and never counts as the person's.
    */
   link(real: string, opts?: { render?: boolean }): string;
+  /**
+   * Signs `actor` in to the document at a real path as `role`, with no code: the session cookie's value. Every
+   * session is made as this one is, a sign-in code's when the browser redeems it. The daemon's own: no tab or agent
+   * reaches it.
+   */
+  session(real: string, actor: Actor, role: Role): string;
   /**
    * A still painted in a browser tab of the document: a visible tab of the person's, or a render tab. PNG bytes,
    * or null if there is no such tab or it gave no picture in time. Throws with the tab's own reason if it failed.
@@ -205,9 +214,9 @@ export async function startEditorServer(opts: {
   devicesDir?: string;
   /**
    * The daemon's tools a tab may call, for the export dialog: only klein_export and klein_job, always on
-   * the tab's own document (the daemon puts it in `args`), as the person.
+   * the tab's own document (the daemon puts it in `args`), as the person the tab's session signs in.
    */
-  tool?: (real: string, name: string, args: unknown) => Promise<unknown>;
+  tool?: (real: string, name: string, args: unknown, actor: Actor) => Promise<unknown>;
   /** Where the person's editor.json is (settings.ts); their config directory if absent. */
   configDir?: string;
 }): Promise<EditorServer> {
@@ -216,10 +225,24 @@ export async function startEditorServer(opts: {
   const codes = new Map<string, { key: string; expires: number; render: boolean }>();
   /**
    * Session cookie → the documents it was signed in for, whether it belongs to the daemon's own headless browser
-   * (which may read and paint, and nothing else), and when it began and was last used.
+   * (which may read and paint, and nothing else), when it began and was last used, and whom it signs in, as what.
    */
-  type Signed = { keys: Set<string>; render: boolean; created: number; seen: number };
+  type Signed = {
+    keys: Set<string>;
+    render: boolean;
+    created: number;
+    seen: number;
+    actor: Actor;
+    role: Role;
+  };
   const sessions = new Map<string, Signed>();
+  /** A new session, and the cookie value that names it: the one place sessions are made. */
+  const sign = (actor: Actor, role: Role, keys: Iterable<string>, render = false): string => {
+    const session = randomBytes(32).toString("hex");
+    const now = Date.now();
+    sessions.set(session, { keys: new Set(keys), render, created: now, seen: now, actor, role });
+    return session;
+  };
   const idleMs = opts.sessionIdleMs ?? SESSION_IDLE_MS;
   const maxMs = opts.sessionMaxMs ?? SESSION_MAX_MS;
   /** The session `id` names if it has not ended, marked as used now. One past its limits is ended here. */
@@ -252,8 +275,11 @@ export async function startEditorServer(opts: {
   /** How many frames a render tab may send before the first of them is taken. */
   const FRAMES_AHEAD = 4;
   const docs = new Map<string, string>(); // key → real path
-  /** `session`: the id it connected with, so that a tab which only listens is closed when that session ends. */
-  type Tab = { ws: WebSocket; state?: EditorState; render: boolean; session: string };
+  /**
+   * `session`: the id it connected with, so that a tab which only listens is closed when that session ends. `id`:
+   * this connection's own, random, which the tab is told first (`hello`) and which tags its transactions.
+   */
+  type Tab = { ws: WebSocket; state?: EditorState; render: boolean; session: string; id: string };
   const tabs = new Map<string, Tab[]>(); // key → its tabs, the one that spoke last at the end
   const gone = new Set<string>(); // keys whose tabs have been told the document is gone
   let port = 0;
@@ -488,7 +514,10 @@ export async function startEditorServer(opts: {
     req.on("end", () => {
       if (res.headersSent) return;
       try {
-        json({ settings: writeSettings(settingsDir, JSON.parse(Buffer.concat(chunks).toString("utf8"))) });
+        const saved = writeSettings(settingsDir, JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        // what the owner changes from now on carries the name, from every tab of theirs
+        for (const signed of sessions.values()) if (signed.role === "owner") signed.actor = owner(saved.name);
+        json({ settings: saved });
       } catch (e) {
         if (e instanceof SettingsRefused || e instanceof SyntaxError)
           return answer(res, 400, {}, `Refused: ${e.message}.\n`);
@@ -532,9 +561,8 @@ export async function startEditorServer(opts: {
       // stays for the tabs connected with it, until its own limits end it
       const had = sessionOf(req);
       const keys = had && had.render === found.render ? [...had.keys, found.key] : [found.key];
-      const session = randomBytes(32).toString("hex");
-      const now = Date.now();
-      sessions.set(session, { keys: new Set(keys), render: found.render, created: now, seen: now });
+      // a code is the owner's: the daemon gives it to their browser, and to its own
+      const session = sign(owner(readSettings(settingsDir).settings.name), "owner", keys, found.render);
       const life = found.render ? "" : `; Max-Age=${Math.floor(maxMs / 1000)}`;
       return answer(res, 303, {
         Location: `/?doc=${found.key}${found.render ? "&render=1" : ""}`,
@@ -626,10 +654,11 @@ export async function startEditorServer(opts: {
   poll.unref();
 
   /**
-   * What a tab asks to change, run on the Session as the person. The tab supplies ops and a label; who it is
-   * and which document it means were settled when it connected. Ops are validated like anyone's.
+   * What a tab asks to change, run on the Session as the person its session signs in. The tab supplies ops and a
+   * label; who it is and which document it means were settled when it connected. Ops are validated like anyone's.
+   * An apply's transaction is tagged with the tab's id and the request's number, for the tab to know it by.
    */
-  const write = (key: string, m: Record<string, unknown>): unknown => {
+  const write = (key: string, m: Record<string, unknown>, actor: Actor, tab: string): unknown => {
     const problem = (message: string): TxResult => ({
       ok: false,
       problems: [{ opIndex: -1, code: "bad-value", path: "ops", message }],
@@ -641,7 +670,7 @@ export async function startEditorServer(opts: {
       return problem("the file cannot be opened");
     }
     if (m.type === "revert")
-      return Number.isInteger(m.rev) ? brief(session.revert(PERSON, m.rev as number)) : null;
+      return Number.isInteger(m.rev) ? brief(session.revert(actor, m.rev as number)) : null;
     if (m.type === "at") {
       const then = Number.isInteger(m.rev) ? session.at(m.rev as number) : null;
       return then && { doc: serialize(then) };
@@ -656,18 +685,19 @@ export async function startEditorServer(opts: {
         }
         // the person merges into main, as themselves: one transaction their undo takes back
         const prefer = m.prefer === "theirs" ? "theirs" : "ours";
-        return brief(branches.merge(m.name, PERSON, { prefer }));
+        return brief(branches.merge(m.name, actor, { prefer }));
       } catch (e) {
         return problem((e as Error).message);
       }
     }
-    if (m.type === "undo") return brief(session.undo(PERSON));
-    if (m.type === "redo") return brief(session.redo(PERSON));
+    if (m.type === "undo") return brief(session.undo(actor));
+    if (m.type === "redo") return brief(session.redo(actor));
     if (!Array.isArray(m.ops)) return problem("ops must be a list");
     const label = typeof m.label === "string" && m.label ? m.label.slice(0, 200) : "Edit";
     // booleans and the other lowered ops, once the tab's attach has loaded what they need
     const lower = lowerNow(`${docs.get(key)}.assets`)?.lower;
-    return brief(session.apply({ actor: PERSON, label, ops: m.ops as Op[] }, lower ? { lower } : {}));
+    const tag = `${tab}:${m.n}`;
+    return brief(session.apply({ actor, label, ops: m.ops as Op[], tag }, lower ? { lower } : {}));
   };
   /** The answer without what the tab already has: the changes reach it as the transaction itself. */
   const brief = <T extends TxResult>(r: T | null) => {
@@ -767,7 +797,9 @@ export async function startEditorServer(opts: {
       return socket.end(`HTTP/1.1 ${no || 401} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const tab: Tab = { ws, render, session: id };
+      const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex") };
+      // before anything else, who the tab is: it says "You" of this actor and knows its own edits by its id
+      send(ws, { type: "hello", you: signed.actor, role: signed.role, tab: tab.id });
       // what booleans from the editor need, loaded while the person looks: write() is synchronous
       if (!render) lowerFor(`${docs.get(key)}.assets`).catch(() => {});
       snapshot(key, ws);
@@ -795,7 +827,7 @@ export async function startEditorServer(opts: {
         }
         if (m?.type === "resync") snapshot(key, ws);
         if (Number.isInteger(m?.n) && m.type === "at")
-          return send(ws, { type: "result", n: m.n, result: write(key, m) });
+          return send(ws, { type: "result", n: m.n, result: write(key, m, signed.actor, tab.id) });
         if (
           Number.isInteger(m?.n) &&
           ["apply", "undo", "redo", "revert", "branch", "merge"].includes(m.type as string)
@@ -815,7 +847,7 @@ export async function startEditorServer(opts: {
                     },
                   ],
                 }
-              : write(key, m),
+              : write(key, m, signed.actor, tab.id),
           });
         if (render && (m?.type === "approve" || m?.type === "approvals")) return; // only the person answers
         if (m?.type === "approve") return decide(key, m);
@@ -828,7 +860,7 @@ export async function startEditorServer(opts: {
               n,
               result: { problems: [{ code: "bad-value", message: "a tab may call only the export tools" }] },
             });
-          return void opts.tool(docs.get(key) as string, m.name as string, m.args).then(
+          return void opts.tool(docs.get(key) as string, m.name as string, m.args, signed.actor).then(
             (result) => send(ws, { type: "result", n, result }),
             (e: Error) =>
               send(ws, {
@@ -888,6 +920,10 @@ export async function startEditorServer(opts: {
         render: how?.render === true,
       });
       return `http://${ADDRESS}:${port}/open?code=${code}`;
+    },
+    session(real, actor, role) {
+      docs.set(keyOf(real), real);
+      return sign(actor, role, [keyOf(real)]);
     },
     attached: (real) => tabsOf(real).length > 0,
     activity(where, a) {

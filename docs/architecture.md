@@ -115,8 +115,10 @@ How the tab stays fast with the owner in another process:
   overlay is the gesture's ops applied to the replica's document by the same reducer, as a dry run (as built in M4:
   a whole dry run per frame, 0.7 ms on 5,000 nodes, rather than a patch of the changed nodes). On release the tab
   sends one transaction; the daemon applies it and broadcasts the resolved ops; the tab drops the overlay when they
-  arrive. Changes sent and not yet answered stay in the overlay, in order, so a held arrow key counts from what is
-  on screen. The person at an editor is one actor (`editor`, "You") whichever tab they use.
+  arrive. It knows its own by the transaction's tag: the tab's id on this connection, which the daemon says first
+  (`hello`), and the request's number. Changes sent and not yet answered stay in the overlay, in order, so a held
+  arrow key counts from what is on screen. Each person is the actor their session signs in, whichever tab they use;
+  the owner, signed in by the daemon's code, is `editor`, named in their settings and "Owner" until then.
 - Previews do not create revisions. If an agent's transaction arrives mid-drag, the replica updates under the
   overlay; at commit the gesture's transaction is applied to the current document, so only the cells the drag wrote
   are overwritten.

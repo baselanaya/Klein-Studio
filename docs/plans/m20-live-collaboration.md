@@ -88,12 +88,12 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 ### Task 1: Each person is their own actor
 
-- [ ] A tab is told who it is (`hello`). A transaction from a tab names the tab and the request (`tag`), and the
+- [x] A tab is told who it is (`hello`). A transaction from a tab names the tab and the request (`tag`), and the
   overlay matches its own edit by the tag. A test with two tabs of one person first shows the flicker.
-- [ ] The person's actor comes from the session. Undo, revert, merge, comments and the lane use it, and the
+- [x] The person's actor comes from the session. Undo, revert, merge, comments and the lane use it, and the
   owner is `editor` as before. "You" is said by the tab. The owner's name is set in Settings and is "Owner" until
   then, so a guest's tab names the owner's edits.
-- [ ] An MCP client cannot call itself `klein-cli`: only the CLI is a person at a terminal.
+- [x] An MCP client cannot call itself `klein-cli`: only the CLI is a person at a terminal.
 
 ### Task 2: A guest reaches the document
 
@@ -133,6 +133,19 @@ Filled in as each task is built.
 
 - **Skipped.** No `architect` bakeoff: the data shapes above follow from the code as it is, and no choice in them
   is open between designs. The listen mode gets a security review of the branch instead (Task 2).
+- **Task 1: a tab opens on `hello`.** A tab asks the daemon for nothing until `hello` has come, rather than from
+  the socket's open. So the tag of each request is known as it goes. A change made before then is refused at once,
+  as one made offline is.
+- **Task 1: only an apply is tagged.** An undo, redo, revert or merge from a tab carries no tag. The overlay holds
+  only applies, so nothing waits to match the others, and the core's undo and merge take no tag.
+- **Task 1: no person is named on screen yet.** Only the undo counts read the tab's own actor. The lane, the
+  activity chips and approvals name agents only, so the tab draws no "You" today. Task 4 names peers by `you`.
+- **Task 1: the owner's name is read at sign-in.** The daemon reads it from the settings when a code is redeemed,
+  and a saved name changes every owner session at once, so the next change carries it. A tab keeps the `you` its
+  `hello` gave until it connects again; it reads only the id.
+- **Task 1: `session()` on the editor server.** The one function that makes a session is inside the editor
+  server. `EditorServer.session(real, actor, role)` lets the daemon make one with no code, so the test of two
+  people signs in a second actor before invites exist. Nothing a tab or an agent sends reaches it.
 - **A peer's `at` is stamped by the tab that receives it** (Task 4), not by the daemon. A guest's machine has
   its own clock, and the fade and the playing playhead compare `at` with the viewer's.
 - **Colours are kept while a person is there** (Task 4). A newcomer takes the lowest free one, so no one changes
@@ -143,4 +156,3 @@ Filled in as each task is built.
   pull the view to it. Any actor but the tab's own is someone else, which includes the CLI.
 - **Names keep their letters** (Task 4). `monogram` and `displayName` split on ASCII only, which cut a name such
   as Zoë short.
-

@@ -2,12 +2,14 @@
 import { DEFAULT_LAYOUT, type KeyChanges, type Layout } from "@klein/tokens";
 import type { Look } from "./look.ts";
 
-export type Settings = Look & { keys: KeyChanges; layout: Layout };
+/** `name`: the owner's, which their changes carry; the daemon keeps it to one plain line. */
+export type Settings = Look & { keys: KeyChanges; layout: Layout; name: string };
 export const DEFAULT_SETTINGS: Settings = {
   accent: "ultramarine",
   backdrop: "dark",
   keys: {},
   layout: DEFAULT_LAYOUT,
+  name: "Owner",
 };
 
 /** The settings, and a sentence for the person if they could not all be used. Never fails: defaults instead. */
