@@ -215,9 +215,11 @@ Filled in as each task is built.
   guest's browser and follows the invite. `e2e/share.spec.ts` and `e2e/together.spec.ts` both import it.
 - **Review: a tab far behind in reading is cut off, and a guest has 4 tabs.** Every message to a tab goes through
   one function. Past 64 MiB unread, it closes the tab's socket instead of sending more, for any tab. The tab
-  connects again and is sent the whole document. The presence relay keeps its own 1 MiB skip, as presence is lossy.
-  A guest's fifth tab is refused with 429. An owner's tab cut off this way counts as a sign-out for approvals, so
-  an agent's destructive change waits for the person instead of finding nobody to ask.
+  connects again and is sent the whole document. The 64 MiB are what `ws` counts as not yet sent: the security
+  review's verifier measured the daemon's heap grow about 64 MiB for each tab that stopped reading, and about
+  240 MiB for a guest's 4. The presence relay keeps its own 1 MiB skip, as presence is lossy. A guest's fifth tab
+  is refused with 429. An owner's tab cut off this way counts as a sign-out for approvals, so an agent's
+  destructive change waits for the person instead of finding nobody to ask.
 - **Review: the guest listener closes a connection that says nothing.** Its TLS handshake has 10 s, a quiet
   connection 10 s, the headers 10 s and the request 30 s, each checked every second. `ws` sets an upgraded socket's
   timeout to 0, so an open tab stays. The listener keeps at most 64 connections, so it never takes the file
