@@ -129,6 +129,28 @@ describe("the icon op", () => {
     expect(reds).toBeGreaterThan(50);
   });
 
+  test("a name Lucide renamed draws the icon it is now, as Lucide's own alias says (M18 bench)", async () => {
+    // the names agents sent in the M18 benchmark, and an older one; the drawings are Lucide 1.94's
+    const renamed = {
+      waves: "waves-horizontal",
+      "person-standing": "person-arms-spread",
+      "circle-alert": "circle-exclamation-point",
+      "alert-circle": "circle-exclamation-point",
+    };
+    const r = await apply(
+      Object.keys(renamed).map((name, i) => ({ op: "icon", ref: `$i${i}`, name, at: { parent: "n_home" } })),
+    );
+    if ("problems" in r) throw new Error(JSON.stringify(r.problems));
+    const { refs } = r.structured as { refs: Record<string, string> };
+    const read = await callTool(ctx, "klein_get_nodes", { doc: "hello.klein", ids: Object.values(refs) });
+    if ("problems" in read) throw new Error(JSON.stringify(read.problems));
+    const nodes = (read.structured as { nodes: { name: string; props: { d: string } }[] }).nodes;
+    expect(nodes.map((n) => [n.name, n.props.d])).toEqual(
+      Object.values(renamed).map((now) => [now, icons[now]?.[0]]),
+    );
+    expect(searchIcons("circle-alert")[0]?.name).toBe("circle-exclamation-point");
+  });
+
   test("an unknown name is a problem that names the close icons; nothing is applied", async () => {
     const r = await apply([
       { op: "create", kind: "rect", at: { parent: "n_home" } },
