@@ -145,11 +145,18 @@ upgrade it refuses once it has answered. A request's headers must arrive within 
 within 30. An open tab is never closed for being quiet. A guest may have 4 tabs open at once; a fifth is refused
 with 429. A tab that stops reading, a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole
 document when it connects again. Until a tab of yours does, a change that needs your approval waits, as after a
-sign-out: an agent that sends your tab more than it can draw does not find nobody to ask. A guest's session may make
-30 changes a second, and 60 at once. An undo, a redo, a revert, a look at an older revision and a request for the
-whole document each count as one, and so does each tab the guest opens, as it is sent the whole document. The rest
-are refused with "Too many changes at once. Wait a moment.", which the guest's editor shows, and a tab that connects
-past the limit with 429: the editor tries again a moment later.
+sign-out: an agent that sends your tab more than it can draw does not find nobody to ask. A guest's session has an
+allowance of the daemon's time: 30 tokens a second, and 60 at once. Each message costs a token for each 10 ms the
+daemon took over it, reading it included, and a change at least one. An undo, a redo, a revert, a look at an older
+revision and a request for the whole document are changes here, and so is each tab the guest opens, as it is sent
+the whole document. Where the guest is (`state`) costs its time only, under a hundredth of a token. While the
+allowance is under one token, a change is refused with "Too many changes at once. Wait a moment.", which the guest's
+editor shows, a `state` is dropped, and a tab that connects is refused with 429: the editor tries again a moment
+later. A tab that takes the allowance below -60 is cut off, as even a refused message costs the daemon its reading.
+So a guest takes about a third of the daemon's time at most: one who kept it as busy as they could for 20 seconds
+had it a third of the time, and a request of yours made meanwhile waited 1 ms at the median. A guest's message may
+be 1 MiB, and a larger one closes its tab with 1009 before the daemon reads it: the editor connects again and says
+the change was not made. Yours may be 4 MiB.
 
 What is left:
 
@@ -165,9 +172,9 @@ What is left:
   connections, so someone who can reach it from 4 addresses, or from a block of IPv6 addresses, can hold them all
   and keep the guest out. They cannot reach your own listener, and the daemon keeps the open files its saves and
   your tabs need.
-- The limit counts changes, not the time they take. On a 5,000-layer document, 60 changes at once hold the daemon
-  for about a fifth of a second, and 30 a second take a tenth of its time. On a much larger document a guest can
-  still slow it.
+- A message is charged once the daemon has handled it, so one can still hold the daemon for as long as it takes:
+  about 0.7 seconds for a MiB of new layers on a 5,000-layer document, and a request of yours made meanwhile waits
+  as long. Each guest has an allowance of their own, so several guests at once can take more of its time.
 - A second share at the same address keeps the first share's certificate.
 - No log says who joined, or when.
 

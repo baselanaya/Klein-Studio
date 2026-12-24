@@ -165,6 +165,11 @@ export function shown(lines: readonly string[]): string[] {
   return out;
 }
 const MAX_MESSAGE = 4 * 2 ** 20;
+/**
+ * The most a guest's tab may send at once: the editor's paste of the 5,000 layers it copies at most is about 1 MiB,
+ * and the daemon's time on one message grows faster than its size, to seconds at 4 MiB.
+ */
+const MAX_GUEST_MESSAGE = 2 ** 20;
 /** Unread bytes a tab may have waiting at the daemon: some 50 snapshots of a 5,000-layer document. */
 const MAX_BACKLOG = 64 * 2 ** 20;
 /** Tabs deliver() cut off: the person did not leave, so an approval waits for them as after a sign-out. */
@@ -241,12 +246,15 @@ const GUEST_CONNECTIONS_EACH = 16;
 /** How long a share's guest has to hear they are signed out before its listener's close ends their tab. */
 const GUEST_CLOSE_GRACE_MS = 1000;
 /**
- * What a guest's session may send of what changes the document or costs a whole snapshot, all but `state` of
- * GUEST_MESSAGES: this many a second, and up to GUEST_BURST at once. A held key sends one at each repeat, 25 to 33
- * times a second on most systems: at 33, the burst lasts 20 seconds.
+ * What a guest's session may cost the daemon, in tokens: this many a second, and up to GUEST_BURST at once. Each
+ * message, its tab's connecting included, costs a token for each GUEST_TOKEN_MS it took, and each that changes the
+ * document or costs a whole snapshot, all but `state` of GUEST_MESSAGES, a token at least. A held key sends one at
+ * each repeat, 25 to 33 times a second on most systems, and on a 5,000-layer document one takes about
+ * GUEST_TOKEN_MS where the disk syncs, half that where it does not: at 33, the burst lasts 10 to 20 seconds.
  */
 const GUEST_RATE = 30;
 const GUEST_BURST = 60;
+const GUEST_TOKEN_MS = 10;
 /** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
 const JOIN_LIMIT = 20;
 const JOIN_WINDOW_MS = 60_000;
@@ -370,20 +378,26 @@ export async function startEditorServer(opts: {
    * system's may be put back or on.
    */
   const allowance = new WeakMap<Signed, { left: number; at: number }>();
-  /**
-   * Whether a guest's session may send one more message that costs the daemon, and if so counts it.
-   * shortcut: counts messages, not the time they take, so a guest on a very large document can still slow the daemon;
-   * give each guest a budget of time instead if large shared documents appear.
-   */
-  const spend = (s: Signed) => {
+  /** A guest's session's allowance, refilled to now. A message or a tab is let in only while it holds a token. */
+  const balance = (s: Signed) => {
     const now = performance.now();
     const a = allowance.get(s) ?? { left: GUEST_BURST, at: now };
     a.left = Math.min(GUEST_BURST, a.left + ((now - a.at) * GUEST_RATE) / 1000);
     a.at = now;
     allowance.set(s, a);
-    if (a.left < 1) return false;
-    a.left -= 1;
-    return true;
+    return a;
+  };
+  /**
+   * Charges a guest's session for the daemon's time since `since`, and `least` tokens at least. The tab that takes it
+   * below -GUEST_BURST is cut off: even what is refused costs the daemon its reading.
+   * shortcut: a message is charged once it has run, so one can still hold the daemon as long as it takes, about 0.7 s
+   * for a MiB of new layers on a 5,000-layer document, and each guest has an allowance of their own; make apply's
+   * time grow no faster than its ops if guests come onto larger documents, or several at once.
+   */
+  const charge = (s: Signed, ws: WebSocket, since: number, least: number) => {
+    const a = balance(s);
+    a.left -= Math.max(least, (performance.now() - since) / GUEST_TOKEN_MS);
+    if (a.left < -GUEST_BURST) ws.terminate();
   };
   /** A new session, and the cookie value that names it: the one place sessions are made. */
   const sign = (
@@ -1072,6 +1086,8 @@ export async function startEditorServer(opts: {
     problems: [{ opIndex: -1, code: "not-allowed", path: "op", message }],
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
+  // ws closes a larger message itself, with 1009, before the daemon reads any of it
+  const guestWss = new WebSocketServer({ noServer: true, maxPayload: MAX_GUEST_MESSAGE });
   /** One listener's WebSocket upgrade, checked by its door's rules: a tab of the document it names. */
   const attach = (door: Door, req: IncomingMessage, socket: Duplex, head: Buffer) => {
     // the HTTP server no longer times out a socket it has handed to "upgrade": one left half open would stay for good
@@ -1092,9 +1108,10 @@ export async function startEditorServer(opts: {
     if (signed.role === "guest" && (tabs.get(key) ?? []).filter((t) => t.session === id).length >= GUEST_TABS)
       return end(429);
     // a new tab is sent the whole document, as a resync is: connecting again and again is no way round the limit
-    if (signed.role === "guest" && !spend(signed)) return end(429);
+    if (signed.role === "guest" && balance(signed).left < 1) return end(429);
     const render = signed.render;
-    wss.handleUpgrade(req, socket, head, (ws) => {
+    (door === loopback ? wss : guestWss).handleUpgrade(req, socket, head, (ws) => {
+      const since = performance.now();
       const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex"), role: signed.role };
       // before anything else, who the tab is: it says "You" of this actor and knows its own edits by its id
       send(ws, { type: "hello", you: signed.actor, role: signed.role, tab: tab.id });
@@ -1121,6 +1138,8 @@ export async function startEditorServer(opts: {
         for (const job of filming.values())
           if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
       });
+      /** What the message being heard costs at least: a token, if it is a guest's change the limit let through. */
+      let least = 0;
       const heard = (data: RawData) => {
         if (!live(id)) return signOut(key, tab); // the session ended: the tab must sign in again
         let m: Record<string, unknown>;
@@ -1139,14 +1158,18 @@ export async function startEditorServer(opts: {
             });
           return;
         }
-        if (tab.role === "guest" && m.type !== "state" && !spend(signed)) {
-          if (Number.isInteger(m.n))
-            send(ws, {
-              type: "result",
-              n: m.n,
-              result: notAllowed("Too many changes at once. Wait a moment."),
-            });
-          return;
+        if (tab.role === "guest") {
+          // a refused `state` is dropped with the rest nobody waits on: the editor sends another as the person goes on
+          if (balance(signed).left < 1) {
+            if (Number.isInteger(m.n))
+              send(ws, {
+                type: "result",
+                n: m.n,
+                result: notAllowed("Too many changes at once. Wait a moment."),
+              });
+            return;
+          }
+          if (m.type !== "state") least = 1;
         }
         if (m?.type === "resync") snapshot(key, ws);
         if (Number.isInteger(m?.n) && m.type === "at")
@@ -1208,12 +1231,16 @@ export async function startEditorServer(opts: {
       };
       // a message that throws closes its own tab's socket and nothing else
       ws.on("message", (data) => {
+        const since = performance.now();
+        least = 0;
         try {
           heard(data);
         } catch {
           ws.close(1011, "internal error");
         }
+        if (tab.role === "guest") charge(signed, ws, since, least);
       });
+      if (tab.role === "guest") charge(signed, ws, since, 1);
     });
   };
   /** An upgrade that throws ends its own connection and nothing else. */
@@ -1541,6 +1568,7 @@ export async function startEditorServer(opts: {
       unwatch();
       for (const list of tabs.values()) for (const t of list) t.ws.terminate();
       wss.close();
+      guestWss.close();
       const shared = guests?.ready.then(closeGuests, () => {});
       guests = undefined;
       return Promise.all([

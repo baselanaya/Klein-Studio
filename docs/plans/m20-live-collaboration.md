@@ -227,13 +227,13 @@ Filled in as each task is built.
   and a second later closes every connection to the listener still open, upgraded or not.
 - **Review: a guest's session may make 30 changes a second, and 60 at once.** One token bucket per guest session
   counts apply, undo, redo, revert, `at` and `resync`, and each tab the guest opens, since a new tab is sent the
-  whole document; `state` is presence, which the tab limit bounds. The rest are answered `not-allowed`, "Too many
-  changes at once. Wait a moment.", a `resync` is dropped, and a tab's upgrade is refused with 429, after which the
-  editor tries again with its usual backoff. The editor sends one
-  message for each repeat of a held key: an arrow, Ctrl+Z, a number field's arrows, or Left and Right through the
-  lane. Windows, KDE and X11 repeat at 25 to 30 a second, under the limit. GNOME's default and macOS's fastest
-  setting repeat at 33, so a key held for 20 seconds meets it. The client's `at` now gives the daemon's reason when
-  it refuses, so the lane shows it instead of saying the revision is too old.
+  whole document; `state` is presence, and costs only its time (the entry on time, below). The rest are answered
+  `not-allowed`, "Too many changes at once. Wait a moment.", a `resync` is dropped, and a tab's upgrade is refused
+  with 429, after which the editor tries again with its usual backoff. The editor sends one message for each repeat
+  of a held key: an arrow, Ctrl+Z, a number field's arrows, or Left and Right through the lane. Windows, KDE and X11
+  repeat at 25 to 30 a second, under the limit. GNOME's default and macOS's fastest setting repeat at 33, so a key
+  held for 20 seconds meets it. The client's `at` now gives the daemon's reason when it refuses, so the lane shows
+  it instead of saying the revision is too old.
 - **Review: a key outside the session is refused with 401, open or not.** The asset route and the upgrade check the
   session's keys first, so a 404 is only for a key the session holds and a path that names nothing. A guest could
   tell which documents the daemon had open by 401 against 404. The owner's editor reads no status but 413 from
@@ -251,3 +251,31 @@ Filled in as each task is built.
   back an hour, as NTP or a person may, it refused every change and every new tab of the guest for that hour. The
   presence relay waited by the same clock, so a person's pointer stayed where it was for as long. Both read
   `performance.now()` now.
+- **Review: a guest's message costs the daemon's time it takes.** The bucket counted messages, and one heavy
+  message costs the daemon what hundreds of light ones do. Ten changes of 9,000 new layers each, which fail at their
+  last op, held the daemon 7.5 s on a 5,000-layer document, and a request of the owner's waited 3.7 s. A guest who
+  sent changes of 4,000 new layers for 20 s had all of the daemon's time, and the owner's requests waited 1.3 s at
+  the median. A message now costs a token for each 10 ms from before its parse to after its answer, by
+  `performance.now()`, and a change a token at least. A tab's connecting is charged the same way, its snapshot
+  included. `state` costs its time only, 0.06 ms, and while the session holds less than a token it is dropped, as
+  the rest are refused. The brief said a token and one more for each 10 ms. A move on a 5,000-layer document takes
+  10 ms on a disk that syncs, as each save is synced, and 4.7 ms on tmpfs, so that rule charged 2 tokens for each
+  repeat of a held arrow. In 3 runs of 20 s at 30 a second, 269 to 274 of 600 were refused, the first after 2 s
+  (148 and 149 on tmpfs, after 4 s). With the token covering the first 10 ms: 0, 0 and 13 refused, the 13 after
+  18.9 s in a run where one move took 217 ms; none on tmpfs; none for a held undo; and 1 and 2, after 19 s, for a
+  held arrow on the page's 50 frames at once. At 33 a second the burst lasts 10 to 12 s on a disk that syncs. Now
+  one of the ten heavy changes is let in, the ten take 0.86 s, and the owner's request waits 30 ms. The 20 s attack
+  has 33% of the daemon, and the owner's requests wait 1 ms at the median and 457 ms at most. With 9,000 new
+  layers a change, the most a guest's message holds, it has 34% and the owner waits 761 ms at most.
+- **Review: a guest's tab that keeps sending once refused is cut off.** A refused message still costs the daemon
+  its reading: a MiB of `[{},{},…]` takes 12 ms to parse. A tab that takes its session below -60 tokens is
+  terminated, and the session's next tab is refused with 429 until it holds a token again. Flooding such `state`
+  messages, a tab was cut off once 143 were sent, after 2 s, and could open again 2.3 s later.
+- **Review: a guest's message is 1 MiB at most.** The daemon's time on one message grows faster than its size: on
+  `hello.klein`, 0.95 MiB of new layers took 0.49 s, 2 MiB 2.0 s and 3.75 MiB 6.4 s. The guest's door has its own
+  `WebSocketServer` with `maxPayload` of 1 MiB, so `ws` closes a larger message with 1009 before the daemon parses
+  it. The owner's keeps 4 MiB. The editor's largest ordinary message is a paste: the 4,949 layers of
+  `grid-5000.klein` are 0.94 MiB, and the 5,000 its clipboard holds at most 0.95 MiB. Layers like those of
+  `tidewell-landing.klein` take 246 bytes each, so a paste of more than about 4,300 of them is over 1 MiB. In a real
+  Chrome, a guest's change padded past 1 MiB closed the tab with 1009, the tab connected again with the document as
+  the daemon has it, showed "Klein is not answering. The change was not made", and its next change landed.
