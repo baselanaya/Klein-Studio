@@ -893,7 +893,8 @@ given. No new issue appears anywhere. `tools/list` is unchanged.
 
 ### 24.2 Looking
 
-No tool is added. `tools/list` is 14,852 bytes / 3 = 4,951 tokens plain and 4,986 with the preview's metadata.
+No tool is added. With all of M19 merged, `tools/list` is 14,851 bytes / 3 = 4,951 tokens plain and 4,985 with the
+preview's metadata.
 
 | | As built | Why |
 |---|---|---|
@@ -904,3 +905,16 @@ No tool is added. `tools/list` is 14,852 bytes / 3 = 4,951 tokens plain and 4,98
 | Edges | a still, a filmstrip frame and a comparison panel scale x and y apart to fill their whole pixels, so no strip of background under a pixel wide shows along one edge | three M18 runs saw "a thin line along the bottom edge" and moved or grew a layer to chase it |
 | Transparency | a comparison draws 8 px squares of two mid greys behind its before and after pictures; dark and light layers both stand out from them | on the sheet's near-black, dark text on a transparent frame could not be seen |
 | Not built | a sheet of frames decoded from a finished video and measured facts of the file (frames, codec, sound, peak). It needs a decode-at-times mode in `klein-encode` and about 18 tokens of `klein_job` and `klein_export` output schema | over the budget for this milestone; agents in 9 M18 runs wanted to check an exported video's frames or sound |
+
+### 24.3 Calls, components, the theme and the stage
+
+| | As built | Why |
+|---|---|---|
+| A script among other ops | a `script` op may stand anywhere in a call, one per call. Each call draws one seed, so a dry run and the apply make the same ids; the script sees what the ops before it made, and the ops after it may use its refs. Its answer keeps the refs its source spells out, and `changes` lists what the call made top levels first, with `parent` where no ref names a node and `from` on a copy | a dry run made other random ids than the apply, the one reason a script had to be alone. Replayed, brief 4 run 3's two big scripts answer in 4,453 and 5,222 characters, not 8,644 and 7,742 |
+| A variant reaches inside | a variant's address goes on through a nested instance: on `<component>@size=sm/<instance>`, `variant` picks the variant that instance shows, and `.../<instance>/<node>` sets a node inside it. The code export draws the pick | M18 refused "a variant cannot set variant" though resolve already drew one, and the agents' detours made worse designs: a nested variant set on every placed copy, 8 tab instances for 4 tabs |
+| Code export boxes | an absolutely placed element is not also `relative`; a column's fill items keep their basis; a nested instance's place, size and visibility, a variant's text and a boolean's visibility follow the variant | four faults explained every misplaced layer of the M17 and M18 brief 1 runs (133 layers in one); all 9 stored runs now measure 100 % |
+| Icons | the 325 names Lucide renamed draw the icon they became; `klein_get_schema` topic `icons:<word>` searches names and tags | agents reached for Lucide's own older names, and the hint pointed at a resource the benchmark's client may not read |
+| A question nobody answered | a cancelled question says nobody answered (`closed`) and still refuses. Removing a branch whose every change is the caller's own asks nobody | `claude -p` closes every question it is sent, 94 ms later, which Klein read as a no |
+| Theme `bind` | `{"op":"bind","within","from","to","kind"?}` moves every binding to one variable in a subtree to another, on layers of `kind` only when given | on brief 5's page six variables play two roles; agents moved each binding with a `set`. On that page it is now 15 ops sent and 7 counted (a test, not a paid run) |
+| The stage | `suggest_camera` fits the device as built, turned, in perspective and in the scene's shape, with three more views: `screen`, `device-left` and `device-right`. A page on a device takes the model's usual screen: a 1440 px page on a laptop shows 1440 x 900 | the old fit cut a laptop's lid (its box sat 5 to 7 cm low and was 6 to 7 cm shallow), and a page on a laptop showed 1440 x 1200 |
+| Not built | a 2D layer behind the 3D stage; shared helpers between scripts | the first is a design change of about 2 to 3 days (depth of field, bloom and the floor's shadows assume an opaque stage); later scripts repeat 10 % of earlier ones' source |

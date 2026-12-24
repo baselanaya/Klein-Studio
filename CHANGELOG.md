@@ -13,16 +13,27 @@ The first public release.
 - The MCP Registry entry `io.github.baselanaya/klein-studio` (`server.json`), a Claude Desktop bundle
   (`klein-studio-1.0.0.mcpb`, a release asset) and a GitHub Action that posts `klein diff` pictures on pull requests.
 
-Since the last milestone (M18, fluency):
+In M18 (fluency):
 
 - MCP: the daemon starts with `klein mcp`, so the first call answers in about 60 ms; `klein_get_schema` answers
   in a one-line shorthand a quarter smaller; `klein_export` takes `wait_seconds` and a list of times;
   `wait_seconds` goes to 45; a cancelled call stops waiting; a client is the same actor after the daemon
   restarts; two new ops, `mode` and `bind`, make a theme in three ops.
+- Editor: a refused call reads as refused, an agent's change never moves your view, an export shows its frame
+  count, and the command palette reaches pages, export, settings and the shortcuts list (`?`).
+
+In M19 (the benchmark):
+
 - MCP: `klein_render_image` takes a list of up to 8 targets, a PNG each in one call, and draws each look as large
   as the model keeps (2,576 px, 4,784 squares of 28 px) and no larger. Filmstrips and stills have no strip of
   background along an edge, and a comparison shows dark text on a transparent frame.
-- Editor: a refused call reads as refused, an agent's change never moves your view, an export shows its frame
-  count, and the command palette reaches pages, export, settings and the shortcuts list (`?`).
+- MCP: a `script` op stands among other ops in one call, its answer names what it made, and an error names its
+  line. A variant's address reaches inside a nested instance, and `bind` moves one variable's bindings to another.
+- MCP: `klein_check` judges what a person sees, `intended` marks an issue that is the design, and a later check
+  counts the advisories it gave before. Old Lucide icon names draw the icon they became.
+- Stage: `suggest_camera` frames the device as built, in the scene's shape, with three more views (`screen`,
+  `device-left`, `device-right`); a whole 1440 px page on a laptop shows 1440 x 900 of it.
+- Code export: absolute layers, fill items in a column and a nested instance's variants come out where the
+  design has them.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).
