@@ -49,6 +49,8 @@ once, at the end.
 - [x] Brief 2 looks for hand-built cards on the five 390 × 844 screens only, and a frame that lays out card
   instances is not a card.
 - [x] Rescore M13 to M18 (105 runs): 4 verdicts change, each a false failure checked in its file.
+- [x] Brief 5 counts M18's own `mode` and `bind` ops, which it missed, and names the scripts whose ops it cannot
+  see. No stored verdict changes.
 
 ### Task 2: The harness
 
@@ -84,7 +86,12 @@ once, at the end.
 - [ ] klein_check: no overflow error under a clipping parent, target-size only on controls, reduced-motion only
   where it applies, scene lint over time, a way to mark one issue as intended, repeated issues as counts.
 
-### Task 7: Acceptance
+### Task 7: The stage
+
+- [ ] The camera suggestion that only centres the device or cuts it off (6 to 9 runs a milestone), the device's
+  screen size agents cannot find (6), and 2D layers that draw over the 3D stage (5).
+
+### Task 8: Acceptance
 
 - [ ] `npm run check`, build, untimed e2e (3 workers) and timed e2e (1 worker) pass.
 - [ ] The benchmark once, on `claude-opus-5-6`, scored with `--boxes`, with its digest.
