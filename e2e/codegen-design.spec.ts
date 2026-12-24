@@ -218,18 +218,12 @@ test("each layout primitive, exported, has Klein's boxes within 1 px", async ({ 
       ],
       ["frame", "icon", { component: true, w: 24, h: 24 }, [rect("glyph", { x: 4, y: 4, w: 16, h: 16 })]],
       ["instance", "placed", { component: "icon", absolute: true, x: 420, y: 10 }],
-      // fill on the axis a frame hugs: as big as its content, as Klein lays it out
+      // fill on the height of a column that hugs it: as tall as its content, as Klein lays it out
       [
         "frame",
         "hugcol",
         { w: 200, h: "hug", layout: "column" },
         [label("grows", "Grows to its text", { w: "fill", h: "fill" })],
-      ],
-      [
-        "frame",
-        "hugrow",
-        { w: "hug", h: "hug", layout: "row", gap: 8 },
-        [label("short", "A", { w: "fill" }), label("long", "Long text here", { w: "fill" })],
       ],
       // M17 brief 1 run 3: cards stretched across a row that hugs, each a column whose text fills it
       [

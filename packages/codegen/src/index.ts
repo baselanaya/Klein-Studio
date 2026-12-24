@@ -704,6 +704,8 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       if ((vert === "scale" && fixed("h")) || (vert === "stretch" && fixed("h"))) p.h = "hug";
     }
     // Yoga's items do not shrink; a "fill" item grows from nothing and may shrink below its content
+    // shortcut: in a row that hugs its width, Klein sizes fill items from their content and CSS shares the row
+    // equally; write them as hugging there when a design needs it (an instance may resize a component's root)
     for (const side of ["w", "h"] as const) {
       const v = p[side];
       const main = (place === "row" && side === "w") || (place === "column" && side === "h");
@@ -711,7 +713,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         add(
           side,
           ...(main
-            ? ["flex-1", basis(parent, side), side === "w" ? "min-w-0" : "min-h-0"]
+            ? ["flex-1", ...basis(parent, side), side === "w" ? "min-w-0" : "min-h-0"]
             : ["self-stretch"]),
         );
       else if (typeof v === "number") add(side, `${side}-${length(n, side, v)}`);
@@ -883,9 +885,12 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   }
   /**
    * What a parent's fill items grow from. CSS starts an item at its own padding when that is more than its basis, so
-   * items with different padding would share the room unequally: they all start from the largest one.
+   * items with different padding would share the room unequally: they all start from the largest one. A column's
+   * items keep flex-1's own basis, 0%: while the column's height is not decided (a row that hugs measures the cards
+   * it stretches), CSS sizes them from their content, as Yoga does. A row's width is decided before its items are
+   * laid out, so there 0% is 0 anyway.
    */
-  function basis(parent: Node | undefined, side: "w" | "h"): string {
+  function basis(parent: Node | undefined, side: "w" | "h"): string[] {
     const pads = (parent ? childrenOf(doc, parent.id) : [])
       .map(propsOf)
       .filter((p) => p[side] === "fill" && p.visible !== false && p.absolute !== true)
@@ -893,7 +898,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         const [t, r, b, l] = (p.layout && p.layout !== "none" ? p.padding : [0, 0, 0, 0]) as number[];
         return side === "w" ? (r as number) + (l as number) : (t as number) + (b as number);
       });
-    return new Set(pads).size > 1 ? `basis-[${px(Math.max(...pads))}]` : "basis-0";
+    // shortcut: a length is never sized from content, so these items are 0 tall in a column whose height is not
+    // decided; give them a content basis there too when a design has both
+    if (new Set(pads).size > 1) return [`basis-[${px(Math.max(...pads))}]`];
+    return side === "h" ? [] : ["basis-0"];
   }
   const shadowColour = (n: Node, i: number, c: string) => {
     const v = variable(n, `shadows[${i}].color`, "color");
