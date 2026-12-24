@@ -1379,13 +1379,15 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       }
     const around = scope.comp && source.nodes.get(scope.comp.id);
     if (scope.comp && around) {
-      // a boolean property already carries a variant's visibility of the node it shows
-      const carried = scope.comp.properties.some((q) => q.type === "boolean" && q.node === n.id);
+      // what the call already carries by variant: its place, size and visibility from the variant table, and the
+      // visibility a boolean property gives
+      const carried = new Set(table ? ["x", "y", "w", "h", "absolute", "visible"] : []);
+      if (booleanNode(n, scope)) carried.add("visible");
       const varies = Object.values(record(around.props.variants)).some((l) =>
         Object.keys(record(l)).some(
           (k) =>
-            (k.startsWith(`o:${n.id}:`) || k.startsWith(`o:${n.id}/`)) &&
-            !(carried && k === `o:${n.id}:visible`),
+            k.startsWith(`o:${n.id}/`) ||
+            (k.startsWith(`o:${n.id}:`) && !carried.has(k.slice(`o:${n.id}:`.length))),
         ),
       );
       // shortcut: a variant's overrides of a nested instance stay out of its call, until call props vary by variant

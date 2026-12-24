@@ -497,6 +497,35 @@ test("a variant that changes a nested instance is not lost silently (brief 1's f
   expect(gen(doc).warnings.filter((w) => /"more"/.test(w))).toHaveLength(0);
 });
 
+test("a variant that only shows a nested instance is drawn by the code, so it is not warned about", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "column" },
+      [
+        ["frame", "btn", { component: true, layout: "row" }],
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            layout: "column",
+            axes: { tone: ["default", "featured"] },
+            variants: { "tone=featured": { "o:cta:visible": true } },
+          },
+          [["instance", "cta", { component: "btn", visible: false }]],
+        ],
+        ["instance", "k", { component: "card", variant: { tone: "featured" } }],
+      ],
+    ],
+  ]);
+  const { warnings, files } = gen(doc);
+  expect(warnings.filter((w) => /"cta"/.test(w))).toHaveLength(0);
+  // the visibility comes from the variant's table, so the button is in the card's markup
+  expect(files.find((f) => f.path.startsWith("components/"))?.text).toMatch(/Btn/);
+});
+
 test("fill items with different padding start from the same width, so they share a row equally as in Klein", () => {
   const doc = build([
     [
