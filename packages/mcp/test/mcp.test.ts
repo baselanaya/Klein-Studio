@@ -1238,6 +1238,26 @@ describe("approval without an editor: the client asks the person (input_required
     }
   });
 
+  test("a client with nobody at it removes its own scratch branch, as brief 4 of the M18 benchmark did", async () => {
+    // claude -p declares elicitation and closes every question: removing its own branch asks no question now
+    const asked: string[] = [];
+    const client = await connect("headless", false, ["mcp"], dir, (message) => {
+      asked.push(message);
+      return { action: "cancel" };
+    });
+    await call(client, "klein_apply", { doc, label: "Branch", ops: [{ op: "branch", name: "before" }] });
+    const before = `${doc}#before`;
+    const changed = { op: "set", id: "n_card", props: { w: 5 } };
+    await call(client, "klein_apply", { doc: before, label: "Teal", ops: [changed] });
+    const gone = await call(client, "klein_apply", {
+      doc,
+      label: "Remove the temporary before branch",
+      ops: [{ op: "branch", name: "before", remove: true }],
+    });
+    expect(gone.changes).toEqual([{ id: "before", name: "before", change: "removed" }]);
+    expect(asked).toEqual([]);
+  });
+
   test("a client that cannot be asked gets today's behaviour: ask goes ahead with nobody to ask", async () => {
     const client = await connect("not-asked", false, ["mcp"], dir);
     const page = await addPage(client, "Old");
