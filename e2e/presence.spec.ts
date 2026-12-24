@@ -518,7 +518,9 @@ test("after the daemon stops, the tab says to open the document again and promis
   await page.waitForTimeout(1500);
   await expect(notice).toHaveText("Klein stopped. Run klein open again.");
   expect(await axe(page)).toEqual([]);
-  // Chrome logs each try that is refused: those are the daemon being gone, not the editor failing
+  // Chrome logs each try that is refused: those are the daemon being gone, not the editor failing. The tab goes
+  // first, as it tries on, and a try after the filter would be counted
+  await page.close();
   problems = problems.filter((p) => !/WebSocket|ERR_CONNECTION_REFUSED/.test(p));
 });
 

@@ -506,12 +506,21 @@ describe.skipIf(!pem)("klein share (M20)", () => {
     write("cert.pem", pem?.cert ?? "");
     write("key.pem", pem?.key ?? "");
   });
+  // each is gone before the folders are removed: Windows keeps a folder a live process works in
   afterEach(async () => {
     for (const child of running.splice(0))
-      if (child.exitCode === null && child.signalCode === null) child.kill();
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill();
+        await new Promise((done) => child.once("exit", done));
+      }
     const pid = pidOf();
-    if (pid !== undefined && alive(pid)) process.kill(pid); // the daemon a share started, and only that one
+    if (pid !== undefined && alive(pid)) {
+      process.kill(pid); // the daemon a share started, and only that one
+      await until(() => !alive(pid));
+    }
   });
+  /** What Ctrl-C ends the command with. Windows has no signals: a test there ends it outright, which ends the share too. */
+  const CTRL_C = process.platform === "win32" ? null : 0;
   const pidOf = (): number | undefined =>
     existsSync(join(runtime, "daemon.json"))
       ? JSON.parse(readFileSync(join(runtime, "daemon.json"), "utf8")).pid
@@ -588,7 +597,7 @@ describe.skipIf(!pem)("klein share (M20)", () => {
     await new Promise((r) => setTimeout(r, 1200)); // three times the daemon's idle time: the share's call keeps it
     expect(alive(pid)).toBe(true);
     s.child.kill("SIGINT");
-    expect(await s.exited).toBe(0);
+    expect(await s.exited).toBe(CTRL_C);
     await until(() => refused(link));
     await until(() => !alive(pid)); // with nothing left to serve, the daemon goes when idle
   });
@@ -642,10 +651,10 @@ describe.skipIf(!pem)("klein share (M20)", () => {
     );
     noStack(c);
     a.child.kill("SIGINT");
-    expect(await a.exited).toBe(0);
+    expect(await a.exited).toBe(CTRL_C);
     expect(await visit(await b.link)).toBe(200); // the listener stays while a share holds it
     b.child.kill("SIGINT");
-    expect(await b.exited).toBe(0);
+    expect(await b.exited).toBe(CTRL_C);
   });
 
   test("when the daemon goes, so does the share, and the command says so", async () => {
