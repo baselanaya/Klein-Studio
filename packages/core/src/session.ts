@@ -24,6 +24,11 @@ export interface Transaction {
   baseRev?: number;
   /** The script that made these ops (the host's script op): kept in the history so a person can see what ran. */
   script?: Script;
+  /**
+   * The request this answers, `<tab>:<n>` (M20): told with the transaction so a tab knows its own edit when it
+   * lands. Kept nowhere: not in the history, a log or the file.
+   */
+  tag?: string;
 }
 /** A script op's source and seed, as it ran. */
 export type Script = { src: string; seed: number };
@@ -71,6 +76,8 @@ export type SessionEvent = {
   skipped?: readonly Skipped[];
   script?: Script;
   brand?: number;
+  /** The transaction's own `tag`, if it had one. */
+  tag?: string;
   changes: readonly Change[];
   /** What was applied, in order: replaying these on the document before gives the document after. */
   ops: readonly ResolvedOp[];
@@ -380,12 +387,14 @@ export function openSession(
     changes: readonly Change[],
     ops: readonly ResolvedOp[],
     inverse: readonly ResolvedOp[],
-    more: Pick<HistoryEntry, "reverts" | "unreverts" | "skipped" | "script" | "brand"> = {},
+    more: Pick<HistoryEntry, "reverts" | "unreverts" | "skipped" | "script" | "brand"> &
+      Pick<SessionEvent, "tag"> = {},
   ): number => {
     doc = next;
     rev++;
     const at = Date.now();
-    log.push({ rev, actor, label, at, ids: [...new Set(changes.map((c) => c.id))], inverse, ...more });
+    const { tag: _, ...kept } = more;
+    log.push({ rev, actor, label, at, ids: [...new Set(changes.map((c) => c.id))], inverse, ...kept });
     if (log.length > HISTORY) log.shift();
     for (const fn of listeners) fn({ rev, actor, label, at, changes, ops, inverse, ...more });
     return rev;
@@ -398,7 +407,7 @@ export function openSession(
     changes: readonly Change[],
     ops: readonly ResolvedOp[],
     inverse: readonly ResolvedOp[],
-    more: Pick<HistoryEntry, "script" | "brand"> = {},
+    more: Pick<HistoryEntry, "script" | "brand"> & Pick<SessionEvent, "tag"> = {},
   ): number => {
     const entry: Entry = {
       label,
@@ -413,6 +422,7 @@ export function openSession(
     const at = commit(next, actor, label, changes, ops, inverse, {
       ...(more.script ? { script: more.script } : {}),
       ...(more.brand ? { brand: more.brand } : {}),
+      ...(more.tag === undefined ? {} : { tag: more.tag }),
     });
     entry.of = at;
     (log.at(-1) as (typeof log)[number]).entry = entry;
@@ -555,6 +565,7 @@ export function openSession(
       const at = record(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse, {
         ...(tx.script ? { script: tx.script } : {}),
         ...(brand ? { brand } : {}),
+        ...(tx.tag === undefined ? {} : { tag: tx.tag }),
       });
       const result: TxResult = {
         ok: true,

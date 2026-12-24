@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { serialize } from "../src/codec.ts";
 import { openReplica, type ReplicaMessage, snapshotOf, txOf } from "../src/replica.ts";
-import { openSession } from "../src/session.ts";
+import { type Logged, loggedOf, openSession } from "../src/session.ts";
 import type { Id } from "../src/types.ts";
 import { actors, arbIntent, base, bot, me, toOps, tx } from "./intents.ts";
 
@@ -80,6 +80,24 @@ test("a message that is not the next revision is not applied", () => {
   expect(replica.rev).toBe(1);
   expect(replica.apply(snapshotOf(s))).toBe("ok");
   expect(serialize(replica.doc!)).toBe(serialize(s.doc));
+});
+
+test("a transaction's tag is told with it and kept nowhere: not in the history, the log, a replica or the file", () => {
+  const s = openSession(base());
+  const told: ReplicaMessage[] = [];
+  const logged: Logged[] = [];
+  s.subscribe((e) => {
+    told.push(wire(txOf(e)));
+    logged.push(loggedOf(e));
+  });
+  const replica = openReplica();
+  replica.apply(snapshotOf(s));
+  s.apply({ ...tx(me, [{ op: "set", id: "n_title" as Id, props: { x: 1 } }]), tag: "t1:7" });
+  s.apply(tx(bot, [{ op: "set", id: "n_title" as Id, props: { x: 2 } }]));
+  expect(told.map((m) => m.type === "tx" && m.tag)).toEqual(["t1:7", undefined]);
+  for (const m of told) expect(replica.apply(m)).toBe("ok");
+  expect(replica.history).toEqual(s.history());
+  expect(JSON.stringify([s.history(), logged, replica.history, serialize(s.doc)])).not.toContain("t1:7");
 });
 
 test("a snapshot that is not a document is refused and changes nothing", () => {
