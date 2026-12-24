@@ -389,7 +389,7 @@ M10 fix first ─► M11 agent surface ─► M12 design system ─► M13 vecto
 | **Total to launch** | | | **about 149 days (30 weeks full-time)** |
 | M18 | After launch: a faster first call, smaller answers, exports in fewer calls, sessions that outlive a daemon restart, the editor's keyboard, `mode` and `bind` | M | built |
 | M19 | Pass the benchmark: what agents trip on in the M18 run, and what the scorer gets wrong | M | built |
-| M20 | Two people live on one document (presence, cursors, playheads) on the replica protocol | M | 10 |
+| M20 | Two people live on one document (presence, cursors, playheads) on the replica protocol | M | built |
 
 Why this order:
 

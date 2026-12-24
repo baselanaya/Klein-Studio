@@ -52,5 +52,7 @@ In M20 (live collaboration):
 - MCP: a 3D still the machine cannot paint, as its browser has no WebGL, is refused `no-webgl` with a hint that
   the document is fine. A context lost while painting is refused the same way: it used to give a black stage. A
   video job that fails so says why in its `error`, and `klein_export` with `wait_seconds` carries that `error`.
+- Editor: a command chosen in the palette runs even when the palette is opened again at once, and what is typed
+  then is kept. `?` opens the shortcuts even straight after Settings closes.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).

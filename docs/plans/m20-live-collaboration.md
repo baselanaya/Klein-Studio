@@ -352,3 +352,21 @@ Filled in as each task is built.
     browser's log says `GL_OUT_OF_MEMORY`, and Chrome then blocks new WebGL contexts, so the scrub draws nothing.
     It is not verified in M20. M20 changes only the stage painter's error messages, and how it reads a lost
     context.
+  - CI, first run (1065068): four browser tests failed on Linux, and `klein share`'s tests failed on Windows.
+    macOS got no runner, as GitHub had none free. Each failure was a race that a loaded machine meets and this
+    one did not:
+    - A dialog's close event is a task of its own, and Chrome runs input first. The palette ran its command on
+      that event and cleared its search there, so Ctrl+K and a search typed before it lost the search. Settings
+      stayed open in the app's state until it, so a `?` before it opened nothing. The palette now runs the
+      command as it closes, and both ignore a close event that comes after they were asked for again. Two tests
+      make each race certain and fail without the fix.
+    - A guest's tab sent its pointer on a socket that was closing, which Chrome logs as an error. Every send now
+      checks the socket is open.
+    - The daemon-stops test filtered the tab's refused retries before the last one; the tab now closes first.
+    - On Windows, a test cannot send Ctrl-C: `kill("SIGINT")` ends the process outright. The share tests expect
+      that there, and their cleanup waits for each process to go, as Windows keeps a folder a live process works
+      in.
+    - After these: `npm run check` (1,477 tests) passes, and so do the 24 browser tests of the four files that
+      failed. A full untimed run, with the GPU out of memory again, failed 16: those that paint 3D or video, or
+      log Skia's shader error, and the peers test, whose canvas locator found the editor's CPU canvas too. It
+      now takes the first, as other tests do.
