@@ -163,9 +163,10 @@ out: { attached: boolean; visible?: boolean; page?: Id; selection?: { id; name; 
 ```
 
 **`klein_get_schema`**: reference for one or more kinds, generated from the core table, plus available fonts. One call takes kinds,
-a list of topics and `fonts`; unknown kinds beside known ones are named in `notes`.
+a list of topics and `fonts`; unknown kinds beside known ones are named in `notes`. A topic `"icons:<word>"` is the
+icon search of `klein://icons?q=<word>`, as text, for clients that read no resources.
 ```ts
-in:  { kinds?: Kind[]; fonts?: boolean; topic?: Topic | Topic[] }   // at least one
+in:  { kinds?: Kind[]; fonts?: boolean; topic?: Topic | `icons:${string}` | (Topic | `icons:${string}`)[] }   // at least one
 out: { kinds: { kind; props: { name; type: string; default: unknown; animatable: boolean; doc: string }[];
                 allowed_children: Kind[] }[];
        fonts?: { family: string; weights: number[] }[] }
@@ -500,7 +501,7 @@ Built in M11 (§18). Every fact is also reachable through a tool, for clients th
 | `klein://schema/document.json` | every node kind: properties (JSON Schema), defaults, allowed children |
 | `klein://schema/tools.json` | every tool of the session's mode with its input and output schema, published or not |
 | `klein://doc/{path}/outline` | `klein_get_outline` of the document (`path` URL-encoded); a template, not listed |
-| `klein://icons{?q}` | Lucide icons whose name or tags match `q` (cut to 64 characters), best first; a template, not listed. The `icons` topic gives the op and common names, and an unknown icon name's problem lists close ones |
+| `klein://icons{?q}` | Lucide icons whose name or tags match `q` (cut to 64 characters), best first; a template, not listed. The `icons` topic gives the op and common names, the topic `icons:<word>` is the same search, and an unknown icon name's problem lists close ones |
 | `skill://{klein-design,klein-motion,klein-review}/SKILL.md` | the Klein skills (§18), also through the Skills extension |
 | `ui://klein/preview` | the MCP App preview (`text/html;profile=mcp-app`), below |
 
@@ -751,7 +752,7 @@ new ops go through `klein_apply` and new formats through `klein_export` and `kle
 | | As built | Why |
 |---|---|---|
 | Lowered ops | `icon`, `markup`, `boolean`, `outline`, `flatten` are turned into core ops by the daemon before the batch is applied, under the op's own `op_index`; the call stays one atomic, undoable transaction and the file never holds them. Their `$_` refs are internal and not returned. `klein_apply` answers `warnings` (at most 50) for what an import dropped | one tool surface; no format change per op |
-| `icon` | `{op:"icon", ref?, name, at, props?}`: one stroked path from the Lucide set (ISC, notice in `packages/host/src/icons/LICENSE`); `klein://icons?q=<word>` searches names and tags (query ≤ 64 characters, ≤ 8 words). An old name Lucide renamed resolves through Lucide's own aliases (325 in 1.94: `circle-alert` draws `circle-exclamation-point`) and the layer takes the new name | brief 1 drew icons from ellipses; in the M18 benchmark `waves`, `person-standing` and `circle-alert` were refused |
+| `icon` | `{op:"icon", ref?, name, at, props?}`: one stroked path from the Lucide set (ISC, notice in `packages/host/src/icons/LICENSE`); `klein_get_schema` topic `icons:<word>` (or `klein://icons?q=<word>`) searches names and tags (query ≤ 64 characters, ≤ 8 words). An old name Lucide renamed resolves through Lucide's own aliases (325 in 1.94: `circle-alert` draws `circle-exclamation-point`) and the layer takes the new name | brief 1 drew icons from ellipses; in the M18 benchmark `waves`, `person-standing` and `circle-alert` were refused, and the search the answer named was a resource its client cannot read |
 | `markup` | `{op:"markup", ref?, at, jsx | html | svg}`. `jsx`: restricted JSX + Tailwind (`className`, literal `style={{…}}`, text, `{"literals"}`, entities); `html`: HTML + inline CSS. Code is never run. Auto-layout frames, texts with runs, fills, gradients, radius, strokes, shadows, opacity, rotation, blend, clip; a class naming a document variable binds it. Unknown classes and properties, images, SVG, scripts and handlers go to `warnings`. Limits: 256 kB, 5,000 elements, 48 levels. `svg: "<hash>"` imports an SVG asset as paths | paste a component in; round trip of React export (82/82, 88/88, 88/88 boxes within 1 px) |
 | SVG import | `klein_import_asset` takes `.svg`, checked by Klein's tokenizer (no DOCTYPE, no entities but XML's five, no fetch, no external `href`); `<use>`, gradients, clip paths, transforms, styles of the documented subset. Caps: 4 MiB, 10,000 elements, depth 64, `<use>` depth 16, one shared budget per import (visits, layers, characters, stops); what is past the budget is dropped with a warning; hostile files are refused or inert. 20 fixtures within 1 % / 2 % of Chrome | logos and icons from elsewhere |
 | Fonts | `klein_import_asset` takes `.ttf`, `.otf`, `.woff2`; a `font` node (family, weight, italic, asset, licence from the `name` table or `licence`) makes the family usable in text. Caps: 16 MiB, 32 MiB after Brotli, 1,024 tables. Renderers load only the document's own fonts. Code exports copy the file only when the licence allows it, else they name the family | brand type |

@@ -65,13 +65,13 @@ import {
   shown,
   type Verdict,
 } from "./editor.ts";
+import { iconsFor } from "./icons.ts";
 import { importFont } from "./import-font.ts";
 import { checkSvg } from "./import-svg.ts";
 import type { Job, Jobs } from "./jobs.ts";
 import { lowerFor } from "./lower.ts";
 import type { Persona } from "./personas.ts";
 import type { Ask } from "./rpc.ts";
-import "./icons.ts";
 import "./lower-markup.ts";
 import "./lower-path.ts";
 import "./lower-stagger.ts";
@@ -269,7 +269,7 @@ const SAID: [RegExp, string][] = [
   ],
   [
     /^there is no Lucide icon/,
-    "Use one of the close names, or read the resource klein://icons?q=<word> for more, and send the batch again.",
+    'Use one of the close names, or search names and tags with klein_get_schema {"topic":"icons:<word>"}, and send the batch again.',
   ],
   [
     /^cursor is not one this tool returned/,
@@ -316,6 +316,8 @@ const fromCore = (p: Problem): ToolProblem => problem(p.code, p.message, p.path,
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const round = (n: number) => Math.round(n * 100) / 100;
 const posix = (path: string) => path.split(sep).join("/");
+
+const MAX_ICON_SEARCHES = 8;
 
 /** The connections, per document, already told that untouched nodes follow their changes. */
 const toldFollow = new Set<string>();
@@ -2037,7 +2039,15 @@ export const TOOLS: Record<string, Tool> = {
     async run(ctx, args: { kinds?: string[]; fonts?: boolean; topic?: string | string[] }) {
       if (!args.kinds && !args.topic && !args.fonts)
         throw new Problems([problem("bad-value", "give kinds, a topic or fonts", "kinds")]);
-      const topics = [...new Set([args.topic ?? []].flat())];
+      const asked = [...new Set([args.topic ?? []].flat())];
+      // "icons:<word>" is the icon search, for clients that cannot read klein://icons?q=
+      const searches = asked.filter((t) => t.startsWith("icons:")).map((t) => t.slice("icons:".length));
+      const topics = asked.filter((t) => !t.startsWith("icons:"));
+      // each search reads every icon: a call of thousands would hold the daemon
+      if (searches.length > MAX_ICON_SEARCHES)
+        throw new Problems([
+          problem("limit", `at most ${MAX_ICON_SEARCHES} icon searches in one call`, "topic"),
+        ]);
       const wrong = topics.filter((t) => !Object.hasOwn(TOPICS, t));
       if (wrong.length)
         throw new Problems([
@@ -2056,6 +2066,7 @@ export const TOOLS: Record<string, Tool> = {
       const answerable = known.length > 0 || (homes.length === unknown.length && unknown.length > 0);
       const r = compactSchema(schemaOf(answerable ? known : kinds, { ...args, topics: topics as Topic[] }));
       r.notes = newNotes(ctx.actor.id, r.notes);
+      if (searches.length) r.text = [r.text ?? [], searches.map(iconsFor)].flat().join("\n\n");
       const lost = unknown.filter((k) => !homes.includes(k));
       if (lost.length)
         r.notes.unshift(`No such kind: ${lost.join(", ")}. Kinds: ${Object.keys(PROPS).join(", ")}.`);
@@ -2073,7 +2084,7 @@ Ops:
 {"op":"move","id":"<id>","at":{"parent":"<id>","after":"<sibling id>"}}
 {"op":"copy","id":"<id>","ref":"$copy","at":{"parent":"<id>"}}
 {"op":"delete","id":"<id>"}
-{"op":"icon","name":"search","at":{...},"props":{...}} (Lucide; names: klein://icons?q=)
+{"op":"icon","name":"search","at":{...},"props":{...}} (Lucide; topic icons)
 {"op":"markup","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
 {"op":"stagger","children_of":"<id>"} (topic motion); {"op":"mode"|"bind"} (topic variables)

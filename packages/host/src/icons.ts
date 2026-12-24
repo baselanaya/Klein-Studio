@@ -1,5 +1,6 @@
 // The Lucide icon set (ISC, notice in icons/LICENSE): `{op:"icon", name, ref?, at, props?}` in klein_apply, and
-// the search behind klein://icons?q= and an unknown name's problem. The data is made by scripts/make-icons.ts.
+// the search behind klein://icons?q=, the topic "icons:<word>" and an unknown name's problem. The data is made by
+// scripts/make-icons.ts.
 import type { Op } from "@klein/core";
 import data from "./icons/lucide.json" with { type: "json" };
 import { LOWERINGS } from "./lower.ts";
@@ -64,6 +65,16 @@ export function searchIcons(query: string, limit = 20): { name: string; tags: st
     )
     .slice(0, limit)
     .map(({ icon }) => ({ name: icon.name, tags: icon.tags }));
+}
+
+/** The search as klein_get_schema's topic "icons:<word>" answers it, for clients that read no resources. */
+export function iconsFor(query: string): string {
+  const found = searchIcons(query, 30);
+  const head = `# Icons for "${query.slice(0, MAX_QUERY)}"`;
+  if (!found.length) return `${head}\nNo icon has a name or tag like it.`;
+  return [head, ...found.map((i) => `- ${i.name}${i.tags.length ? ` (${i.tags.join(", ")})` : ""}`)].join(
+    "\n",
+  );
 }
 
 const normal = (s: string) =>
@@ -133,7 +144,7 @@ LOWERINGS.icon = (op) => {
       problems: [
         {
           path: "name",
-          message: `there is no Lucide icon "${op.name.slice(0, MAX_QUERY)}"${names.length ? `; close: ${names.join(", ")}` : ""} (search: klein://icons?q=<word>)`,
+          message: `there is no Lucide icon "${op.name.slice(0, MAX_QUERY)}"${names.length ? `; close: ${names.join(", ")}` : ""} (search: klein_get_schema {"topic":"icons:<word>"})`,
         },
       ],
     };

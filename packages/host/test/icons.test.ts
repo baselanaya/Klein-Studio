@@ -182,6 +182,10 @@ describe("the icon op", () => {
     expect((await text(`icons:${"a".repeat(1000)}`)) as string).toMatch(
       new RegExp(`^# Icons for "a{${MAX_QUERY}}"`),
     );
+    const many = await callTool(ctx, "klein_get_schema", {
+      topic: [...Array(9).keys()].map((i) => `icons:${i}`),
+    });
+    expect("problems" in many && many.problems[0]?.code).toBe("limit");
     const unknown = await apply([{ op: "icon", name: "waves-diagonal", at: { parent: "n_home" } }]);
     expect("problems" in unknown && unknown.problems[0]?.message).toMatch(
       /\(search: klein_get_schema \{"topic":"icons:<word>"\}\)$/,
