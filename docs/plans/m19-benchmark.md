@@ -93,7 +93,7 @@ once, at the end.
 
 ### Task 8: Acceptance
 
-- [ ] `npm run check`, build, untimed e2e (3 workers) and timed e2e (1 worker) pass.
+- [x] `npm run check`, build, untimed e2e (3 workers) and timed e2e (1 worker) pass.
 - [ ] The benchmark once, on `claude-opus-5-6`, scored with `--boxes`, with its digest.
 
 ## Deviations
@@ -184,6 +184,10 @@ once, at the end.
   Pictures no longer show a strip of background along one edge, which three M18 runs chased, and a comparison
   shows dark text on a transparent frame. Not built: a sheet of frames decoded from a finished video. It needs
   a decode mode in `klein-encode` and output schema the `tools/list` budget cannot pay in this milestone.
+- **Acceptance.** `npm run check` (1,392 tests), the build and the site build pass, and so do 204 untimed and 6
+  timed e2e tests, the stage's 60 fps camera move among them. Three e2e tests followed what M19 changed on
+  purpose: a phone's scroll test now scrolls a page in the phone's usual 390 x 844 screen, and two baselines of
+  the change menu show the comparison's grey squares behind a transparent frame.
 - **Flaky tests.** A daemon test slept 30 and 50 ms for events and failed one run in three while other test
   runs loaded the machine, on m19 as on every branch. It now waits for the events. A Figma client test expected
   exactly one request at its test server and once heard a stray one under load; it now asserts what it is
