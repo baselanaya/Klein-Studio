@@ -152,6 +152,11 @@ What is left:
 
 - A guest sees all of the document: every page, its assets, and its history in the lane, with the name of whoever
   made each change, agents included.
+- A guest's changes are history as yours are. The daemon remembers a document's last 500 revisions, so a guest's
+  500 changes, some 15 seconds of them at the limit, push yours out of undo, revert and the lane. As a share starts,
+  the daemon keeps a copy of the document in `journal/shared/` of its state folder (`KLEIN_STATE_DIR`), beside the
+  history logs, and `klein share` prints where. The copy's images, fonts and sounds stay in the document's assets
+  folder, which Klein only adds to: nothing a guest can do removes one. To go back, copy it over the document.
 - The limit on wrong invites holds for the listener, not for each client. One address may hold 16 of its 64
   connections, so someone who can reach it from 4 addresses, or from a block of IPv6 addresses, can hold them all
   and keep the guest out. They cannot reach your own listener, and the daemon keeps the open files its saves and
@@ -175,6 +180,8 @@ fixed, with a test that failed before its fix:
 
 1. High: a tab that stopped reading made the daemon keep everything sent to it. A guest who sent `resync` 200
    times without reading held 669 MiB of the daemon's memory on a 5,000-layer document.
+2. Medium: a guest could push your work out of reach in a tenth of a second. One delete and 510 renames left your
+   last revision out of the 500 the daemon remembers, and nothing kept the document as it was before the share.
 3. Medium: the guest listener never closed a connection that sent nothing. 1,000 idle TLS connections held 1,026
    file descriptors and 194 MiB, and enough of them would leave the daemon none for its saves.
 4. Medium: nothing limited how fast a guest wrote. 300 renames on a 5,000-layer document held the daemon for 0.9

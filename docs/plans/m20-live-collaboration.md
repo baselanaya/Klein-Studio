@@ -241,3 +241,9 @@ Filled in as each task is built.
 - **Review: the address bound decides.** The guest listener checks `server.address()` once it listens, and closes
   and refuses one bound to every address: `0.0.0.0`, `::` or `::ffff:0.0.0.0`. The text check missed
   `::ffff:0.0.0.0` and `::ffff:0:0`, which bind as the whole of IPv4, and any name that leads to `0.0.0.0`.
+- **Review: a share keeps a copy of the document as it starts.** A guest's changes are history, and the session
+  keeps 500 revisions, so a guest could push the owner's out of reach in a tenth of a second (at 30 a second, in
+  some 15). The daemon copies the file to `journal/shared/<name>.<time>.klein` in the state folder, beside the
+  history logs, before it tells the link, and `klein share` prints the copy's path in one line. A copy that cannot
+  be made ends the share before it starts. The asset store only adds files, and a guest may not add one, so the
+  copy's images stay reachable.

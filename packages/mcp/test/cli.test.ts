@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { callTool, connectDaemon, openWorkspace } from "@klein/host";
 import { selfSigned } from "../../host/test/tls.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -566,13 +566,22 @@ describe.skipIf(!pem)("klein share (M20)", () => {
     );
 
   test("prints the link and no other secret, keeps the daemon while it runs, and at Ctrl-C stops sharing", async () => {
+    const before = read("hello.klein");
     const s = sharing(["--listen", "127.0.0.1", "--name", "Sam"], { KLEIN_IDLE_MS: "400" });
     const link = await s.link;
     expect(link).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/join\?invite=[0-9a-f]{64}$/);
+    const copy = /^Kept a copy of hello\.klein as it is now: (.+)$/m.exec(s.said.out)?.[1] ?? "";
     expect(s.said).toEqual({
-      out: `Sharing hello.klein with Sam. Send them this link: it works once, for 15 minutes.\n\n  ${link}\n\nCtrl-C stops sharing and signs Sam out.\n`,
+      out: `Sharing hello.klein with Sam. Send them this link: it works once, for 15 minutes.\n\n  ${link}\n\nKept a copy of hello.klein as it is now: ${copy}\nCtrl-C stops sharing and signs Sam out.\n`,
       err: "",
     });
+    // beside the history logs, out of the guest's reach and out of the project, and still as it was after edits
+    expect([dirname(copy), basename(copy)]).toEqual([
+      join(runtime, "state", "journal", "shared"),
+      expect.stringMatching(/^hello\.[0-9TZ-]+\.klein$/),
+    ]);
+    write("hello.klein", before.replace("Card", "Edited"));
+    expect(readFileSync(copy, "utf8")).toBe(before);
     expect(await visit(link)).toBe(200);
     expect(await visit(link)).toBe(401);
     const pid = pidOf() ?? 0;
@@ -607,6 +616,19 @@ describe.skipIf(!pem)("klein share (M20)", () => {
       }
     },
   );
+
+  test("a share that cannot keep its copy of the document does not start, and leaves no listener", async () => {
+    const journal = join(runtime, "state", "journal");
+    mkdirSync(journal, { recursive: true, mode: 0o700 });
+    writeFileSync(join(journal, "shared"), "not a folder");
+    const c = run(["share", "hello.klein", ...tls, "--listen", "127.0.0.1"]);
+    expect(c.status).toBe(2);
+    expect(c.stderr).toMatch(/^klein share: cannot keep a copy of hello\.klein to share it: /);
+    noStack(c);
+    rmSync(join(journal, "shared"));
+    // at another address: refused if the first had kept its listener
+    expect(new URL(await sharing(["--listen", "localhost"]).link).hostname).toBe("localhost");
+  });
 
   test("a second share at the same address uses the same listener; one at another address is refused", async () => {
     const a = sharing(["--listen", "127.0.0.1", "--name", "Ana"]);
