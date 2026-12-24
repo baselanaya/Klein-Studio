@@ -342,14 +342,18 @@ export function remoteDoc(
   let branches: readonly Branch[] = [];
   let activity: Activity[] = [];
   let peers: readonly Peer[] = [];
+  /** Chrome logs a send on a closing socket as an error: the daemon's close frame is in, its close event not yet. */
+  const put = (ws: WebSocket | undefined, text: string) => {
+    if (ws?.readyState === Socket.OPEN) ws.send(text);
+  };
   const say = (m: unknown) => {
-    if (open) socket?.send(JSON.stringify(m));
+    if (open) put(socket, JSON.stringify(m));
   };
   /** `sent`: told the tag the daemon gives the transaction that answers this, the tab's id and the number. */
   // biome-ignore lint/suspicious/noExplicitAny: the daemon's answers are read by whoever asked
   const ask = (m: Record<string, unknown>, sent?: (tag: string) => void): Promise<any> =>
     new Promise((done) => {
-      if (!open || !socket) return done(undefined);
+      if (!open || !socket || socket.readyState !== Socket.OPEN) return done(undefined);
       const n = ++asked;
       const text = JSON.stringify({ ...m, n });
       if (!fits(text))
@@ -415,7 +419,7 @@ export function remoteDoc(
         guest = m.role === "guest";
         most = m.most ?? Number.POSITIVE_INFINITY;
         open = true;
-        if (lastState && fits(lastState)) ws.send(lastState);
+        if (lastState && fits(lastState)) put(ws, lastState);
         // the setting is the person's: this browser keeps it and tells each daemon it meets
         if (globalThis.localStorage?.getItem(APPROVALS) === "auto") say({ type: "approvals", value: "auto" });
         return tell();
@@ -465,7 +469,7 @@ export function remoteDoc(
         return tell();
       }
       const result = replica.apply(m);
-      if (result === "gap") return ws.send(JSON.stringify({ type: "resync" }));
+      if (result === "gap") return put(ws, JSON.stringify({ type: "resync" }));
       if (result === "bad") return;
       if (m.type === "snapshot" && typeof m.name === "string") name = m.name;
       status = "live";
@@ -589,7 +593,7 @@ export function remoteDoc(
       const text = JSON.stringify({ type: "state", ...state });
       if (text === lastState || !fits(text)) return;
       lastState = text;
-      if (open) socket?.send(text);
+      if (open) put(socket, text);
     },
     close() {
       closed = true;

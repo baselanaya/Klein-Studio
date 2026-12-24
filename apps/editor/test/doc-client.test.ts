@@ -30,6 +30,8 @@ const setX = (x: number) => ({
 /** Stands in for the browser's WebSocket: the test plays the server. */
 class FakeSocket {
   static all: FakeSocket[] = [];
+  static OPEN = 1;
+  readyState = 1;
   sent: unknown[] = [];
   closed = false;
   onopen: (() => void) | null = null;
@@ -45,6 +47,7 @@ class FakeSocket {
   }
   close() {
     this.closed = true;
+    this.readyState = 3;
     this.onclose?.();
   }
   receive(m: unknown) {
@@ -143,6 +146,21 @@ test("a change larger than the daemon takes, in UTF-8, is refused by the tab its
   expect([socket.sent, socket.closed, client.status]).toEqual([[], false, "live"]);
   client.apply("Rename", named("é".repeat(100)));
   expect(socket.sent).toMatchObject([{ type: "apply", label: "Rename" }]);
+});
+
+test("nothing is sent on a socket that is closing, which Chrome would log as an error (M20)", async () => {
+  const client = connect();
+  const socket = FakeSocket.all[0] as FakeSocket;
+  socket.onopen?.();
+  socket.receive(hello("t1"));
+  socket.receive(snapshotOf(openSession(base())));
+  const sent = [...socket.sent];
+  // the daemon's close frame is in, and its close event is not yet
+  socket.readyState = 2;
+  client.send({ visible: true, selection: [] });
+  const moved = client.apply("Move", [{ op: "set", id: "n_card" as Id, props: { x: 1 } }]);
+  expect(socket.sent).toEqual(sent);
+  expect(await moved).toMatchObject({ ok: false });
 });
 
 test("signed out, a guest is told to ask for a new link and the owner to open it again: neither tries again", () => {
