@@ -10,7 +10,7 @@ import {
   type Hex,
   schemeFor,
 } from "@klein/tokens";
-import { PEER_COLOURS, peerAccent } from "./peers.ts";
+import { peerAccent } from "./peers.ts";
 
 export type Look = { accent: Accent; backdrop: Backdrop };
 
@@ -28,11 +28,6 @@ export function applyLook(look: Look) {
   for (const [name, value] of Object.entries(cssVariables(current)))
     if (value === base[name]) style.removeProperty(name);
     else style.setProperty(name, value);
-  for (let seat = 0; seat < PEER_COLOURS; seat++) {
-    const { line, fill } = peerColors(seat);
-    style.setProperty(`--peer-${seat}-line`, line);
-    style.setProperty(`--peer-${seat}-fill`, fill);
-  }
 }
 
 /** A person's colours (decision 6): `line` for marks and outlines, `fill` behind white text. */
@@ -40,14 +35,13 @@ export function peerColors(seat: number): { line: Hex; fill: Hex } {
   const ramp = accents[peerAccent(own, seat)];
   return { line: ramp[400], fill: ramp[500] };
 }
-/** The custom properties a person's cursor, marker, monogram, dot and playhead read. */
+/**
+ * The custom properties a person's cursor, marker, monogram, dot and playhead read, set on each one: the page's
+ * root keeps only the tokens it overrides.
+ */
 export function peerVars(seat: number): Record<string, string> {
-  const n = seat % PEER_COLOURS;
-  return {
-    "--tint-mark": `var(--peer-${n}-fill)`,
-    "--tint-on": "var(--k-user-on-solid)",
-    "--peer-line": `var(--peer-${n}-line)`,
-  };
+  const { line, fill } = peerColors(seat);
+  return { "--tint-mark": fill, "--tint-on": "var(--k-user-on-solid)", "--peer-line": line };
 }
 
 /**

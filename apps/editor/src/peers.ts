@@ -25,8 +25,6 @@ export type Seated = Peer & { seat: number };
 
 /** A cursor not heard of for this long fades. */
 export const PEER_FADE_MS = 10_000;
-/** How many colours people share: the accents, less the viewer's own. */
-export const PEER_COLOURS = Object.keys(accents).length - 1;
 
 /**
  * The new list, each in the seat they had, a newcomer in the lowest free one: seats are taken in the order

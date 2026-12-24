@@ -1471,9 +1471,15 @@ export function createCanvas(
     for (const [id, c] of peers) if (!here.has(id)) dropPeer(id, c);
     const drawing = list.map((p) => {
       const id = p.actor.id;
-      // a new seat or name is a new element: both are written into it once
+      // a new seat, name or colour (the person picked another accent) is a new element: each is written in once
       let c = peers.get(id);
-      if (c && (c.who.index !== p.seat || c.who.name !== peerName(p.actor))) {
+      const fill = peerColors(p.seat).fill;
+      if (
+        c &&
+        (c.who.index !== p.seat ||
+          c.who.name !== peerName(p.actor) ||
+          c.el.style.getPropertyValue("--tint-mark") !== fill)
+      ) {
         dropPeer(id, c);
         c = undefined;
       }

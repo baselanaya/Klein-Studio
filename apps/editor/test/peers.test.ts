@@ -6,7 +6,6 @@ import {
   cursorShown,
   headAt,
   hearPeers,
-  PEER_COLOURS,
   PEER_FADE_MS,
   type Peer,
   peerAccent,
@@ -39,7 +38,6 @@ test("a person listed twice is one person, as last heard", () => {
 });
 
 test("no one is drawn in the viewer's accent, and the accents left cycle", () => {
-  expect(PEER_COLOURS).toBe(3);
   for (const own of Object.keys(accents) as (keyof typeof accents)[]) {
     const first = [0, 1, 2].map((seat) => peerAccent(own, seat));
     expect(new Set(first).size).toBe(3);
