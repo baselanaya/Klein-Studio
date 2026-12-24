@@ -79,7 +79,7 @@ once, at the end.
 
 ### Task 6: Fewer calls
 
-- [ ] `klein_render_image` takes a list of targets, at a size the client keeps; the list forms of render and
+- [x] `klein_render_image` takes a list of targets, at a size the client keeps; the list forms of render and
   export are stated where agents read.
 - [x] A script can stand among other ops; script answers name what they made; a copy maps old ids to new;
   a script error names its line.
@@ -171,8 +171,21 @@ once, at the end.
   draw over the stage is now written where agents read. Letting a layer draw behind the 3D is a design change of
   about 2 to 3 days (depth of field, bloom and the floor's shadows assume an opaque stage) and waits for the
   owner; a cheaper first step is a check warning when an opaque layer covers a stage.
-- **A flaky test.** A daemon test slept 30 and 50 ms for events and failed one run in three while other test
-  runs loaded the machine, on m19 as on every branch. It now waits for the events.
+- **Looking (Task 6).** The task assumed the client shrinks a picture to 1,568 px. That is the API's standard
+  tier; `claude-opus-5-6` is on the high-resolution tier (2,576 px and 4,784 squares of 28 px, per the vision
+  docs), and 103 M18 pictures up to 2,521 px reached it unresized. So a look is now drawn as large as that tier
+  keeps and no larger, and `klein_render_image` takes up to 8 targets, a PNG each, which folds a review of a
+  page and its sections into one call (about 6.7 render calls a pass, inferred from the transcripts). The
+  larger default costs image tokens. Priced on the M18 transcripts at Opus 5.6's cache rates, with every
+  default-size picture grown to the new bound, it adds at most $0.11 a run on average and $0.13 to a brief 1
+  run, whose passes cost $8.98 to $9.37; 34 of 70 `klein_apply` renders and 14 of 195 renders used the default.
+  Pictures no longer show a strip of background along one edge, which three M18 runs chased, and a comparison
+  shows dark text on a transparent frame. Not built: a sheet of frames decoded from a finished video. It needs
+  a decode mode in `klein-encode` and output schema the `tools/list` budget cannot pay in this milestone.
+- **Flaky tests.** A daemon test slept 30 and 50 ms for events and failed one run in three while other test
+  runs loaded the machine, on m19 as on every branch. It now waits for the events. A Figma client test expected
+  exactly one request at its test server and once heard a stray one under load; it now asserts what it is
+  for, that a redirect's target is never asked.
 - **Concat (ideas only).** One agent studied Concat, an AGPL-3.0 video editor with an MCP surface, for ideas. No
   code or close translation of its code comes into Klein. It will not fix the call count: its tool list alone is
   about 63,000 tokens, against Klein's 5,000. Its ideas, ranked by what they cost Klein:
