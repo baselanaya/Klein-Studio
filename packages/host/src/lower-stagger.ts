@@ -6,12 +6,24 @@ import {
   type Id,
   type Node,
   type Op,
+  resolveDoc,
   splitTextOps,
   staggerOps,
   type TextPart,
 } from "@klein/core";
 import { LOWERINGS, type LowerCtx, type LowerResult } from "./lower.ts";
 import { extra, nodeOf, problem } from "./lower-path.ts";
+
+/** A layer by id or $ref, or inside an instance by its address (instance/…/layer), as a block's target takes it. */
+function layerOf(name: unknown, path: string, ctx: LowerCtx): Node | string {
+  if (typeof name !== "string" || !name.includes("/")) return nodeOf(name, path, ctx);
+  const [head, ...rest] = name.split("/");
+  const instance = nodeOf(head, path, ctx);
+  if (typeof instance === "string") return instance;
+  return (
+    resolveDoc(ctx.doc).nodes.get([instance.id, ...rest].join("/") as Id) ?? `node "${name}" does not exist`
+  );
+}
 
 /** More layers than this is no stagger anyone watches, and each is up to three nodes. */
 const MAX_TARGETS = 200;
@@ -108,7 +120,7 @@ LOWERINGS.stagger = (op, ctx): LowerResult => {
     if (!Array.isArray(op.targets) || !op.targets.length)
       return problem("targets", "targets is a list of ids");
     for (const [i, name] of op.targets.entries()) {
-      const n = nodeOf(name, `targets[${i}]`, ctx);
+      const n = layerOf(name, `targets[${i}]`, ctx);
       if (typeof n === "string") return problem(`targets[${i}]`, n);
       if (nodes.includes(n)) return problem(`targets[${i}]`, `"${n.name}" is named twice`);
       nodes.push(n);
@@ -121,7 +133,8 @@ LOWERINGS.stagger = (op, ctx): LowerResult => {
   if (op.by !== undefined && !text) return problem("by", "by splits a text: name one in children_of");
   if (op.ref !== undefined && !text)
     return problem("ref", "a stagger makes a layer only when it splits a text");
-  const first = text ?? (nodes[0] as Node);
+  // a layer inside an instance is where its instance is
+  const first = text ?? ctx.doc.nodes.get((nodes[0] as Node).id.split("/")[0] as Id) ?? (nodes[0] as Node);
   const shown = sceneAbove(first, ctx) ? undefined : deviceShowing(first, ctx);
   const scene = sceneAbove(first, ctx) ?? shown?.scene;
   if (!scene)
@@ -134,7 +147,8 @@ LOWERINGS.stagger = (op, ctx): LowerResult => {
 
   const made: Op[] = [];
   let targets: (Id | `$${string}`)[] = nodes.map((n) => n.id);
-  let rest: Record<string, unknown>[] | undefined;
+  // a layer inside an instance is not a node of the document: it rests where the instance shows it
+  let rest: Record<string, unknown>[] | undefined = nodes.map((n) => ({ ...DEFAULTS[n.kind], ...n.props }));
   if (text) {
     const { id, name, props } = text;
     if ((props.bind as Record<string, unknown> | undefined)?.content)

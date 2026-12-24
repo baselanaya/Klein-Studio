@@ -253,6 +253,8 @@ class Problems extends Error {
 /** Refusals whose code's hint would send the agent the wrong way: what to do next, by what the message says. */
 const SAID: [RegExp, string][] = [
   [/^there is no job /, "Jobs end with the daemon: if it restarted since, run klein_export again."],
+  // a lowered op (stagger, bind, boolean) names a missing node under the code bad-value
+  [/^node "[^"]*" does not exist$/, HINTS["unknown-node"] as string],
   [
     /^a script goes in a call of its own/,
     "Send the script alone in one klein_apply, then the other ops in the next call.",
