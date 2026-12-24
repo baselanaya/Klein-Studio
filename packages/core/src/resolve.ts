@@ -300,7 +300,17 @@ function resolved(doc: Doc): { doc: Doc; orphans: Orphan[] } {
         return;
       }
       put(id, n, n.kind, props, under, at);
-      if (filled.has(n.id)) return; // the instance's children take the place of the slot's own
+      if (filled.has(n.id)) {
+        // the instance's children take the place of the slot's own, which are still in the component
+        const keep = (m: Id) => {
+          for (const k of childrenOf(doc, m)) {
+            used.add(k.id);
+            keep(k.id);
+          }
+        };
+        keep(n.id);
+        return;
+      }
       for (const child of childrenOf(doc, n.id)) copy(child, id as Id, at + 1);
     };
     for (const child of childrenOf(doc, component.id)) copy(child, addr as Id, depth + 1);

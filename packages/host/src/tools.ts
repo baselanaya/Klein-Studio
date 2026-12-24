@@ -263,7 +263,7 @@ const SAID: [RegExp, string][] = [
   ],
   [
     /^a variant cannot set /,
-    'A variant holds overrides of its component\'s layers only. Which variant an instance shows is "variant" on the instance; a component\'s axes are "axes" on the component.',
+    'A variant holds its component\'s look and overrides of its layers. Which variant an instance shows is "variant" on the instance, and a nested instance\'s is set on its address: <component id>@<axis>=<value>/<instance id>. A component\'s axes are "axes" on the component.',
   ],
   [
     /^there is no Lucide icon/,
@@ -275,7 +275,11 @@ const SAID: [RegExp, string][] = [
   ],
   [
     / holds nothing at "/,
-    "Address a layer of a component as <component id>#<variant>/<layer id>, with ids from klein_get_nodes of the component (depth 3); a $ref is only for a node made in this call.",
+    "Address a layer in a variant as <component id>@<axis>=<value>/<layer id>, and one inside a nested instance as <component id>@<axis>=<value>/<instance id>/<layer id>. Ids come from klein_get_nodes of the component (depth 3); a $ref names only a node made earlier in this call.",
+  ],
+  [
+    /, not an instance$/,
+    "Only an instance's layers are addressed through it, as <instance id>/<layer id>. Set any other layer by its own id, and a layer in a variant as <component id>@<axis>=<value>/<layer id>.",
   ],
   [
     /^no earlier op in this batch creates \$/,

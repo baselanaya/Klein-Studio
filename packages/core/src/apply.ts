@@ -363,6 +363,12 @@ export function applyBatch(
         }
       }
     };
+    /** A nested instance's variant, set from outside it, names axes and values its component has. */
+    const checkPick = (nested: Node, variant: unknown) => {
+      const picking = { ...nested, props: { component: nested.props.component, variant } };
+      for (const i of instanceIssues(nodes, picking))
+        if (i.path.startsWith("variant.")) bad("bad-value", `props.${i.path}`, i.message);
+    };
     const checkName = (name: string) => {
       const why = oddValue(name);
       if (why) bad("bad-value", "name", why.message);
@@ -614,18 +620,29 @@ export function applyBatch(
       const segs = rest.map((s) => (s.startsWith("$") ? (resolve(s, "id")?.id ?? s) : s));
       if (failed()) continue;
       const path = segs.join("/");
-      const kind = path ? nodes.get(sourceOf(path))?.kind : "instance";
-      if (!kind || (path && !contains(nodes, component.id, sourceOf(path)))) {
+      // the layers are in the instance format: a path goes on through a nested instance into its component
+      let within: Id | undefined = component.id;
+      let target: Node | undefined;
+      for (const s of segs) {
+        target = within && contains(nodes, within, s as Id) ? nodes.get(s as Id) : undefined;
+        within = target?.kind === "instance" ? (target.props.component as Id) : undefined;
+      }
+      const kind = path ? target?.kind : "instance";
+      const all = { ...((component.props.variants ?? {}) as Record<string, Record<string, unknown>>) };
+      const layer = { ...all[key] };
+      const gone = kind ? [] : leftovers(layer, path, op.props);
+      if (!kind && !gone.length) {
         bad("unknown-node", "id", `"${component.name}" holds nothing at "${path}"`);
         continue;
       }
-      const given = pointed(kind, op.props);
-      checkProps(kind, given);
+      const given = kind ? pointed(kind, op.props) : Object.fromEntries(gone.map((p) => [p, null]));
+      if (kind) checkProps(kind, given);
+      // which variant a nested instance shows is its own to vary; the component's own look picks none
       for (const p of ["component", "variant", "axes", "variants"])
-        if (p in given) bad("bad-value", `props.${p}`, `a variant cannot set ${p}`);
+        if (p in given && (p !== "variant" || !path))
+          bad("bad-value", `props.${p}`, `a variant cannot set ${p}`);
+      if (target?.kind === "instance" && given.variant) checkPick(target, given.variant);
       if (failed()) continue;
-      const all = { ...((component.props.variants ?? {}) as Record<string, Record<string, unknown>>) };
-      const layer = { ...all[key] };
       for (const [prop, value] of Object.entries(given)) {
         const k = path ? `o:${path}:${prop}` : prop;
         if (value === null) delete layer[k];
@@ -637,13 +654,16 @@ export function applyBatch(
       run({ op: "set", id: component.id, prop: "variants", value: Object.keys(all).length ? all : null });
     } else if (op.op === "set" && op.id.includes("/")) {
       // a node inside an instance: the set is an override on the outermost instance (architecture §4.1)
-      const [head, ...rest] = op.id.split("/") as [string, ...string[]];
+      const [head, ...named] = op.id.split("/") as [string, ...string[]];
       const instance = resolve(head, "id");
       if (!instance) continue;
       if (instance.kind !== "instance") {
         bad("bad-value", "id", `"${head}" is a ${instance.kind}, not an instance`);
         continue;
       }
+      // as in a variant's address, a node made earlier in the same call may be named by its $ref
+      const rest = named.map((s) => (s.startsWith("$") ? (resolve(s, "id")?.id ?? s) : s));
+      if (failed()) continue;
       const addr = [instance.id, ...rest].join("/");
       const expanded = expand();
       if (typeof expanded === "string") {
@@ -656,19 +676,20 @@ export function applyBatch(
         });
         continue;
       }
-      const target = expanded.nodes.get(addr as Id);
-      const kind = nodes.get(sourceOf(addr))?.kind;
-      if (!target || !kind) {
+      const source = expanded.nodes.has(addr as Id) ? nodes.get(sourceOf(addr)) : undefined;
+      const gone = source ? [] : leftovers(instance.props, rest.join("/"), op.props);
+      if (!source && !gone.length) {
         bad("unknown-node", "id", `instance "${head}" shows nothing at "${rest.join("/")}"`);
         continue;
       }
       if (op.name !== undefined)
         bad("bad-value", "name", "a node inside an instance takes its component's name");
       if (!op.props && op.name === undefined) bad("bad-value", "op", "set needs props");
-      const given = pointed(kind, op.props);
-      checkProps(kind, given);
+      const given = source ? pointed(source.kind, op.props) : Object.fromEntries(gone.map((p) => [p, null]));
+      if (source) checkProps(source.kind, given);
       if ("component" in given)
         bad("bad-value", "props.component", "an instance inside another cannot be swapped");
+      if (source?.kind === "instance" && given.variant) checkPick(source, given.variant);
       if (failed()) continue;
       for (const [prop, value] of Object.entries(given)) {
         const key = `o:${rest.join("/")}:${prop}`;
@@ -871,6 +892,21 @@ function onIssues(nodes: ReadonlyMap<Id, Node>, comment: Node): { path: string; 
   if (!on || on.kind === "document" || on.kind === "comment")
     return [{ path: "on", message: "a comment is on a node: give the id of one in this document" }];
   return [];
+}
+
+/**
+ * The props of a set of nulls whose overrides at `path` are still held: what is left of a layer since deleted,
+ * which lint asks to take away. Empty for any other set.
+ */
+function leftovers(
+  held: Readonly<Record<string, unknown>>,
+  path: string,
+  props: Record<string, unknown> = {},
+) {
+  const keys = Object.keys(props);
+  return keys.every((p) => props[p] === null)
+    ? keys.filter((p) => Object.hasOwn(held, `o:${path}:${p}`))
+    : [];
 }
 
 /** What is wrong with an instance's component, if anything. */

@@ -1337,6 +1337,21 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         } else continue;
         given.add(slot.prop);
       }
+    const around = scope.comp && source.nodes.get(scope.comp.id);
+    if (scope.comp && around) {
+      // a boolean property already carries a variant's visibility of the node it shows
+      const carried = scope.comp.properties.some((q) => q.type === "boolean" && q.node === n.id);
+      const varies = Object.values(record(around.props.variants)).some((l) =>
+        Object.keys(record(l)).some(
+          (k) =>
+            (k.startsWith(`o:${n.id}:`) || k.startsWith(`o:${n.id}/`)) &&
+            !(carried && k === `o:${n.id}:visible`),
+        ),
+      );
+      // shortcut: a variant's overrides of a nested instance stay out of its call, until call props vary by variant
+      if (varies)
+        warn(`"${around.name}" changes "${raw.name}" in a variant; code draws "${raw.name}" as in the base`);
+    }
     // inside a component: what it passes on to this nested instance from its own props
     if (scope.comp)
       for (const list of scope.comp.slots.values())

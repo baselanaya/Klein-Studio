@@ -67,11 +67,12 @@ there is no `Date`, network or file (`klein://docs/ops`).
 
 **Components.** A frame with `component: true`; an instance is kind `instance` with
 `props: { component: "<frame id>" }`. Override a node inside an instance with a `set` on the address
-`"<instance id>/<node id>"` (a real id after the slash, not a `$ref`); `null` takes an override away.
+`"<instance id>/<node id>"`; `null` takes an override away.
 Read `klein://docs/components` before building a component set:
 - Variants: `axes: { size: ["md", "sm"], state: ["default", "hover", "pressed", "focus", "disabled"] }` on the
   component, then `set` on `"<component id>@size=sm"` (and `".../<node id>"`) for what differs; an instance
-  picks `variant: { size: "sm" }`. The `state` axis exports as hover/active/focus/disabled CSS.
+  picks `variant: { size: "sm" }`. In a variant, `".../<instance id>"` takes `variant` for a nested instance,
+  and `".../<instance id>/<node id>"` reaches inside it. The `state` axis exports as hover/active/focus/disabled CSS.
 - Properties: `properties: { label: { type: "text", node: "<text id>" } }` (also `boolean`, `swap`); an
   instance sets `properties: { label: "Save" }`.
 - Slots: a frame inside the component with `slot: true`; create children under the instance and they go in
