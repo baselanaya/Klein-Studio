@@ -1127,11 +1127,19 @@ export async function startEditorServer(opts: {
     // a new tab is sent the whole document, as a resync is: connecting again and again is no way round the limit
     if (signed.role === "guest" && balance(signed).left < 1) return end(429);
     const render = signed.render;
-    (door === loopback ? wss : guestWss).handleUpgrade(req, socket, head, (ws) => {
+    const server = door === loopback ? wss : guestWss;
+    server.handleUpgrade(req, socket, head, (ws) => {
       const since = performance.now();
       const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex"), role: signed.role };
-      // before anything else, who the tab is: it says "You" of this actor and knows its own edits by its id
-      send(ws, { type: "hello", you: signed.actor, role: signed.role, tab: tab.id });
+      // before anything else, who the tab is: it says "You" of this actor and knows its own edits by its id. And the
+      // most it may send at once, so the editor refuses a larger change itself instead of losing its connection
+      send(ws, {
+        type: "hello",
+        you: signed.actor,
+        role: signed.role,
+        tab: tab.id,
+        most: server.options.maxPayload,
+      });
       // what booleans from the editor need, loaded while the person looks: write() is synchronous
       if (!render) lowerFor(`${docs.get(key)}.assets`).catch(() => {});
       snapshot(key, ws);

@@ -498,7 +498,13 @@ describe("a tab may change the document, as the person", () => {
       }),
     );
     expect(seen.slice(0, 2)).toEqual([
-      { type: "hello", you: owner, role: "owner", tab: expect.stringMatching(/^[0-9a-f]{16}$/) },
+      {
+        type: "hello",
+        you: owner,
+        role: "owner",
+        tab: expect.stringMatching(/^[0-9a-f]{16}$/),
+        most: 4 * 2 ** 20,
+      },
       expect.objectContaining({ type: "snapshot" }),
     ]);
     const a = await tab(cookie, key);
@@ -2139,11 +2145,14 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     t.ws.on("close", (code) => {
       closed = code;
     });
+    // and each tab is told its own, so the editor refuses a larger change itself
+    expect(t.notes.find((m) => m.type === "hello")).toMatchObject({ most: 2 ** 20 });
     const big = JSON.stringify({ type: "state", visible: true, selection: [], pad: "x".repeat(2 ** 20) });
     t.ws.send(big);
     await expect.poll(() => closed).toBe(1009);
     const o = await signIn();
     const mine = await tab(o.cookie, o.key);
+    expect(mine.notes.find((m) => m.type === "hello")).toMatchObject({ most: 4 * 2 ** 20 });
     mine.ws.send(big);
     expect(await mine.ask({ type: "undo" })).toBeNull(); // still open
   });

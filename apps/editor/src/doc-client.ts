@@ -326,6 +326,11 @@ export function remoteDoc(
   let lostAt = 0;
   let wait = 500;
   let lastState = "";
+  /** The most the daemon takes in one message, as its `hello` says: it closes the tab over a larger one (1009). */
+  let most = Number.POSITIVE_INFINITY;
+  /** Whether `text` is within `most`, in UTF-8 as the daemon counts it: at most 3 bytes for each UTF-16 unit. */
+  const fits = (text: string) => text.length * 3 <= most || new TextEncoder().encode(text).length <= most;
+  const TOO_LARGE = "This change is too large to send at once. Change fewer layers at a time.";
   const tell = (change: DocChange = {}) => {
     for (const fn of listeners) fn(change);
   };
@@ -346,9 +351,15 @@ export function remoteDoc(
     new Promise((done) => {
       if (!open || !socket) return done(undefined);
       const n = ++asked;
+      const text = JSON.stringify({ ...m, n });
+      if (!fits(text))
+        return done({
+          ok: false,
+          problems: [{ opIndex: -1, code: "limit", path: "ops", message: TOO_LARGE }],
+        });
       waiting.set(n, done);
       sent?.(`${tab}:${n}`);
-      socket.send(JSON.stringify({ ...m, n }));
+      socket.send(text);
     });
   const LOST: Edit = { ok: false, message: "Klein is not answering. The change was not made" };
   const over = overlay({
@@ -376,7 +387,7 @@ export function remoteDoc(
     };
     ws.onmessage = (e) => {
       let m:
-        | { type: "hello"; you: Actor; role: "owner" | "guest"; tab: string }
+        | { type: "hello"; you: Actor; role: "owner" | "guest"; tab: string; most?: number }
         | (ReplicaMessage & { name?: unknown })
         | { type: "gone"; message: string }
         | { type: "settings"; approvals: "ask" | "auto" }
@@ -402,8 +413,9 @@ export function remoteDoc(
         you = m.you;
         tab = m.tab;
         guest = m.role === "guest";
+        most = m.most ?? Number.POSITIVE_INFINITY;
         open = true;
-        if (lastState) ws.send(lastState);
+        if (lastState && fits(lastState)) ws.send(lastState);
         // the setting is the person's: this browser keeps it and tells each daemon it meets
         if (globalThis.localStorage?.getItem(APPROVALS) === "auto") say({ type: "approvals", value: "auto" });
         return tell();
@@ -575,7 +587,7 @@ export function remoteDoc(
     },
     send(state) {
       const text = JSON.stringify({ type: "state", ...state });
-      if (text === lastState) return;
+      if (text === lastState || !fits(text)) return;
       lastState = text;
       if (open) socket?.send(text);
     },

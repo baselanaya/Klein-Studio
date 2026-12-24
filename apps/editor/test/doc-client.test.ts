@@ -126,6 +126,25 @@ test("a tab asks for nothing until the daemon has said who it is", async () => {
   expect([socket.sent, client.you]).toEqual([[{ type: "state", visible: true, selection: [] }], person]);
 });
 
+test("a change larger than the daemon takes, in UTF-8, is refused by the tab itself, which stays connected", async () => {
+  const client = connect();
+  const socket = FakeSocket.all[0] as FakeSocket;
+  socket.onopen?.();
+  // the daemon closes a guest's tab over a message of more than a MiB: here, over 400 bytes
+  socket.receive({ ...hello("t1"), role: "guest", most: 400 });
+  socket.receive(snapshotOf(openSession(base())));
+  const named = (name: string) => [{ op: "set" as const, id: "n_card" as Id, props: { name } }];
+  // under 400 characters, but each é is 2 bytes
+  expect(await client.apply("Rename", named("é".repeat(200)))).toEqual({
+    ok: false,
+    message: "This change is too large to send at once. Change fewer layers at a time.",
+  });
+  client.send({ visible: true, selection: ["n_card".repeat(100)] });
+  expect([socket.sent, socket.closed, client.status]).toEqual([[], false, "live"]);
+  client.apply("Rename", named("é".repeat(100)));
+  expect(socket.sent).toMatchObject([{ type: "apply", label: "Rename" }]);
+});
+
 test("signed out, a guest is told to ask for a new link and the owner to open it again: neither tries again", () => {
   const told = {
     guest: "The share ended, or you were signed out. Ask whoever shared the document for a new link",
