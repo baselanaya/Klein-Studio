@@ -257,7 +257,11 @@ const SAID: [RegExp, string][] = [
   [/^node "[^"]*" does not exist$/, HINTS["unknown-node"] as string],
   [
     /^a script goes in a call of its own/,
-    "Send the script alone in one klein_apply, then the other ops in the next call.",
+    "Send the script alone in one klein_apply, then the other ops in the next call; or emit them from the script, if they change only its node and what is inside it.",
+  ],
+  [
+    /^a block ends after it starts/,
+    "For a jump at one moment, end the block one frame after it starts (t1 = t0 + 1/fps); after t1 the value stays at to.",
   ],
   [
     /^a branch or merge op goes in a call of its own/,
