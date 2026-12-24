@@ -1,0 +1,109 @@
+# M19 Pass the Benchmark
+
+**Goal:** every brief of the agent benchmark passes for reasons that hold for real users, and the benchmark
+measures what its briefs ask. The owner's words: "we need to better improve the benchmarks ... search what are
+the issues we are facing and audit the system and start fixing the findings."
+
+**What the measurements say** (the M16 to M18 transcripts, 63 runs; the method is in Deviations):
+
+- **The model changed under the benchmark.** The runner asked for the alias `opus`. Every M16 and M17 run used
+  `claude-opus-5-5` and every M18 run `claude-opus-5-6`. Opus 5.6 makes 2.8 tool calls per response where 5.5
+  made 1.35, so M18 did about the same calls in half the rounds (66 to 69 per pass against 117 to 138), for less
+  money and about 300 s less wall time. The 170-call limit now counts calls a response makes at once.
+- **Three of M18's eight failed runs were the scorer's errors.** Brief 1 run 3 drew 8 Lucide icons through
+  `icon` ops inside scripts, which the transcript does not show. Brief 2 runs 2 and 3 were failed for
+  "hand-built cards" that were a variant board, library sections and a radius swatch.
+- **The real failures:** brief 1 run 2's React export puts 40 % of its boxes more than 1 px off; brief 4 run 1
+  made no `resolved` read; brief 5 spends 44 to 63 ops on the dark theme against a limit of 20; no pass stays
+  within 170 calls.
+- **Where the calls go** (188.3 per pass in M18): 84.0 work, 41.3 verification the briefs ask for, 27.7 avoidable
+  now and 35.3 avoidable with a tool change. The large items: renders of several sections of one page (23.7),
+  checks that bring back the same advisories (about 10 of 15 lead to no write), one PNG export per call though
+  export takes lists (9.7), applies split because a script must be alone (5.7), id lookups after scripts whose
+  answers are hundreds of unnamed refs (about 6.7), and refusals (9.0).
+- **What agents say** (the FRICTION section every run ends with): they cannot see what they exported (15 of 21
+  runs), a deliberate overflow is an error they cannot silence (8), target-size fires on things that are not
+  controls (8), reduced-motion fires on a scene that only becomes a video (9), one bad op refuses the whole
+  batch (9), a variant cannot switch a nested instance's variant (6).
+
+**Order.** The scorer and the harness first, because every later number is read through them. Then the fixes,
+each in its own unit with a test that fails before it, in parallel where they do not share code. The benchmark
+once, at the end.
+
+## Global Constraints
+
+- Everything in the M0 to M18 plans' Global Constraints still holds.
+- `tools/list` stays under 5,000 tokens in every mode and persona, the preview's `_meta` included.
+- A scorer change is made only where the scorer misreads a run against its brief's own words. Every such change
+  has a passing and a failing seeded test, and every stored run (M13 to M18) is rescored with the old and new
+  scorer; each changed verdict is checked in its file. The pass limits do not change in M19.
+- No paid model run until the end. The benchmark runs once, on `claude-opus-5-6`, so it compares with M18.
+- Ideas from other projects come in as ideas, never as code: Concat (AGPL-3.0) is studied by one agent and
+  written up in words; Klein (MIT) is built from the write-up.
+
+## Tasks
+
+### Task 1: The scorer reads what the brief asks
+
+- [x] Brief 1 counts the icons in the file, so an `icon` op inside a script counts.
+- [x] Brief 2 looks for hand-built cards on the five 390 × 844 screens only, and a frame that lays out card
+  instances is not a card.
+- [x] Rescore M13 to M18 (105 runs): 4 verdicts change, each a false failure checked in its file.
+
+### Task 2: The harness
+
+- [x] `bench/runone.sh` pins `claude-opus-5-6`. The scorer prints the model and says MIXED when runs differ.
+- [x] A Rounds column and rounds per pass beside calls.
+- [x] `digest.md` beside `score.json`: refusals by shape, calls by tool per brief, each run's FRICTION.
+- [x] The M18 entry corrected: Opus 5.6, rounds, and what the rescoring found.
+
+### Task 3: The React export's boxes (brief 1)
+
+- [ ] Find why 40 % of brief 1 run 2's boxes are off, fix the cause, and rerun the boxes on every stored brief 1
+  run.
+
+### Task 4: Refusals agents meet every run
+
+- [ ] "A variant cannot set variant" (5 runs) and "<component> holds nothing at <address>" (5 runs), with the
+  hint that names a form that does not work (4 runs).
+- [ ] Lucide names agents expect ("person-standing", "waves", "circle-alert"), and an icon lookup an agent can
+  reach through a tool.
+- [ ] The approval refused in a headless run (brief 4 run 3).
+- [ ] Stagger into an instance's layers, and the smaller refusals.
+
+### Task 5: The theme in few ops (brief 5)
+
+- [ ] Find why no agent used `bind`, and make the short path the natural one.
+
+### Task 6: Fewer calls
+
+- [ ] `klein_render_image` takes a list of targets, at a size the client keeps; the list forms of render and
+  export are stated where agents read.
+- [ ] A script can stand among other ops; script answers name what they made; a copy maps old ids to new;
+  a script error names its line.
+- [ ] klein_check: no overflow error under a clipping parent, target-size only on controls, reduced-motion only
+  where it applies, scene lint over time, a way to mark one issue as intended, repeated issues as counts.
+
+### Task 7: Acceptance
+
+- [ ] `npm run check`, build, untimed e2e (3 workers) and timed e2e (1 worker) pass.
+- [ ] The benchmark once, on `claude-opus-5-6`, scored with `--boxes`, with its digest.
+
+## Deviations
+
+- **The scorer review (Task 1).** Each failing criterion of M18 was read against its brief and checked in the
+  run's own file. Brief 1's "icons from the icon op" failed run 3 with "0 icon ops; 7 ellipses of 48 px or less".
+  The 7 ellipses were the points of a chart in the hero visual, and the feature cards held 8 Lucide paths made
+  by `icon` ops inside `script` ops. Across every stored brief 1 run the small ellipses are window dots,
+  avatars, chart points and pulses, never icons. Brief 2's "cards are instances" failed run 2 on one frame named
+  "Card, tone" (a board laying out the card's variants) and run 3 on "radius-card" (a radius swatch), "Card" and
+  "Card items" (a library section and its row). Brief 4 run 1 failed only "checks with resolved reads": it
+  changed the brand variable once and exported a still, as the brief asks, with no change-render-revert checks.
+  That criterion is the plan's own (v1-product §4.3) and is kept; so are the counts of override sets and theme
+  ops, which count ops as sent and do not see a script's ops.
+- **The call analysis (Task 2).** Every call of briefs 1 to 5 in M17 and M18 was classed as work, verification,
+  avoidable now or avoidable with a tool change, from the transcripts alone; the scripts are kept with the run's
+  notes. The model's reasoning is hidden, so every reason given for an agent's choice is inferred.
+- **The pass limit.** M19 keeps calls ≤ 170 and cost ≤ $10 per pass. Rounds, cost and wall time measure what
+  the limit was set for (v1-product §4.3, set when one call was one round) better than calls do with a model
+  that calls tools in parallel. Whether a later milestone gates on rounds is the owner's call.
