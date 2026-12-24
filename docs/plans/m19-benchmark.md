@@ -59,12 +59,12 @@ once, at the end.
 
 ### Task 3: The React export's boxes (brief 1)
 
-- [ ] Find why 40 % of brief 1 run 2's boxes are off, fix the cause, and rerun the boxes on every stored brief 1
-  run.
+- [x] Find why 40 % of brief 1 run 2's boxes are off, fix the cause, and rerun the boxes on every stored brief 1
+  run. All nine M16 to M18 runs are at 100 %; M18 run 2 was at 60.2 % and M17 run 3 at 77.3 %.
 
 ### Task 4: Refusals agents meet every run
 
-- [ ] "A variant cannot set variant" (5 runs) and "<component> holds nothing at <address>" (5 runs), with the
+- [x] "A variant cannot set variant" (5 runs) and "<component> holds nothing at <address>" (5 runs), with the
   hint that names a form that does not work (4 runs).
 - [ ] Lucide names agents expect ("person-standing", "waves", "circle-alert"), and an icon lookup an agent can
   reach through a tool.
@@ -104,6 +104,25 @@ once, at the end.
 - **The call analysis (Task 2).** Every call of briefs 1 to 5 in M17 and M18 was classed as work, verification,
   avoidable now or avoidable with a tool change, from the transcripts alone; the scripts are kept with the run's
   notes. The model's reasoning is hidden, so every reason given for an agent's choice is inferred.
+- **The boxes (Task 3).** The measurement was not at fault. Four faults in the class writer explain every
+  misplaced layer, each reproduced in a small file measured in Chrome. In M18 run 2, an absolutely placed frame
+  also got `relative`, which Tailwind lets win, so it sat in the flow and pushed 133 layers down; and a text set
+  by a variant said the component's own words, so 28 layers had the wrong width. In M17 run 3, a column's fill
+  items got a basis of 0, which CSS keeps while the column's height is not yet known (77 layers); and a nested
+  instance hidden in the base but shown by a variant was dropped (2 layers). A fifth fault, a boolean property's
+  layer left hidden by its variant, was found by reading code and has a test only. Two limits stay, marked as
+  shortcuts: fill items in a row that hugs its width, and fill siblings with unequal padding in a column whose
+  height is not decided. No stored run has either.
+- **Component refusals (Task 4).** M18 read "a variant cannot set variant" as an agent's mix-up and reworded
+  the hint. It was a gap: a variant could not choose a nested instance's variant, though resolve already drew
+  one. The agents' detours made the designs worse: a featured card with its nested variant set on every placed
+  copy, a dropped component, 8 tab instances for 4 tabs. Now a variant's address goes on through a nested
+  instance, and the hint gives the `@` form that works. Replaying the transcripts' refused calls gives an
+  estimate of 3 to 7 calls saved per pass.
+- **Where the two met.** The component fix made the React export warn that it draws a variant's change to a
+  nested instance as in the base. The box fix made the export draw a nested instance's place, size and
+  visibility by variant. The warning now names only what the code still cannot draw, such as the nested
+  instance's own variant.
 - **The pass limit.** M19 keeps calls ≤ 170 and cost ≤ $10 per pass. Rounds, cost and wall time measure what
   the limit was set for (v1-product §4.3, set when one call was one round) better than calls do with a model
   that calls tools in parallel. Whether a later milestone gates on rounds is the owner's call.
