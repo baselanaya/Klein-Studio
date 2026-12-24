@@ -99,10 +99,10 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 - [ ] `klein share <doc> --listen <host:port> --cert <file> --key <file> [--name <guest>]`. The daemon serves the
   editor over TLS at that address and prints one invite link.
-- [ ] `/join?invite=` signs in a guest to that document only, with a `Secure` cookie. Host and Origin are the
+- [x] `/join?invite=` signs in a guest to that document only, with a `Secure` cookie. Host and Origin are the
   listen address's. An invite works once, within its time limit, and a guest session ends as an owner's does
   (8 h idle, 24 h).
-- [ ] Every route and message is checked for a guest, by the daemon, and the owner's things are refused.
+- [x] Every route and message is checked for a guest, by the daemon, and the owner's things are refused.
 - [ ] The threat model in docs/security, a security review of the branch, and limits on failed joins and on
   guest sessions.
 
