@@ -13,6 +13,7 @@ import type { DocChange, DocClient } from "../doc-client.ts";
 import { ariaKeysFor, commandOf, keyFor, setKeys } from "../keymap.ts";
 import { applyLook } from "../look.ts";
 import { agentPlace, agents, pageOf, present, replayed, touchedBy, undoable } from "../model.ts";
+import { hearPeers, throttled } from "../peers.ts";
 import { type Settings, saveSettings } from "../settings.ts";
 import { type Store, useUi } from "../store.ts";
 import { AgentStatus } from "./agents.tsx";
@@ -48,7 +49,7 @@ function useClient(client: DocClient) {
   useSyncExternalStore(
     (fn) =>
       client.subscribe((change) => {
-        if (change.activity) return;
+        if (change.activity || change.peers) return;
         version.current++;
         fn();
       }),
@@ -184,20 +185,37 @@ export function App(props: {
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
+    /** Where the person's pointer is on screen, while it is over the canvas. */
+    let over: { x: number; y: number } | null = null;
     const report = () => {
       const s = store.get();
       const v = view.viewport();
+      const box = over && el.getBoundingClientRect();
+      const toPage = (at: number, from: number, size: number, start: number, shown: number) =>
+        Math.round((start + ((at - from) * shown) / size) * 100) / 100;
+      const scene = s.page && props.client.doc?.nodes.get(s.page)?.kind === "scene";
       props.client.send({
         visible: document.visibilityState === "visible",
         ...(s.page ? { page: s.page } : {}),
         selection: s.selection,
         viewport: [Math.round(v.x), Math.round(v.y), Math.round(v.w), Math.round(v.h)],
+        ...(over && box && document.visibilityState === "visible"
+          ? {
+              pointer: [
+                toPage(over.x, box.left, box.width, v.x, v.w),
+                toPage(over.y, box.top, box.height, v.y, v.h),
+              ],
+            }
+          : {}),
+        ...(scene ? { t: view.time(), playing: s.playing } : {}),
       });
     };
+    // other people see the pointer move: at most 30 times a second
+    const say = throttled(report, 1000 / 30);
     let timer = 0;
     const later = () => {
       clearTimeout(timer);
-      timer = window.setTimeout(report, 150); // what the person looks at, not every frame of a pan
+      timer = window.setTimeout(say, 150); // what the person looks at, not every frame of a pan
     };
     const view = createCanvas(el, {
       ck: props.ck,
@@ -209,6 +227,12 @@ export function App(props: {
       onView: later,
     });
     view.onError = (message) => setNotice(message);
+    const onPointer = (e: PointerEvent) => {
+      over = e.type === "pointerleave" ? null : { x: e.clientX, y: e.clientY };
+      say();
+    };
+    el.addEventListener("pointermove", onPointer);
+    el.addEventListener("pointerleave", onPointer);
     let shown: Id | null = null;
     let peeked: unknown;
     let peekedRev: number | undefined;
@@ -287,11 +311,20 @@ export function App(props: {
         }),
       );
     };
+    let known: DocClient["peers"] | undefined;
+    const follow = () => {
+      if (props.client.peers === known) return;
+      known = props.client.peers;
+      hearPeers(store, known);
+    };
     const offClient = props.client.subscribe((change) => {
+      follow();
+      if (change.peers) return;
       sync(change);
       tellPresence(!!change.tx);
     });
     let peers = store.get().peers;
+    let { t, playing } = store.get();
     const offStore = store.subscribe(() => {
       // what other people do is not what this person looks at: it is not told back to them
       if (store.get().peers !== peers) {
@@ -302,15 +335,24 @@ export function App(props: {
         sync({});
         tellPresence(true);
       }
-      later();
+      const s = store.get();
+      // play, pause and a seek are told as they happen, as the pointer is
+      if (s.t !== t || s.playing !== playing) {
+        ({ t, playing } = s);
+        say();
+      } else later();
     });
     document.addEventListener("visibilitychange", report);
     sync({});
     tellPresence();
+    follow();
     setCanvas(view);
     (window as unknown as { __klein: unknown }).__klein = view.probe;
     return () => {
       clearTimeout(timer);
+      say.stop();
+      el.removeEventListener("pointermove", onPointer);
+      el.removeEventListener("pointerleave", onPointer);
       offClient();
       offStore();
       document.removeEventListener("visibilitychange", report);

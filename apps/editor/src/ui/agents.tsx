@@ -13,7 +13,8 @@ function useAgents(client: DocClient) {
   const version = useRef(0);
   useSyncExternalStore(
     (fn) =>
-      client.subscribe(() => {
+      client.subscribe((change) => {
+        if (change.peers) return;
         version.current++;
         fn();
       }),

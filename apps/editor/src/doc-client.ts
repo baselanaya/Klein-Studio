@@ -15,14 +15,20 @@ import {
   type UndoResult,
 } from "@klein/core";
 import { recordOps } from "./motion.ts";
+import { heardPeers, type Peer, type PeerMessage } from "./peers.ts";
 import { type Activity, type ActivityMessage, heard } from "./presence.ts";
 
-/** What this tab shows, for `klein_get_editor_state`. The same shape the daemon keeps. */
+/** What this tab shows: for `klein_get_editor_state`, and for the other people on the document. */
 export type EditorState = {
   visible: boolean;
   page?: string;
   selection: string[];
   viewport?: [number, number, number, number];
+  /** Page space, while the person's pointer is over the canvas. Told to other people only, as are `t` and `playing`. */
+  pointer?: [number, number];
+  /** On a scene: the playhead in seconds as this is sent, and whether it plays. */
+  t?: number;
+  playing?: boolean;
 };
 
 /** How a change the person asked for went. */
@@ -51,6 +57,8 @@ export type DocChange = {
   ids?: readonly Id[];
   /** Set when only `activity` changed: the document, its history and the connection are as they were. */
   activity?: true;
+  /** Set when only `peers` changed. */
+  peers?: true;
 };
 
 /**
@@ -100,6 +108,8 @@ export interface DocClient {
   readonly requests: readonly ApprovalRequest[];
   /** What each agent the daemon has told of is doing: a call in flight, or the last one it made. */
   readonly activity: readonly Activity[];
+  /** The other people on this document, in the order they joined. */
+  readonly peers: readonly Peer[];
   answer(id: string, allow: boolean): void;
   /**
    * An export tool on the daemon, as the person, on this document (the export dialog). Absent where there is no
@@ -324,6 +334,7 @@ export function remoteDoc(
   let requests: ApprovalRequest[] = [];
   let branches: readonly Branch[] = [];
   let activity: Activity[] = [];
+  let peers: readonly Peer[] = [];
   const say = (m: unknown) => {
     if (open) socket?.send(JSON.stringify(m));
   };
@@ -371,6 +382,7 @@ export function remoteDoc(
         | { type: "approval-done"; id: string }
         | { type: "branches"; list: Branch[] }
         | ({ type: "activity" } & ActivityMessage)
+        | PeerMessage
         | ({ type: "render" } & RenderAsk)
         | ({ type: "frames" } & FramesAsk)
         | { type: "result"; n: number; result: Wire };
@@ -428,6 +440,10 @@ export function remoteDoc(
         activity = heard(activity, m, Date.now());
         return tell({ activity: true });
       }
+      if (m.type === "peers" || m.type === "peer" || m.type === "peer-left") {
+        peers = heardPeers(peers, m, Date.now());
+        return tell({ peers: true });
+      }
       if (m.type === "gone") {
         status = "gone";
         message = String(m.message);
@@ -449,6 +465,7 @@ export function remoteDoc(
       waiting.clear();
       requests = []; // the daemon sends again whatever still waits
       activity = []; // and says what agents do from their next call on
+      peers = []; // and who is here, on connecting
       if (closed) return;
       if (e?.code === 4401) {
         // the session ended (editor.ts): trying again cannot help, signing in again does
@@ -513,6 +530,9 @@ export function remoteDoc(
     },
     get activity() {
       return activity;
+    },
+    get peers() {
+      return peers;
     },
     tool: (name, args) => ask({ type: "tool", name, args }),
     get branches() {
@@ -605,6 +625,7 @@ export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Se
     setApprovals() {},
     requests: [],
     activity: [], // no daemon, so no agent's calls to hear of
+    peers: [], // nor anyone else
     answer() {},
     get rev() {
       return session.rev;

@@ -1,15 +1,17 @@
 import { accents } from "@klein/tokens";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { displayName, monogram } from "../src/model.ts";
 import {
   cameAndWent,
   cursorShown,
   headAt,
+  heardPeers,
   hearPeers,
   PEER_COLOURS,
   PEER_FADE_MS,
   type Peer,
   peerAccent,
+  throttled,
   viewAfter,
 } from "../src/peers.ts";
 import { createStore } from "../src/store.ts";
@@ -93,4 +95,47 @@ test("who came and went is one line, and nothing when the same people are here",
   expect(cameAndWent(here(), here("Sam"))).toBe("Sam joined");
   expect(cameAndWent(here("Sam"), here("Ana", "Bo"))).toBe("Ana and Bo joined, Sam left");
   expect(cameAndWent(here("Sam"), here("Sam"))).toBe("");
+});
+
+test("the list is kept in join order, the last word of each winning, and a new `peers` starts it again", () => {
+  const who = (id: string) => ({ kind: "user" as const, id });
+  const of = (id: string, page: string) => ({ actor: who(id), selection: [], page });
+  const pages = (list: readonly Peer[]) => list.map((p) => [p.actor.id, p.page, p.at]);
+  let list = heardPeers([], { type: "peers", list: [of("a", "p1"), of("b", "p1")] }, 1);
+  list = heardPeers(list, { type: "peer", peer: of("c", "p1") }, 2);
+  list = heardPeers(list, { type: "peer", peer: of("a", "p2") }, 3);
+  expect(pages(list)).toEqual([
+    ["a", "p2", 3],
+    ["b", "p1", 1],
+    ["c", "p1", 2],
+  ]);
+  list = heardPeers(list, { type: "peer-left", id: "b" }, 4);
+  expect(list.map((p) => p.actor.id)).toEqual(["a", "c"]);
+  expect(pages(heardPeers(list, { type: "peers", list: [of("c", "p3")] }, 5))).toEqual([["c", "p3", 5]]);
+});
+
+test("the pointer is told at once, then at most 30 times a second, and where it ended is told", () => {
+  vi.useFakeTimers();
+  const sent: number[] = [];
+  let x = 0;
+  const say = throttled(() => sent.push(x), 1000 / 30);
+  for (x = 1; x <= 1000; x++) {
+    say();
+    vi.advanceTimersByTime(1); // a second of a pointer that moves every millisecond
+  }
+  x = 1000;
+  expect(sent[0]).toBe(1);
+  expect(sent.length).toBeLessThanOrEqual(31);
+  expect(sent.length).toBeGreaterThan(20);
+  vi.advanceTimersByTime(100);
+  expect(sent.at(-1)).toBe(1000);
+  x = 7;
+  say();
+  expect(sent.at(-1)).toBe(7); // quiet since: at once again
+  say();
+  say.stop();
+  const count = sent.length;
+  vi.advanceTimersByTime(100);
+  expect(sent).toHaveLength(count);
+  vi.useRealTimers();
 });

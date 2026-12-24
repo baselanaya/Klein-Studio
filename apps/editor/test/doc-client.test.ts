@@ -457,3 +457,25 @@ test("what agents are doing is kept as the daemon tells it, and forgotten when t
   expect(client.activity).toEqual([]);
   client.close();
 });
+
+test("the others are followed, told of apart from the document, and forgotten with the connection", () => {
+  const sam = { kind: "user", id: "guest:sam", name: "Sam" };
+  const client = connect();
+  const socket = FakeSocket.all[0] as FakeSocket;
+  const changes: unknown[] = [];
+  client.subscribe((change) => changes.push(change));
+  vi.setSystemTime(1000);
+  socket.receive(hello("t1"));
+  socket.receive({ type: "peers", list: [] });
+  socket.receive({ type: "peer", peer: { actor: sam, selection: [], pointer: [1, 2] } });
+  expect(client.peers).toEqual([{ actor: sam, selection: [], pointer: [1, 2], at: 1000 }]);
+  expect(changes.slice(1)).toEqual([{ peers: true }, { peers: true }]);
+  socket.onclose?.();
+  expect(client.peers).toEqual([]);
+  vi.advanceTimersByTime(500);
+  const again = FakeSocket.all[1] as FakeSocket;
+  again.receive(hello("t2"));
+  again.receive({ type: "peers", list: [{ actor: sam, selection: ["n_card"] }] });
+  expect(client.peers).toMatchObject([{ actor: sam, selection: ["n_card"] }]);
+  client.close();
+});
