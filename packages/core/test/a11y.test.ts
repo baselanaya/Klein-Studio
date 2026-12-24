@@ -1,10 +1,16 @@
 // M12 accessibility lint: a fixture with known failures reports exactly them, and nothing it cannot know.
 import { contrast, luminance } from "../src/a11y.ts";
 import { lint } from "../src/lint.ts";
-import type { Id } from "../src/types.ts";
+import type { Doc, Id, Node } from "../src/types.ts";
 import { docOf, fakeEnv, sceneOf, type T } from "./env.ts";
 
 const solid = (color: string) => [{ kind: "solid", color }];
+/** The document with `frame` in its code manifest: it ships as React. */
+const asCode = (doc: Doc, frame = "s1"): Doc => {
+  const root = doc.nodes.get(doc.root) as Node;
+  const code = [{ frame, target: "react", options: {} }];
+  return { ...doc, nodes: new Map([...doc.nodes, [doc.root, { ...root, props: { ...root.props, code } }]]) };
+};
 const text = (id: string, color: string, props: Record<string, unknown> = {}): T => [
   "text",
   id,
@@ -77,9 +83,9 @@ test("a page with known failures reports exactly them", () => {
         { w: "hug", h: "hug", radius: 999, padding: [2, 8, 2, 8], layout: "row", fills: solid("#1F6F6B") },
         [text("onPill", "#FFFFFF")], // 6:1 on the pill, whose round ends still cover the text: passes
       ],
-      ["frame", "tinyButton", { w: 20, h: 20, fills: solid("#3358F0") }], // under 24: fails
-      ["frame", "okButton", { w: 32, h: 32, fills: solid("#3358F0") }], // under 44: advisory
-      ["frame", "bigButton", { w: 48, h: 48, fills: solid("#3358F0") }],
+      ["frame", "tinyButton", { w: 20, h: 20, fills: solid("#3358F0"), link: { to: "page" } }], // under 24: fails
+      ["frame", "okButton", { w: 32, h: 32, fills: solid("#3358F0"), link: { to: "page" } }], // under 44: advisory
+      ["frame", "bigButton", { w: 48, h: 48, fills: solid("#3358F0"), link: { to: "page" } }],
       ["frame", "box", { w: 10, h: 10 }], // not a target
       text("tiny", "#000000", { size: 10 }), // advisory
     ],
@@ -106,10 +112,12 @@ test("a scene: flashing more than three times a second fails; moving without a c
     `b${i}`,
     { target: "dot", prop: "opacity", to: i % 2 ? 1 : 0, t0: i * 0.1, t1: i * 0.1 + 0.05 },
   ]);
-  const doc = sceneOf(
-    { duration: 2 },
-    ["rect", "dot", { w: 40, h: 40, fills: solid("#FFFFFF") }],
-    ...(flashes as never[]),
+  const doc = asCode(
+    sceneOf(
+      { duration: 2 },
+      ["rect", "dot", { w: 40, h: 40, fills: solid("#FFFFFF") }],
+      ...(flashes as never[]),
+    ),
   );
   const codes = lint(doc, "s1" as Id, fakeEnv, { advisory: true }).map((i) => [
     i.id,
@@ -132,6 +140,57 @@ test("a scene: flashing more than three times a second fails; moving without a c
       ["flashing", "reduced-motion"].includes(i.code),
     ),
   ).toEqual([]);
+});
+
+test("reduced motion is advised only for a scene that ships as code: a video cannot honour it (M19)", () => {
+  const moving = sceneOf(
+    { duration: 2 },
+    ["rect", "dot", { w: 40, h: 40, fills: solid("#FFFFFF") }],
+    ["block", "go", { target: "dot", prop: "x", to: 100 }],
+  );
+  const advised = (doc: ReturnType<typeof sceneOf>) =>
+    lint(doc, "s1" as Id, fakeEnv, { advisory: true })
+      .filter((i) => i.code === "reduced-motion")
+      .map((i) => i.id);
+  expect(advised(moving)).toEqual([]);
+  expect(advised(asCode(moving))).toEqual(["s1"]);
+  expect(advised(asCode(moving, "other"))).toEqual([]);
+});
+
+test("target size is for what acts as a control: a prototype link, or a component with a state a press shows (M19)", () => {
+  const doc = docOf([
+    "frame",
+    "page",
+    { w: 600, h: 600, fills: solid("#FFFFFF") },
+    [
+      // not controls, whatever their names say: a section's empty content, a chart bar with states of its own
+      ["frame", "contentButton", { w: 400, h: 0 }],
+      [
+        "frame",
+        "bar",
+        { component: true, w: 16, h: 80, x: 100, fills: solid("#1F6F6B"), axes: { state: ["met", "today"] } },
+      ],
+      ["instance", "fri", { component: "bar", x: 200 }],
+      ["frame", "close", { w: 16, h: 16, y: 200, fills: solid("#1F6F6B"), link: { to: "page" } }],
+      [
+        "frame",
+        "chip",
+        {
+          component: true,
+          w: 60,
+          h: 20,
+          y: 300,
+          fills: solid("#EEEEEE"),
+          axes: { state: ["default", "hover"] },
+        },
+      ],
+      ["instance", "tag", { component: "chip", y: 400 }],
+    ],
+  ]);
+  const targets = lint(doc, "page" as Id, fakeEnv)
+    .filter((i) => i.code === "target-size")
+    .map((i) => i.id);
+  expect(targets).toEqual(["close", "chip", "tag"]);
 });
 
 test("a11yUpTo skips the accessibility checks on a frame with more layers (an apply on a big board)", () => {

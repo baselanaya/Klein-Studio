@@ -31,6 +31,49 @@ test("overflow is measured against the nearest frame, through groups, and only i
   expect(issues([["rect", "r", { x: -50 }]], "p1")).toEqual([]); // a page has no edges
 });
 
+describe("overflow is judged on what is drawn (M19: clipped orbits were errors)", () => {
+  test("a layer placed by hand that a clipping frame cuts is not reported", () => {
+    const ring: T = ["ellipse", "ring", { absolute: true, x: 300, y: -50, w: 200, h: 200 }];
+    expect(issues([frame({ layout: "column", clip: true }, [ring])])).toEqual([]);
+    expect(issues([frame({ clip: true }, [["rect", "r", { x: 300, w: 200 }]])])).toEqual([]);
+  });
+  test("a placed layer outside a frame that does not clip is, by the part a higher clip leaves", () => {
+    expect(issues([frame({}, [["rect", "r", { x: 300, w: 200 }]])])).toEqual([["r", "overflow"]]);
+    const inner: T = ["frame", "inner", { w: 100, h: 100 }, [["rect", "r", { x: 50, w: 400, h: 10 }]]];
+    const r = lint(docOf(frame({ clip: true }, [inner])), "f" as Id, fakeEnv);
+    expect(r.map((i) => [i.id, i.code])).toEqual([["r", "overflow"]]);
+    expect(r[0]?.message).toMatch(/^reaches 290px/); // to the card's edge at 390, not to 450
+  });
+  test("content an auto layout places that does not fit is, cut by the frame's clip or not", () => {
+    const long: T = ["text", "t", { content: "x".repeat(60) }];
+    expect(issues([frame({ layout: "column", padding: [16, 16, 16, 16], clip: true }, [long])])).toEqual([
+      ["t", "overflow"],
+    ]);
+  });
+});
+
+test("intended: a code a node lists in intended is not reported on it, and only that code", () => {
+  const badge = (intended?: string[]): T[] => [
+    frame({}, [["rect", "badge", { x: 380, w: 20, h: 20, ...(intended ? { intended } : {}) }]]),
+  ];
+  expect(issues(badge())).toEqual([["badge", "overflow"]]);
+  expect(issues(badge(["overflow"]))).toEqual([]);
+  expect(issues(badge(["overlap"]))).toEqual([["badge", "overflow"]]);
+});
+
+test("intended inside an instance: on the component's layer for all, or an override for one", () => {
+  const page = (dot: Record<string, unknown>, own: Record<string, unknown> = {}): T[] => [
+    ["frame", "Badge", { component: true, w: 40, h: 40 }, [["rect", "dot", { x: 30, w: 20, h: 20, ...dot }]]],
+    ["instance", "b1", { component: "Badge", y: 100, ...own }],
+  ];
+  expect(issues(page({}), "p1")).toEqual([
+    ["dot", "overflow"],
+    ["b1/dot", "overflow"],
+  ]);
+  expect(issues(page({ intended: ["overflow"] }), "p1")).toEqual([]);
+  expect(issues(page({}, { "o:dot:intended": ["overflow"] }), "p1")).toEqual([["dot", "overflow"]]);
+});
+
 test("clipped text: a box lower than its lines, or a line wider than its box", () => {
   const content = "aaaa bbbb cccc";
   expect(issues([frame({}, [["text", "t", { content, w: 80, h: 21 }]])])).toEqual([["t", "clipped-text"]]);
@@ -143,6 +186,50 @@ describe("scenes: time-aware, and the export limit", () => {
   test("texts visible at the same time, at some moment, do", () => {
     expect(sceneIssues(twoCards(1))).toEqual([["b", "overlap"]]);
   });
+  test("an entrance caught mid-way is not an overflow; a layer that comes to rest outside its frame is", () => {
+    const card = (to: number) =>
+      sceneOf(
+        { w: 400, h: 200, duration: 2 },
+        ["frame", "card", { w: 200, h: "hug", layout: "column" }, [["text", "t", { content: "Title" }]]],
+        ["block", "up", { target: "t", prop: "y", from: 24, to, t0: 0.2, t1: 0.8 }],
+        fade("in", "t", 0, 1, 0.2, 0.8),
+      );
+    expect(sceneIssues(card(0))).toEqual([]);
+    expect(sceneIssues(card(30))).toEqual([["t", "overflow"]]);
+  });
+  test("a text an opaque layer painted over it hides does not overlap the text above that layer", () => {
+    const wiped = (fill: string) =>
+      sceneOf(
+        { w: 400, h: 200, duration: 2 },
+        ["text", "a", { content: "Feature", x: 10, y: 10 }],
+        ["rect", "wipe", { w: 400, h: 200, fills: [{ kind: "solid", color: fill }] }],
+        ["text", "b", { content: "Closing", x: 10, y: 14 }],
+      );
+    expect(sceneIssues(wiped("#FFE04A"))).toEqual([]);
+    expect(sceneIssues(wiped("#FFE04A80"))).toEqual([["b", "overlap"]]); // a see-through wipe hides nothing
+  });
+  test("a text a clip cuts away whole is not seen: a highlight swiped open over a word (M19 brief 3)", () => {
+    const solid = (color: string) => [{ kind: "solid", color }];
+    const swipe = (clip: boolean) =>
+      sceneOf(
+        { w: 600, h: 200, duration: 3, background: "#2A3BD6" },
+        ["text", "word", { content: "mark", x: 20, y: 20, size: 40, fills: solid("#FFFFFF") }],
+        [
+          "frame",
+          "hl",
+          { x: 10, y: 20, w: 120, h: 52, clip, fills: solid("#FFE04A") },
+          [["text", "ink", { content: "mark", x: 10, size: 40, fills: solid("#12173A") }]],
+        ],
+        ["block", "open", { target: "hl", prop: "w", from: 0, to: 120, t0: 1, t1: 1.5 }],
+      );
+    expect(sceneIssues(swipe(true))).toEqual([]);
+    // unclipped, the ink shows on the blue before the swipe: outside its frame, over the word, too dark
+    expect(sceneIssues(swipe(false))).toEqual([
+      ["ink", "overflow"],
+      ["ink", "overlap"],
+      ["ink", "contrast"],
+    ]);
+  });
   test("a scene longer than a video may be reports export-limit; one at the limit does not", () => {
     const long = (duration: number) => sceneOf({ w: 400, h: 200, duration });
     expect(sceneIssues(long(MAX_EXPORT_SECONDS + 1))).toEqual([["s1", "export-limit"]]);
@@ -167,4 +254,15 @@ test("spacer: an empty, unpainted frame in an auto layout is advisory, shown wit
   ]);
   // not in a frame without auto layout
   expect(issues([frame({}, [["frame", "e", { w: 1, h: 8 }]])])).toEqual([]);
+});
+
+test("spacer: an empty frame with an auto layout of its own is a cell or a container, not a spacer (M19)", () => {
+  const rota = frame({ layout: "row" }, [
+    ["frame", "d1", { w: "fill", h: "fill", layout: "row" }, [["text", "shift", { content: "Early" }]]],
+    ["frame", "d2", { w: "fill", h: "fill", layout: "row" }], // an empty day keeps its column
+    ["frame", "next", { w: "fill", h: "hug", layout: "column" }], // filled by the next call
+    ["frame", "pad", { w: "fill", h: 1 }],
+  ]);
+  const found = lint(docOf(rota), "f" as Id, fakeEnv).filter((i) => i.code === "spacer");
+  expect(found.map((i) => i.id)).toEqual(["pad"]);
 });

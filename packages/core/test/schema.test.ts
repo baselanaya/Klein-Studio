@@ -67,6 +67,7 @@ test("defaults cover exactly the schema and are valid", () => {
       // references and limits with no default: absent means none
       "inSlot",
       "link", // absent: no prototype link
+      "intended", // absent: every issue is reported
       "minW",
       "maxW",
       "minH",
@@ -370,6 +371,18 @@ describe("vector and interchange (M13)", () => {
     expect(validateProps("font", { asset: "../fonts/a.ttf" }).ok).toBe(false);
     expect(validateProps("font", { licence: "x".repeat(201) }).ok).toBe(false);
   });
+});
+
+test("intended: the lint codes a drawn node is meant to have, once each (M19)", () => {
+  expect(codes("rect", { intended: ["overflow", "contrast"] })).toEqual([]);
+  expect(codes("text", { intended: ["overlap", "clipped-text", "small-text"] })).toEqual([]);
+  expect(codes("frame", { intended: ["spacer", "target-size"] })).toEqual([]);
+  expect(codes("instance", { component: "c1", "o:dot:intended": ["overflow"] })).toEqual([]);
+  // what is never a design decision: a seizure risk, a font or asset that is not there, a brand rule
+  for (const code of ["flashing", "missing-font", "orphan", "brand-colour", "nope"])
+    expect(codes("rect", { intended: [code] })).toEqual([["intended[0]", "bad-value"]]);
+  expect(codes("rect", { intended: ["overflow", "overflow"] })).toEqual([["intended", "bad-value"]]);
+  expect(codes("group", { intended: ["overflow"] })).toEqual([["intended", "unknown-prop"]]);
 });
 
 test("propOf reads what propsOf holds: the default, or the node's own value over it", () => {

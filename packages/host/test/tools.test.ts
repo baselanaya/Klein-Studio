@@ -248,6 +248,51 @@ describe("read tools", () => {
     expect(await codes("klein_check", { doc, target: "doc" })).toEqual(["bad-value"]);
   });
 
+  test("check: the first answer is whole; a later one counts the advisories given before and lists the new", async () => {
+    writeFileSync(
+      join(root, "sizes.klein"),
+      smallTextBoard(4, (k) => 8 + k / 2),
+    );
+    const outline = (await ok("klein_get_outline", { doc: "sizes.klein", depth: 3 })).nodes;
+    const page = outline.find((n: { kind: string }) => n.kind === "page").id;
+    const board = outline.find((n: { kind: string }) => n.kind === "frame").id;
+    const check = (as = ctx) => ok("klein_check", { doc: "sizes.klein", target: page }, as);
+    const first = await check();
+    expect(first.issues).toHaveLength(7);
+    expect(first.summary).not.toHaveProperty("repeated");
+    expect(first.more).toBeUndefined();
+
+    await ok("klein_apply", {
+      doc: "sizes.klein",
+      label: "One more",
+      ops: [
+        { op: "create", kind: "text", at: { parent: board }, props: { x: 600, content: "Tiny", size: 7 } },
+      ],
+    });
+    const again = await check();
+    // errors every time; of the advisories, only the one not given before
+    expect(
+      again.issues.map((i: { code: string; message: string }) => [i.code, i.message.slice(0, 11)]),
+    ).toEqual([
+      ["missing-font", 'font "Nope"'],
+      ["missing-font", 'font "Nope"'],
+      ["missing-font", 'font "Nope"'],
+      ["small-text", "text at 7px"],
+    ]);
+    expect(again.summary).toMatchObject({
+      total: 8,
+      errors: 3,
+      advisories: 5,
+      repeated: 4,
+      by_code: { "small-text": { advisory: 5, repeated: 4 }, "missing-font": { error: 3 } },
+      left_out: 0,
+    });
+    expect(again.more).toMatch(/4 advisories an earlier klein_check gave/);
+    expect((await check()).summary.repeated).toBe(5);
+    // another connection is told everything
+    expect((await check(other)).issues).toHaveLength(8);
+  });
+
   test("check on 10,000 advisories: under 2,000 tokens, every error listed, the rest counted", async () => {
     writeFileSync(join(root, "board.klein"), smallTextBoard(10_000));
     const page = (await ok("klein_get_outline", { doc: "board.klein" })).nodes.find(

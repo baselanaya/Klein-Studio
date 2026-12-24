@@ -296,7 +296,7 @@ test("klein_get_schema: a name that is not a kind is answered with where it live
   expect(p?.message).toMatch(/no such kind: nonsense/);
 });
 
-test("klein_apply lists an issue once per connection and counts it after; klein_check lists it always", async () => {
+test("klein_apply lists an issue once per connection and counts it after; a first klein_check lists it", async () => {
   const frame = await first({ kind: "frame" });
   const made = await call(
     "klein_apply",
@@ -307,7 +307,7 @@ test("klein_apply lists an issue once per connection and counts it after; klein_
         kind: "frame",
         name: "Box",
         at: { parent: frame },
-        props: { w: 40, h: 40, clip: true, layout: "none" },
+        props: { w: 40, h: 40, layout: "none" }, // a clip would hide the overflow (M19)
       },
       {
         op: "create",
