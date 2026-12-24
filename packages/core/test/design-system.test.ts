@@ -208,6 +208,15 @@ describe("slots", () => {
     expect(d.nodes.get("k/ph" as Id)?.parent).toBe("k/body");
     expect(d.nodes.get("p" as Id)).toMatchObject({ kind: "frame", parent: "k2/body" });
   });
+  test("an override of the placeholder an instance's children replace is not reported gone", () => {
+    const doc = withCard([
+      "instance",
+      "k",
+      { component: "card", "o:ph:fills": solid("#BCD3C3"), "o:gone:fills": solid("#000000") },
+      [["rect", "chart", { w: 180, h: 60 }]],
+    ]);
+    expect(orphansOf(doc).map((o) => o.message)).toEqual([expect.stringContaining('"gone"')]);
+  });
 });
 
 describe("collections, modes, aliases and strings", () => {

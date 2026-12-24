@@ -54,6 +54,28 @@ describe("overrides by NodeAddr", () => {
     expect(problems([{ op: "set", id: "plain/x", props: { x: 1 } }])).toEqual([[0, "bad-value"]]);
     expect(problems([{ op: "set", id: "i1/title", name: "T" }])).toEqual([[0, "bad-value"]]);
   });
+  test("an address may name nodes made earlier in the same call by their $refs, as a variant's does", () => {
+    const r = ok([
+      { op: "create", ref: "$btn", kind: "frame", at: { parent: "p1" }, props: { component: true } },
+      { op: "create", ref: "$label", kind: "text", at: { parent: "$btn" }, props: { content: "Go" } },
+      { op: "create", ref: "$a1", kind: "instance", at: { parent: "card" }, props: { component: "$btn" } },
+      { op: "create", ref: "$e1", kind: "instance", at: { parent: "p1" }, props: { component: "card" } },
+      { op: "set", id: "$e1/$a1/$label", props: { content: "Open pass" } },
+    ]);
+    const addr = `${r.refs.$e1}/${r.refs.$a1}/${r.refs.$label}` as Id;
+    expect(resolveDoc(r.doc).nodes.get(addr)?.props.content).toBe("Open pass");
+  });
+  test("null takes away an override of a layer since deleted; a value there is still refused", () => {
+    const r = ok([
+      { op: "set", id: "i1/title", props: { content: "Bye" } },
+      { op: "delete", id: "title" },
+    ]);
+    const cleared = ok([{ op: "set", id: "i1/title", props: { content: null } }], r.doc);
+    expect(cleared.doc.nodes.get("i1" as Id)?.props).not.toHaveProperty("o:title:content");
+    expect(problems([{ op: "set", id: "i1/title", props: { content: "x" } }], r.doc)).toEqual([
+      [0, "unknown-node"],
+    ]);
+  });
 });
 
 describe("components", () => {

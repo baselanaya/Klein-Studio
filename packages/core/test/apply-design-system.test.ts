@@ -131,6 +131,84 @@ describe("variants by address", () => {
     expect(r3.doc.nodes.get(c)?.props.variants).toBeUndefined();
     expect(r3.inverse.length).toBe(1); // one undo step
   });
+  /** Brief 1's pricing card: its featured variant shows the button's inverse variant and a light plan line. */
+  const FEATURED: unknown[] = [
+    {
+      op: "create",
+      ref: "$btn",
+      kind: "frame",
+      at: { parent: "p1" },
+      props: { component: true, fills: solid("#0F5753"), axes: { kind: ["primary", "inverse"] } },
+    },
+    { op: "set", id: "$btn@kind=inverse", props: { fills: solid("#FFFFFF") } },
+    { op: "create", ref: "$line", kind: "frame", at: { parent: "p1" }, props: { component: true } },
+    {
+      op: "create",
+      ref: "$dot",
+      kind: "ellipse",
+      at: { parent: "$line" },
+      props: { w: 8, h: 8, fills: solid("#BFDFD9") },
+    },
+    {
+      op: "create",
+      ref: "$card",
+      kind: "frame",
+      at: { parent: "p1" },
+      props: { component: true, axes: { tone: ["default", "featured"] } },
+    },
+    { op: "create", ref: "$cta", kind: "instance", at: { parent: "$card" }, props: { component: "$btn" } },
+    { op: "create", ref: "$l1", kind: "instance", at: { parent: "$card" }, props: { component: "$line" } },
+    { op: "set", id: "$card@tone=featured/$cta", props: { variant: { kind: "inverse" } } },
+    { op: "set", id: "$card@tone=featured/$l1/$dot", props: { fills: solid("#FFFFFF") } },
+    { op: "create", ref: "$plain", kind: "instance", at: { parent: "p1" }, props: { component: "$card" } },
+    {
+      op: "create",
+      ref: "$best",
+      kind: "instance",
+      at: { parent: "p1" },
+      props: { component: "$card", variant: { tone: "featured" } },
+    },
+  ];
+  test("a variant shows a nested instance in another of its variants and reaches the layers inside it", () => {
+    const r = apply(FEATURED);
+    const at = (...refs: string[]) => fillOf(r.doc, refs.map((x) => r.refs[x as `$${string}`]).join("/"));
+    expect([at("$best", "$cta"), at("$best", "$l1", "$dot")]).toEqual(["#FFFFFF", "#FFFFFF"]);
+    expect([at("$plain", "$cta"), at("$plain", "$l1", "$dot")]).toEqual(["#0F5753", "#BFDFD9"]);
+  });
+  test("a variant's own look picks no variant, and a path goes on only through the instance that shows it", () => {
+    const r = apply(FEATURED);
+    const [card, cta, l1, dot] = ["$card", "$cta", "$l1", "$dot"].map((x) => r.refs[x as `$${string}`]);
+    expect(
+      problems([{ op: "set", id: `${card}@tone=featured`, props: { variant: { tone: "featured" } } }], r.doc),
+    ).toEqual([[0, "bad-value", "props.variant"]]);
+    // the dot is in the plan line, which the button instance does not show
+    expect(
+      problems([{ op: "set", id: `${card}@tone=featured/${cta}/${dot}`, props: { w: 4 } }], r.doc),
+    ).toEqual([[0, "unknown-node", "id"]]);
+    // an ellipse is not a way into anything
+    expect(
+      problems([{ op: "set", id: `${card}@tone=featured/${l1}/${dot}/${dot}`, props: { w: 4 } }], r.doc),
+    ).toEqual([[0, "unknown-node", "id"]]);
+  });
+  test("null takes away a variant's override of a layer since deleted, as lint asks; with none there it is refused", () => {
+    const r = apply([
+      {
+        op: "create",
+        ref: "$cb",
+        kind: "frame",
+        at: { parent: "p1" },
+        props: { component: true, axes: { kind: ["met", "missed"] } },
+      },
+      { op: "create", ref: "$bar", kind: "frame", at: { parent: "$cb" }, props: { fills: solid("#1F5C41") } },
+      { op: "set", id: "$cb@kind=missed/$bar", props: { fills: solid("#7E9284") } },
+    ]);
+    const [cb, bar] = [r.refs.$cb as Id, r.refs.$bar as Id];
+    const gone = apply([{ op: "delete", id: bar }], r.doc);
+    const clear = [{ op: "set", id: `${cb}@kind=missed/${bar}`, props: { fills: null, bind: null } }];
+    const cleared = apply(clear, gone.doc);
+    expect(cleared.doc.nodes.get(cb)?.props.variants).toBeUndefined();
+    expect(problems(clear, cleared.doc)).toEqual([[0, "unknown-node", "id"]]);
+  });
   test("unknown axes, values, nodes and non-components are refused with the axes listed", () => {
     const r = apply([
       {
