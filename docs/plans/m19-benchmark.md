@@ -176,9 +176,11 @@ once, at the end.
   docs), and 103 M18 pictures up to 2,521 px reached it unresized. So a look is now drawn as large as that tier
   keeps and no larger, and `klein_render_image` takes up to 8 targets, a PNG each, which folds a review of a
   page and its sections into one call (about 6.7 render calls a pass, inferred from the transcripts). The
-  larger default costs image tokens. Priced on the M18 transcripts at Opus 5.6's cache rates, with every
-  default-size picture grown to the new bound, it adds at most $0.11 a run on average and $0.13 to a brief 1
-  run, whose passes cost $8.98 to $9.37; 34 of 70 `klein_apply` renders and 14 of 195 renders used the default.
+  larger default costs image tokens. Priced on the M18 transcripts at Opus 5.6's cache rates, each default-size
+  picture at its own size (a design 1,440 wide, a scene 1,920 x 1,080) adds $0.18 to $0.30 to a pass of briefs
+  1 to 5, and $0.44 to $0.66 if every one grew to the bound; M18's dearest pass, $9.37, would be $9.67, near the
+  $10 limit. It is kept because it is what agents asked for: 34 of 70 `klein_apply` renders used the default,
+  and the other 36 all asked for more than it, 1,100 to 2,048 px.
   Pictures no longer show a strip of background along one edge, which three M18 runs chased, and a comparison
   shows dark text on a transparent frame. Not built: a sheet of frames decoded from a finished video. It needs
   a decode mode in `klein-encode` and output schema the `tools/list` budget cannot pay in this milestone.
