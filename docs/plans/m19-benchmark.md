@@ -94,7 +94,7 @@ once, at the end.
 ### Task 8: Acceptance
 
 - [x] `npm run check`, build, untimed e2e (3 workers) and timed e2e (1 worker) pass.
-- [ ] The benchmark once, on `claude-opus-5-6`, scored with `--boxes`, with its digest.
+- [x] The benchmark once, on `claude-opus-5-6`, scored with `--boxes`, with its digest.
 
 ## Deviations
 
@@ -188,6 +188,52 @@ once, at the end.
   timed e2e tests, the stage's 60 fps camera move among them. Three e2e tests followed what M19 changed on
   purpose: a phone's scroll test now scrolls a page in the phone's usual 390 x 844 screen, and two baselines of
   the change menu show the comparison's grey squares behind a transparent frame.
+- **The benchmark (Task 8).** At `5e4642d`, `claude-opus-5-6` on every run, sealed, `--boxes`. 21 runs, $30.18
+  (M18: $32.57).
+
+  | Brief | Runs passed | Cost per run | Calls per run | What failed | M18 |
+  |---|---|---|---|---|---|
+  | 1 Landing + export | 3 / 3 | $2.27, $1.29, $1.62 | 25, 21, 30 | | 1 / 3 |
+  | 2 Five-screen flow | 3 / 3 | $1.62, $1.95, $2.04 | 20, 22, 26 | | 1 / 3 |
+  | 3 18 s launch video | 2 / 3 | $1.36, $1.69, $1.11 | 34, 43, 22 | run 2: 43 calls (≤ 40) | 3 / 3 |
+  | 4 Design-system sheet | 1 / 3 | $1.28, $1.41, $1.56 | 20, 23, 25 | runs 1 and 3: no `resolved` read | 2 / 3 |
+  | 5 Edit someone's file | 0 / 3 | $1.65, $1.87, $1.66 | 38, 40, 40 | dark theme in 24, 32 and 25 ops (≤ 20) | 0 / 3 |
+  | 6 Launch video with music | 3 / 3 | $1.18, $1.43, $1.55 | 30, 35, 34 | | 3 / 3 |
+  | 7 Import and HTML | 3 / 3 | $0.54, $0.50, $0.61 | 17, 14, 17 | | 3 / 3 |
+
+  Per pass (briefs 1 to 5): 137, 149 and 143 calls in 55, 63 and 55 rounds, $8.18, $8.20 and $7.99. Every pass
+  meets both limits; in M18 none met 170 calls. 15 of 21 runs pass (M18: 13), and 0 tool calls left Klein. Brief
+  1's boxes are 97.7 %, 99.8 % and 100 % within 1 px. The benchmark fails on briefs 4 and 5, so the goal of this
+  plan is not met. Each fails on one criterion of the v1 plan (§4.3), and the transcripts say why:
+  - Brief 4 asks the agent to "change the brand colour variable once and confirm with a still". Runs 1 and 3 did
+    that. They checked their bindings with plain reads (run 3 read `bind`, the fills, gaps, paddings and radii of
+    each component) and made none of the change-render-revert loops the criterion was set against. The answer to
+    the brand change asked for a `resolved` read in every run, but in run 1 it said that 2 nodes follow, the
+    brand's swatch and its label, while every button, input and card followed: they bind role variables that
+    alias the brand, and the count did not follow aliases (fixed below).
+  - Brief 5: every run used `bind` with `from` and `to` (2 to 4 times) and made the dark theme in one call of 30
+    to 36 ops. The page names its variables by colour, and the agents split each variable that plays two roles:
+    10 to 12 new variables, one op each, then 8 to 15 bindings of single nodes (the footer, a sidebar, gradient
+    stops, shadows) that no role move reached, so both versions stay driven by variables as the brief asks. The
+    M19 test reached 4 counted ops by splitting one variable. The limit of 20 was set when the v1 plan expected
+    one `set mode` per frame on a page whose variables each have one role; on this page, with every new
+    variable counted, a theme as careful as the agents' does not fit in it.
+  - Brief 3 run 2 made 43 calls in 18 rounds; the brief passes, 2 runs of 3.
+
+  Two questions are the owner's, since the limits do not change in M19. Should brief 4 judge what the brief asks
+  (every colour and spacing in the components bound, which the scorer can read in the file, and a still after the
+  brand change) in place of a `resolved` read? Should brief 5 count new variables, or allow more than 20 ops for
+  this page? Until the owner decides, both criteria stay as they are.
+- **After the benchmark.** Two fixes the run found, measured by tests, not by a paid run:
+  - The answer to a change now counts what follows it as drawn: through every variable that aliases a changed
+    one, in any mode, and into the layers of instances, named by the instance. A variant that drops the binding
+    is not counted. On the M18 fixture, 28 nodes follow a change to `color/ink` where 17 bind it directly; a test
+    that compares the drawn document before and after the change agrees.
+  - The scorer counted the mobile page's mode, given spacing numbers only, and the frame that picks it as theme
+    ops: 2 in every run, from item 2 of the brief. A mode given numbers only is now left out. The M19 runs,
+    rescored with the old and the new scorer: brief 5's counts go from 26, 34 and 27 to 24, 32 and 25, and no
+    verdict changes. The M13 to M18 transcripts were lost before this change, so only M19's runs were rescored.
+    M18's counts were 44 to 63, which 2 ops a run cannot bring under 20.
 - **Flaky tests.** A daemon test slept 30 and 50 ms for events and failed one run in three while other test
   runs loaded the machine, on m19 as on every branch. It now waits for the events. A Figma client test expected
   exactly one request at its test server and once heard a stray one under load; it now asserts what it is
@@ -197,6 +243,10 @@ once, at the end.
   does not open, and the test compared bytes as if one encoder always made both. That is likely, not proven:
   6 runs that logged the encoder all used NVENC and matched. The test now compares bytes when both name one
   encoder and asks for 40 dB otherwise, naming both, so the next mismatch says which it was.
+  After the benchmark, the launch kit's hero-shot snapshot failed once in two full runs on three workers: 5 % of
+  its pixels differed, all on edges and in the floor's shadow, and it passed alone three times and in the next
+  full run. That reads as another rasterizer under load, which is a guess. The test is skipped on CI, which has
+  no GPU.
 - **Concat (ideas only).** One agent studied Concat, an AGPL-3.0 video editor with an MCP surface, for ideas. No
   code or close translation of its code comes into Klein. It will not fix the call count: its tool list alone is
   about 63,000 tokens, against Klein's 5,000. Its ideas, ranked by what they cost Klein:

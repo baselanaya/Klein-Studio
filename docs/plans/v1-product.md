@@ -388,7 +388,7 @@ M10 fix first ─► M11 agent surface ─► M12 design system ─► M13 vecto
 | M17 | Public launch: npm, registry, docs, demo, Action, launch video, `klein pack` | M | 12 |
 | **Total to launch** | | | **about 149 days (30 weeks full-time)** |
 | M18 | After launch: a faster first call, smaller answers, exports in fewer calls, sessions that outlive a daemon restart, the editor's keyboard, `mode` and `bind` | M | built |
-| M19 | Pass the benchmark: what agents trip on in the M18 run, and what the scorer gets wrong | M | 8 |
+| M19 | Pass the benchmark: what agents trip on in the M18 run, and what the scorer gets wrong | M | built |
 | M20 | Two people live on one document (presence, cursors, playheads) on the replica protocol | M | 10 |
 
 Why this order:

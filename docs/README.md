@@ -48,7 +48,7 @@ They are a record, so an old plan can describe something that has since changed.
 | Doc | What it covers |
 |---|---|
 | [plans/v1-product.md](plans/v1-product.md) | The current plan: milestones M10 to M17 and their acceptance |
-| [plans/](plans/) | One task-level plan per milestone, `m0-document-core.md` to `m18-fluency.md`, and `design-pass-dark.md` |
+| [plans/](plans/) | One task-level plan per milestone, `m0-document-core.md` to `m19-benchmark.md`, and `design-pass-dark.md` |
 | [roadmap.md](roadmap.md) | The first roadmap, M0 to M9. Its M10 (launch) was replaced by the v1 plan |
 | [research.md](research.md) | The sources behind the decisions, cited in other docs as `[R-xx]` |
 | [research/landscape-2026-12.md](research/landscape-2026-12.md) | Other tools in this category in December 2026 |
