@@ -220,7 +220,7 @@ const HINTS: Record<string, string> = {
     "Fix the script: it gets snapshot and emit(op), and returns or emits at most 2,000 ops within 2 s and 64 MB.",
   "approval-denied": "Do not retry. Tell the person what you wanted to do and why, and go on without it.",
   "no-webgl":
-    "Not the document: the browser that paints 3D has no WebGL now, often as the GPU is busy or out of memory. Do not change the scene for it. 2D stills still paint; try the 3D again in a minute, and if it still fails, tell the person.",
+    "Not the document: the browser that paints 3D has no WebGL now, often as the GPU is busy or out of memory. Do not change the scene for it; a smaller scale or max_px needs less of the GPU. 2D stills still paint. Try the 3D again in a minute, and if it still fails, tell the person.",
   "approval-stale":
     "Read the document again, then make the call again: the person will be asked about what it does now.",
   "approval-pending":

@@ -350,3 +350,21 @@ test("a browser that gives no WebGL says so, and that the document is fine (M20 
   // whole, past the 300 characters of a render tab's failure that the daemon keeps
   expect(said.length).toBeLessThanOrEqual(300);
 });
+
+test("a context lost while painting is an error that says WebGL, not a black stage (M20 review)", async () => {
+  const { readStage } = await import("../src/stage/painter.ts");
+  // 1 x 2, red at the bottom as GL reads it, blue on top
+  const gl = (lost: boolean) =>
+    ({
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      readPixels(_x: number, _y: number, _w: number, _h: number, _f: number, _t: number, out: Uint8Array) {
+        if (!lost) out.set([255, 0, 0, 255, 0, 0, 255, 255]);
+      },
+      isContextLost: () => lost,
+    }) as unknown as WebGL2RenderingContext;
+  expect([...readStage(gl(false), 1, 2)]).toEqual([0, 0, 255, 255, 255, 0, 0, 255]);
+  expect(() => readStage(gl(true), 1, 2)).toThrow(
+    /^the browser that paints 3D lost its WebGL context while painting, .+The document is fine/,
+  );
+});

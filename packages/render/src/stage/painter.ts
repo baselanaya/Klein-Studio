@@ -48,6 +48,12 @@ type Placed = {
   shown?: ResolvedScene | null;
 };
 
+/** The daemon reads WebGL in a failed paint's words as the machine's doing (tools.ts, `no-webgl`). */
+const noWebgl = (what: string) =>
+  new Error(
+    `the browser that paints 3D ${what}, so this machine cannot paint a stage now. The document is fine, and 2D stills still paint`,
+  );
+
 /**
  * three's renderer, or an error that says why there is none: the machine's, not the document's. An agent told only
  * three's words changed the scene's size, lights and bloom to get a picture, and was refused 9 times (M20's
@@ -57,10 +63,24 @@ function webgl(params: THREE.WebGLRendererParameters): THREE.WebGLRenderer {
   try {
     return new THREE.WebGLRenderer(params);
   } catch (e) {
-    throw new Error(
-      `the browser that paints 3D could not start WebGL (${(e as Error).message}), so this machine cannot paint a stage now. The document is fine, and 2D stills still paint`,
-    );
+    throw noWebgl(`could not start WebGL (${(e as Error).message})`);
   }
+}
+/** What `gl` drew, RGBA rows top first. */
+export function readStage(
+  gl: WebGLRenderingContext | WebGL2RenderingContext,
+  w: number,
+  h: number,
+): Uint8Array {
+  const raw = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+  // on a lost context three draws nothing and readPixels reads zeros: a black stage, which an agent blames on the scene
+  if (gl.isContextLost()) throw noWebgl("lost its WebGL context while painting");
+  // GL's rows run bottom first
+  const out = new Uint8Array(raw.length);
+  const row = w * 4;
+  for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+  return out;
 }
 
 export function createStagePainter(opts: {
@@ -302,15 +322,12 @@ export function createStagePainter(opts: {
       return lost;
     },
     pixels() {
-      const gl = renderer.getContext();
-      const { w, h } = size;
-      const raw = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-      // GL's rows run bottom first
-      const out = new Uint8Array(raw.length);
-      const row = w * 4;
-      for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * row, (h - y) * row), y * row);
-      return out;
+      try {
+        return readStage(renderer.getContext(), size.w, size.h);
+      } catch (e) {
+        lost = true; // before the browser's event says so: the next ask makes a painter of its own (stage.ts)
+        throw e;
+      }
     },
     dispose() {
       for (const p of placed.values()) p.texture?.dispose();
