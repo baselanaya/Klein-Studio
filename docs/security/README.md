@@ -92,7 +92,8 @@ How a guest gets in:
   `/join` answers with a page of the listener's own origin that goes on to the editor. That request is
   same-origin and carries the cookie. A redirect would not: it is still the other site's navigation.
 - Ctrl-C, or the daemon going, ends the share. The invite is void, the guest is signed out, and the listener
-  closes once no share uses it.
+  closes once no share uses it. The guest's tabs are told at once. A second later, every connection to the
+  listener that is still open is closed, a tab's among them.
 
 What a guest may do. The daemon checks each request and message, whatever the guest's page says:
 
@@ -131,22 +132,23 @@ What holds each threat:
   connection, and only while that call is open. An MCP client that names itself `klein-cli` is renamed and stays
   an agent. Out of scope: an agent with a shell can run `klein share`, as it can run anything you can.
 
-Limits: one guest listener at a time. A second share at the same address uses it; one at another address is
-refused, and the message says where Klein shares. The listener keeps at most 64 connections. It closes one whose
-TLS handshake takes more than 10 seconds, or that sends nothing for 10 seconds. A request's headers must arrive
-within 10 seconds and the whole request within 30. An open tab is never closed for being quiet. A guest may have 4
-tabs open at once; a fifth is refused with 429. A tab that stops reading, a guest's or yours, is cut off once 64 MiB
-wait for it, and is sent the whole document when it connects again. Until a tab of yours does, a change that needs
-your approval waits, as after a sign-out: an agent that sends your tab more than it can draw does not find nobody to
-ask.
+Limits: one guest listener at a time. A second share at the same address uses it; one at another address is refused,
+and the message says where Klein shares. The listener keeps at most 64 connections, and 16 from any one address. It
+closes one whose TLS handshake takes more than 10 seconds, or that sends nothing for 10 seconds, and a WebSocket
+upgrade it refuses once it has answered. A request's headers must arrive within 10 seconds and the whole request
+within 30. An open tab is never closed for being quiet. A guest may have 4 tabs open at once; a fifth is refused
+with 429. A tab that stops reading, a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole
+document when it connects again. Until a tab of yours does, a change that needs your approval waits, as after a
+sign-out: an agent that sends your tab more than it can draw does not find nobody to ask.
 
 What is left:
 
 - A guest sees all of the document: every page, its assets, and its history in the lane, with the name of whoever
   made each change, agents included.
-- The limits on wrong invites and on connections hold for the listener, not for each client. Someone who can reach
-  it can hold its 64 connections and so keep the guest out. They cannot reach your own listener, and the daemon
-  keeps the open files its saves and your tabs need.
+- The limit on wrong invites holds for the listener, not for each client. One address may hold 16 of its 64
+  connections, so someone who can reach it from 4 addresses, or from a block of IPv6 addresses, can hold them all
+  and keep the guest out. They cannot reach your own listener, and the daemon keeps the open files its saves and
+  your tabs need.
 - A second share at the same address keeps the first share's certificate.
 - No log says who joined, or when.
 

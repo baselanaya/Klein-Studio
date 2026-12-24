@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttps, type Server as HttpsServer } from "node:https";
-import { type AddressInfo, isIP } from "node:net";
+import { type AddressInfo, isIP, type Socket } from "node:net";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
@@ -233,6 +233,13 @@ const GUEST_COOKIE = "__Host-klein_guest";
 const INVITE_TTL_MS = 15 * 60_000;
 /** Tabs a guest may have open at once: each is sent every change, and a person needs one or two. */
 const GUEST_TABS = 4;
+/**
+ * Connections one address may hold to the guest listener, of its 64: a browser opens about 6, and one for each of
+ * GUEST_TABS, so one client that opens many cannot keep the guest out.
+ */
+const GUEST_CONNECTIONS_EACH = 16;
+/** How long a share's guest has to hear they are signed out before its listener's close ends their tab. */
+const GUEST_CLOSE_GRACE_MS = 1000;
 /** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
 const JOIN_LIMIT = 20;
 const JOIN_WINDOW_MS = 60_000;
@@ -1037,8 +1044,11 @@ export async function startEditorServer(opts: {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   /** One listener's WebSocket upgrade, checked by its door's rules: a tab of the document it names. */
   const attach = (door: Door, req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const end = (status: number) =>
+    // the HTTP server no longer times out a socket it has handed to "upgrade": one left half open would stay for good
+    const end = (status: number) => {
+      socket.once("finish", () => socket.destroy());
       socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    };
     const refused = refusal(req, true, door);
     if (refused) return end(refused);
     const url = targetOf(req);
@@ -1187,7 +1197,14 @@ export async function startEditorServer(opts: {
    * that use it, the last of which closes it. `open` is set once it listens.
    */
   type Guests = { host: string; holders: number; ready: Promise<GuestDoor>; open?: GuestDoor };
-  type GuestDoor = { door: Door; server: HttpsServer; port: number; at: string };
+  /** `open`: every connection to the listener, by the address it comes from. */
+  type GuestDoor = {
+    door: Door;
+    server: HttpsServer;
+    port: number;
+    at: string;
+    open: Map<Socket, string | undefined>;
+  };
   let guests: Guests | undefined;
   /** Opens the guest listener at `listen`, bound as given: the guest's browser must reach it by that name. */
   const openGuests = async (
@@ -1222,6 +1239,16 @@ export async function startEditorServer(opts: {
     // a guest needs a few: no more than this, so the guest listener never takes the descriptors the daemon
     // needs for its saves and the owner's tabs
     server.maxConnections = 64;
+    // shortcut: counts by address, and a host on IPv6 may have a whole /64 of them; count by prefix if guests come
+    // over IPv6
+    const open = new Map<Socket, string | undefined>();
+    server.on("connection", (socket: Socket) => {
+      const from = socket.remoteAddress;
+      if ([...open.values()].filter((a) => a === from).length >= GUEST_CONNECTIONS_EACH)
+        return socket.destroy();
+      open.set(socket, from);
+      socket.on("close", () => open.delete(socket));
+    });
     server.on("upgrade", upgrade(door));
     await new Promise<void>((done, fail) => {
       server.once("error", (e: NodeJS.ErrnoException) =>
@@ -1243,12 +1270,16 @@ export async function startEditorServer(opts: {
     const url = new URL(`https://${host}`);
     url.port = String(bound);
     at = url.host;
-    return { door, server, port: bound, at };
+    return { door, server, port: bound, at, open };
   };
   const closeGuests = (g: GuestDoor) =>
     new Promise<void>((done) => {
       g.server.close(() => done());
       g.server.closeAllConnections();
+      // the server's own list has neither a socket it handed to "upgrade" nor one still in its TLS handshake
+      setTimeout(() => {
+        for (const socket of g.open.keys()) socket.destroy();
+      }, GUEST_CLOSE_GRACE_MS).unref();
     });
   /** The guest listener for one more share: the open one if it is at this address, else a new one. */
   const holdGuests = async (
@@ -1344,8 +1375,12 @@ export async function startEditorServer(opts: {
           if (ended) return;
           ended = true;
           invites.delete(hash);
-          // the guest's tabs are signed out as any ended session's are
-          if (invite.session !== undefined) sessions.delete(invite.session);
+          // the guest's tabs are signed out as any ended session's are, and at once: they hear it before the listener
+          // closes
+          if (invite.session !== undefined) {
+            sessions.delete(invite.session);
+            for (const t of tabs.get(key) ?? []) if (t.session === invite.session) signOut(key, t);
+          }
           releaseGuests(held);
         },
       };

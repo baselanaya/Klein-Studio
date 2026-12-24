@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { type IncomingHttpHeaders, type IncomingMessage, request } from "node:http";
 import { request as requestTls } from "node:https";
-import { connect as connectNet, type Socket } from "node:net";
+import { connect as connectNet, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect as connectTls } from "node:tls";
@@ -1378,6 +1378,11 @@ test("with no device models installed the list is empty, not missing; any other 
 });
 
 const pem = selfSigned();
+/** Whether a socket may come from 127.0.0.2 too: Linux and Windows have the whole of 127/8, macOS only 127.0.0.1. */
+const loopbacks = await new Promise<boolean>((done) => {
+  const probe = createServer().listen(0, "127.0.0.2", () => probe.close(() => done(true)));
+  probe.on("error", () => done(false));
+});
 // the guest listener is TLS only: without openssl there is no certificate to try it with
 describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
   const tls = pem ?? { cert: "", key: "" };
@@ -1387,7 +1392,7 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
   afterEach(() => {
     for (const s of shares.splice(0)) s.end();
   });
-  const restart = async (more: { inviteTtlMs?: number; joinWindowMs?: number }) => {
+  const restart = async (more: { inviteTtlMs?: number; joinWindowMs?: number; pollMs?: number }) => {
     await server.close();
     server = await startEditorServer({
       workspace,
@@ -1667,7 +1672,8 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect(theirs.notes.filter((m) => owners.includes(m.type))).toEqual([]);
   });
 
-  test("the end of a share signs its guest out and closes the listener", async () => {
+  test("the end of a share signs its guest out at once and closes the listener", async () => {
+    await restart({ pollMs: 60_000 }); // the daemon's own look at its sessions does not come in time
     const s = await share();
     const { cookie, key } = await enter(s);
     const t = await guestTab(s, cookie, key);
@@ -1727,13 +1733,14 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
       socket.on("error", () => {});
       socket.write(text);
     });
-  const socketTo = (s: Shared) => {
+  const socketTo = (s: Shared, more: { allowHalfOpen?: boolean; localAddress?: string } = {}) => {
     const { hostname, port } = new URL(s.link);
     return connectTls({
       host: hostname,
       port: Number(port),
       ca: tls.cert,
       checkServerIdentity: () => undefined,
+      ...more,
     });
   };
 
@@ -1892,21 +1899,88 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect(await t.ask({ type: "undo" })).toBeNull(); // the tab said nothing for as long
   });
 
-  test("the guest listener keeps at most 64 connections, and the owner's listener goes on answering", async () => {
+  /** Whether the listener closed `c` within a second. */
+  const shutSoon = (c: Socket) =>
+    new Promise<boolean>((done) => {
+      c.on("error", () => {});
+      c.on("close", () => done(true));
+      setTimeout(() => done(false), 1000);
+    });
+
+  test.skipIf(!loopbacks)(
+    "the guest listener keeps at most 64 connections, and the owner's listener goes on answering",
+    async () => {
+      const s = await share();
+      const { hostname, port } = new URL(s.link);
+      // 16 from each of five addresses, as one address may hold no more
+      const many = Array.from({ length: 80 }, (_, i) =>
+        connectNet({ port: Number(port), host: hostname, localAddress: `127.0.0.${1 + (i % 5)}` }),
+      );
+      expect((await Promise.all(many.map(shutSoon))).filter((shut) => !shut)).toHaveLength(64);
+      expect((await get("/")).status).toBe(401);
+      for (const c of many) c.destroy();
+      await expect.poll(async () => (await enter(s)).r.status, { timeout: 5000 }).toBe(200);
+    },
+  );
+
+  test.skipIf(!loopbacks)(
+    "one address may hold 16 connections to the guest listener; another still gets in",
+    async () => {
+      const s = await share();
+      const { hostname, port, host } = new URL(s.link);
+      const sixteen = Array.from({ length: 16 }, () => connectNet(Number(port), hostname));
+      await Promise.all(sixteen.map((c) => new Promise((done) => c.on("connect", done))));
+      expect(await shutSoon(connectNet(Number(port), hostname))).toBe(true);
+      expect(sixteen.filter((c) => c.readyState === "open")).toHaveLength(16);
+      const other = socketTo(s, { localAddress: "127.0.0.2" });
+      expect(await raw(other, `GET / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`)).toMatch(
+        /^HTTP\/1\.1 /,
+      );
+      for (const c of sixteen) c.destroy();
+    },
+  );
+
+  test("an upgrade the listener refuses is closed once answered: 64 that never close do not keep the guest out", async () => {
     const s = await share();
+    const { host, origin: at } = new URL(s.link);
+    const upgrading = [
+      "GET /ws?doc=0 HTTP/1.1",
+      `Host: ${host}`,
+      `Origin: ${at}`,
+      "Connection: Upgrade",
+      "Upgrade: websocket",
+      "Sec-WebSocket-Version: 13",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+    ];
+    const holding: Socket[] = [];
+    for (let i = 0; i < 64; i++) {
+      const c = socketTo(s, { allowHalfOpen: true }); // it never closes its side
+      holding.push(c);
+      const answer = await new Promise<string>((done) => {
+        c.on("error", () => {});
+        c.on("secureConnect", () => c.write(`${upgrading.join("\r\n")}\r\n\r\n`));
+        c.once("data", (d) => done(String(d)));
+        c.on("close", () => done("closed"));
+      });
+      expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+    }
+    const { r, cookie, key } = await enter(s);
+    expect(r.status).toBe(200);
+    expect((await guestTab(s, cookie, key)).messages[0]).toMatchObject({ type: "snapshot" });
+    for (const c of holding) c.destroy();
+  });
+
+  test("a share's end closes every connection to its listener, a tab that does not answer among them", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    t.ws.pause(); // it does not answer the daemon's close
     const { hostname, port } = new URL(s.link);
-    const many = Array.from({ length: 80 }, () => connectNet(Number(port), hostname));
-    const closed = many.map(
-      (c) =>
-        new Promise<boolean>((done) => {
-          c.on("error", () => {});
-          c.on("close", () => done(true));
-          setTimeout(() => done(false), 1000);
-        }),
-    );
-    expect((await Promise.all(closed)).filter((shut) => !shut)).toHaveLength(64);
-    expect((await get("/")).status).toBe(401);
-    for (const c of many) c.destroy();
-    await expect.poll(async () => (await enter(s)).r.status, { timeout: 5000 }).toBe(200);
+    const silent = connectNet(Number(port), hostname); // not even a TLS handshake
+    await new Promise((done) => silent.on("connect", done));
+    silent.on("error", () => {});
+    s.end();
+    await expect.poll(() => server.tabs, { timeout: 3000 }).toBe(0);
+    await expect.poll(() => silent.destroyed, { timeout: 1000 }).toBe(true);
   });
 });

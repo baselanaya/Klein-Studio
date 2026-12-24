@@ -221,4 +221,7 @@ Filled in as each task is built.
 - **Review: the guest listener closes a connection that says nothing.** Its TLS handshake has 10 s, a quiet
   connection 10 s, the headers 10 s and the request 30 s, each checked every second. `ws` sets an upgraded socket's
   timeout to 0, so an open tab stays. The listener keeps at most 64 connections, so it never takes the file
-  descriptors the daemon needs for its saves and the owner's tabs.
+  descriptors the daemon needs for its saves and the owner's tabs, and 16 from one address, so one client cannot
+  take them all. The HTTP server no longer times out a socket it hands to an upgrade, so a refused upgrade is
+  closed once answered. A share's end signs its guest out at once, not at the daemon's next look at its sessions,
+  and a second later closes every connection to the listener still open, upgraded or not.
