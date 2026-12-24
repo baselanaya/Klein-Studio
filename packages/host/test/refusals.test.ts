@@ -163,7 +163,8 @@ test("an unknown icon: the hint names the icon search, not $ref", async () => {
     apply([{ op: "icon", name: "waves-diagonal", at: { parent: frame } }]),
   );
   expect(p?.message).toMatch(/no Lucide icon "waves-diagonal"; close: /);
-  expect(p?.hint).toMatch(/klein:\/\/icons\?q=/);
+  // through a tool: the benchmark's client, as many, reads no resources
+  expect(p?.hint).toMatch(/klein_get_schema \{"topic":"icons:<word>"\}/);
   expect(p?.hint).not.toMatch(/\$ref/);
 });
 

@@ -168,6 +168,26 @@ describe("the icon op", () => {
     expect("problems" in bad && bad.problems.map((p) => p.path)).toEqual(["size"]);
   });
 
+  test("the search is a tool answer too, for clients that read no resources (M18 bench)", async () => {
+    // the benchmark's client, as many chat clients, reads no resources, and the unknown name's answer named one
+    const text = async (topic: unknown) => {
+      const r = await callTool(ctx, "klein_get_schema", { topic });
+      return "structured" in r ? (r.structured as { text?: string }).text : r;
+    };
+    const found = await text(["icons", "icons:magnifier"]);
+    expect(found).toMatch(/^# Icons\n/);
+    expect(found).toMatch(/\n\n# Icons for "magnifier"\n- search \(.*magnifier.*\)\n/);
+    expect(await text("icons:Arrow Right")).toMatch(/^# Icons for "Arrow Right"\n- arrow-right /);
+    expect(await text("icons:zzqx")).toBe('# Icons for "zzqx"\nNo icon has a name or tag like it.');
+    expect((await text(`icons:${"a".repeat(1000)}`)) as string).toMatch(
+      new RegExp(`^# Icons for "a{${MAX_QUERY}}"`),
+    );
+    const unknown = await apply([{ op: "icon", name: "waves-diagonal", at: { parent: "n_home" } }]);
+    expect("problems" in unknown && unknown.problems[0]?.message).toMatch(
+      /\(search: klein_get_schema \{"topic":"icons:<word>"\}\)$/,
+    );
+  });
+
   test("a huge name (200 kB, under the call cap) is refused before any search", async () => {
     for (const name of ["a ".repeat(100_000), "z".repeat(200_000)]) {
       const t = performance.now();
