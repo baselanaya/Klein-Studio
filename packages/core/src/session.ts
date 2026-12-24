@@ -33,6 +33,8 @@ export type TxResult =
       rev: number;
       applied: boolean;
       refs: Record<TempRef, Id>;
+      /** Each node a copy op made, by the id of the node it copies. Only when there are some. */
+      copied?: Record<Id, Id>;
       changes: readonly Change[];
       /** The document as it would be. On a dry run only. */
       preview?: Doc;
@@ -118,7 +120,8 @@ export interface Session {
   /** `lower` turns ops core does not know into core ops (apply.ts `Lower`); the host passes it. */
   /**
    * `vet` reads the document as it would be, before anything is committed (a dry run too): it may throw to refuse
-   * the transaction, or name the brand issues it adds for the history.
+   * the transaction, or name the brand issues it adds for the history. With `seed`, the ids it makes are drawn
+   * from that seed, so a dry run and the apply after it give the same nodes the same ids.
    */
   apply(
     tx: Transaction,
@@ -126,6 +129,7 @@ export interface Session {
       dryRun?: boolean;
       lower?: Lower;
       vet?: Vet;
+      seed?: number;
     },
   ): TxResult;
   /**
@@ -160,6 +164,19 @@ export interface Session {
 const HISTORY = 500;
 const KEYS = 1000;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+/** Node ids, `n_` and six base32 characters, drawn from `random` (numbers in [0, 1)). */
+const idsFrom = (random: () => number) => () =>
+  `n_${Array.from({ length: 6 }, () => BASE32[Math.floor(random() * 32)]).join("")}` as Id;
+/** mulberry32, as the script op's Math.random: the same seed gives the same numbers. */
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 /** Who wrote a cell last, and when: `seq` counts the session's commits. */
 type Stamp = { actor: string; seq: number };
@@ -332,9 +349,7 @@ export function openSession(
   let doc = initial;
   let rev = opts.rev ?? 0;
   let first = rev;
-  const randomId = () =>
-    `n_${Array.from({ length: 6 }, () => BASE32[Math.floor(Math.random() * 32)]).join("")}` as Id;
-  const mint = opts.mint ?? randomId; // applyBatch asks again if an id is taken
+  const mint = opts.mint ?? idsFrom(Math.random); // applyBatch asks again if an id is taken
   const stacks = new Map<string, { undo: Entry[]; redo: Entry[] }>();
   // `inverse` takes the document from this revision back to the one before
   // `entry`: how to take this revision's transaction back from the lane, while it stands
@@ -520,7 +535,7 @@ export function openSession(
         },
       };
     },
-    apply(tx, { dryRun = false, lower, vet } = {}) {
+    apply(tx, { dryRun = false, lower, vet, seed } = {}) {
       const key = tx.key === undefined ? undefined : JSON.stringify([tx.actor.id, tx.key]);
       const first = dryRun || key === undefined ? undefined : results.get(key);
       if (first) return first;
@@ -529,16 +544,26 @@ export function openSession(
         const message = `the document is at revision ${rev}, not ${tx.baseRev}`;
         return { ok: false, problems: [{ opIndex: -1, code: "stale-rev", path: "baseRev", message }] };
       }
-      const r = applyBatch(doc, tx.ops, mint, lower, tx.actor.name ?? tx.actor.id);
+      const ids = seed === undefined ? mint : idsFrom(seeded(seed));
+      const r = applyBatch(doc, tx.ops, ids, lower, tx.actor.name ?? tx.actor.id);
       if (!r.ok) return r;
       const { brand } = vet?.(r.doc, r.changes) ?? {};
-      if (dryRun) return { ok: true, rev, applied: false, refs: r.refs, changes: r.changes, preview: r.doc };
+      const copied = Object.keys(r.copied).length ? { copied: r.copied } : {};
+      if (dryRun)
+        return { ok: true, rev, applied: false, refs: r.refs, ...copied, changes: r.changes, preview: r.doc };
       // a transaction that changes nothing is a revision all the same, as it has been since M0
       const at = record(r.doc, tx.actor, tx.label, r.changes, r.forward, r.inverse, {
         ...(tx.script ? { script: tx.script } : {}),
         ...(brand ? { brand } : {}),
       });
-      const result: TxResult = { ok: true, rev: at, applied: true, refs: r.refs, changes: r.changes };
+      const result: TxResult = {
+        ok: true,
+        rev: at,
+        applied: true,
+        refs: r.refs,
+        ...copied,
+        changes: r.changes,
+      };
       if (key !== undefined) {
         results.set(key, result);
         if (results.size > KEYS) results.delete(results.keys().next().value as string);

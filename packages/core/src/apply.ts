@@ -255,6 +255,8 @@ export function applyBatch(
       ok: true;
       doc: Doc;
       refs: Record<TempRef, Id>;
+      /** Each node a copy made, by the id of the node it copies. */
+      copied: Record<Id, Id>;
       changes: Change[];
       forward: ResolvedOp[];
       inverse: ResolvedOp[];
@@ -262,6 +264,7 @@ export function applyBatch(
   | { ok: false; problems: Problem[] } {
   const nodes = new Map(doc.nodes);
   const refs = new Map<string, Id>();
+  const copied = new Map<Id, Id>();
   const failedRefs = new Set<string>();
   const problems: Problem[] = [];
   const forward: ResolvedOp[] = [];
@@ -577,10 +580,11 @@ export function applyBatch(
         twins.set(n.id, twin);
       }
       if (checked(kind)) blocks.set(id, opIndex);
-      const copied = rewire(props, twins);
-      if (kind === "comment") delete copied.author;
-      if (kind === "comment" && author) copied.author = author;
-      run({ op: "create", id, kind, name, parent: parent.id, order, props: copied });
+      for (const [from, twin] of twins) copied.set(twin, from);
+      const rewired = rewire(props, twins);
+      if (kind === "comment") delete rewired.author;
+      if (kind === "comment" && author) rewired.author = author;
+      run({ op: "create", id, kind, name, parent: parent.id, order, props: rewired });
       for (const n of todo) {
         const twin = twins.get(n.id) as Id;
         if (checked(n.kind)) blocks.set(twin, opIndex);
@@ -781,6 +785,7 @@ export function applyBatch(
     ok: true,
     doc: forward.length ? { ...doc, nodes } : doc,
     refs: Object.fromEntries([...refs].filter(([r]) => !OWN_REF.test(r))),
+    copied: Object.fromEntries(copied),
     changes: steps.flatMap((s) => s.changes),
     forward,
     inverse: steps.toReversed().flatMap((s) => s.inverse),

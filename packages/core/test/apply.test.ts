@@ -330,6 +330,25 @@ test("copy duplicates a subtree with new ids and undoes cleanly", () => {
   expect(serialize(applyResolved(r.doc, r.inverse))).toBe(serialize(doc));
 });
 
+test("copy names each node it made by the node it copies", () => {
+  const r = apply([
+    { op: "copy", id: id("n_home"), ref: "$twin", at: { parent: id("p1") } },
+    { op: "copy", id: "$twin", ref: "$again", at: { parent: id("p1") } },
+  ]);
+  const twin = r.refs.$twin as Id;
+  const byName = (parent: Id, name: string) => childrenOf(r.doc, parent).find((n) => n.name === name)?.id;
+  expect(r.copied).toEqual({
+    [twin]: "n_home",
+    [byName(twin, "Title") as Id]: "n_title",
+    [byName(twin, "Card") as Id]: "n_card",
+    // a copy of a copy names the copy it was made from
+    [r.refs.$again as Id]: twin,
+    [byName(r.refs.$again as Id, "Title") as Id]: byName(twin, "Title"),
+    [byName(r.refs.$again as Id, "Card") as Id]: byName(twin, "Card"),
+  });
+  expect(apply([{ op: "set", id: id("n_card"), props: { x: 1 } }]).copied).toEqual({});
+});
+
 test("copy into the source's own subtree copies a snapshot", () => {
   const r = apply([{ op: "copy", id: id("n_home"), at: { parent: id("n_home") } }]);
   expect(r.doc.nodes.size).toBe(base().nodes.size + 3);

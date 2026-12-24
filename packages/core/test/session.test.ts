@@ -52,6 +52,25 @@ test("the default mint makes short ids", () => {
   expect(r.ok && r.refs.$a).toMatch(/^n_[a-z2-7]{6}$/);
 });
 
+test("with a seed, a dry run and the apply after it give the same nodes the same ids", () => {
+  const s = openSession(base());
+  const ops: Op[] = [
+    { op: "create", ref: "$a", kind: "frame", at: { parent: id("p1") } },
+    { op: "copy", id: id("n_home"), ref: "$b", at: { parent: "$a" } },
+  ];
+  const dry = s.apply(tx(me, ops), { dryRun: true, seed: 7 });
+  const real = s.apply(tx(me, ops), { seed: 7 });
+  if (!dry.ok || !real.ok) throw new Error("not applied");
+  expect(real.refs).toEqual(dry.refs);
+  expect(real.copied).toEqual(dry.copied);
+  expect(real.refs.$a).toMatch(/^n_[a-z2-7]{6}$/);
+  const other = s.apply(tx(me, ops), { dryRun: true, seed: 8 });
+  expect(other.ok && other.refs.$a).not.toBe(real.refs.$a);
+  // a seed whose ids are taken goes on to fresh ones: nothing already there is reused
+  const again = s.apply(tx(me, ops), { seed: 7 });
+  expect(again.ok && Object.values(again.refs).some((n) => Object.values(real.refs).includes(n))).toBe(false);
+});
+
 test("undo is per actor", () => {
   const s = openSession(base());
   s.apply(tx(me, [setX(1)]));
