@@ -12,18 +12,29 @@ export const MAX_QUERY = 64;
 const MAX_WORDS = 8;
 
 type Icon = { name: string; d: string; tags: string[] };
+/** The old names of each renamed icon (Lucide's aliases): agents learned many of them, so they name it too. */
+const aliases = Object.entries(data.aliases);
 let all: Icon[] | undefined;
 const icons = () =>
   (all ??= Object.entries(data.icons as unknown as Record<string, [string, string]>).map(
     ([name, [d, tags]]) => ({
       name,
       d,
-      tags: tags ? tags.split(",") : [],
+      tags: [
+        ...(tags ? tags.split(",") : []),
+        ...aliases.filter(([, now]) => now === name).map(([old]) => old),
+      ],
     }),
   ));
 let byName: Map<string, Icon> | undefined;
 function iconNamed(name: string) {
-  if (!byName) byName = new Map(icons().map((i) => [i.name, i]));
+  if (!byName) {
+    byName = new Map(icons().map((i) => [i.name, i]));
+    for (const [old, now] of aliases) {
+      const icon = byName.get(now);
+      if (icon) byName.set(old, icon);
+    }
+  }
   return byName.get(name);
 }
 

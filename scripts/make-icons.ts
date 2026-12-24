@@ -1,10 +1,11 @@
 // Writes packages/host/src/icons/lucide.json from an unpacked lucide-static package (ISC; not a dependency):
 // per icon its outline as one SVG path in 24 × 24 units (Lucide draws them stroked: width 2, round caps and joins,
-// no fill) and its search tags. Lucide's LICENSE is copied beside it by hand (packages/host/src/icons/LICENSE).
+// no fill) and its search tags, and the old names of renamed icons (Lucide's aliases) with the icon each is now.
+// Lucide's LICENSE is copied beside it by hand (packages/host/src/icons/LICENSE). Run biome format on it after.
 //
 //   npm pack lucide-static@<version> in an empty folder outside the repository, untar it, then
 //   node scripts/make-icons.ts <that folder>/package
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const TAGS = 8; // tags kept per icon: the first ones are the closest synonyms
@@ -75,6 +76,21 @@ for (const name of Object.keys(nodes).sort())
     (nodes[name] ?? []).map(([el, a]) => toPath(el, a)).join(""),
     (tags[name] ?? []).slice(0, TAGS).join(","),
   ];
+// an alias has an SVG of its own name, and is exported under its PascalCase name beside the icon it is now
+const exported = new Map<string, string>();
+for (const line of readFileSync(join(dir, "dist/esm/lucide-static.mjs"), "utf8").split("\n")) {
+  const file = line.match(/from '\.\/icons\/([a-z0-9-]+)\.mjs'/)?.[1];
+  if (file) for (const [, name] of line.matchAll(/default as (\w+)/g)) exported.set(name as string, file);
+}
+const pascal = (kebab: string) => kebab.replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase());
+const aliases: Record<string, string> = {};
+for (const svg of readdirSync(join(dir, "icons")).sort()) {
+  const name = svg.slice(0, -".svg".length);
+  if (!svg.endsWith(".svg") || name in nodes) continue;
+  const now = exported.get(pascal(name));
+  if (!now || !(now in nodes)) throw new Error(`${svg} is no icon, nor an alias of one`);
+  aliases[name] = now;
+}
 const out = "packages/host/src/icons/lucide.json";
-writeFileSync(out, `${JSON.stringify({ source: `lucide-static ${version} (ISC)`, icons })}\n`);
-console.log(`${out}: ${Object.keys(icons).length} icons`);
+writeFileSync(out, `${JSON.stringify({ source: `lucide-static ${version} (ISC)`, icons, aliases })}\n`);
+console.log(`${out}: ${Object.keys(icons).length} icons, ${Object.keys(aliases).length} aliases`);

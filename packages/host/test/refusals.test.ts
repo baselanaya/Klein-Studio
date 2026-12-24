@@ -158,8 +158,11 @@ test("a stagger with prop and no to, on layers with no value of their own, is on
 
 test("an unknown icon: the hint names the icon search, not $ref", async () => {
   const frame = await first({ kind: "frame" });
-  const [p] = await refused("klein_apply", apply([{ op: "icon", name: "waves", at: { parent: frame } }]));
-  expect(p?.message).toMatch(/no Lucide icon "waves"; close: /);
+  const [p] = await refused(
+    "klein_apply",
+    apply([{ op: "icon", name: "waves-diagonal", at: { parent: frame } }]),
+  );
+  expect(p?.message).toMatch(/no Lucide icon "waves-diagonal"; close: /);
   expect(p?.hint).toMatch(/klein:\/\/icons\?q=/);
   expect(p?.hint).not.toMatch(/\$ref/);
 });
