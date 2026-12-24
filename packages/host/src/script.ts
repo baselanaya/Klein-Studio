@@ -176,7 +176,11 @@ import(d.qjs).then(async (q) => {
   const r = vm.evalCode(d.prelude, "script.js");
   if (r.error) {
     const e = vm.dump(r.error);
-    const text = e && typeof e === "object" ? (e.name ?? "Error") + ": " + (e.message ?? "") : String(e);
+    // the source runs as a Function body, which QuickJS counts from two lines into its <input>
+    const at = [...String(e?.stack ?? "").matchAll(/<input>:(\\d+)/g)].map((m) => m[1] - 2).filter((n) => n > 0);
+    const from = at.length > 1 ? ", called from line " + at.slice(1, 4).join(", ") : "";
+    const where = at.length ? " (at line " + at[0] + from + ")" : "";
+    const text = e && typeof e === "object" ? (e.name ?? "Error") + ": " + (e.message ?? "") + where : String(e);
     parentPort.postMessage({ error: late ? "it ran longer than 2 s" : text });
   } else
     parentPort.postMessage({ json: vm.typeof(r.value) === "string" ? vm.getString(r.value) : "null" });
