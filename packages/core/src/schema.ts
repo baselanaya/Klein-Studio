@@ -68,7 +68,21 @@ const place = {
   inSlot: id,
   link,
 };
-const box = { ...place, w: size, h: size, minW: gap, maxW: gap, minH: gap, maxH: gap };
+/**
+ * The lint codes a node is meant to have (M19): a bleed, an overlap, a low contrast that is the design. Never what
+ * no design means: flashing, a missing font or asset, an orphan, a brand rule (the person's).
+ */
+export const INTENDED = [
+  "overflow",
+  "overlap",
+  "clipped-text",
+  "spacer",
+  "contrast",
+  "target-size",
+  "small-text",
+] as const;
+const intended = z.array(z.enum(INTENDED)).refine((c) => new Set(c).size === c.length, "codes repeat");
+const box = { ...place, w: size, h: size, minW: gap, maxW: gap, minH: gap, maxH: gap, intended };
 /** A property path a variable can be bound to: `radius`, `padding[1]`, `fills[0].color`. */
 export const BIND_PATH = /^([a-z][A-Za-z]*)(?:\[(\d{1,3})\](?:\.stops\[(\d{1,3})\])?(\.color)?)?$/;
 /**

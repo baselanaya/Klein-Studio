@@ -3,6 +3,7 @@
  * target size, text size, flashing and reduced motion. Only what can be known is reported: a text over an image or
  * a gradient, or over nothing, has no contrast issue, so every issue is a real one.
  */
+import { drawnOf } from "./evaluate.ts";
 import { childrenOf } from "./index-derived.ts";
 import { sourceOf } from "./resolve.ts";
 import type { Clip, Rect, ResolvedLayer } from "./scene.ts";
@@ -17,9 +18,22 @@ export type A11yIssue = {
   advisory?: true;
 };
 
-/** Names that mark a layer as something to click or tap. */
-const INTERACTIVE = /\b(button|btn|link|toggle|switch|checkbox|radio|tab|input|chip|cta)\b/i;
-const clickable = (name: string) => INTERACTIVE.test(name.replace(/([a-z])([A-Z])/g, "$1 $2")); // tinyButton too
+/**
+ * States only a control has: what a pointer or a press shows (codegen's :hover, :active, :focus-visible, :disabled)
+ * and a value a person sets (a checkbox's, a switch's, an option's).
+ */
+const CONTROL_STATES = new Set([
+  "hover",
+  "pressed",
+  "focus",
+  "disabled",
+  "checked",
+  "unchecked",
+  "on",
+  "off",
+  "selected",
+]);
+const BUTTON = /\bbutton\b/i;
 const MIN_TARGET = 24; // px, WCAG 2.2 AA (2.5.8)
 const COMFORT_TARGET = 44; // px, AAA (2.5.5): advisory
 const MIN_TEXT = 12; // px: below this, a text is reported (advisory)
@@ -74,6 +88,37 @@ function inside(l: Shape, x: number, y: number): boolean {
   const cy = Math.min(Math.max(py, ly + r), ly + h - r);
   return (px - cx) ** 2 + (py - cy) ** 2 <= r * r + 0.0001;
 }
+/** Whether a layer's shape and each of its clips hold all of `r`: they are convex, so they hold its corners. */
+function holds(l: ResolvedLayer, r: Rect): boolean {
+  const corners: [number, number][] = [
+    [r.x, r.y],
+    [r.x + r.w, r.y],
+    [r.x, r.y + r.h],
+    [r.x + r.w, r.y + r.h],
+  ];
+  // shortcut: a rotated or path clip makes the layer unknown even where it cannot reach `r`, upgrade if such texts go unchecked
+  const covers = (s: Shape | undefined) => !!s && corners.every(([x, y]) => inside(s, x, y));
+  return covers(l) && l.clips.every((c) => covers(clipShape(c)));
+}
+/**
+ * Whether an auto layout places the node. On a page, a clip that hides what it places hides content, by mistake
+ * or to scroll.
+ */
+export function inFlow(doc: Doc, id: Id): boolean {
+  const n = doc.nodes.get(id);
+  const parent = n?.parent ? doc.nodes.get(n.parent) : undefined;
+  return parent?.kind === "frame" && (parent.props.layout ?? "none") !== "none" && !n?.props.absolute;
+}
+/** Whether a layer is an unturned rectangle or ellipse in an opaque colour: what it is over is not seen. */
+export function opaque(l: ResolvedLayer): boolean {
+  const [a, b, c, d] = l.transform;
+  if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6 || a <= 0 || d <= 0) return false; // rotated or flipped
+  if (l.kind !== "rect" && l.kind !== "ellipse") return false;
+  if (l.opacity < 0.999 || l.style.blur > 0 || l.style.blend) return false;
+  return l.style.fills.some((f) => f.kind === "solid" && rgba(f.color)[3] >= 0.999);
+}
+/** Whether a layer hides all of `r`: nothing painted before it is seen there. */
+export const hides = (l: ResolvedLayer, r: Rect) => opaque(l) && holds(l, r);
 /** A clip as a shape in scene space; undefined when rotated, flipped or cut to a path: what it holds is unknown. */
 function clipShape(c: Clip): Shape | undefined {
   const [a, b, cc, d, x, y] = c.transform;
@@ -98,19 +143,10 @@ function backdrop(
   const stack: RGBA[] = [];
   for (const i of grid.under(target.rect, index)) {
     const l = layers[i] as ResolvedLayer;
-    // the shape is convex: it covers the text's box when it holds the box's four corners
     const t = target.rect;
-    const corners: [number, number][] = [
-      [t.x, t.y],
-      [t.x + t.w, t.y],
-      [t.x, t.y + t.h],
-      [t.x + t.w, t.y + t.h],
-    ];
     const cuts = l.clips.map(clipShape);
     if (cuts.some((s) => s && !meets(s.rect, t))) continue; // clipped away from the text: not under it
-    // shortcut: a rotated or path clip makes the layer unknown even where it cannot reach the text, upgrade if such texts go unchecked
-    const covers = (s: Shape | undefined) => !!s && corners.every(([x, y]) => inside(s, x, y));
-    if (!covers(l) || !cuts.every(covers)) {
+    if (!holds(l, t)) {
       // under part of the text only (or with corners that may cut it): what is under it is not one colour
       if (meets(l.rect, target.rect) && l.style.fills.length) return;
       continue;
@@ -210,7 +246,12 @@ export function a11y(
   const out: A11yIssue[] = [];
   const grid = gridOf(layers);
   const memo = new Map<Id, boolean>();
+  let page = true;
+  for (let n = doc.nodes.get(target); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
+    if (n.kind === "scene") page = false;
   layers.forEach((l, i) => {
+    // one its clips cut all away is not seen (M19: a highlight before it opens), save what a page's auto layout places
+    if (!drawnOf(l) && !(page && inFlow(doc, l.addr as Id))) return;
     if (l.text && l.opacity > 0.01) {
       const size = Math.min(l.text.size, ...(l.text.runs ?? []).map((r) => r.size ?? l.text?.size ?? 0));
       if (size < MIN_TEXT)
@@ -252,7 +293,7 @@ export function a11y(
       return;
     }
     const node = doc.nodes.get(l.addr as Id);
-    if (!node || !interactive(input, node)) return;
+    if (!node || !interactive(input, doc, node)) return;
     const small = Math.min(l.size.w, l.size.h);
     if (small < MIN_TARGET)
       out.push({
@@ -291,19 +332,29 @@ function inactive(input: Doc, doc: Doc, id: Id, memo: Map<Id, boolean>): boolean
   return out;
 }
 
-/** Whether a node is something to click: by its name or its component's, or a component with a state axis. */
-function interactive(input: Doc, n: Node): boolean {
+/**
+ * Whether a node acts as a control: it has a prototype link; it is (an instance of) a component whose state axis
+ * holds a state only a control has; or the code export makes it a <button> and it holds a label or an icon. A name
+ * alone is not a control (M19): "Content Button" was an empty section, and a chart bar's states (met, today) are
+ * its own. shortcut: a checkbox whose states are words of its own (todo, done) is not a target, give components a
+ * role if such controls go unchecked
+ */
+function interactive(input: Doc, doc: Doc, n: Node): boolean {
   if (n.kind !== "frame" && n.kind !== "instance" && n.kind !== "rect" && n.kind !== "ellipse") return false;
-  if (clickable(n.name)) return true;
+  if (n.props.link) return true;
   const src = input.nodes.get(sourceOf(n.id)) ?? n;
   const comp = src.kind === "instance" ? (input.nodes.get(src.props.component as Id) ?? src) : src;
-  const axes = (comp.props.axes ?? {}) as Record<string, unknown>;
-  return Object.hasOwn(axes, "state") || clickable(comp.name);
+  const states = (comp.props.axes as Record<string, unknown> | undefined)?.state;
+  if (Array.isArray(states) && states.some((s) => CONTROL_STATES.has(String(s)))) return true;
+  // as codegen picks <button> (its ELEMENTS): by the node's name, and an instance's by its component's too
+  const named = src.kind === "instance" ? `${n.name} ${comp.name}` : n.name;
+  return BUTTON.test(named) && childrenOf(doc, n.id).length > 0;
 }
 
 /**
  * Flashing (2.3.1): a layer whose opacity or visibility jumps (by half or more) more than six times in any
- * second, three flashes. A scene that moves and names no calmer scene for reduced motion is advisory (2.3.3).
+ * second, three flashes. A scene that moves, ships as code (the root's code manifest) and names no calmer scene
+ * for reduced motion is advisory (2.3.3): only code can follow a reader's setting, a video plays as it was made.
  */
 function motion(doc: Doc, scene: Node): A11yIssue[] {
   const out: A11yIssue[] = [];
@@ -338,7 +389,9 @@ function motion(doc: Doc, scene: Node): A11yIssue[] {
         });
         break;
       }
-  if (blocks.length && typeof scene.props.reducedMotion !== "string")
+  const code = doc.nodes.get(doc.root)?.props.code;
+  const asCode = Array.isArray(code) && code.some((e) => (e as { frame?: unknown }).frame === scene.id);
+  if (blocks.length && asCode && typeof scene.props.reducedMotion !== "string")
     out.push({
       code: "reduced-motion",
       id: scene.id,

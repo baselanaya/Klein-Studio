@@ -43,6 +43,23 @@ const bounds = (m: Mat2D, w: number, h: number): Rect => {
   const y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 };
+/**
+ * The part of a layer's bounds its clips leave, each clip taken as its own bounds: never less than what is drawn.
+ * Undefined when less than half a pixel is left across a side the layer has (a line keeps its height of 0).
+ */
+export function drawnOf(l: ResolvedLayer): Rect | undefined {
+  let r = l.rect;
+  for (const c of l.clips) {
+    const b = bounds(c.transform, c.w, c.h);
+    const x = Math.max(r.x, b.x);
+    const y = Math.max(r.y, b.y);
+    const w = Math.min(r.x + r.w, b.x + b.w) - x;
+    const h = Math.min(r.y + r.h, b.y + b.h) - y;
+    if (w < Math.min(0.5, r.w) || h < Math.min(0.5, r.h)) return;
+    r = { x, y, w, h };
+  }
+  return r;
+}
 
 const resolved = (paints: readonly Paint[] = []): Paint[] =>
   paints.map((p) =>

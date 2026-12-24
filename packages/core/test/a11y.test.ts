@@ -157,14 +157,14 @@ test("reduced motion is advised only for a scene that ships as code: a video can
   expect(advised(asCode(moving, "other"))).toEqual([]);
 });
 
-test("target size is for what acts as a control: a prototype link, or a component with a state a press shows (M19)", () => {
+test("target size is for what acts as a control: a link, a control's state, a button with a label (M19)", () => {
   const doc = docOf([
     "frame",
     "page",
     { w: 600, h: 600, fills: solid("#FFFFFF") },
     [
       // not controls, whatever their names say: a section's empty content, a chart bar with states of its own
-      ["frame", "contentButton", { w: 400, h: 0 }],
+      ["frame", "content button", { w: 400, h: 0 }],
       [
         "frame",
         "bar",
@@ -185,12 +185,22 @@ test("target size is for what acts as a control: a prototype link, or a componen
         },
       ],
       ["instance", "tag", { component: "chip", y: 400 }],
+      // what the code export makes a <button>: by its name, or its component's, once it holds a label
+      [
+        "frame",
+        "button",
+        { component: true, w: 60, h: 20, y: 500, layout: "row" },
+        [["text", "go", { content: "Go" }]],
+      ],
+      ["instance", "nav", { component: "button", x: 200, y: 500 }],
+      // a value a person sets: a switch
+      ["frame", "switch", { component: true, w: 40, h: 20, x: 400, axes: { state: ["off", "on"] } }],
     ],
   ]);
   const targets = lint(doc, "page" as Id, fakeEnv)
     .filter((i) => i.code === "target-size")
     .map((i) => i.id);
-  expect(targets).toEqual(["close", "chip", "tag"]);
+  expect(targets).toEqual(["close", "chip", "tag", "button", "nav", "switch"]);
 });
 
 test("a11yUpTo skips the accessibility checks on a frame with more layers (an apply on a big board)", () => {
@@ -231,6 +241,34 @@ test("a layer clipped away from a text is not its background; one a clip may cut
   // the clip holds the whole text: the black is under it
   expect(contrastOf("#000000", { w: 1100, h: 1100 })).toEqual([
     "text #000000 on #000000 is 1.00:1; text needs 4.5:1 (WCAG AA)",
+  ]);
+});
+
+test("a text a clip hides whole is not seen; on a page, one an auto layout places is checked still (M19)", () => {
+  const page = (layout: string) =>
+    docOf([
+      "frame",
+      "page",
+      { w: 400, h: 300, fills: solid("#FFFFFF") },
+      [
+        [
+          "frame",
+          "box",
+          { w: 400, h: 100, clip: true, layout },
+          [
+            ["frame", "top", { w: 400, h: 100, fills: solid("#EEEEEE") }],
+            text("t", "#FFFFFF", { x: 0, y: 200 }),
+          ],
+        ],
+      ],
+    ]);
+  const issues = (layout: string) =>
+    lint(page(layout), "page" as Id, fakeEnv, { advisory: true }).map((i) => [i.id, i.code]);
+  expect(issues("none")).toEqual([]); // placed by hand out of the clip: hidden on purpose
+  // pushed out of the clip by the column: lost content, or content to scroll to, so it is read as if seen
+  expect(issues("column")).toEqual([
+    ["t", "overflow"],
+    ["t", "contrast"],
   ]);
 });
 

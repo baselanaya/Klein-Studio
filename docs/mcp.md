@@ -335,9 +335,11 @@ out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | 
                        | "brand-colour" | "brand-type" | "brand-grid" | "brand-contrast" /* with brand rules, §20 */;
                  id; name; message; hint; advisory?: true;
                  count?: number; ids?: Id[] /* a group of advisories: how many, and the first 5 */ }[];
-       summary: { total; errors; advisories; by_code: Record<code, { error?: number; advisory?: number }>;
-                  left_out /* advisories counted but not listed */ };
-       more?: string /* how to see what was left out */;
+       summary: { total; errors; advisories;
+                  by_code: Record<code, { error?: number; advisory?: number; repeated?: number }>;
+                  left_out /* advisories counted but not listed */;
+                  repeated?: number /* advisories given before, counted but not listed (§24) */ };
+       more?: string /* what was not listed, and how to see it */;
        boxes?: Record<Id, { x; y; w; h; lines?: number }> }
 ```
 The answer stays near the 2,000-token default (architecture §11) on any document. Every error is listed, one
@@ -345,7 +347,10 @@ entry each, so the check passes exactly when `summary.errors` is 0 and no listed
 advisories follow in lint order, those with the same code and message as one entry with `count` and the first 5
 `ids` (a board whose 10,000 labels are all 10 px gives one `small-text` entry), until the listed issues reach
 about 4,800 bytes. What does not fit is counted in `summary` and `left_out`, and `more` says how to see it: check
-a frame or a smaller node as the target, or fix what is listed and check again.
+a frame or a smaller node as the target, or fix what is listed and check again. The first check of a document on
+a connection lists everything. A later one lists every error again, and of the advisories only those this
+connection was not given before, by a check or an apply (same node, code and message); the rest are counted in
+`repeated`, in all and per code.
 
 **`klein_render_image`**: a picture the agent can look at. Read-only: it writes nothing (exports are `klein_export`).
 ```ts
@@ -843,3 +848,23 @@ tokens plain and 4,991 with the preview's metadata, under 5,000 in every mode an
 | Theme ops | `{"op":"mode","name":"dark","values":{"<variable id or name>":<value>},"collection"?}` gives up to 200 variables their value in a mode; `{"op":"bind","within":"<id>","collection"?}` binds each plain fill, stroke and shadow colour in a subtree to the one variable that holds it; `{"op":"bind","within":"<id>","from":"<variable>","to":"<variable>","kind"?}` moves every binding to `from` in the subtree (a layer's own, an instance's overrides, a component's variants) to `to`, on layers of `kind` only when given. Both are lowered ops, described in the `variables` topic | a dark copy of a bound page is 3 ops (N + 2 before, N the colour variables). On the M18 benchmark's page six variables play two roles (white is the cards' fill and the buttons' text); the agents split them with a set per binding, 40 to 58 theme ops, and now with one create and one bind each |
 | Not built | a render or lint cache; the MCP Events extension (webhooks would be new network access); `where.bound`; an `affected` field (it is a line in `warnings`); progress notifications during `klein_export`'s own wait | measured as not worth it, or over the `tools/list` budget; the plan's Deviations give the numbers |
 
+
+## 24. As built in M19: lint that judges what is seen
+
+The M18 benchmark's agents spent turns on issues that were not mistakes. Each rule below now decides on what a
+person would see. Measured on every state of the 21 runs' documents (206, rebuilt from each run's history log,
+each hashing as logged), old lint against new: of the distinct issues the agents were told, these are no longer
+given. No new issue appears anywhere. `tools/list` is unchanged.
+
+| | As built | Why |
+|---|---|---|
+| What is seen | a layer is judged by the part of its bounds its clips leave, and not at all where they cut it all away. On a page, what an auto layout places is judged whole, as if no clip cut it: a clip that hides it there is a mistake or a scroll. This holds for overflow, overlap and the accessibility checks | 4 of 8 contrast issues told: a highlight's text read against the background before the highlight opened |
+| Overflow | a layer placed by hand (`absolute`, or in a frame without auto layout) counts by what is drawn of it, so a decoration a clipping frame cuts is not an issue. What an auto layout places counts by its whole bounds, clipped or not: content that does not fit is cut off | 61 of 127 told: orbits and backdrop waves under a clipping header, a page inside a laptop's clipping viewport |
+| Scenes | a layer is judged where it rests. At a moment a block on it or on a node above it is between its `t0` and `t1`, it is on its way and not judged | letters and features caught mid-entrance, a nib on its drop, a closing card about to open |
+| Overlap | two texts do not overlap where a layer painted after the earlier one hides the part where they meet: an unturned rect or ellipse (a frame counts) in an opaque solid fill, at full opacity, with no blur or blend, whose shape and clips hold that part | 28 of 30 told: closing texts over features a wipe covered, a highlight's text over the word it swipes |
+| Targets | a target is a node with a prototype `link`; a component (and its instances) whose `state` axis has `hover`, `pressed`, `focus`, `disabled`, `checked`, `unchecked`, `on`, `off` or `selected`; or what the code export makes a `<button>` (its name or its component's has the word button) that holds a label or an icon. A name alone is not a target. A checkbox whose states are words of its own (`todo`, `done`) is not one either | 2 of 3 errors told (empty sections named "Content Button" and "Content Text input", 0 px high) and 36 of 109 advisories (chart and day bars with states of their own; also checks with states todo and done) |
+| Reduced motion | advised only for a scene in the code manifest: only code can follow a reader's setting, a video plays as it was made. No export reads `reducedMotion` yet | 8 of 8 told, all on scenes made for video |
+| Spacer | an empty frame with an auto layout of its own is a cell or a container to fill, not a spacer | 23 of 35 told: a rota's empty days, a grid about to be filled. Of the 12 left, 10 are frames named Spacer and 2 were deleted later |
+| `intended` | a list of lint codes on any drawn node (frame, instance, rect, ellipse, line, path, image, video, text): `overflow`, `overlap`, `clipped-text`, `spacer`, `contrast`, `target-size` and `small-text`, each once. A listed code is not reported on that node. On a component's layer it holds for every instance; `o:<path>:intended` sets it on one. Flashing, missing fonts and assets, orphans and brand codes cannot be listed: they are never a design. The overflow and overlap hints name it. An optional prop, without a format version change, as `link` (M14) and `code` (M17) were added; a Klein older than M19 refuses a file that uses it | a bleed or an overlap that is the design is said once, on its node, and the rule stays for every other node |
+| `klein_check` repeats | the first check of a document on a connection lists everything. A later one lists every error and the advisories this connection was not given before by a check or an apply (same node, code and message); the rest are counted in `summary.repeated` and per code, and `more` says so | in M18, 36 of 57 checks came after a first. Replayed on the transcripts, 60 of their 93 advisory entries had been given before: about 15,900 of the 74,646 bytes all checks answered. Errors given again (70) are still listed |
+| Budget | `klein_check`'s output schema is in `klein://schema/tools.json`, not `tools/list`. `klein_get_schema` for frame and text grows from 2,178 to 2,229 tokens | |

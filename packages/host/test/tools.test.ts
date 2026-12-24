@@ -287,7 +287,7 @@ describe("read tools", () => {
       by_code: { "small-text": { advisory: 5, repeated: 4 }, "missing-font": { error: 3 } },
       left_out: 0,
     });
-    expect(again.more).toMatch(/4 advisories an earlier klein_check gave/);
+    expect(again.more).toMatch(/^4 advisories given before/);
     expect((await check()).summary.repeated).toBe(5);
     // another connection is told everything
     expect((await check(other)).issues).toHaveLength(8);

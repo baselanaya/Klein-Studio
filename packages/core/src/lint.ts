@@ -1,6 +1,6 @@
-import { type A11yCode, a11y } from "./a11y.ts";
+import { type A11yCode, a11y, hides, inFlow, opaque } from "./a11y.ts";
 import { type BrandCode, brandCheck, brandOf, brandOfValue } from "./brand.ts";
-import { evaluate } from "./evaluate.ts";
+import { drawnOf, evaluate } from "./evaluate.ts";
 import { childrenOf } from "./index-derived.ts";
 import { MAX_EXPORT_SECONDS } from "./limits.ts";
 import { tracksOf } from "./motion.ts";
@@ -28,6 +28,8 @@ const px = (n: number) => `${Math.round(n * 10) / 10}px`;
 const SHOWN = 0.01; // an opacity at or below this is not seen
 const MOMENTS = 64; // at most this many times of a scene are compared
 const CELL = 256; // pixels: the side of a cell of the grid that texts are found by
+/** A layer on screen at a moment: `box`, what of it is judged; `flows`, an auto layout places it; `at`, paint order. */
+type Seen = { l: ResolvedLayer; box: Rect; flows: boolean; at: number };
 
 /** The scene a node is in, if it is in one. */
 function sceneOf(doc: Doc, id: Id): Node | undefined {
@@ -101,16 +103,41 @@ export function lint(
       message: `it lasts ${duration} s and a video export takes at most ${MAX_EXPORT_SECONDS} s`,
       rect: { x: 0, y: 0, w: first.size.w, h: first.size.h },
     });
-  // in a scene, overflow and overlap are judged between layers seen at the same moment (eval friction 12)
-  const moments = scene
-    ? momentsOf(doc, scene, duration).map((t) => (t === 0 ? layers : evaluate(doc, target, t, env).layers))
-    : [layers];
-  for (const now of moments) placement(scene ? now.filter((l) => l.opacity > SHOWN) : now);
+  // in a scene, overflow and overlap are judged between layers seen at the same moment (eval friction 12), each
+  // where it rests: one a block is moving, or that is in something a block is moving, is on its way (M19)
+  const tracks = scene ? tracksOf(doc, scene.id) : [];
+  for (const t of scene ? momentsOf(doc, scene, duration) : [0]) {
+    const now = t === 0 ? layers : evaluate(doc, target, t, env).layers;
+    const moving = new Set<string>();
+    for (const { target: on, blocks } of tracks)
+      for (const b of blocks) {
+        const span = { ...DEFAULTS.block, ...b.props } as { t0: number; t1: number };
+        if (span.t0 < t && t < span.t1) moving.add(on);
+      }
+    const rests = (id: Id) => {
+      if (!moving.size) return true;
+      for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
+        if (moving.has(n.id)) return false;
+      return true;
+    };
+    placement(now, (l) => (!scene || l.opacity > SHOWN) && rests(l.addr as Id));
+  }
 
-  /** Overflow and overlap among layers on screen together. */
-  function placement(shown: readonly ResolvedLayer[]) {
+  /**
+   * Overflow and overlap among the layers on screen together that `judged` takes. On a page, what an auto layout
+   * places is judged whole: a clip that hides it there is a mistake or a scroll. Any other layer is judged by the
+   * part of it its clips leave, and not at all where they cut it all away (M19: a highlight's text before it opens).
+   */
+  function placement(now: readonly ResolvedLayer[], judged: (l: ResolvedLayer) => boolean) {
+    const on: Seen[] = [];
     const bySource = new Map<string, ResolvedLayer>();
-    for (const l of shown) bySource.set(l.addr, l);
+    now.forEach((l, at) => {
+      if (!judged(l)) return;
+      bySource.set(l.addr, l);
+      const flows = inFlow(doc, l.addr as Id);
+      const box = flows && !scene ? l.rect : drawnOf(l);
+      if (box) on.push({ l, box, flows, at });
+    });
     /** The layer of the nearest frame above `id`, no higher than the target. */
     const frameOf = (id: Id): ResolvedLayer | undefined => {
       for (let n = doc.nodes.get(id); n && n.id !== target && n.parent; ) {
@@ -122,7 +149,7 @@ export function lint(
     // texts placed so far, by the 256 px cells of a grid their bounds touch, so each text is held only against its
     // neighbours (eval friction 3: every text against every other is 12 million checks on a board of 5,000)
     const cells = new Map<string, number[]>();
-    const texts: ResolvedLayer[] = [];
+    const texts: Seen[] = [];
     const cellsOf = (r: Rect) => {
       const keys: string[] = [];
       const [x0, x1] = [Math.floor(r.x / CELL), Math.floor((r.x + r.w) / CELL)];
@@ -132,30 +159,51 @@ export function lint(
       for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) keys.push(`${x} ${y}`);
       return keys;
     };
-    const overlaps = (o: Rect, l: Rect) =>
-      Math.min(o.x + o.w, l.x + l.w) - Math.max(o.x, l.x) > SLACK &&
-      Math.min(o.y + o.h, l.y + l.h) - Math.max(o.y, l.y) > SLACK;
-    for (const l of shown) {
+    const meet = (o: Rect, l: Rect): Rect | undefined => {
+      const x = Math.max(o.x, l.x);
+      const y = Math.max(o.y, l.y);
+      const w = Math.min(o.x + o.w, l.x + l.w) - x;
+      const h = Math.min(o.y + o.h, l.y + l.h) - y;
+      return w > SLACK && h > SLACK ? { x, y, w, h } : undefined;
+    };
+    // the layers that can hide what is under them, in paint order: found once, when a first overlap needs them
+    let covers: { l: ResolvedLayer; at: number }[] | undefined;
+    const covered = (r: Rect, after: number) => {
+      covers ??= now.flatMap((l, at) => (opaque(l) ? [{ l, at }] : []));
+      return covers.some((c) => c.at > after && hides(c.l, r));
+    };
+    for (const one of on) {
+      const { l, box } = one;
       const frame = frameOf(l.addr as Id);
       if (frame) {
-        const a = l.rect;
+        // what an auto layout places must fit, clipped or not; what is placed by hand may bleed out under a clip
+        const a = one.flows ? l.rect : box;
         const b = frame.rect;
         const over = Math.max(b.x - a.x, b.y - a.y, a.x + a.w - (b.x + b.w), a.y + a.h - (b.y + b.h));
         if (over > SLACK)
           report(l, "overflow", `reaches ${px(over)} outside its frame ${name(frame.source)}`);
       }
       if (!l.text) continue;
-      // the earliest text it overlaps, as when every earlier text was checked in order; a big text meets them all
-      const mine = cellsOf(l.rect);
+      // the earliest text it overlaps where no opaque layer painted after that text hides where they meet, as when
+      // every earlier text was checked in order; a big text meets them all
+      const mine = cellsOf(box);
       const near =
         mine[0] === "big" ? [...cells.values()] : [...mine, "big"].map((key) => cells.get(key) ?? []);
-      let first = -1;
-      for (const list of near)
-        for (const i of list)
-          if ((first < 0 || i < first) && overlaps((texts[i] as ResolvedLayer).rect, l.rect)) first = i;
-      if (first >= 0)
-        report(l, "overlap", `overlaps the text ${name((texts[first] as ResolvedLayer).source)}`);
-      texts.push(l);
+      const hits = near.flatMap((list) =>
+        list.flatMap((i) => {
+          const both = meet((texts[i] as Seen).box, box);
+          return both ? [{ i, both }] : [];
+        }),
+      );
+      let first: Seen | undefined;
+      for (const { i, both } of hits.sort((a, b) => a.i - b.i)) {
+        const under = texts[i] as Seen;
+        if (covered(both, under.at)) continue;
+        first = under;
+        break;
+      }
+      if (first) report(l, "overlap", `overlaps the text ${name(first.l.source)}`);
+      texts.push(one);
       for (const key of mine) {
         const list = cells.get(key);
         if (list) list.push(texts.length - 1);
@@ -192,8 +240,10 @@ export function lint(
       const n = doc.nodes.get(l.addr as Id);
       const parent = n?.parent ? doc.nodes.get(n.parent) : undefined;
       const flow = parent?.kind === "frame" && ["row", "column"].includes(String(parent.props.layout));
-      // advisory, yet reported on apply too: the agent that adds a spacer is the one to hear of it (M12 brief 2)
-      if (n?.kind === "frame" && flow && !n.props.absolute && !childrenOf(doc, n.id).length)
+      // advisory, yet reported on apply too: the agent that adds a spacer is the one to hear of it (M12 brief 2).
+      // An empty frame with an auto layout of its own is a cell or a container to fill (M19: a rota's empty days)
+      const cell = (n?.props.layout ?? "none") !== "none";
+      if (n?.kind === "frame" && flow && !cell && !n.props.absolute && !childrenOf(doc, n.id).length)
         if (!seen.has(`${l.addr} spacer`)) {
           seen.add(`${l.addr} spacer`);
           issues.push({
@@ -234,10 +284,15 @@ export function lint(
       ...(a.advisory ? { advisory: true as const } : {}),
     });
   }
+  // a code a node lists in intended is its design, not a mistake (M19); a component's mark holds for its instances
+  const kept = issues.filter((i) => {
+    const meant = doc.nodes.get(i.id)?.props.intended;
+    return !(Array.isArray(meant) && meant.includes(i.code));
+  });
   // in paint order, as before; the scene's own issue first
-  if (issues.length < 2) return issues;
+  if (kept.length < 2) return kept;
   const order = new Map(layers.map((l, i) => [l.addr, i]));
-  return issues.sort((a, b) => (order.get(a.id) ?? -1) - (order.get(b.id) ?? -1));
+  return kept.sort((a, b) => (order.get(a.id) ?? -1) - (order.get(b.id) ?? -1));
 }
 
 /**

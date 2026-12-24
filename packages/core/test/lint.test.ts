@@ -44,6 +44,16 @@ describe("overflow is judged on what is drawn (M19: clipped orbits were errors)"
     expect(r.map((i) => [i.id, i.code])).toEqual([["r", "overflow"]]);
     expect(r[0]?.message).toMatch(/^reaches 290px/); // to the card's edge at 390, not to 450
   });
+  test("on a page, what an auto layout pushes out of a clip is lost content, even all of it", () => {
+    const row = frame({ layout: "row", clip: true }, [
+      ["rect", "a", { w: 400 }],
+      ["rect", "b", { w: 100 }],
+    ]);
+    expect(issues([row])).toEqual([
+      ["a", "overflow"],
+      ["b", "overflow"],
+    ]);
+  });
   test("content an auto layout places that does not fit is, cut by the frame's clip or not", () => {
     const long: T = ["text", "t", { content: "x".repeat(60) }];
     expect(issues([frame({ layout: "column", padding: [16, 16, 16, 16], clip: true }, [long])])).toEqual([
@@ -196,6 +206,21 @@ describe("scenes: time-aware, and the export limit", () => {
       );
     expect(sceneIssues(card(0))).toEqual([]);
     expect(sceneIssues(card(30))).toEqual([["t", "overflow"]]);
+  });
+  test("in a scene, what a clip hides whole is not judged until a block opens it", () => {
+    const card = (from: number) =>
+      sceneOf(
+        { w: 400, h: 200, duration: 2 },
+        [
+          "frame",
+          "card",
+          { w: 200, h: 100, layout: "column", clip: true },
+          [["text", "t", { content: "Closing" }]],
+        ],
+        ["block", "open", { target: "card", prop: "w", from, to: 200, t0: 1, t1: 1.5 }],
+      );
+    expect(sceneIssues(card(0))).toEqual([]);
+    expect(sceneIssues(card(20))).toEqual([["t", "overflow"]]); // 20 px open: the text shows, cut
   });
   test("a text an opaque layer painted over it hides does not overlap the text above that layer", () => {
     const wiped = (fill: string) =>

@@ -225,9 +225,11 @@ const HINTS: Record<string, string> = {
   internal: "This is a bug in Klein. Read the document again before retrying.",
 };
 const LINT_HINTS: Record<string, string> = {
-  overflow: 'Make the frame larger or the child smaller, or size the child with w/h "fill".',
+  overflow:
+    'Make the frame larger or the child smaller, or size the child with w/h "fill". On purpose: intended: ["overflow"] on the child.',
   "clipped-text": 'Set h to "hug"; to wrap, give the text a fixed or "fill" width.',
-  overlap: 'Put the texts in an auto-layout frame (layout "column" or "row") or move one.',
+  overlap:
+    'Put the texts in an auto-layout frame (layout "column" or "row") or move one. On purpose: intended: ["overlap"] on it.',
   "missing-font": "klein_get_schema with fonts: true lists the bundled fonts.",
   "missing-asset": "Import the image with klein_import_asset and use the hash it returns.",
   orphan: "Set the override, binding or component to null, or point it at something that exists.",
@@ -936,45 +938,71 @@ type IssueOut = ReturnType<typeof issuesOut>[number];
 /**
  * klein_check's answer: every error one by one, then advisories grouped by code and message (one entry, its
  * count and first ids) in lint order until CHECK_BYTES, and counts of them all. A 50,000-node board raises
- * thousands of advisories, an answer no agent can take in.
+ * thousands of advisories, an answer no agent can take in. An advisory in `before` (given to this connection
+ * already) is counted as repeated, not listed; `given` names what is listed.
  */
-function checked(all: readonly IssueOut[]) {
-  const by_code: Record<string, { error?: number; advisory?: number }> = {};
-  for (const i of all) {
-    const k = i.advisory ? "advisory" : "error";
-    by_code[i.code] = { ...by_code[i.code], [k]: (by_code[i.code]?.[k] ?? 0) + 1 };
-  }
+function checked(all: readonly IssueOut[], before: ReadonlySet<string> = new Set()) {
+  const by_code: Record<string, { error?: number; advisory?: number; repeated?: number }> = {};
+  const tally = (code: string, k: "error" | "advisory" | "repeated") => {
+    by_code[code] = { ...by_code[code], [k]: (by_code[code]?.[k] ?? 0) + 1 };
+  };
   // shortcut: errors are listed whole, so thousands of distinct errors still pass the 20,000-token cap and are
   // refused; group or budget them too if a real document does that
   const issues: (IssueOut & { count?: number; ids?: string[] })[] = all.filter((i) => !i.advisory);
-  const groups = new Map<string, IssueOut & { count: number; ids: string[] }>();
+  const given = issues.map(issueName);
+  const groups = new Map<string, IssueOut & { count: number; ids: string[]; names: string[] }>();
+  let repeated = 0;
   for (const i of all) {
+    tally(i.code, i.advisory ? "advisory" : "error");
     if (!i.advisory) continue;
+    if (before.has(issueName(i))) {
+      tally(i.code, "repeated");
+      repeated++;
+      continue;
+    }
     const key = `${i.code}\n${i.message}`;
     const g = groups.get(key);
-    if (!g) groups.set(key, { ...i, count: 1, ids: [i.id] });
+    if (!g) groups.set(key, { ...i, count: 1, ids: [i.id], names: [issueName(i)] });
     else {
       g.count++;
       if (g.ids.length < CHECK_IDS) g.ids.push(i.id);
+      g.names.push(issueName(i));
     }
   }
   const errors = issues.length;
   let bytes = Buffer.byteLength(JSON.stringify(issues));
   let left_out = 0;
-  for (const { count, ids, ...one } of groups.values()) {
+  for (const { count, ids, names, ...one } of groups.values()) {
     const entry = count === 1 ? one : { ...one, count, ids };
     bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
     if (left_out || bytes > CHECK_BYTES) left_out += count;
-    else issues.push(entry);
+    else {
+      issues.push(entry);
+      given.push(...names);
+    }
   }
+  const more = [
+    ...(left_out
+      ? [
+          `${left_out} advisory issues are counted in summary but not listed. To see them, check a frame or a smaller node as target, or fix the listed ones and check again.`,
+        ]
+      : []),
+    ...(repeated
+      ? [`${repeated} advisories given before are counted in summary.by_code, not listed again.`]
+      : []),
+  ].join(" ");
   return {
     issues,
-    summary: { total: all.length, errors, advisories: all.length - errors, by_code, left_out },
-    ...(left_out
-      ? {
-          more: `${left_out} advisory issues are counted in summary but not listed. To see them, check a frame or a smaller node as target, or fix the listed ones and check again.`,
-        }
-      : {}),
+    summary: {
+      total: all.length,
+      errors,
+      advisories: all.length - errors,
+      by_code,
+      left_out,
+      ...(repeated ? { repeated } : {}),
+    },
+    ...(more ? { more } : {}),
+    given,
   };
 }
 
@@ -1686,22 +1714,28 @@ function newNotes(actor: string, notes: string[]): string[] {
     : fresh;
 }
 /**
- * The lint issues each connection has been given for a document, by node, code and message. An apply lists the
- * ones it has not given before and counts the rest: an agent reads every answer again on each later turn, and
- * 45 % of the issue text in the M17 benchmark was an issue said before. klein_check always lists everything.
+ * The lint issues each connection has been given for a document (by node, code and message), and whether it has
+ * checked the document. An apply lists the ones it has not given before and counts the rest: an agent reads every
+ * answer again on each later turn, and 45 % of the issue text in the M17 benchmark was an issue said before. A
+ * first klein_check lists everything; a later one counts the advisories given before (M18: 95 % of its repeats).
  * shortcut: 512 connection-and-document pairs, 2,000 issues each; past either, issues are listed again.
  */
-const toldIssues = new Map<string, Set<string>>();
-function newIssues(key: string, issues: readonly LintIssue[], room: number) {
-  let told = toldIssues.get(key) ?? new Set<string>();
-  if (told.size > 2000) told = new Set();
+const toldIssues = new Map<string, { names: Set<string>; checked: boolean }>();
+function toldOf(ctx: Ctx, o: Opened) {
+  const key = `${ctx.actor.id}\n${o.path}\n${o.branch ?? ""}`;
+  const was = toldIssues.get(key);
+  const told =
+    was && was.names.size <= 2000 ? was : { names: new Set<string>(), checked: was?.checked ?? false };
   toldIssues.delete(key);
   toldIssues.set(key, told);
   if (toldIssues.size > 512) toldIssues.delete(toldIssues.keys().next().value as string);
-  const name = (i: LintIssue) => `${i.id}\n${i.code}\n${i.message}`;
-  const fresh = issues.filter((i) => !told.has(name(i)));
+  return told;
+}
+const issueName = (i: { id: string; code: string; message: string }) => `${i.id}\n${i.code}\n${i.message}`;
+function newIssues(told: Set<string>, issues: readonly LintIssue[], room: number) {
+  const fresh = issues.filter((i) => !told.has(issueName(i)));
   // only what is listed counts as given: an issue past the room is listed by a later apply
-  for (const i of fresh.slice(0, room)) told.add(name(i));
+  for (const i of fresh.slice(0, room)) told.add(issueName(i));
   return { fresh: fresh.slice(0, room), repeated: issues.length - fresh.length };
 }
 /** Names agents ask klein_get_schema for that are not kinds, and where each really lives. */
@@ -2465,7 +2499,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           // hidden: nothing to check
         }
 
-      const said = newIssues(`${ctx.actor.id}\n${o.path}\n${o.branch ?? ""}`, issues, 20);
+      const said = newIssues(toldOf(ctx, o).names, issues, 20);
 
       let picture: Awaited<ReturnType<typeof still>> | undefined;
       let render_error: string | undefined;
@@ -2532,11 +2566,16 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         advisories: z.number(),
         by_code: z.record(
           z.string(),
-          z.object({ error: z.number().optional(), advisory: z.number().optional() }),
+          z.object({
+            error: z.number().optional(),
+            advisory: z.number().optional(),
+            repeated: z.number().optional(),
+          }),
         ),
         left_out: z.number().describe("Advisories counted but not listed"),
+        repeated: z.number().optional().describe("Advisories given before: counted, not listed"),
       }),
-      more: z.string().optional().describe("How to see what was left out"),
+      more: z.string().optional().describe("What was not listed, and how to see it"),
       boxes: z
         .record(
           z.string(),
@@ -2558,7 +2597,11 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       const target = nodeIn(d, args.target, "target").id;
       const env = await stillEnv(o.assetsDir, d);
       try {
-        const answer = checked(issuesOut(d, lint(d, target, env, { advisory: true })));
+        const told = toldOf(ctx, o);
+        const all = issuesOut(d, lint(d, target, env, { advisory: true }));
+        const { given, ...answer } = checked(all, told.checked ? told.names : undefined);
+        for (const name of given) told.names.add(name);
+        told.checked = true;
         const layers = args.boxes_for ? evaluate(d, target, 0, env).layers : [];
         const boxes = Object.fromEntries(
           layers
