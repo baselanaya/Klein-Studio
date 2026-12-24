@@ -131,6 +131,7 @@ export function registerSurface(
 
 1. Read klein://docs/variables. klein_find_nodes { where: { kind: "variable" } } for the variables there are.
 2. Where colours are plain values, create one variable per colour and then {"op":"bind","within":<the frame>} in the same klein_apply: it binds every use. Radii: bind values can be "name:<variable name>".
+   Where one variable plays two roles (a text colour and a fill), create a variable for one role and {"op":"bind","within":<the page>,"from":<the variable>,"to":<the new one>,"kind":"text"} in the same klein_apply: it moves that role's bindings.
 3. Give the variables their theme values in one op: {"op":"mode","name":<the theme>,"values":{<variable>:<value>}}, and set mode on the frame that should show it. To change the document's own look, set each variable's value.
 4. klein_render_image { target: <a screen>, compare_to: <the rev before> } to see what changed, and klein_get_nodes { resolved: true } to check values. Fix contrast where the theme broke it.`),
   );

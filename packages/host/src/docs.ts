@@ -93,6 +93,7 @@ export const TOPICS = {
     "- Theme a document by changing variable values: every bound node follows. klein_get_nodes resolved: true reads the values as drawn.",
     '- A dark version of a bound page in 3 ops: {"op":"mode","name":"dark","values":{"<variable id or name>":"#...", ...}} gives up to 200 variables their value in the mode (with "collection":"<id>" the mode is added to it and only its variables are meant), then a copy of the page frame, and one set of mode: "dark" on the copy. Never restyle its layers one by one.',
     '- Plain colours first? {"op":"bind","within":"<frame id>"} binds every fill, stroke and shadow colour in the subtree to the variable that holds that colour ("collection":"<id>" to use only its variables). A colour two variables hold is left and named in warnings; a colour no variable holds needs a variable first.',
+    '- One variable, two roles (white is the cards\' fill and the buttons\' text)? No one dark value fits it. Make a variable for one role and move that role to it in the same call: {"op":"bind","within":"<page id>","from":"white","to":"$on_accent","kind":"text"} moves every binding to white on text layers there, in components, overrides and variants alike (kind: one kind or a list; without it every binding moves). Name the page or doc, not a frame, to reach the components.',
     ...MODES.map((n) => `- ${n}`),
   ),
   layout: lines("# Layout, strokes, text runs and accessibility", ...LAYOUT.map((n) => `- ${n}`)),

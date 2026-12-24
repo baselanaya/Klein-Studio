@@ -1,7 +1,7 @@
 // The two ops a theme is made of (M18): a mode's values for many variables at once, and binding the colours a
-// subtree already shows to the variables that hold them. Before them a dark theme was one `set` per variable
-// and one per node.
-import { childrenOf, type Id, type Node, type Op } from "@klein/core";
+// subtree already shows to the variables that hold them, or moving one role of a variable to another. Before them
+// a dark theme was one `set` per variable and one per node.
+import { childrenOf, type Id, type Node, type Op, OVERRIDE, PROPS, sourceOf } from "@klein/core";
 import { LOWERINGS, type LowerCtx, type LowerResult } from "./lower.ts";
 import { extra, nodeOf, problem } from "./lower-path.ts";
 
@@ -42,6 +42,22 @@ const variablesOf = (collection: Node | undefined, ctx: LowerCtx) =>
     : [...ctx.doc.nodes.values()].filter((n) => n.kind === "variable");
 const where = (collection: Node | undefined) => (collection ? `"${collection.name}"` : "the document");
 
+/** The variable a key names among `variables`: its id, a $ref, or its name where only one has it. */
+function variableNamed(key: string, variables: Node[], collection: Node | undefined, ctx: LowerCtx) {
+  const id = key.startsWith("$") ? ctx.ref(key) : (key as Id);
+  const named = variables.filter((v) => v.name === key);
+  const variable = variables.find((v) => v.id === id) ?? (named.length === 1 ? named[0] : undefined);
+  if (variable) return variable;
+  if (named.length > 1) return `${named.length} variables are named "${key}": use an id`;
+  const elsewhere = id && ctx.doc.nodes.get(id);
+  return elsewhere?.kind === "variable"
+    ? `the variable "${elsewhere.name}" is in another collection, not ${where(collection)}`
+    : `${where(collection)} has no variable "${key}" (it has: ${variables
+        .slice(0, 20)
+        .map((v) => v.name)
+        .join(", ")})`;
+}
+
 /**
  * `{op:"mode", name, values, collection?}`: many variables' values in one mode. With a collection, the mode is
  * made if it has none of that name and only its variables are meant.
@@ -70,22 +86,8 @@ LOWERINGS.mode = (op, ctx): LowerResult => {
   const seen = new Set<Id>();
   for (const [key, value] of entries) {
     const path = `values.${key}`;
-    const id = key.startsWith("$") ? ctx.ref(key) : (key as Id);
-    const named = variables.filter((v) => v.name === key);
-    const variable = variables.find((v) => v.id === id) ?? (named.length === 1 ? named[0] : undefined);
-    if (!variable) {
-      if (named.length > 1) return problem(path, `${named.length} variables are named "${key}": use an id`);
-      const elsewhere = id && ctx.doc.nodes.get(id);
-      return problem(
-        path,
-        elsewhere?.kind === "variable"
-          ? `the variable "${elsewhere.name}" is in another collection, not ${where(collection)}`
-          : `${where(collection)} has no variable "${key}" (it has: ${variables
-              .slice(0, 20)
-              .map((v) => v.name)
-              .join(", ")})`,
-      );
-    }
+    const variable = variableNamed(key, variables, collection, ctx);
+    if (typeof variable === "string") return problem(path, variable);
     if (seen.has(variable.id)) return problem(path, `"${variable.name}" is given twice`);
     seen.add(variable.id);
     const [is, was] = [kindOf(value), kindOf(variable.props.value)];
@@ -109,10 +111,18 @@ LOWERINGS.mode = (op, ctx): LowerResult => {
  * warning, since which one is meant is not ours to guess; so is a property that is bound already.
  */
 LOWERINGS.bind = (op, ctx): LowerResult => {
-  const bad = extra(op, ["within", "collection"]);
-  if (bad) return problem(bad, `bind has no field "${bad}" (it has: within, collection)`);
+  const moving = op.from !== undefined || op.to !== undefined || op.kind !== undefined;
+  const bad = extra(op, moving ? ["within", "from", "to", "kind"] : ["within", "collection"]);
+  if (bad)
+    return problem(
+      bad,
+      moving
+        ? `bind with from and to has no field "${bad}" (it has: within, from, to, kind)`
+        : `bind has no field "${bad}" (it has: within, collection; or within, from, to, kind)`,
+    );
   const within = nodeOf(op.within, "within", ctx);
   if (typeof within === "string") return problem("within", within);
+  if (moving) return rebind(op, within, ctx);
   const collection = collectionOf(op.collection, "collection", ctx);
   if (typeof collection === "string") return problem("collection", collection);
 
@@ -158,3 +168,85 @@ LOWERINGS.bind = (op, ctx): LowerResult => {
     );
   return { ops: made };
 };
+
+/**
+ * `{op:"bind", within, from, to, kind?}`: every binding to `from` in the subtree now names `to`: a layer's own, an
+ * instance's overrides and a component's variants alike, on layers of `kind` only when it is given (a layer inside an
+ * instance by its kind in the component). It splits a variable that plays two roles, as white does when it is both
+ * the cards' fill and the buttons' text: no one dark value fits it, and before this each binding was a set (M18 bench).
+ */
+function rebind(op: Record<string, unknown>, within: Node, ctx: LowerCtx): LowerResult {
+  const variables = variablesOf(undefined, ctx);
+  const named = (field: "from" | "to") => {
+    const key = op[field];
+    if (typeof key !== "string")
+      return field === "from"
+        ? "from is the variable whose bindings move: its id, $ref or name"
+        : "to is the variable the bindings move to: its id, $ref or name";
+    return variableNamed(
+      key.startsWith("name:") ? key.slice("name:".length) : key,
+      variables,
+      undefined,
+      ctx,
+    );
+  };
+  const from = named("from");
+  if (typeof from === "string") return problem("from", from);
+  const to = named("to");
+  if (typeof to === "string") return problem("to", to);
+  if (to.id === from.id) return problem("to", `to names the same variable as from, "${from.name}"`);
+  const [was, is] = [kindOf(from.props.value), kindOf(to.props.value)];
+  // an alias stands for any type; core checks what it names
+  if (was !== "alias" && is !== "alias" && was !== is)
+    return problem("to", `"${from.name}" holds a ${was}; "${to.name}" holds a ${is}`);
+  const kinds = op.kind === undefined ? undefined : [op.kind].flat();
+  for (const k of kinds ?? [])
+    if (typeof k !== "string" || !Object.hasOwn(PROPS, k))
+      return problem("kind", `"${String(k)}" is not a kind (kinds: ${Object.keys(PROPS).join(", ")})`);
+
+  let moved = 0;
+  /** The bind map with `from` swapped for `to`, or undefined where nothing of it moves. */
+  const swapped = (bind: unknown, kind: string | undefined) => {
+    if (typeof bind !== "object" || bind === null || (kinds && !kinds.includes(kind ?? ""))) return;
+    const entries = Object.entries(bind);
+    const n = entries.filter(([, v]) => v === from.id).length;
+    if (!n) return;
+    moved += n;
+    return Object.fromEntries(entries.map(([path, v]) => [path, v === from.id ? to.id : v]));
+  };
+  /** What moves in one set of props: its own bind, kind `own`, and each override's, by the kind it reaches. */
+  const layer = (props: Record<string, unknown>, own: string) => {
+    const out: Record<string, unknown> = {};
+    const bind = swapped(props.bind, own);
+    if (bind) out.bind = bind;
+    for (const [key, value] of Object.entries(props)) {
+      const m = OVERRIDE.exec(key);
+      if (m?.[2] !== "bind") continue;
+      const over = swapped(value, ctx.doc.nodes.get(sourceOf(m[1] as string))?.kind);
+      if (over) out[key] = over;
+    }
+    return out;
+  };
+
+  const made: Op[] = [];
+  const todo = [within];
+  let seen = 0;
+  for (let node = todo.pop(); node; node = todo.pop()) {
+    if (++seen > MAX_BOUND)
+      return problem("within", `more than ${MAX_BOUND} nodes; bind one frame at a time`);
+    todo.push(...childrenOf(ctx.doc, node.id));
+    const props = layer(node.props, node.kind);
+    // a variant's own bind is its component's
+    const variants = (node.props.variants ?? {}) as Record<string, Record<string, unknown>>;
+    const changed = Object.entries(variants).map(([key, v]) => [key, layer(v, node.kind)] as const);
+    if (changed.some(([, over]) => Object.keys(over).length))
+      props.variants = Object.fromEntries(changed.map(([key, over]) => [key, { ...variants[key], ...over }]));
+    if (Object.keys(props).length) made.push({ op: "set", id: node.id, props });
+  }
+  if (!moved)
+    return problem(
+      "within",
+      `no layer${kinds ? ` of kind ${kinds.join(" or ")}` : ""} in "${within.name}" is bound to "${from.name}"`,
+    );
+  return { ops: made };
+}
