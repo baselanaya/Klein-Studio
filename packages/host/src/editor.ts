@@ -687,25 +687,27 @@ export async function startEditorServer(opts: {
   const digest = (token: string) => createHash("sha256").update(token).digest("hex");
   const inviteTtlMs = opts.inviteTtlMs ?? INVITE_TTL_MS;
   const joinWindowMs = opts.joinWindowMs ?? JOIN_WINDOW_MS;
-  /** When joins were refused in the last window; at JOIN_LIMIT, joining is shut until `shutUntil`. */
+  /** When wrong invites came in the last window; at JOIN_LIMIT, wrong ones are answered 429 until `shutUntil`. */
   let refusedJoins: number[] = [];
   let shutUntil = 0;
-  /** A guest signs in at the guest listener, `door`, with an invite: once, and in its time. */
+  /**
+   * A guest signs in at the guest listener, `door`, with an invite: once, and in its time. A good invite is let in
+   * whatever else comes: the limit on wrong ones must not let whoever sends them lock the guest out.
+   */
   const admit = (req: IncomingMessage, res: ServerResponse, url: URL, door: Door) => {
     if (req.method !== "GET") return refuse(res, 405);
     const now = Date.now();
-    // while shut no invite is looked at, so a token cannot be found by asking: a real one waits a minute too
-    if (now < shutUntil)
-      return answer(
-        res,
-        429,
-        { "Retry-After": String(Math.ceil((shutUntil - now) / 1000)) },
-        `${door.reasons[429]}\n`,
-      );
     const hash = digest(url.searchParams.get("invite") ?? "");
     const invite = invites.get(hash);
     invites.delete(hash); // once, whatever happens next
     if (!invite || invite.expires < now) {
+      if (now < shutUntil)
+        return answer(
+          res,
+          429,
+          { "Retry-After": String(Math.ceil((shutUntil - now) / 1000)) },
+          `${door.reasons[429]}\n`,
+        );
       refusedJoins = [...refusedJoins.filter((t) => now - t < joinWindowMs), now];
       if (refusedJoins.length >= JOIN_LIMIT) {
         shutUntil = now + joinWindowMs;

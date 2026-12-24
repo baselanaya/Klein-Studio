@@ -1541,16 +1541,19 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect((await share()).link).toMatch(/^https:\/\/127\.0\.0\.1:/); // and nothing above held a listener
   });
 
-  test("after 20 wrong invites in a minute, joining waits a minute: a right invite too, which still works after", async () => {
+  test("past 20 wrong invites in a minute, wrong ones are answered 429 for a minute; a right one still joins", async () => {
     await restart({ joinWindowMs: 300 });
     const s = await share();
     const wrong = `/join?invite=${"0".repeat(64)}`;
     for (let i = 0; i < 20; i++) expect((await visit(s.link, wrong)).status).toBe(401);
-    const shut = await enter(s);
-    expect([shut.r.status, shut.r.headers["retry-after"]]).toEqual([429, "1"]);
-    expect(shut.r.body).toContain("too many wrong invites");
-    await new Promise((r) => setTimeout(r, 350));
+    const shut = await visit(s.link, wrong);
+    expect([shut.status, shut.headers["retry-after"]]).toEqual([429, "1"]);
+    expect(shut.body).toContain("too many wrong invites");
+    // whoever floods the listener with wrong invites does not lock the guest out
     expect((await enter(s)).r.status).toBe(200);
+    expect((await visit(s.link, wrong)).status).toBe(429);
+    await new Promise((r) => setTimeout(r, 350));
+    expect((await visit(s.link, wrong)).status).toBe(401);
   });
 
   /** All a listener says to a request sent as bytes, on a socket of its own, once it closes. */
