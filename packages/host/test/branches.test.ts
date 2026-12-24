@@ -140,4 +140,6 @@ test("a branch whose fork main no longer remembers is refused, and its file is k
   again.use(file);
   expect(code(() => again.branches(file).session("dark"))).toBe("stale-rev");
   expect(lines("dark")).toHaveLength(2);
+  // who made its work is read from the file, so removing it need not open it
+  expect(again.branches(file).actors("dark")).toEqual([me]);
 });

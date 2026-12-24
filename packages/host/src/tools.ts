@@ -384,6 +384,14 @@ const questions = new Map<string, { key: string; until: number }>();
 const QUESTION_KEPT_MS = 5 * 60_000; // as long as the editor keeps an answer
 const refused = (where: string) =>
   new Problems([problem("approval-denied", `the person ${where} refused this change; nothing was applied`)]);
+/** A question closed unanswered is no one's no: a client with nobody at it (claude -p) closes every question. */
+const unanswered = () =>
+  new Problems([
+    problem(
+      "approval-denied",
+      "nobody answered: the client closed the question without an answer, as a client with no person at it does; nothing was applied",
+    ),
+  ]);
 /**
  * A destructive change (mcp.md §6) of class `cls` goes ahead as the connection's persona says: at once
  * (`auto`), never (`deny`), or (`ask`) only if the person allows it: in the editor where a tab shows the
@@ -426,7 +434,7 @@ async function approved(
     const asked = answer && questions.get(answer.token);
     if (answer) questions.delete(answer.token); // an answer is spent once it is read, whatever it was for
     if (asked && asked.key === key && asked.until > Date.now()) {
-      if (!answer.allow) throw refused("in the client");
+      if (!answer.allow) throw answer.closed ? unanswered() : refused("in the client");
       return "allowed";
     }
     const now = Date.now();
@@ -656,7 +664,11 @@ async function branchOp(
     const was = now();
     if (!was) throw new Refused("not-found", `there is no branch "${op.name}"`);
     unleased();
-    if (was.rev > was.fork) {
+    // work all its own is the caller's to drop, as it may undo each change without asking (M18 bench)
+    const by = branches.actors(op.name);
+    const own =
+      by.length === was.rev - was.fork && by.every((a) => a.kind === ctx.actor.kind && a.id === ctx.actor.id);
+    if (was.rev > was.fork && !own) {
       await approved(
         ctx,
         "delete",

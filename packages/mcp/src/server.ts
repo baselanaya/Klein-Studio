@@ -135,7 +135,9 @@ function askOf(server: McpServer, ctx: ServerContext): Ask | undefined {
   const token = ctx.mcpReq.requestState();
   const said = inputResponse(ctx.mcpReq.inputResponses, "approve");
   if (typeof token !== "string" || said.kind !== "elicit") return {};
-  return { answer: { token, allow: said.action === "accept" && said.content?.allow === true } };
+  const allow = said.action === "accept" && said.content?.allow === true;
+  // a cancel is no choice made (MCP spec): a client with nobody at it sends it to every question
+  return { answer: { token, allow, ...(said.action === "cancel" ? { closed: true } : {}) } };
 }
 const YES_NO = {
   type: "object" as const,

@@ -34,6 +34,8 @@ export interface Branches {
    * `not-found`, or `stale-rev` when main's history no longer reaches its fork.
    */
   session(name: string): Session;
+  /** Who made each of the branch's transactions, from its file: a branch main's history no longer reaches too. */
+  actors(name: string): Actor[];
   /** Merges the branch, or the transactions `pick` names, into `into` (main if absent) as one transaction. */
   merge(
     name: string,
@@ -177,6 +179,7 @@ export function openBranches(
       return { name, id: header.id, fork: header.fork, rev: header.fork };
     },
     session: (name) => entryOf(name).session,
+    actors: (name) => (open.get(name)?.lines ?? read(name)?.log ?? []).map((l) => l.actor),
     merge(name, actor, { into, pick, prefer, dryRun } = {}) {
       const { session, header } = entryOf(name);
       const from = { session, fork: header.fork };

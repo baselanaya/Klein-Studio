@@ -269,7 +269,9 @@ from main) and `klein_revert` then works on the branch alone, with its own revis
 state directory that outlives a logout, one file each (a fork revision and one line per transaction), not in the
 `.klein` file. `{op:"branch", name}` forks
 main at its current revision (names: `a-z0-9`, then up to 31 of `a-z0-9-`; 16 per document; `exists`, `limit`);
-`{op:"branch", name, remove: true}` deletes a branch and its work. `{op:"merge", branch, pick?, prefer?}` brings
+`{op:"branch", name, remove: true}` deletes a branch and its work; when anyone but the caller changed it since its
+fork, that is a destructive change (§6), and when every change is the caller's own it asks nobody, as undoing them
+would not (the M18 benchmark's agent was asked about its own scratch branch). `{op:"merge", branch, pick?, prefer?}` brings
 what the branch changed since its fork into the doc the call names (main, or another branch) as one transaction,
 undone by `klein_revert steps: 1`. It works on cells (a node, its name, its place, each prop): a cell only the
 branch changed takes the branch's value; one both sides changed differently is reported in the answer's
@@ -411,13 +413,14 @@ Nothing in this section depends on a field the agent sets. There is no "confirm"
 | Limits | 500 ops and 256 kB per call; 50 ids per read; renders capped at 2048 px; one video job per document |
 
 **Destructive transactions** are defined structurally, not by size (a size threshold can be dodged by splitting):
-deleting a page, a scene or a component that has instances; and `klein_revert` with `to_rev`.
+deleting a page, a scene or a component that has instances; `klein_revert` with `to_rev`; and removing a branch
+that holds someone else's changes.
 
 | Situation | What happens |
 |---|---|
 | A person is attached and their permission setting is `ask` (the default) | The editor shows the diff and asks. The tool call waits up to 25 seconds (inside common client tool timeouts; verify per client), then returns `approval-pending` with a hint to tell the person. Denial returns `approval-denied` |
 | A person is attached and the setting is `auto` | Applied, shown in the lane, revertible |
-| No tab shows the document, and the client can ask (it declares elicitation) | The client asks the person (M15): `input_required` on 2026-07-28, an elicitation request on 2025-11-25, with the same lines the editor shows. Yes applies; no, decline or cancel returns `approval-denied` |
+| No tab shows the document, and the client can ask (it declares elicitation) | The client asks the person (M15): `input_required` on 2026-07-28, an elicitation request on 2025-11-25, with the same lines the editor shows. Yes applies; no, decline or cancel returns `approval-denied`. A cancel says that nobody answered, not that the person refused: a client with nobody at it (Claude Code's `-p`) closes every question it is sent |
 | No tab shows the document, and the client cannot ask | Applied. The human check is the MCP client's own permission prompt (the tools are annotated destructive), and recovery is `klein_revert` or git. This is stated in the tool description. A persona whose policy is `deny` refuses instead |
 
 Everything else, including ordinary deletes, is applied at once and is revertible.

@@ -26,10 +26,11 @@ import { checkRoot } from "./sandbox.ts";
 export type Conn = { id: string; name: string; roots: string[]; persona: Persona; session?: string };
 /**
  * Sent with a call when the front end's client can put a question to the person itself (MCP `input_required`).
- * `answer` is the person's reply on the retry, to the question `token` named. It travels beside the tool's
- * arguments, never in them: the agent writes the arguments, the client writes this.
+ * `answer` is the person's reply on the retry, to the question `token` named; `closed` when the client closed the
+ * question with no answer at all. It travels beside the tool's arguments, never in them: the agent writes the
+ * arguments, the client writes this.
  */
-export type Ask = { answer?: { token: string; allow: boolean } };
+export type Ask = { answer?: { token: string; allow: boolean; closed?: boolean } };
 /** `signal` aborts when the caller cancels the call or its connection closes: a handler that waits stops waiting. */
 export type Handler = (
   conn: Conn,
@@ -53,7 +54,9 @@ const isNonce = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]
 const askOf = (v: unknown): Ask | undefined => {
   if (typeof v !== "object" || v === null) return;
   const a = (v as Ask).answer;
-  return typeof a?.token === "string" ? { answer: { token: a.token, allow: a.allow === true } } : {};
+  return typeof a?.token === "string"
+    ? { answer: { token: a.token, allow: a.allow === true, ...(a.closed === true ? { closed: true } : {}) } }
+    : {};
 };
 
 /** Calls `onLine` with each parsed line; destroys the socket on a line that is too long or not a JSON object. */
