@@ -127,3 +127,34 @@ test("an export that started no job leaves the next job of the document to whoev
   track.job({ id: "j9", state: "running", frame: 1, frames: 10, doc: join(root, "a.klein") });
   expect(out).toEqual([]);
 });
+
+test("only a call that names a document itself is exact about it, and so is the export job it starts", () => {
+  const out: [Where, AgentActivity["state"], boolean][] = [];
+  const track = trackActivity((where, a, exact) => out.push([where, a.state, exact]));
+  const doc = join(root, "a.klein");
+  const job = { id: "j1", state: "running", frame: 1, frames: 10, doc };
+  track.began(conn, agent, "klein_get_schema", {})(); // nothing named yet: the roots
+  const exported = track.began(conn, agent, "klein_export", { doc: "a.klein", save_as: "a.mp4" });
+  track.job(job);
+  exported("ok");
+  track.job({ ...job, state: "done" });
+  track.began(conn, agent, "klein_get_schema", {})(); // where it last worked, which this call did not name
+  const branched = track.began(conn, agent, "klein_export", { doc: "a.klein#try", save_as: "b.mp4" });
+  track.job({ ...job, id: "j2" });
+  branched("ok");
+  track.left(conn, agent);
+  expect(out).toEqual([
+    [[root], "start", false],
+    [[root], "end", false],
+    [doc, "start", true],
+    [doc, "job", true],
+    [doc, "end", true],
+    [doc, "job", true],
+    [doc, "start", false],
+    [doc, "end", false],
+    [doc, "start", false],
+    [doc, "job", false],
+    [doc, "end", false],
+    [[root], "gone", false],
+  ]);
+});

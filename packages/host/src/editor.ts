@@ -6,7 +6,16 @@ import { type AddressInfo, isIP } from "node:net";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
-import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
+import {
+  type Actor,
+  type Id,
+  type Op,
+  type Session,
+  serialize,
+  snapshotOf,
+  type TxResult,
+  txOf,
+} from "@klein/core";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { AgentActivity, Where } from "./activity.ts";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
@@ -99,11 +108,12 @@ export interface EditorServer {
   approve(real: string, ask: Approval, waitMs?: number): Promise<Verdict>;
   /**
    * Tells the person's tabs what an agent is doing (activity.ts): a document's, or those of every document under
-   * the roots given. Nothing is kept.
+   * the roots given. Nothing is kept. A guest's tab hears only what is `exact` about their document, with only its
+   * nodes' ids (M20): not what agents do across the workspace, in other documents or on branches.
    * shortcut: a tab that opens while a call is in flight hears only of the next one; send what is in flight
    * with the snapshot if long calls (an export) should show from the start.
    */
-  activity(where: Where, a: AgentActivity): void;
+  activity(where: Where, a: AgentActivity, exact?: boolean): void;
   close(): Promise<void>;
 }
 
@@ -1239,6 +1249,16 @@ export async function startEditorServer(opts: {
     if (held.open) void closeGuests(held.open);
   };
 
+  /** The ids of an agent's call a guest may hear of: those of nodes in their document. */
+  const ownIds = (real: string, ids: readonly string[] | undefined): { ids?: string[] } => {
+    if (!ids) return {};
+    try {
+      const { nodes } = workspace.use(real).session.doc;
+      return { ids: ids.filter((id) => nodes.has(id as Id)) };
+    } catch {
+      return { ids: [] }; // the file cannot be opened: its tabs have been told
+    }
+  };
   /** The owner's tabs of a document: neither a guest's (M20) nor the daemon's own render tab. */
   const tabsOf = (real: string) => (tabs.get(keyOf(real)) ?? []).filter(owns);
   return {
@@ -1292,7 +1312,7 @@ export async function startEditorServer(opts: {
       };
     },
     attached: (real) => tabsOf(real).length > 0,
-    activity(where, a) {
+    activity(where, a, exact = false) {
       const under = (real: string) =>
         (where as readonly string[]).some((root) => {
           const rest = relative(root, real);
@@ -1306,13 +1326,23 @@ export async function startEditorServer(opts: {
       // a count a tab will show: a whole number, never less than none
       const count = (n: number | undefined) =>
         typeof n === "number" && Number.isFinite(n) ? Math.min(1e7, Math.max(0, Math.round(n))) : 0;
-      const message = JSON.stringify({
+      const told = {
         type: "activity",
         ...a,
         name: oneLine(a.name).slice(0, 100),
         ...(a.state === "job" ? { frame: count(a.frame), frames: count(a.frames) } : {}),
-      });
-      for (const key of keys) for (const t of tabs.get(key) ?? []) if (!t.render) t.ws.send(message);
+      };
+      const message = JSON.stringify(told);
+      // a guest's tab hears only of a call on their own document, with its nodes, and of nothing else (M20)
+      const theirs = exact && typeof where === "string" ? where : undefined;
+      let toGuest: string | undefined;
+      for (const key of keys)
+        for (const t of tabs.get(key) ?? [])
+          if (owns(t)) t.ws.send(message);
+          else if (theirs !== undefined && t.role === "guest") {
+            toGuest ??= JSON.stringify({ ...told, ...ownIds(theirs, a.ids) });
+            t.ws.send(toGuest);
+          }
     },
     rendering: (real) => (tabs.get(keyOf(real)) ?? []).some((t) => t.render),
     render(real, req, from, waitMs) {

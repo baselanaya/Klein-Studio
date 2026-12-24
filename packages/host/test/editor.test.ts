@@ -21,6 +21,7 @@ import { DEFAULT_LAYOUT } from "@klein/tokens";
 import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { actors, arbIntent, toOps, tx } from "../../core/test/intents.ts";
+import { trackActivity } from "../src/activity.ts";
 import { assetStore } from "../src/assets.ts";
 import { type EditorServer, type Shared, type ShareRequest, startEditorServer } from "../src/editor.ts";
 import { lowerFor } from "../src/lower.ts";
@@ -1629,5 +1630,51 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect(await closed).toBe(1011);
     expect(await painted).toBeNull();
     expect(await other.ask({ type: "undo" })).toBeNull();
+  });
+
+  test("an agent's work reaches a guest's tab only when its call names the shared document itself", async () => {
+    const other = join(dir, "other.klein");
+    cpSync("fixtures/hello.klein", other);
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    const elsewhere = await signIn(other);
+    const theirsToo = await tab(elsewhere.cookie, elsewhere.key);
+    const s = await share();
+    const g = await enter(s);
+    const theirs = await guestTab(s, g.cookie, g.key);
+    const track = trackActivity((where, a, exact) => server.activity(where, a, exact));
+    const agent = { kind: "agent", id: "agent:claude-code:c1", name: "claude-code" } as const;
+    const conn = { id: "c1", roots: [dir] };
+    track.began({ id: "c0", roots: [dir] }, agent, "klein_get_schema", {})(); // the whole workspace
+    track.began(conn, agent, "klein_get_outline", { doc: "other.klein" })();
+    track.began(conn, agent, "klein_get_nodes", { doc: "hello.klein", ids: ["n_card", "n_nowhere"] })();
+    track.began(conn, agent, "klein_get_outline", { doc: "hello.klein#try" })(); // a branch: told at hello.klein
+    track.left(conn, agent);
+    const heard = (t: { notes: { type: string; tool?: string; state: string; ids?: string[] }[] }) =>
+      t.notes.filter((m) => m.type === "activity").map((m) => [m.state, m.tool, m.ids]);
+    const gone = (t: typeof mine) =>
+      t.until(() => t.notes.some((m) => m.type === "activity" && m.state === "gone"));
+    await Promise.all([gone(mine), gone(theirsToo)]);
+    await theirs.ask({ type: "undo" }); // its answer comes after whatever the guest was sent before it
+    expect(heard(mine)).toEqual([
+      ["start", "klein_get_schema", undefined],
+      ["end", "klein_get_schema", undefined],
+      ["start", "klein_get_nodes", ["n_card", "n_nowhere"]],
+      ["end", "klein_get_nodes", undefined],
+      ["start", "klein_get_outline", undefined],
+      ["end", "klein_get_outline", undefined],
+      ["gone", undefined, undefined],
+    ]);
+    expect(heard(theirsToo).map(([state, tool]) => [state, tool])).toEqual([
+      ["start", "klein_get_schema"],
+      ["end", "klein_get_schema"],
+      ["start", "klein_get_outline"],
+      ["end", "klein_get_outline"],
+      ["gone", undefined],
+    ]);
+    expect(heard(theirs)).toEqual([
+      ["start", "klein_get_nodes", ["n_card"]],
+      ["end", "klein_get_nodes", undefined],
+    ]);
   });
 });

@@ -341,7 +341,7 @@ async function daemon(): Promise<void> {
   };
   mkdirSync(join(dir, "calls"), { recursive: true, mode: 0o700 });
   // what each agent is doing, for the tabs that watch it; with no editor served there is nobody to tell
-  const activity = trackActivity((where, a) => serving?.activity(where, a));
+  const activity = trackActivity((where, a, exact) => serving?.activity(where, a, exact));
   jobs.onChange(activity.job);
   const started = await startDaemon({
     runtimeDir: dir,
