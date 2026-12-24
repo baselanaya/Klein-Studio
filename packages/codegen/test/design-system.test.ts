@@ -515,6 +515,23 @@ test("fill items with different padding start from the same width, so they share
   ]);
 });
 
+/** The marks of the elements shown: no `hidden` class on them or on what holds them. */
+const shownMarks = (html: string) => {
+  const out: string[] = [];
+  const hidden: boolean[] = [];
+  for (const [, close, tag = "", attrs = ""] of html.matchAll(/<(\/?)([a-zA-Z0-9]+)([^>]*)>/g)) {
+    if (close) {
+      hidden.pop();
+      continue;
+    }
+    const off = hidden.at(-1) === true || /\bclass="(?:[^"]*\s)?hidden(?:\s[^"]*)?"/.test(attrs);
+    const mark = /data-klein="([^"]+)"/.exec(attrs)?.[1];
+    if (mark && !off) out.push(mark);
+    if (!attrs.endsWith("/") && !["img", "input", "br", "hr"].includes(tag)) hidden.push(off);
+  }
+  return out.sort();
+};
+
 describe("M16 brief 1: a variant's shown badge and a swapped icon are in the export", () => {
   const doc = build([
     [
@@ -549,6 +566,8 @@ describe("M16 brief 1: a variant's shown badge and a swapped icon are in the exp
           "c2",
           { component: "card", variant: { tone: "featured" }, properties: { badge: false } },
         ],
+        // a property's value is laid over the variant: the default tone hides the badge, the property shows it
+        ["instance", "c3", { component: "card", properties: { badge: true } }],
       ],
     ],
   ]);
@@ -558,11 +577,11 @@ describe("M16 brief 1: a variant's shown badge and a swapped icon are in the exp
   });
   test("every layer Klein draws has its element, the swapped icon and what is inside it included", async () => {
     const html = await render(files, "F");
-    const marked = [...html.matchAll(/data-klein="([^"]+)"/g)].map((m) => m[1]).sort();
     const layers = evaluate(doc, "f" as Id, 0, fakeEnv).layers.map((l) => l.addr);
     expect(layers).toContain("c1/badge");
     expect(layers).toContain("c1/g/o");
-    expect(marked).toEqual([...layers].sort());
+    expect(layers).toContain("c3/badge");
+    expect(shownMarks(html)).toEqual([...layers].sort());
     expect(compile(files)).toBe("");
   }, 60_000);
 });
@@ -602,9 +621,8 @@ describe("M18 brief 1: what a variant shows of a component is in the export", ()
   const layers = evaluate(doc, "f" as Id, 0, fakeEnv).layers;
   test("every layer Klein draws has its element, a nested instance the variant shows included", async () => {
     const html = await render(files, "F");
-    const marked = [...html.matchAll(/data-klein="([^"]+)"/g)].map((m) => m[1]).sort();
     expect(layers.map((l) => l.addr)).toContain("c1/alt");
-    expect(marked).toEqual(layers.map((l) => l.addr).sort());
+    expect(shownMarks(html)).toEqual(layers.map((l) => l.addr).sort());
     expect(compile(files)).toBe("");
   }, 60_000);
   test("with no value given, a text property says what the variant says, as Klein resolves it", async () => {

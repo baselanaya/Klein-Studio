@@ -1106,6 +1106,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const slots = scope.comp?.slots.get(n.id) ?? [];
     const slotted = new Set(slots.flatMap((s) => (s.kind === "class" ? [...s.groups] : [])));
     if (isRoot && scope.comp) for (const k of OUTER) slotted.add(k);
+    if (booleanNode(n, scope)) slotted.add("visible");
     const extra: string[] = [];
     // variants: the groups that differ by variant come from a table keyed by the variant's values
     let constant = all;
@@ -1154,23 +1155,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         }
         table.set(rest(v), parts.filter(Boolean).join(" "));
       }
-      if (new Set(table.values()).size > 1 || [...table.values()].some(Boolean)) {
-        const name = `t${scope.tables.length}`;
-        scope.tables.push(
-          `  const ${name}: Record<string, string> = ${JSON.stringify(Object.fromEntries(table))};`,
-        );
-        extra.push(`\${${name}[v] ?? ""}`);
-      }
-      if (n.kind === "text") {
-        const texts = new Map(plain.map((v) => [rest(v), String(at.get(v)?.props.content ?? p.content)]));
-        if (new Set(texts.values()).size > 1) {
-          const name = `t${scope.tables.length}`;
-          scope.tables.push(
-            `  const ${name}: Record<string, string> = ${JSON.stringify(Object.fromEntries(texts))};`,
-          );
-          contentTable = `{${name}[v] ?? ${JSON.stringify(String(p.content))}}`;
-        }
-      }
+      if (new Set(table.values()).size > 1 || [...table.values()].some(Boolean))
+        extra.push(`\${${tableOf(scope, table)}[v] ?? ""}`);
+      const texts = n.kind === "text" ? variantTexts(c, n) : undefined;
+      if (texts) contentTable = tableOf(scope, texts);
     }
     // a responsive set: each narrower breakpoint's differences under max-[width]:
     let previous = all;
@@ -1226,7 +1214,12 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
 
     if (n.kind === "text") {
       const slot = slots.find((s) => s.kind === "content");
-      const content = slot ? `{${slot.prop}}` : (contentTable ?? textBody(n, String(p.content)));
+      // Klein's order: a property's or an override's words, else the variant's, else the component's own
+      const content = contentTable
+        ? `{${[slot?.prop, `${contentTable}[v]`, JSON.stringify(String(p.content))].filter(Boolean).join(" ?? ")}}`
+        : slot
+          ? `{${slot.prop}}`
+          : textBody(n, String(p.content));
       return [`${pad}<${tag} ${attrs.join(" ")}>${content}</${tag}>`];
     }
     if (n.kind === "path") {
@@ -1276,6 +1269,40 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     // inside the target, a node's address is its own; under the drawing, it is <instance>/<addr>
     return doc.nodes.get(`${inst}/${n.id}` as Id);
   }
+  /** What a component's node is in each variant it is drawn in, keyed as its tables are read, where they differ. */
+  function byVariant(c: Component, path: string, of: (m: Node | undefined, inst: Id) => string) {
+    const values = new Map(
+      c.combos
+        // shortcut: state variants are left out, until a state changes a nested instance or a text
+        .filter((v) => !c.states.includes(v.values.state as string))
+        .map((v) => [
+          c.axes.map((a) => v.values[a.axis]).join(" "),
+          of(doc.nodes.get(`${v.inst}/${path}` as Id), v.inst),
+        ]),
+    );
+    return new Set(values.values()).size > 1 ? values : undefined;
+  }
+  /** A boolean property's node is shown by the property, laid over the variant; its default follows the variant. */
+  const booleanNode = (n: Node, scope: Scope) =>
+    !!scope.comp?.properties.some((q) => q.node === n.id && q.type === "boolean");
+  /** Adds a table by variant to the component's file, and gives its name. */
+  const tableOf = (scope: Scope, values: Map<string, string>) => {
+    const name = `t${scope.tables.length}`;
+    scope.tables.push(
+      `  const ${name}: Record<string, string> = ${JSON.stringify(Object.fromEntries(values))};`,
+    );
+    return name;
+  };
+  const variantTexts = (c: Component, n: Node) =>
+    byVariant(c, n.id, (m) => String(m?.props.content ?? propsOf(n).content));
+  /** Inside a component: a nested instance's place, size and visibility by variant (one shows a button, one hides it). */
+  function variantTable(n: Node, scope: Scope): string | undefined {
+    const c = scope.comp;
+    const groups = new Set([...OUTER, ...(booleanNode(n, scope) ? [] : ["visible"])]);
+    const values =
+      c && byVariant(c, n.id, (m, inst) => (m ? pick(classes(m, placeOf(m, inst)), groups) : ""));
+    return values && tableOf(scope, values);
+  }
 
   /** An instance written as a call of its component, with its variant, properties, overrides and slot content. */
   function call(n: Node, raw: Node, comp: Id, scope: Scope, depth: number, place: Place): string[] {
@@ -1298,7 +1325,8 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       if (d) outer = `${outer} ${prefixed(`max-[${px(l.max)}]:`, d)}`.trim();
       previous = mine;
     }
-    const args = [attr("className", outer)];
+    const table = variantTable(n, scope);
+    const args = [table ? `className={${table}[v] ?? ""}` : attr("className", outer)];
     if (trace) args.push(scope.comp ? `klein={k(${JSON.stringify(n.id)})}` : attr("klein", n.id));
     const picked = record(raw.props.variant);
     for (const a of c.axes) {
@@ -1384,7 +1412,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       warn(
         `"${raw.name}" picks the mode "${n.props.mode}": wrap the call in an element with data-mode="${n.props.mode}"`,
       );
-    if (!p.visible) return [];
+    if (!p.visible && !table) return [];
     // slot content: the instance's own children, by the slot each went into
     const bySlot = new Map<string, Node[]>();
     for (const k of raw.kind === "instance" ? childrenOf(source, raw.id) : []) {
@@ -1479,6 +1507,8 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
             : s.kind === "d"
               ? String(propsOf(target).d)
               : pick(classes(target, placeOf(target, c.id)), s.groups);
+      // a text a variant changes has no default: given no words, it says the variant's
+      if (target && s.kind === "content" && !s.via && variantTexts(c, target)) return s.prop;
       return `${s.prop} = ${JSON.stringify(value)}`;
     });
     const typeName = `${c.name}Props`;
