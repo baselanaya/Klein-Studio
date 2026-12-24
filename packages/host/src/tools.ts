@@ -23,6 +23,7 @@ import {
   type BranchOp,
   brandLint,
   brandOf,
+  CAMERA_VIEWS,
   CHILD_KINDS,
   type Change,
   type CodeEntry,
@@ -1056,7 +1057,6 @@ function longEdge(doc: Doc, scene: Id, o: { max_px?: number; fit?: Fit }): numbe
   const max = o.max_px ?? 1024;
   return o.fit === "width" && w > 0 ? Math.round((max * Math.max(w, h)) / w) : max;
 }
-const VIEWS = ["front", "hero-left", "hero-right", "top-down", "close-up"] as const;
 /** Camera poses for every view, framing the named device or, for anything else, every device on the stage. */
 async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | number) {
   const stage = stageAt(o.session.doc, scene.id, 0, await stillEnv(o.assetsDir, o.session.doc));
@@ -1064,9 +1064,10 @@ async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | numbe
   const device = stage.devices.some((dev) => dev.addr === named.id) ? named.id : null;
   if (named.kind === "device" && !device)
     throw new Refused("bad-value", `"${named.id}" is not a device on this scene's stage`);
+  const { w, h } = sceneSize(o.session.doc, scene.id);
   return Object.fromEntries(
-    VIEWS.map((view) => {
-      const c = suggestCamera(stage, device, view, fill === true ? 0.8 : (fill as number));
+    CAMERA_VIEWS.map((view) => {
+      const c = suggestCamera(stage, device, view, fill === true ? 0.8 : (fill as number), w / h);
       return [view, { position: [...c.position], lookAt: [...c.lookAt], fov: c.fov }];
     }),
   );

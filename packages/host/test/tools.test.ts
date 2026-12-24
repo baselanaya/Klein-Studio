@@ -1783,7 +1783,16 @@ describe("the stage", () => {
     const refs = await staged();
     // no editor: the still cannot be painted, the poses still come back
     const r = await ok("klein_render_image", { doc, target: refs.$phone, suggest_camera: true });
-    expect(Object.keys(r.cameras)).toEqual(["front", "hero-left", "hero-right", "top-down", "close-up"]);
+    expect(Object.keys(r.cameras)).toEqual([
+      "front",
+      "hero-left",
+      "hero-right",
+      "top-down",
+      "close-up",
+      "screen",
+      "device-left",
+      "device-right",
+    ]);
     const front = r.cameras.front;
     expect(front.lookAt).toEqual([0, 0, 0]);
     expect(front.position[2]).toBeGreaterThan(20);
@@ -1793,6 +1802,19 @@ describe("the stage", () => {
     // the whole scene, and a smaller fill, which pulls the camera back
     const all = await ok("klein_render_image", { doc, target: refs.$scene, suggest_camera: 0.4 });
     expect(all.cameras.front.position[2]).toBeGreaterThan(front.position[2]);
+    // a scene narrower than the phone is framed by its width: the camera stands back further
+    await ok("klein_apply", {
+      doc,
+      label: "Narrow",
+      ops: [{ op: "set", id: refs.$scene, props: { w: 400 } }],
+    });
+    const narrow = await ok("klein_render_image", { doc, target: refs.$phone, suggest_camera: true });
+    expect(narrow.cameras.front.position[2]).toBeGreaterThan(front.position[2] * 1.2);
+    await ok("klein_apply", {
+      doc,
+      label: "Wide",
+      ops: [{ op: "set", id: refs.$scene, props: { w: 1920 } }],
+    });
     const { editor } = painter([1, 2, 3]);
     const painted = await ok(
       "klein_render_image",

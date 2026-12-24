@@ -59,12 +59,17 @@ const built = (model: DeviceModel, aspect: number, rotation: Vec3 = [0, 0, 0]) =
   g.updateMatrixWorld(true);
   return g;
 };
-const corners = (b: THREE.Box3) =>
-  Array.from(
-    { length: 8 },
-    (_, i) =>
-      new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z),
-  );
+/** Every vertex of the device's meshes, where it is: what a picture of it must hold. */
+const vertices = (g: THREE.Object3D) => {
+  const out: THREE.Vector3[] = [];
+  g.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const at = o.geometry.getAttribute("position");
+    for (let i = 0; i < at.count; i++)
+      out.push(new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld));
+  });
+  return out;
+};
 /** The screen's corners where they are, and the middles of its left and right edges. */
 const screenPoints = (g: THREE.Object3D) => {
   const screen = screenOf(g);
@@ -136,9 +141,9 @@ test.each(FRAMES)(
     const { body, center } = deviceSize(model, aspect);
     const size = box.getSize(new THREE.Vector3()).toArray();
     const middle = box.getCenter(new THREE.Vector3()).toArray();
-    for (let i = 0; i < 3; i++) {
-      expect(Math.abs((size[i] as number) - body[i]), `size on axis ${i}`).toBeLessThan(0.5);
-      expect(Math.abs((middle[i] as number) - center[i]), `middle on axis ${i}`).toBeLessThan(0.5);
+    for (const i of [0, 1, 2] as const) {
+      expect(Math.abs(size[i] - body[i]), `size on axis ${i}`).toBeLessThan(0.5);
+      expect(Math.abs(middle[i] - center[i]), `middle on axis ${i}`).toBeLessThan(0.5);
     }
   },
 );
@@ -146,7 +151,7 @@ test.each(FRAMES)(
 test.each(FRAMES)(
   "every whole-device pose keeps the %s (frame %f) in the picture, filling most of it",
   (model, aspect) => {
-    const box = corners(new THREE.Box3().setFromObject(built(model, aspect)));
+    const box = vertices(built(model, aspect));
     for (const view of ["front", "hero-left", "hero-right", "top-down"] as const) {
       const s = seen(suggestCamera(stageWith(model, aspect), null, view, 0.8), box);
       expect(
@@ -159,7 +164,7 @@ test.each(FRAMES)(
 );
 
 test("a turned device is framed as it is turned, in a picture of any shape", () => {
-  const box = corners(new THREE.Box3().setFromObject(built("laptop", 1.6, [0, 50, 0])));
+  const box = vertices(built("laptop", 1.6, [0, 50, 0]));
   for (const aspect of [16 / 9, 9 / 16, 1])
     for (const view of ["front", "hero-left", "hero-right"] as const) {
       const pose = suggestCamera(stageWith("laptop", 1.6, [0, 50, 0]), null, view, 0.8, aspect);
@@ -204,7 +209,7 @@ test.each(FRAMES)(
 test.each(FRAMES)(
   "device-left and device-right put the %s (frame %f) in one half, leaving the other for a headline",
   (model, aspect) => {
-    const box = corners(new THREE.Box3().setFromObject(built(model, aspect)));
+    const box = vertices(built(model, aspect));
     const left = seen(suggestCamera(stageWith(model, aspect), null, "device-left", 0.8), box);
     const right = seen(suggestCamera(stageWith(model, aspect), null, "device-right", 0.8), box);
     expect(left.left).toBeGreaterThan(-1);

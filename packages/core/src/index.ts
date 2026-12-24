@@ -83,7 +83,7 @@ export type {
 } from "./session.ts";
 export { loggedOf, openSession } from "./session.ts";
 export type { View } from "./stage.ts";
-export { deviceSize, LID_TILT, screenIssues, suggestCamera, turn } from "./stage.ts";
+export { CAMERA_VIEWS, deviceSize, LID_TILT, screenIssues, suggestCamera, turn } from "./stage.ts";
 export type { StaggerOptions, TextPart } from "./stagger.ts";
 export { POSE_EASE, snapTime, splitTextOps, staggerOps } from "./stagger.ts";
 export type { Actor, Doc, Id, Kind, Node, Problem, ProblemCode, TempRef } from "./types.ts";

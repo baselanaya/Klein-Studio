@@ -225,7 +225,7 @@ test("klein_render_image of a stage works with the editor closed, hidden and vis
 test("a flat page on a laptop's screen is flat: no line where the floor would cut the lid", async () => {
   test.setTimeout(120_000);
   const agent = await klein.agent("claude-code");
-  // the default floor (-10) and shadow: the laptop's base lies about 14 cm below the middle of its screen
+  // the default floor (-10) and shadow: the laptop's base lies about 11 cm below the middle of its screen
   const { refs } = await agent.apply(doc, "A tall page on a laptop", [
     {
       op: "create",
@@ -254,8 +254,8 @@ test("a flat page on a laptop's screen is flat: no line where the floor would cu
   ]);
   const r = await agent.raw("klein_render_image", { doc, target: refs.$scene, t: 0, max_px: 1280 });
   const png = Buffer.from(r.content.find((c: { type: string }) => c.type === "image").data, "base64");
-  // a strip down the middle of the screen, from near its top to near its bottom edge
-  const [x, y, w, h] = [560, 160, 160, 430];
+  // a strip down the middle of the screen (16:10, rows 192 to 540), from near its top to near its bottom edge
+  const [x, y, w, h] = [560, 210, 160, 315];
   const px = await pixelsIn(png, x, y, w, h);
   const row = (i: number) => {
     let sum = 0;

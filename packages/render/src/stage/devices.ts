@@ -154,7 +154,7 @@ function laptop(finish: Finish, aspect: number): THREE.Group {
   const { screen, body } = deviceSize("laptop", aspect);
   const w = body[0];
   const lidH = screen.h + 1.6;
-  const baseD = body[2];
+  const baseD = lidH + 1;
   const thick = 1.4;
   const hinge = new THREE.Group();
   // the lid, from the hinge up, its screen facing +z
