@@ -61,6 +61,7 @@ import {
   report,
   resolveInside,
   runtimeDir,
+  type Shared,
   saveFile,
   startDaemon,
   startEditorServer,
@@ -367,23 +368,33 @@ async function daemon(): Promise<void> {
       throw new Refused("bad-value", "share takes doc, listen, port, cert, key and name");
     const { real } = resolveInside(conn.roots, doc as string, { mustExist: true });
     if (!real.endsWith(".klein")) throw new Refused("bad-value", `${doc} is not a .klein document`);
-    const shared = await (await serve()).share(real, {
-      listen: listen as string,
-      port: port as number,
-      cert: cert as string,
-      key: key as string,
-      name: name as string,
-    });
+    let end = () => {};
     try {
-      const { link, expires } = shared;
-      started?.tell((c) => c === conn, { share: { link, name: shared.name, expires } });
+      end = invite(
+        conn,
+        await (await serve()).share(real, {
+          listen: listen as string,
+          port: port as number,
+          cert: cert as string,
+          key: key as string,
+          name: name as string,
+        }),
+      );
       await new Promise((done) =>
         signal.aborted ? done(null) : signal.addEventListener("abort", done, { once: true }),
       );
     } finally {
-      shared.end();
+      end();
     }
     return null;
+  };
+  /**
+   * Tells the klein share command its invite, and keeps of the share only its end: a link held while the share
+   * waits would be the invite itself, where the daemon means to keep only its hash.
+   */
+  const invite = (conn: Conn, { end, link, name, expires }: Shared) => {
+    started?.tell((c) => c === conn, { share: { link, name, expires } });
+    return end;
   };
   const started = await startDaemon({
     runtimeDir: dir,

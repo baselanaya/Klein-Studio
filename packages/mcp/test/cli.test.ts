@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -582,6 +583,30 @@ describe.skipIf(!pem)("klein share (M20)", () => {
     await until(() => refused(link));
     await until(() => !alive(pid)); // with nothing left to serve, the daemon goes when idle
   });
+
+  // a heap snapshot is asked for with a signal, which Windows does not have
+  test.skipIf(process.platform === "win32")(
+    "while it shares, the daemon keeps the invite's hash and not the invite",
+    async () => {
+      const heap = mkdtempSync(join(tmpdir(), "klein-heap-"));
+      try {
+        const s = sharing(["--listen", "127.0.0.1"], {
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --heapsnapshot-signal=SIGUSR2 --diagnostic-dir=${heap}`,
+        });
+        const link = await s.link;
+        const token = new URL(link).searchParams.get("invite") ?? "";
+        process.kill(pidOf() ?? 0, "SIGUSR2");
+        await until(() => readdirSync(heap).some((f) => f.endsWith(".heapsnapshot")));
+        await visit(new URL("/", link).href); // answered once the snapshot is written: it holds the daemon's thread
+        const name = readdirSync(heap).find((f) => f.endsWith(".heapsnapshot")) ?? "";
+        const snapshot = readFileSync(join(heap, name), "latin1");
+        expect(snapshot).toContain(createHash("sha256").update(token).digest("hex"));
+        expect(snapshot.includes(token)).toBe(false);
+      } finally {
+        rmSync(heap, { recursive: true, force: true });
+      }
+    },
+  );
 
   test("a second share at the same address uses the same listener; one at another address is refused", async () => {
     const a = sharing(["--listen", "127.0.0.1", "--name", "Ana"]);
