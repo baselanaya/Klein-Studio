@@ -15,9 +15,9 @@ import {
 import { type Activity, busy, doing, LINGER_MS } from "./presence.ts";
 import { apply, invert } from "./view.ts";
 
-/** Two letters that stand for an agent wherever its colour alone would not say which one it is. */
+/** Two letters that stand for an agent or a person wherever its colour alone would not say which one it is. */
 export function monogram(name: string): string {
-  const words = name.split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean);
+  const words = name.split(/[^\p{L}\p{M}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean);
   const [first, second] = words;
   if (!first) return "AG";
   return (second ? `${first[0]}${second[0]}` : first.slice(0, 2)).toUpperCase();
@@ -25,7 +25,7 @@ export function monogram(name: string): string {
 /** "claude-code" as people write it: Claude Code. */
 export const displayName = (name: string) =>
   name
-    .split(/[^A-Za-z0-9]+/)
+    .split(/[^\p{L}\p{M}\p{N}'’]+/u)
     .filter(Boolean)
     .map((w) => `${w[0]?.toUpperCase()}${w.slice(1)}`)
     .join(" ") || "Agent";
