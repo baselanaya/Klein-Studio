@@ -124,6 +124,27 @@ test("a script beside other ops: send it alone", async () => {
   );
   expect(p?.message).toMatch(/a call of its own/);
   expect(p?.hint).toMatch(/alone in one klein_apply/);
+  // M18 bench, brief 2: the op beside an 8.6 kB script set the script's own page, which the script may emit
+  expect(p?.hint).toMatch(/emit them from the script/);
+});
+
+test("a block that ends where it starts: the hint says how to make a jump (M18 bench)", async () => {
+  // brief 3 wanted a cut at one moment, t0 = t1, and was told about property types
+  const [p] = await refused(
+    "klein_apply",
+    apply([
+      { op: "create", ref: "$s", kind: "scene", at: { parent: "doc" }, props: { duration: 8, fps: 50 } },
+      { op: "create", ref: "$r", kind: "rect", at: { parent: "$s" } },
+      {
+        op: "create",
+        kind: "block",
+        at: { parent: "$s" },
+        props: { target: "$r", prop: "opacity", from: 1, to: 0, t0: 6.8, t1: 6.8 },
+      },
+    ]),
+  );
+  expect(p?.message).toMatch(/t1 must be more than t0/);
+  expect(p?.hint).toMatch(/one frame after it starts/);
 });
 
 test("a stagger with prop and no to, on layers with no value of their own, is one problem that asks for to", async () => {
