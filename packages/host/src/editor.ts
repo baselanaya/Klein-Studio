@@ -1177,9 +1177,9 @@ export async function startEditorServer(opts: {
           return;
         }
         if (tab.role === "guest") {
-          // a refused `state` is dropped with the rest nobody waits on: the editor sends another as the person goes on
+          // a refused `state` is dropped, whatever it carries: the editor sends another as the person goes on
           if (balance(signed).left < 1) {
-            if (Number.isInteger(m.n))
+            if (Number.isInteger(m.n) && m.type !== "state")
               send(ws, {
                 type: "result",
                 n: m.n,

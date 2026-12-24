@@ -2146,6 +2146,26 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect(await mine.ask({ type: "undo" })).toBeNull(); // still open
   });
 
+  test("a guest's `state` refused by the limit is dropped, even one that carries a number", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    for (let n = 1; n <= 70; n++)
+      t.ws.send(
+        JSON.stringify({
+          type: "apply",
+          n,
+          label: "Move",
+          ops: [{ op: "set", id: "n_card", props: { x: n } }],
+        }),
+      );
+    t.ws.send(JSON.stringify({ type: "state", n: 71, visible: true, selection: [] }));
+    t.ws.send(JSON.stringify({ type: "undo", n: 72 }));
+    await t.until(() => t.results.some((r) => r.n === 72));
+    expect(t.results.find((r) => r.n === 72).result.problems[0].message).toBe(TOO_FAST);
+    expect(t.results.filter((r) => r.n === 71)).toEqual([]);
+  });
+
   test("a guest's tab that answers no ping is cut off, and its person leaves; an owner's tab is never pinged", async () => {
     await restart({ pingMs: 100 });
     const s = await share();
