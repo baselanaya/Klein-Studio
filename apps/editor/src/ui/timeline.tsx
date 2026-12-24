@@ -36,7 +36,10 @@ export function Timeline({
   env,
   assets,
   onError,
+  guest,
 }: {
+  /** A guest's tab (M20): an export is the owner's alone. */
+  guest?: boolean;
   assets: Assets;
   client: DocClient;
   store: Store;
@@ -215,15 +218,17 @@ export function Timeline({
         {/* said in words as well: the button's colour is not the only sign that changes land elsewhere */}
         <span className="tl-time trunc grow">{recording && "Changes become poses at the playhead"}</span>
         <span className="c-3 mono">{scene.fps} fps</span>
-        <button
-          type="button"
-          className="k-btn k-btn--secondary k-btn--sm"
-          aria-haspopup="dialog"
-          onClick={() => setExporting(true)}
-        >
-          <Film className="i" aria-hidden="true" />
-          Export
-        </button>
+        {!guest && (
+          <button
+            type="button"
+            className="k-btn k-btn--secondary k-btn--sm"
+            aria-haspopup="dialog"
+            onClick={() => setExporting(true)}
+          >
+            <Film className="i" aria-hidden="true" />
+            Export
+          </button>
+        )}
         {exporting && (
           <ExportDialog
             client={client}

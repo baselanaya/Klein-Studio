@@ -7,13 +7,13 @@ import hanken from "@klein/render/fonts/HankenGrotesk.ttf?url";
 import CanvasKitInit from "canvaskit-wasm";
 import wasm from "canvaskit-wasm/bin/canvaskit.wasm?url";
 import { createRoot } from "react-dom/client";
-import { createAssets } from "./assets.ts";
+import { createAssets, ownerOnly } from "./assets.ts";
 import { type FramesHook, type RenderHook, recording, remoteDoc } from "./doc-client.ts";
 import { createDocFonts } from "./fonts.ts";
 import type { Told } from "./frame-poster.ts";
 import { setKeys } from "./keymap.ts";
 import { applyLook } from "./look.ts";
-import { loadSettings } from "./settings.ts";
+import { DEFAULT_SETTINGS, loadSettings } from "./settings.ts";
 import { framePixels, stillPng } from "./stage.ts";
 import { createStore } from "./store.ts";
 import { App } from "./ui/app.tsx";
@@ -24,10 +24,16 @@ const params = new URLSearchParams(location.search);
 const key = params.get("doc");
 /** The daemon's own headless browser: no interface, only stills (host/headless.ts). */
 const renderMode = params.get("render") === "1";
+/** A guest let in by `klein share` (M20): the daemon refuses them the owner's things, so this tab asks for none. */
+const guest = params.get("guest") === "1";
 
 async function start(doc: string) {
   const bytes = (url: string) => fetch(url).then((r) => r.arrayBuffer());
-  const settings = renderMode ? undefined : loadSettings(); // a render tab paints stills, not the person's chrome
+  const settings: ReturnType<typeof loadSettings> | undefined = renderMode
+    ? undefined // a render tab paints stills, not the person's chrome
+    : guest
+      ? Promise.resolve({ settings: DEFAULT_SETTINGS })
+      : loadSettings();
   const [ck, ...data] = await Promise.all([
     CanvasKitInit({ locateFile: () => wasm }),
     bytes(hanken),
@@ -36,7 +42,7 @@ async function start(doc: string) {
   ]);
   const families = ["Hanken Grotesk", "Commit Mono", "Commit Mono"];
   const fonts = data.map((d, i) => ({ family: families[i] as string, data: d }));
-  const assets = createAssets(ck, doc);
+  const assets = createAssets(ck, doc, undefined, guest ? ownerOnly : undefined);
   const renderer = createRenderer(ck, fonts, assets.bytes);
   // the renderer's measurer changes when a document font arrives; whoever holds env reads the current one
   const env = {
@@ -120,6 +126,7 @@ async function start(doc: string) {
       assets={assets}
       settings={mine.settings}
       notice={mine.notice}
+      guest={guest}
     />,
   );
 }

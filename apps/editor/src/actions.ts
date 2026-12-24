@@ -39,7 +39,12 @@ export type ActionContext = {
   settings(at?: "keys"): void;
   /** Puts the panels as one of the layout presets has them. */
   layout(preset: Preset): void;
+  /** A guest let in by `klein share` (M20): what only the owner may do is not offered. */
+  guest?: boolean;
 };
+
+/** The owner's alone (M20): an export, the approvals setting, and an image, which is a file sent to the daemon. */
+const OWNERS: ReadonlySet<string> = new Set(["export", "approvals", "tool-image"]);
 
 const SHAPES: ReadonlySet<string> = new Set(["rect", "ellipse", "line", "path"]);
 const TOOLS: readonly (readonly [Tool, string])[] = [
@@ -608,8 +613,10 @@ export function actions(ctx: ActionContext): Action[] {
     },
   ];
   // the person's keys, not the defaults (keymap.ts); Enter for "Edit text" is the canvas's own and stays
-  return list.map((a) => {
-    const keys = a.keys ?? keyFor(a.id);
-    return keys ? { ...a, keys } : a;
-  });
+  return list
+    .filter((a) => !(ctx.guest && OWNERS.has(a.id)))
+    .map((a) => {
+      const keys = a.keys ?? keyFor(a.id);
+      return keys ? { ...a, keys } : a;
+    });
 }

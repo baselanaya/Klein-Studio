@@ -31,6 +31,14 @@ test("every command in the palette is in the key table, so each can be given a k
     if (a.id !== "edit-text" && !a.id.startsWith("page-")) expect(table.has(a.id), a.id).toBe(true);
 });
 
+test("a guest is offered none of the owner's commands: no export, approvals setting or image (M20)", () => {
+  const owners = ["export", "approvals", "tool-image"];
+  const ids = (guest: boolean) => actions({ ...ctx(), guest }).map((a) => a.id);
+  expect(owners.filter((id) => ids(false).includes(id))).toEqual(owners);
+  expect(owners.filter((id) => ids(true).includes(id))).toEqual([]);
+  expect(ids(true)).toEqual(ids(false).filter((id) => !owners.includes(id)));
+});
+
 test("a rebinding reaches the palette and the handlers, and the old key does nothing", () => {
   expect(actions(ctx()).find((a) => a.id === "duplicate")?.keys).toBe("Ctrl+D");
   setKeys({ duplicate: "Ctrl+Shift+D", "tool-hand": null });

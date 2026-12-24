@@ -46,6 +46,8 @@ export function SettingsDialog(props: {
   at?: "all" | "keys";
   onChange(change: Partial<Settings>): void;
   onClose(): void;
+  /** A guest's tab (M20): their name is the one the owner shared with, so there is none to set. */
+  guest?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const name = useRef<HTMLInputElement>(null);
@@ -73,25 +75,29 @@ export function SettingsDialog(props: {
         Settings
       </h1>
       <div className="ex-form">
-        <label className="ex-label" htmlFor={`${ids}-name`}>
-          Your name
-        </label>
-        <span className="k-field k-field--md">
-          <input
-            ref={name}
-            id={`${ids}-name`}
-            defaultValue={props.settings.name}
-            maxLength={64}
-            spellCheck={false}
-            autoComplete="name"
-            aria-describedby={`${ids}-name-hint`}
-            onBlur={keepName}
-            onKeyDown={(e) => e.key === "Enter" && keepName()}
-          />
-        </span>
-        <p id={`${ids}-name-hint`} className="ex-hint">
-          Your changes carry it, so agents see who made them.
-        </p>
+        {!props.guest && (
+          <>
+            <label className="ex-label" htmlFor={`${ids}-name`}>
+              Your name
+            </label>
+            <span className="k-field k-field--md">
+              <input
+                ref={name}
+                id={`${ids}-name`}
+                defaultValue={props.settings.name}
+                maxLength={64}
+                spellCheck={false}
+                autoComplete="name"
+                aria-describedby={`${ids}-name-hint`}
+                onBlur={keepName}
+                onKeyDown={(e) => e.key === "Enter" && keepName()}
+              />
+            </span>
+            <p id={`${ids}-name-hint`} className="ex-hint">
+              Your changes carry it, so agents see who made them.
+            </p>
+          </>
+        )}
         <span className="ex-label">Accent</span>
         <Seg<Accent>
           label="Accent"

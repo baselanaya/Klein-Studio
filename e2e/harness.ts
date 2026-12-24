@@ -78,6 +78,8 @@ export async function startKlein(...fixtures: string[]) {
   return {
     root,
     run,
+    /** What a command of this Klein's runs with (`klein share`, say): its daemon, never the person's. */
+    env,
     agent,
     /** An agent goes away: its connection to the daemon closes. */
     async leave(a: { client: Client }) {
