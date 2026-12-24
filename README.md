@@ -36,12 +36,16 @@ stills, code and video from it.
   reads the tree, changes it with one tool (`klein_apply`), and checks its own work with lint and rendered
   pictures. No editor has to be open.
 - **Everything is local.** The server, the editor and the renderer run on your computer. The daemon listens on
-  `127.0.0.1` only. There is no account and no cloud.
+  `127.0.0.1` only, and while `klein share` runs, also on the one address you give it, over TLS. There is no
+  account and no cloud.
 - **Renders are deterministic.** 2D stills are drawn by Skia (CanvasKit) with bundled fonts, with no browser. The
   same file gives the same PNG bytes on Linux, macOS and Windows, and CI compares them. A video frame is the same
   function of time as the preview.
 - **Every change can be reviewed.** Each agent call is one atomic transaction. In the editor it is one chip that
   you can accept or revert, in any order. Your undo takes back only your own changes.
+- **Two people can work on one file.** `klein share` prints a link that lets one guest edit the document with you,
+  live. Each of you sees the other's cursor, selection, page and playhead, and each one's undo takes back only
+  their own changes.
 - **The file is yours.** Plain JSON, one node per line, so it diffs and merges in git like code.
 
 ## Quick start
