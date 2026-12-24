@@ -122,7 +122,7 @@ export function App(props: {
       if (command === "shortcuts" && !typing) {
         if (document.querySelector("dialog:modal")) return;
         e.preventDefault();
-        return setSettingsOpen("keys");
+        return setSettingsOpen({ at: "keys" });
       }
       if (command !== "palette" && command !== "undo" && command !== "redo") return;
       if (command === "palette") {
@@ -144,8 +144,8 @@ export function App(props: {
   /** 0 while the palette is closed. Each ask is a new number: one that comes before the last close event still opens it. */
   const [palette, setPalette] = useState(0);
   const [settings, setSettings] = useState(props.settings);
-  /** The settings dialog: closed, open, or open at its list of shortcuts. */
-  const [settingsOpen, setSettingsOpen] = useState<false | "all" | "keys">(false);
+  /** The settings dialog: closed, open, or open at its list of shortcuts: a new object for each ask (settings.tsx). */
+  const [settingsOpen, setSettingsOpen] = useState<false | { at: "all" | "keys" }>(false);
   const save = (change: Partial<Settings>) =>
     props.inTab || props.guest
       ? undefined
@@ -396,7 +396,7 @@ export function App(props: {
     travel,
     onError: setNotice,
     present: setPresenting,
-    settings: (at?: "keys") => setSettingsOpen(at ?? "all"),
+    settings: (at?: "keys") => setSettingsOpen({ at: at ?? "all" }),
     layout: (p: keyof typeof presets) => changeLayout(presets[p]),
     guest: !!props.guest,
   };
@@ -531,7 +531,7 @@ export function App(props: {
                     <Menu.Separator className="k-menu-sep" />
                   </>
                 )}
-                <Menu.Item className="k-menu-item" onSelect={() => setSettingsOpen("all")}>
+                <Menu.Item className="k-menu-item" onSelect={() => setSettingsOpen({ at: "all" })}>
                   Settings…
                 </Menu.Item>
               </Menu.Content>
@@ -632,7 +632,7 @@ export function App(props: {
       {settingsOpen && (
         <SettingsDialog
           settings={settings}
-          at={settingsOpen}
+          open={settingsOpen}
           // a layout goes the way a drag's does, so a save still waiting cannot land after it
           onChange={(change) => (change.layout ? changeLayout(change.layout) : changeSettings(change))}
           onClose={() => setSettingsOpen(false)}

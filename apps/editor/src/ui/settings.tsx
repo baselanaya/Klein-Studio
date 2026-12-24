@@ -43,7 +43,8 @@ const swatch = (color: string, label: string) => (
 export function SettingsDialog(props: {
   settings: Settings;
   /** "keys": it opens at the list of shortcuts, the focus on the first of them. */
-  at?: "all" | "keys";
+  /** Where it opens. A new object for each ask, so an ask that comes before the last close event opens it again. */
+  open: { at: "all" | "keys" };
   onChange(change: Partial<Settings>): void;
   onClose(): void;
   /** A guest's tab (M20): their name is the one the owner shared with, so there is none to set. */
@@ -59,14 +60,16 @@ export function SettingsDialog(props: {
   };
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
-    if (props.at === "keys") dialog.current?.querySelector<HTMLElement>(".st-key")?.focus();
-  }, [props.at]);
+    if (props.open.at === "keys") dialog.current?.querySelector<HTMLElement>(".st-key")?.focus();
+  }, [props.open]);
   return (
     <dialog
       ref={dialog}
       className="k-dialog st-dialog"
       aria-labelledby={`${ids}-title`}
-      onClose={() => {
+      onClose={(e) => {
+        // a close event that arrives after the dialog was asked for again is not this one's
+        if (e.currentTarget.open) return;
         keepName();
         props.onClose();
       }}

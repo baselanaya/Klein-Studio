@@ -41,9 +41,6 @@ export function Palette(props: {
     props.actions.filter((a) => a.enabled && matches(`${a.title} ${a.words ?? ""}`, q.trim()));
   const found = filter(query);
   const active = found[Math.min(at, found.length - 1)];
-  /** What to run once the dialog has closed and the focus is back where it was. */
-  const chosen = useRef<Action | null>(null);
-
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
@@ -60,8 +57,12 @@ export function Palette(props: {
 
   const pick = (a: Action | undefined) => {
     if (!a) return;
-    chosen.current = a;
+    // the focus is back as close returns; its close event comes later, perhaps after the next key, so the command
+    // does not wait for it
     dialog.current?.close();
+    props.onClose();
+    // a command may move the focus again (typing into a text)
+    queueMicrotask(() => a.run());
   };
   let group = "";
   return (
@@ -74,15 +75,13 @@ export function Palette(props: {
       onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
       onKeyDown={(e) => e.stopPropagation()} // the editor's own keys are not for here
       onClose={(e) => {
-        const a = chosen.current;
-        chosen.current = null;
-        // cleared on the way out too: an open that races this close must not show the last search
+        // a close event that arrives after the palette was asked for again is not this palette's, nor what is
+        // typed in it now
+        if (e.currentTarget.open) return;
+        // cleared on the way out too: the next open must not show the last search, even for a frame
         setQuery("");
         setAt(0);
-        // a close event that arrives after the palette was asked for again is not this palette's
-        if (!e.currentTarget.open) props.onClose();
-        // after the browser has handed the focus back: a command may move it again (typing into a text)
-        if (a) queueMicrotask(() => a.run());
+        props.onClose();
       }}
     >
       <div className="k-cmd-input">

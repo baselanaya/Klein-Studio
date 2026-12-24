@@ -39,6 +39,49 @@ test("Ctrl+K opens the palette again even when it comes before the last close ev
   await expect(palette.getByRole("combobox")).toBeFocused();
 });
 
+test("a command chosen just before the palette is asked for again runs, and what is typed then is kept", async ({
+  page,
+}) => {
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const input = palette.getByRole("combobox");
+  await page.locator("canvas").press("Control+k");
+  await input.fill("rectangle tool");
+  // as above, with the close that Enter makes: the palette asked for again and a search typed, all before it
+  await page.evaluate(async () => {
+    const field = document.querySelector<HTMLInputElement>("dialog.k-cmd input");
+    if (!field) throw new Error("no palette");
+    // React's updates run as microtasks, so here; the close event is a task, and waits for this one to end
+    const settle = async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    };
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true }));
+    await settle();
+    // as typing does: React reads a field through the value setter it wraps
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "ellipse tool");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+  });
+  await expect(page.getByRole("button", { name: "Rectangle" })).toHaveAttribute("aria-pressed", "true");
+  await expect(palette).toBeVisible();
+  await expect(input).toHaveValue("ellipse tool");
+  await expect(palette.getByRole("option", { name: /Ellipse tool/ })).toHaveCount(1);
+});
+
+test("? opens the shortcuts again even when it comes before the last close event", async ({ page }) => {
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await page.locator("canvas").press("?");
+  await expect(settings).toBeVisible();
+  // as the palette's above: closed and asked for again, both before its close event
+  await page.evaluate(() => {
+    document.querySelector<HTMLDialogElement>("dialog.st-dialog")?.close();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", code: "Slash", shiftKey: true }));
+  });
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Undo: Ctrl+Z" })).toBeFocused();
+});
+
 /** How many undo and redo messages the tab has sent: counted as they are sent, so no wait is needed to see none. */
 const sentTravels = (page: Page) =>
   page.evaluate(() => (window as unknown as { __travels: number }).__travels);
