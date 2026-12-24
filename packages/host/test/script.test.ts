@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Actor } from "@klein/core";
+import { type Actor, childrenOf, type Id } from "@klein/core";
 import * as fc from "fast-check";
 import { personaOf } from "../src/personas.ts";
 import { Refused } from "../src/sandbox.ts";
@@ -265,10 +265,13 @@ mk({});`;
     ).toMatchObject({ applied: true });
   });
 
-  test("a script goes in a call of its own, on a node that is there", async () => {
-    const s = { op: "script", id: "n_home", src: "return []" };
-    expect(await apply(ctx, [s, { op: "delete", id: "n_card" }])).toMatchObject({ codes: ["bad-value"] });
+  test("a script op is checked before any worker starts: one per call, on a node that is there", async () => {
+    const s = { op: "script", id: "n_home", src: "for (;;) {}" };
+    expect(await apply(ctx, [s, s])).toMatchObject({ problems: [{ op_index: 1, code: "bad-value" }] });
     expect(await apply(ctx, [{ ...s, id: "nope" }])).toMatchObject({ codes: ["unknown-node"] });
+    expect(await apply(ctx, [{ ...s, id: "$nope" }])).toMatchObject({
+      problems: [{ op_index: 0, message: "no earlier op in this batch creates $nope" }],
+    });
     expect(await apply(ctx, [{ ...s, seed: -1 }])).toMatchObject({ codes: ["bad-value"] });
     expect(await apply(ctx, [{ ...s, src: 1 }])).toMatchObject({ codes: ["bad-value"] });
     expect(await apply(ctx, [{ ...s, extra: 1 }])).toMatchObject({ codes: ["bad-value"] });
@@ -280,6 +283,86 @@ mk({});`;
       applied: false,
       summary: { created: 1 },
     });
+  });
+});
+
+type Answer = { rev: number; refs: Record<string, string>; changes: { id: string; name: string }[] };
+
+describe("a script among other ops (M19)", () => {
+  const doc = () => ctx.workspace.use(join(root, "hello.klein")).session.doc;
+  const fill = `const [head] = snapshot.children;
+    emit({ op: "set", id: head.id, props: { content: head.props.content + " in " + snapshot.name } });
+    emit({ op: "create", ref: "$cell", kind: "rect", name: "Cell", at: { parent: snapshot.id } });`;
+
+  test("it sees what the ops before it made, and the ops after it use what it made, in one undo step", async () => {
+    const r = (await apply(ctx, [
+      { op: "create", ref: "$grid", kind: "frame", name: "Grid", at: { parent: "n_home" } },
+      { op: "create", kind: "text", name: "Head", at: { parent: "$grid" }, props: { content: "Hi" } },
+      { op: "script", id: "$grid", src: fill },
+      { op: "set", id: "$cell", props: { w: 40 } },
+      { op: "set", id: "n_title", props: { content: "After" } },
+    ])) as Answer;
+    const grid = r.refs.$grid as Id;
+    expect(childrenOf(doc(), grid).map((n) => [n.name, n.props])).toEqual([
+      ["Head", { content: "Hi in Grid" }],
+      ["Cell", { w: 40 }],
+    ]);
+    expect(doc().nodes.get("n_title" as Id)?.props.content).toBe("After");
+    const { session } = ctx.workspace.use(join(root, "hello.klein"));
+    expect(session.history().at(-1)).toMatchObject({ rev: r.rev, script: { src: fill, seed: 0 } });
+    await callTool(ctx, "klein_revert", { doc: "hello.klein", steps: 1 });
+    expect(doc().nodes.has(grid)).toBe(false);
+    expect(doc().nodes.get("n_title" as Id)?.props.content).not.toBe("After");
+  });
+
+  test("the call stays atomic: a failing op anywhere refuses it all, told by the call's op and the script's", async () => {
+    const rev = ctx.workspace.use(join(root, "hello.klein")).session.rev;
+    const r = (await apply(ctx, [
+      { op: "set", id: "n_title", props: { content: "x" } },
+      {
+        op: "script",
+        id: "n_home",
+        src: `emit({ op: "set", id: snapshot.id, props: { w: 10 } }); emit({ op: "set", id: "nope", props: {} });`,
+      },
+      { op: "delete", id: "missing" },
+    ])) as { problems: { op_index: number; script_op?: number; code: string }[] };
+    expect(r.problems.map(({ op_index, script_op, code }) => ({ op_index, script_op, code }))).toEqual([
+      { op_index: 1, script_op: 1, code: "unknown-node" },
+      { op_index: 2, script_op: undefined, code: "unknown-node" },
+    ]);
+    expect(ctx.workspace.use(join(root, "hello.klein")).session.rev).toBe(rev);
+    expect(doc().nodes.get("n_title" as Id)?.props.content).not.toBe("x");
+  });
+
+  test("an op before it that fails is the answer, and the script does not run", async () => {
+    // the script would end in script-failed after 2 s; the op before it is refused first
+    const r = await apply(ctx, [
+      { op: "delete", id: "missing" },
+      { op: "script", id: "n_home", src: "for (;;) {}" },
+    ]);
+    expect(r).toMatchObject({ codes: ["unknown-node"], problems: [{ op_index: 0 }] });
+  });
+
+  test("only the script's own ops are held to its node, wherever it stands", async () => {
+    const theirs = `emit({ op: "set", id: "n_title", props: { content: "Theirs" } })`;
+    expect(
+      await apply(ctx, [
+        { op: "set", id: "n_title", props: { content: "Mine" } },
+        { op: "script", id: "n_card", src: theirs },
+        { op: "set", id: "n_home", props: { gap: 4 } },
+      ]),
+    ).toMatchObject({
+      problems: [{ op_index: 1, message: "a script changes only n_card and what is inside it, not n_title" }],
+    });
+    const mine = `emit({ op: "set", id: snapshot.id, props: { x: 1 } })`;
+    expect(
+      await apply(ctx, [
+        { op: "set", id: "n_title", props: { content: "Mine" } },
+        { op: "script", id: "n_card", src: mine },
+        { op: "move", id: "n_card", at: { parent: "n_home", after: null } },
+      ]),
+    ).toMatchObject({ applied: true });
+    expect(doc().nodes.get("n_card" as Id)?.props.x).toBe(1);
   });
 });
 

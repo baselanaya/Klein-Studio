@@ -113,19 +113,17 @@ test("a $ref nobody made, where a node is named, says what a ref is", async () =
   expect(p?.hint).toMatch(/earlier in this call/);
 });
 
-test("a script beside other ops: send it alone", async () => {
+test("a second script in one call is one problem at it, whose hint says how to send it (M19)", async () => {
   const frame = await first({ kind: "frame" });
-  const [p] = await refused(
+  const script = { op: "script", id: frame, src: "return []" };
+  const problems = await refused(
     "klein_apply",
-    apply([
-      { op: "script", id: frame, src: "return []" },
-      { op: "set", id: frame, props: { opacity: 1 } },
-    ]),
+    apply([script, { op: "set", id: frame, props: { opacity: 1 } }, script]),
   );
-  expect(p?.message).toMatch(/a call of its own/);
-  expect(p?.hint).toMatch(/alone in one klein_apply/);
-  // M18 bench, brief 2: the op beside an 8.6 kB script set the script's own page, which the script may emit
-  expect(p?.hint).toMatch(/emit them from the script/);
+  expect(problems).toMatchObject([
+    { op_index: 2, code: "bad-value", message: "a call holds at most one script" },
+  ]);
+  expect(problems[0]?.hint).toMatch(/one script on a node that holds both/);
 });
 
 test("a block that ends where it starts: the hint says how to make a jump (M18 bench)", async () => {

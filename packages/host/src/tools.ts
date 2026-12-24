@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   type Dirent,
   lstatSync,
@@ -47,8 +47,10 @@ import {
   type Rect,
   readBranchOp,
   resolveDoc,
+  type Script,
   stageAt,
   suggestCamera,
+  type TempRef,
   type TxResult,
   withoutInternal,
 } from "@klein/core";
@@ -140,7 +142,15 @@ export type Ctx = {
   signal?: AbortSignal;
 };
 export type ToolResult = { structured: Record<string, unknown>; image?: { data: string; mimeType: string } };
-export type ToolProblem = { op_index: number; code: string; path: string; message: string; hint: string };
+export type ToolProblem = {
+  op_index: number;
+  /** For a problem with an op a script made: which of its ops, counted from 0. */
+  script_op?: number;
+  code: string;
+  path: string;
+  message: string;
+  hint: string;
+};
 export interface Tool {
   title: string;
   description: string;
@@ -256,8 +266,8 @@ const SAID: [RegExp, string][] = [
   // a lowered op (stagger, bind, boolean) names a missing node under the code bad-value
   [/^node "[^"]*" does not exist$/, HINTS["unknown-node"] as string],
   [
-    /^a script goes in a call of its own/,
-    "Send the script alone in one klein_apply, then the other ops in the next call; or emit them from the script, if they change only its node and what is inside it.",
+    /^a call holds at most one script/,
+    "Make them one script on a node that holds both (a script emits any ops), or send the second in the next call.",
   ],
   [
     /^a block ends after it starts/,
@@ -537,44 +547,89 @@ const treeOf = (doc: Doc, n: Node): Record<string, unknown> => ({
   children: childrenOf(doc, n.id).map((c) => treeOf(doc, c)),
 });
 /**
- * A call's script op (M15): the ops it made, the node they may change, and what ran. QuickJS is loaded only
- * here, so an apply without a script never pays for it.
+ * A call whose script op (M15) has run where it stands (M19): `ops` are the call's, with the script's ops in its
+ * place. They start at `at`, the script's index in the call, and there are `count` of them.
  */
-async function scripted(ctx: Ctx, doc: string, ops: Record<string, unknown>[]) {
-  if (ops.length !== 1)
-    throw new Problems([problem("bad-value", "a script goes in a call of its own", "op")]);
+type Scripted = {
+  ops: Op[];
+  at: number;
+  count: number;
+  /** The node the script may change. */
+  root: Id;
+  ran: Script;
+  /** The refs its source spells out: of the refs its ops make, the answer keeps only these. */
+  spelled: ReadonlySet<string>;
+};
+/**
+ * Runs a call's script on the document as the ops before it leave it (`dry` runs ops as this call's dry runs do,
+ * with the same ids), so its node may be a $ref made earlier in the call. QuickJS is loaded only here, so an
+ * apply without a script never pays for it.
+ */
+async function scripted(
+  ctx: Ctx,
+  o: Opened,
+  ops: Record<string, unknown>[],
+  dry: (ops: Op[]) => TxResult,
+): Promise<Scripted> {
+  const at = ops.findIndex(({ op }) => op === "script");
+  const next = ops.findIndex(({ op }, i) => i > at && op === "script");
+  // shortcut: one script per call, as the history keeps one; give a transaction a list of scripts if calls need two
+  if (next >= 0) throw new Problems([problem("bad-value", "a call holds at most one script", "op", next)]);
   if (ctx.persona && !ctx.persona.script)
-    throw new Problems([problem("not-allowed", `persona ${ctx.persona.name} may not run scripts`, "op", 0)]);
-  const parsed = SCRIPT_OP.safeParse(ops[0]);
+    throw new Problems([problem("not-allowed", `persona ${ctx.persona.name} may not run scripts`, "op", at)]);
+  const parsed = SCRIPT_OP.safeParse(ops[at]);
   if (!parsed.success)
-    throw new Problems(parsed.error.issues.map((i) => problem("bad-value", i.message, i.path.join("."), 0)));
+    throw new Problems(parsed.error.issues.map((i) => problem("bad-value", i.message, i.path.join("."), at)));
   const { id, src, seed = 0 } = parsed.data;
-  const o = openDoc(ctx, doc);
-  const root = o.session.doc.nodes.get(id as Id);
-  if (!root) throw new Problems([problem("unknown-node", `node "${id}" does not exist`, "id", 0)]);
+  // what the ops before it would do: their own problems are the call's, whatever the script would make
+  // shortcut: those ops must stand on their own, so an end-of-batch check that only a later op meets refuses the
+  // call; let core apply part of a batch unchecked if agents' calls need it
+  const before = at ? dry(ops.slice(0, at) as Op[]) : undefined;
+  if (before && !before.ok) throw new Problems(before.problems.map(fromCore));
+  const doc = before?.preview ?? o.session.doc;
+  const root = doc.nodes.get((id.startsWith("$") ? before?.refs[id as TempRef] : id) as Id);
+  if (!root) {
+    const why = id.startsWith("$")
+      ? `no earlier op in this batch creates ${id}`
+      : `node "${id}" does not exist`;
+    throw new Problems([problem("unknown-node", why, "id", at)]);
+  }
   const { runScript } = await import("./script.ts");
-  const made = await runScript(o.path, { src, seed, snapshot: treeOf(o.session.doc, root) });
+  const made = await runScript(o.path, { src, seed, snapshot: treeOf(doc, root) });
   // a script that writes ref: null for "no ref" means none
   const plain = (made as Record<string, unknown>[]).map((op) => {
     if (op?.ref !== null) return op;
     const { ref: _, ...rest } = op;
     return rest;
   });
-  return { ops: plain as Op[], root: root.id, ran: { src, seed } };
+  return {
+    ops: [...ops.slice(0, at), ...plain, ...ops.slice(at + 1)] as Op[],
+    at,
+    count: plain.length,
+    root: root.id,
+    ran: { src, seed },
+    spelled: new Set(src.match(/\$[A-Za-z][A-Za-z0-9_]*/g)),
+  };
+}
+/** A problem with the transaction's ops, told against the call's: one in the script's ops names which of them. */
+function told(s: Scripted | undefined, p: ToolProblem): ToolProblem {
+  if (!s || p.op_index < s.at) return p;
+  if (p.op_index < s.at + s.count) return { ...p, op_index: s.at, script_op: p.op_index - s.at };
+  return { ...p, op_index: p.op_index - s.count + 1 };
 }
 /** What a script changed outside its node: it may change that node and what is inside it, never move it. */
-function outside(root: Id, docs: Doc[], changes: readonly Change[]): ToolProblem[] {
+function outside(s: Scripted, docs: Doc[], changes: readonly Change[]): ToolProblem[] {
   const out = new Set<Id>();
   for (const c of changes) {
     // an override inside an instance is named "<instance>/<layer>": it is where its instance is
     const id = docs.some((d) => d.nodes.has(c.id)) ? c.id : (c.id.split("/")[0] as Id);
-    const inside = docs.every((d) => !d.nodes.has(id) || within(d, id, root));
-    if (!inside || (id === root && c.change === "moved")) out.add(id);
+    const inside = docs.every((d) => !d.nodes.has(id) || within(d, id, s.root));
+    if (!inside || (id === s.root && c.change === "moved")) out.add(id);
   }
   return [...out]
     .slice(0, 20)
     .map((id) =>
-      problem("bad-value", `a script changes only ${root} and what is inside it, not ${id}`, "src", 0),
+      problem("bad-value", `a script changes only ${s.root} and what is inside it, not ${id}`, "src", s.at),
     );
 }
 /**
@@ -2104,7 +2159,7 @@ Ops:
 {"op":"markup","at":{...},"jsx"|"html"|"svg":"..."} (svg: text or an imported hash)
 {"op":"boolean","ids":[...],"operation":"union|subtract|intersect|exclude"}; {"op":"outline"|"flatten","id":"<id>"} (to a path)
 {"op":"stagger","children_of":"<id>"} (topic motion); {"op":"mode"|"bind"} (topic variables)
-{"op":"script","id":"<id>","src":"<JS>"}, {"op":"branch"|"merge"} (alone; topic ops)
+{"op":"script","id":"<id>","src":"<JS>"} (topic ops); {"op":"branch"|"merge"} (alone)
 "at" places last by default; "after": null is first; "before"/"after" name a sibling. A $ref names a node made earlier in the call. Props: klein_get_schema.
 Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or scene may ask the person. ${DATA}`,
     input: {
@@ -2153,17 +2208,26 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         : undefined;
       if (branching && !("op" in branching)) return branching;
       const merge = branching;
-      const script = ops.some(({ op }) => op === "script") ? await scripted(ctx, args.doc, ops) : undefined;
-      const tx = {
-        actor: ctx.actor,
-        label: args.label,
-        ops: script?.ops ?? (args.ops as Op[]),
-        ...(args.base_rev === undefined ? {} : { baseRev: args.base_rev }),
-        ...(script ? { script: script.ran } : {}),
-      };
-      // loaded before the approval below: nothing awaits between the person's answer and the apply
+      // loaded before the script and the approval below: nothing awaits between the person's answer and the apply
       const opened = openDoc(ctx, args.doc);
       const { lower, warnings } = await lowerFor(opened.assetsDir, opened.session.doc);
+      // every run of this call makes the same ids: a script reads a dry run of the ops before it
+      const seed = randomInt(2 ** 32);
+      const base = {
+        actor: ctx.actor,
+        label: args.label,
+        ...(args.base_rev === undefined ? {} : { baseRev: args.base_rev }),
+      };
+      const dryOf = (o: Opened, list: Op[]) =>
+        o.session.apply({ ...base, ops: list }, { dryRun: true, lower, seed });
+      const script = ops.some(({ op }) => op === "script")
+        ? await scripted(ctx, opened, ops, (before) => dryOf(opened, before))
+        : undefined;
+      const tx = {
+        ...base,
+        ops: script?.ops ?? (args.ops as Op[]),
+        ...(script ? { script: script.ran } : {}),
+      };
       // with brand rules, what this adds is read before the commit, in the fonts the document has now
       const { deny: denyBrand, vet: vetBrand } = await brandGate(ctx, opened);
       const rules = ctx.persona?.only_kinds || ctx.persona?.no_delete.length ? ctx.persona : undefined;
@@ -2176,7 +2240,29 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
               ...(merge.prefer ? { prefer: merge.prefer } : {}),
               dryRun,
             })
-          : o.session.apply(tx, { dryRun, lower });
+          : o.session.apply(tx, { dryRun, lower, seed });
+      /**
+       * The documents around the script's own ops on `o`, and what they change: the call's dry run up to the end
+       * of its ops, past the run up to their start. Changes come in op order and every run of the call makes the
+       * same ids, so the shorter run's changes are the longer's first ones. `whole` is the dry run of all of it.
+       * shortcut: a part that fails on its own (an end-of-batch check a later op meets) counts more of the call as
+       * the script's: that can refuse a change it did not make, never let one of its own through
+       */
+      const own = (o: Opened, s: Scripted, whole: { changes: readonly Change[]; preview?: Doc }) => {
+        const upTo = (n: number) => {
+          const r = dryOf(o, tx.ops.slice(0, n));
+          return r.ok ? r : undefined;
+        };
+        const nothing = { changes: [], preview: o.session.doc };
+        const start = s.at ? (upTo(s.at) ?? nothing) : nothing;
+        const end = !s.count
+          ? start
+          : s.at + s.count < tx.ops.length
+            ? (upTo(s.at + s.count) ?? whole)
+            : whole;
+        const docs = [start.preview ?? o.session.doc, end.preview ?? o.session.doc];
+        return outside(s, docs, end.changes.slice(start.changes.length));
+      };
       /**
        * Refuses what the persona forbids, and a script's ops outside its node, read from a dry run so no way of
        * writing the ops hides it.
@@ -2188,7 +2274,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         if (!dry.ok) return;
         const after = dry.preview ?? now;
         const refused = [
-          ...(script ? outside(script.root, [now, after], dry.changes) : []),
+          ...(script ? own(o, script, dry) : []),
           ...(rules
             ? forbidden(
                 rules,
@@ -2288,6 +2374,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
             {
               dryRun: args.dry_run ?? false,
               lower,
+              seed,
               vet: (next, changes) =>
                 vetBrand(
                   before,
@@ -2296,7 +2383,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
                 ),
             },
           );
-      if (!r.ok) throw new Problems(r.problems.map(fromCore));
+      if (!r.ok) throw new Problems(r.problems.map((p) => told(script, fromCore(p))));
       const after = r.preview ?? o.session.doc;
       // a branch's commits are not saved to the file, so what the save says is main's, for main's next writer
       const conflict = o.branch === undefined ? ctx.workspace.takeConflict(o.path) : undefined;
