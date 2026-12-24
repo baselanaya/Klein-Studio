@@ -122,7 +122,7 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 ### Task 5: Acceptance
 
-- [ ] Two people in e2e: the owner on loopback, a guest through an invite over TLS. Each sees the other's cursor
+- [x] Two people in e2e: the owner on loopback, a guest through an invite over TLS. Each sees the other's cursor
   within 150 ms on this machine, each one's undo takes back only their own edit, and at 150 ms of added latency an
   edit in flight stays on screen while the other person's lands.
 - [ ] `npm run check`, build, untimed and timed e2e, and the benchmark once.
@@ -198,3 +198,17 @@ Filled in as each task is built.
   said anything, so who is here does not wait for it.
 - **Task 3: two people in a browser without an invite.** `e2e/peers.spec.ts` runs the editor server in the test and
   signs each in with `session()`. Task 5 covers the invite and TLS.
+- **Task 5: two people in e2e, measured on this machine.** `e2e/together.spec.ts` has the owner on loopback and a
+  guest from a real `klein share` over TLS. A pointer move is heard in the other tab at p50 12 to 20 ms and p95 25
+  to 30 ms, 20 moves each way, in 5 runs alone and 1 beside four other specs at three workers. The wire takes
+  about 1 ms. The rest is the two limits of 30 a second: a move soon after the last waits in its tab, and the
+  daemon's limit is 34 ms, a little longer than the tab's 33.3 ms, so a steady pointer waits there too, from 0 to
+  34 ms, a little longer with each message. The spec's budget is 150 ms here and 1 s on CI, whose two shared cores
+  draw in software, as `e2e/live.spec.ts` does.
+- **Task 5: an edit in flight, frame by frame.** With the guest's socket held 150 ms each way, in one run timed
+  frame by frame the owner's change landed on the guest's tab 150 ms after the guest's nudge was drawn, and the
+  guest's own 283 ms after. In 3 more runs the nudge stayed drawn through the 7 or 8 frames between. With the
+  overlay from before Task 1, which took any edit by `editor` as the tab's own, the test fails in 3 runs of 3: the
+  guest's handles go back to where they were before the nudge for those frames.
+- **Task 5: the share's setup is one module.** `e2e/guest.ts` makes the certificate, runs `klein share`, opens the
+  guest's browser and follows the invite. `e2e/share.spec.ts` and `e2e/together.spec.ts` both import it.
