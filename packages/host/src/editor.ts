@@ -245,6 +245,8 @@ const GUEST_TABS = 4;
 const GUEST_CONNECTIONS_EACH = 16;
 /** How long a share's guest has to hear they are signed out before its listener's close ends their tab. */
 const GUEST_CLOSE_GRACE_MS = 1000;
+/** How often a guest's tab is pinged: one that has not answered the ping before is cut off. */
+const GUEST_PING_MS = 15_000;
 /**
  * What a guest's session may cost the daemon, in tokens: this many a second, and up to GUEST_BURST at once. Each
  * message, its tab's connecting included, costs a token for each GUEST_TOKEN_MS it took, and each that changes the
@@ -354,6 +356,8 @@ export async function startEditorServer(opts: {
   inviteTtlMs?: number;
   /** The window in which JOIN_LIMIT wrong invites are counted, and how long wrong ones are then answered 429. */
   joinWindowMs?: number;
+  /** How often a guest's tab is pinged (GUEST_PING_MS). */
+  pingMs?: number;
 }): Promise<EditorServer> {
   const { workspace } = opts;
   const settingsDir = opts.configDir ?? configDir();
@@ -1088,6 +1092,19 @@ export async function startEditorServer(opts: {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   // ws closes a larger message itself, with 1009, before the daemon reads any of it
   const guestWss = new WebSocketServer({ noServer: true, maxPayload: MAX_GUEST_MESSAGE });
+  /** Guest tabs pinged and not yet heard from. */
+  const unanswered = new WeakSet<WebSocket>();
+  // a guest's network can go without a word, and the daemon would keep the tab, and one of their 4, for good
+  const ping = setInterval(() => {
+    for (const ws of guestWss.clients) {
+      if (unanswered.has(ws)) ws.terminate();
+      else {
+        unanswered.add(ws);
+        ws.ping();
+      }
+    }
+  }, opts.pingMs ?? GUEST_PING_MS);
+  ping.unref();
   /** One listener's WebSocket upgrade, checked by its door's rules: a tab of the document it names. */
   const attach = (door: Door, req: IncomingMessage, socket: Duplex, head: Buffer) => {
     // the HTTP server no longer times out a socket it has handed to "upgrade": one left half open would stay for good
@@ -1127,6 +1144,7 @@ export async function startEditorServer(opts: {
       if (owns(tab)) signedOut.delete(key); // the owner is back: from now on approve() finds their tab
       if (!render) peers.join(key, ws, signed);
       ws.on("error", () => {});
+      ws.on("pong", () => unanswered.delete(ws));
       ws.on("close", () => {
         peers.leave(ws);
         tabs.set(
@@ -1560,6 +1578,7 @@ export async function startEditorServer(opts: {
     approve,
     close() {
       clearInterval(poll);
+      clearInterval(ping);
       peers.close();
       for (const r of [...requests.values()]) settle(r, "pending");
       for (const p of pictures.values()) p.done(null);

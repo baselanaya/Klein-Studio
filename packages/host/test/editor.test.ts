@@ -1411,7 +1411,12 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
   afterEach(() => {
     for (const s of shares.splice(0)) s.end();
   });
-  const restart = async (more: { inviteTtlMs?: number; joinWindowMs?: number; pollMs?: number }) => {
+  const restart = async (more: {
+    inviteTtlMs?: number;
+    joinWindowMs?: number;
+    pollMs?: number;
+    pingMs?: number;
+  }) => {
     await server.close();
     server = await startEditorServer({
       workspace,
@@ -2139,6 +2144,37 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     const mine = await tab(o.cookie, o.key);
     mine.ws.send(big);
     expect(await mine.ask({ type: "undo" })).toBeNull(); // still open
+  });
+
+  test("a guest's tab that answers no ping is cut off, and its person leaves; an owner's tab is never pinged", async () => {
+    await restart({ pingMs: 100 });
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const o = await signIn();
+    // a tab whose network went away without a word: it answers no ping
+    const silent = (url: string, headers: Record<string, string>) =>
+      new Promise<{ ws: WebSocket; heard: { type: string; id?: string; you?: { id: string } }[] }>(
+        (done, fail) => {
+          const ws = new WebSocket(url, { headers, ca: tls.cert, autoPong: false });
+          sockets.push(ws);
+          const heard: { type: string }[] = [];
+          ws.on("message", (d) => heard.push(JSON.parse(String(d))));
+          ws.on("open", () => done({ ws, heard }));
+          ws.on("error", fail);
+        },
+      );
+    const mine = await silent(`ws://127.0.0.1:${server.port}/ws?doc=${o.key}`, { cookie: o.cookie, origin });
+    const theirs = await silent(`${wss(s)}/ws?doc=${key}`, { cookie, origin: new URL(s.link).origin });
+    let closed = 0;
+    theirs.ws.on("close", (code) => {
+      closed = code;
+    });
+    await expect.poll(() => closed, { timeout: 2000 }).toBe(1006);
+    const you = theirs.heard.find((m) => m.type === "hello")?.you?.id;
+    await expect.poll(() => mine.heard.some((m) => m.type === "peer-left" && m.id === you)).toBe(true);
+    const answers = await guestTab(s, cookie, key);
+    await new Promise((r) => setTimeout(r, 500));
+    expect([mine.ws.readyState, answers.ws.readyState]).toEqual([WebSocket.OPEN, WebSocket.OPEN]);
   });
 
   test("the system's clock put back an hour changes nothing: a guest's changes and tabs are let through", async () => {

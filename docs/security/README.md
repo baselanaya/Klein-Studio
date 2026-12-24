@@ -142,10 +142,12 @@ Limits: one guest listener at a time. A second share at the same address uses it
 and the message says where Klein shares. The listener keeps at most 64 connections, and 16 from any one address. It
 closes one whose TLS handshake takes more than 10 seconds, or that sends nothing for 10 seconds, and a WebSocket
 upgrade it refuses once it has answered. A request's headers must arrive within 10 seconds and the whole request
-within 30. An open tab is never closed for being quiet. A guest may have 4 tabs open at once; a fifth is refused
-with 429. A tab that stops reading, a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole
-document when it connects again. Until a tab of yours does, a change that needs your approval waits, as after a
-sign-out: an agent that sends your tab more than it can draw does not find nobody to ask. A guest's session has an
+within 30. An open tab is never closed for being quiet, but the daemon pings each guest's tab every 15 seconds and
+cuts off one that has not answered the ping before: a tab whose network went away without a word leaves within 30
+seconds, and frees one of the guest's tabs. A guest may have 4 tabs open at once; a fifth is refused with 429. A tab
+that stops reading, a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole document when it
+connects again. Until a tab of yours does, a change that needs your approval waits, as after a sign-out: an agent
+that sends your tab more than it can draw does not find nobody to ask. A guest's session has an
 allowance of the daemon's time: 30 tokens a second, and 60 at once. Each message costs a token for each 10 ms the
 daemon took over it, reading it included, and a change at least one. An undo, a redo, a revert, a look at an older
 revision and a request for the whole document are changes here, and so is each tab the guest opens, as it is sent

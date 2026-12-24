@@ -287,3 +287,9 @@ Filled in as each task is built.
   lines kept as its history, and undo took back the last of them. So a restart after large transactions restores
   fewer than 500. Where the log's oldest line is a revert of a revision cut away, the lane is dropped and rev and
   the document stand, as with a log cut at 1,000.
+- **Review: a guest's tab that answers no ping is cut off.** A guest's network can go away without a word, and the
+  daemon kept such a tab, one of the guest's 4, for good: an open tab is never closed for being quiet. Every 15 s
+  the daemon pings each guest's tab and terminates one that has not answered the ping before, so it leaves within
+  30 s, with `peer-left` when it was the person's last tab, as a closed one does. The owner's tabs are not pinged.
+  The interval stops with the server. `pingMs` sets it for the test, whose client answers no ping
+  (`autoPong: false`).
