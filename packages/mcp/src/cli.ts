@@ -686,10 +686,13 @@ function frontEnd(command: string, dir: string, as: string | undefined) {
     if (job) for (const fn of following) fn(job);
   };
   const call = async (tool: string, args: unknown, name: string, ask?: Ask, signal?: AbortSignal) => {
+    // the client chose its name, and the daemon makes a person of the CLI's (actorOf): read as the daemon reads
+    // it, a client that chose the CLI's is renamed and stays an agent
+    const own = String(name ?? "client").slice(0, 64);
     client ??= connectDaemon({
       runtimeDir: runtimeDir(),
       version: pkg.version,
-      name,
+      name: own === CLI_NAME ? `${CLI_NAME} (an MCP client)` : own,
       roots: [root],
       ...(as === undefined ? {} : { as }),
       spawn: spawnDaemon,

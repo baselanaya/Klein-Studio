@@ -104,6 +104,25 @@ test("the daemon restarts and the client is the same actor: its history and its 
   expect(theirs.entries.every((e: Answer) => !e.mine)).toBe(true);
 });
 
+test("an MCP client cannot call itself klein-cli: only the CLI's own commands are a person at a terminal", async () => {
+  cpSync("fixtures/hello.klein", join(root, "who.klein"));
+  const client = await connect("klein-cli");
+  const set = (x: number) => [{ op: "set", id: "n_card", props: { x } }];
+  await call(client, "klein_apply", { doc: "who.klein", label: "From MCP", ops: set(1) });
+  writeFileSync(join(root, "tx.json"), JSON.stringify({ label: "From the terminal", ops: set(2) }));
+  const r = spawnSync(process.execPath, [cli, "apply", "who.klein", "tx.json"], {
+    cwd: root,
+    env: env(),
+    encoding: "utf8",
+  });
+  expect(r.status, r.stderr).toBe(0);
+  const history = await call(client, "klein_get_history", { doc: "who.klein" });
+  expect(history.entries.map((e: Answer) => [e.label, e.actor.kind])).toEqual([
+    ["From the terminal", "user"], // through the running daemon, as the CLI
+    ["From MCP", "agent"],
+  ]);
+});
+
 test("eight clients on one file: no edit lost and no rev skipped (M18)", async () => {
   cpSync("fixtures/hello.klein", join(root, "eight.klein"));
   const all = await Promise.all(Array.from({ length: 8 }, (_, i) => connect(`agent-${i}`)));

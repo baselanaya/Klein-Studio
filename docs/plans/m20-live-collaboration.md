@@ -93,7 +93,7 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 - [x] The person's actor comes from the session. Undo, revert, merge, comments and the lane use it, and the
   owner is `editor` as before. "You" is said by the tab. The owner's name is set in Settings and is "Owner" until
   then, so a guest's tab names the owner's edits.
-- [ ] An MCP client cannot call itself `klein-cli`: only the CLI is a person at a terminal.
+- [x] An MCP client cannot call itself `klein-cli`: only the CLI is a person at a terminal.
 
 ### Task 2: A guest reaches the document
 
