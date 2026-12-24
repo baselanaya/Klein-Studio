@@ -210,6 +210,22 @@ describe("escape suite", () => {
     expect((await refusal(`return [`)).message).toMatch(/SyntaxError/);
   });
 
+  test("a script that throws says on which line of its source, and from where it was called (M18 bench)", async () => {
+    // the M18 benchmark's brief 4 threw from its own helper in a 7.5 kB script and could not find where
+    const src = `const val = (n) => {
+  throw new Error("no var " + n);
+};
+const mk = (o) => val("color/" + o.fill);
+
+mk({});`;
+    expect((await refusal(src)).message).toBe(
+      "the script failed: Error: no var color/undefined (at line 2, called from line 4, 6)",
+    );
+    expect((await refusal(`const ok = 1;\nlet x = ;`)).message).toMatch(
+      /^the script failed: SyntaxError: .* \(at line 2\)$/,
+    );
+  });
+
   test("one script at a time per document; the daemon answers while it runs", async () => {
     const first = apply(ctx, [{ op: "script", id: "n_home", src: "for (;;) {}" }]);
     await new Promise((r) => setTimeout(r, 100));
