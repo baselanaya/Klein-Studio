@@ -1,5 +1,6 @@
 import type { Doc, Id } from "@klein/core";
 import { useSyncExternalStore } from "react";
+import type { Seated } from "./peers.ts";
 
 export type Tool = "move" | "frame" | "rect" | "ellipse" | "line" | "pen" | "text" | "image" | "hand";
 /** What the person is looking at and pointing at. The document is not here: it comes from the DocClient. */
@@ -23,6 +24,8 @@ export type UiState = {
   /** The playhead, in seconds, while a scene is shown and not playing. While it plays the canvas has the time. */
   t: number;
   playing: boolean;
+  /** The other people on this document. Set through `hearPeers` (peers.ts), which gives each a colour. */
+  peers: readonly Seated[];
   loop: boolean;
   /** Record: a change made at the playhead becomes a pose there, not the layer's rest value. */
   recording: boolean;
@@ -54,6 +57,7 @@ export function createStore(): Store {
     peek: null,
     t: 0,
     playing: false,
+    peers: [],
     loop: false,
     recording: false,
     block: null,

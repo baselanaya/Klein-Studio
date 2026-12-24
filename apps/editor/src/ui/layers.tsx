@@ -28,6 +28,7 @@ import { type Agent, type Drop, dropTarget, keyMove, moveTo, rows, treeKey } fro
 import { type Store, useUi } from "../store.ts";
 import { PageAgents } from "./agents.tsx";
 import { tintStyle } from "./lane.tsx";
+import { PeerDots } from "./peers.tsx";
 
 const ICONS: Partial<Record<Kind, LucideIcon>> = {
   frame: Frame,
@@ -208,6 +209,7 @@ export function Layers(props: {
                     <span className="sr-only">{count === 1 ? " layer" : " layers"}</span>
                   )}
                   {p.id !== page && <PageAgents client={props.client} page={p.id} />}
+                  {p.id !== page && <PeerDots store={store} page={p.id} />}
                 </span>
               </button>
             );
