@@ -467,6 +467,36 @@ test("a boolean or swap property set on a nested instance is not lost silently",
   expect(gen(doc).warnings.filter((w) => /"dot"/.test(w))).toHaveLength(1);
 });
 
+test("a variant that changes a nested instance is not lost silently (brief 1's featured pricing card)", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "column" },
+      [
+        ["frame", "btn", { component: true, layout: "row", axes: { kind: ["primary", "inverse"] } }],
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            layout: "column",
+            axes: { tone: ["default", "featured"] },
+            variants: { "tone=featured": { "o:cta:variant": { kind: "inverse" } } },
+          },
+          [
+            ["instance", "cta", { component: "btn" }],
+            ["instance", "more", { component: "btn" }],
+          ],
+        ],
+        ["instance", "k", { component: "card", variant: { tone: "featured" } }],
+      ],
+    ],
+  ]);
+  expect(gen(doc).warnings.filter((w) => /"cta"/.test(w))).toHaveLength(1);
+  expect(gen(doc).warnings.filter((w) => /"more"/.test(w))).toHaveLength(0);
+});
+
 test("fill items with different padding start from the same width, so they share a row equally as in Klein", () => {
   const doc = build([
     [

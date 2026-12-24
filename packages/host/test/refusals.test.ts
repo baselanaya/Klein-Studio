@@ -322,3 +322,90 @@ test("klein_get_history answers with the 20 newest by default, in under 800 toke
   expect(Buffer.byteLength(JSON.stringify(r)) / 3).toBeLessThan(800);
   expect((await call("klein_get_history", { doc, limit: 50 })).total).toBe(30);
 });
+
+// M19: the M18 benchmark's component refusals, briefs 1, 2 and 4
+const solid = (color: string) => [{ kind: "solid", color }];
+test("a variant shows a nested instance in another of its variants and reaches inside it, in one call (brief 1)", async () => {
+  const frame = await first({ kind: "frame" });
+  const made = await call(
+    "klein_apply",
+    apply([
+      {
+        op: "create",
+        ref: "$btn",
+        kind: "frame",
+        at: { parent: frame },
+        props: { component: true, fills: solid("#0F5753"), axes: { kind: ["primary", "inverse"] } },
+      },
+      { op: "set", id: "$btn@kind=inverse", props: { fills: solid("#FFFFFF") } },
+      { op: "create", ref: "$line", kind: "frame", at: { parent: frame }, props: { component: true } },
+      {
+        op: "create",
+        ref: "$dot",
+        kind: "ellipse",
+        at: { parent: "$line" },
+        props: { w: 8, h: 8, fills: solid("#BFDFD9") },
+      },
+      {
+        op: "create",
+        ref: "$card",
+        kind: "frame",
+        name: "Pricing card",
+        at: { parent: frame },
+        props: { component: true, axes: { tone: ["default", "featured"] } },
+      },
+      { op: "create", ref: "$cta", kind: "instance", at: { parent: "$card" }, props: { component: "$btn" } },
+      { op: "create", ref: "$l1", kind: "instance", at: { parent: "$card" }, props: { component: "$line" } },
+      { op: "set", id: "$card@tone=featured/$cta", props: { variant: { kind: "inverse" } } },
+      { op: "set", id: "$card@tone=featured/$l1/$dot", props: { fills: solid("#FFFFFF") } },
+      {
+        op: "create",
+        ref: "$best",
+        kind: "instance",
+        at: { parent: frame },
+        props: { component: "$card", variant: { tone: "featured" } },
+      },
+    ]),
+  );
+  const { $best, $cta, $l1, $dot } = made.refs;
+  const read = await call("klein_get_nodes", {
+    doc,
+    ids: [`${$best}/${$cta}`, `${$best}/${$l1}/${$dot}`],
+    resolved: true,
+    props: ["fills"],
+  });
+  expect(read.nodes.map((n: { props: { fills: { color: string }[] } }) => n.props.fills[0]?.color)).toEqual([
+    "#FFFFFF",
+    "#FFFFFF",
+  ]);
+});
+
+test("a variant's address that holds nothing: the hint gives the @ form that works, through a nested instance too", async () => {
+  const frame = await first({ kind: "frame" });
+  const made = await call(
+    "klein_apply",
+    apply([
+      {
+        op: "create",
+        ref: "$c",
+        kind: "frame",
+        at: { parent: frame },
+        props: { component: true, axes: { size: ["s", "l"] } },
+      },
+    ]),
+  );
+  const [p] = await refused(
+    "klein_apply",
+    apply([{ op: "set", id: `${made.refs.$c}@size=l/${frame}`, props: { w: 4 } }]),
+  );
+  expect(p?.message).toMatch(/holds nothing at/);
+  expect(p?.hint).toMatch(/<component id>@<axis>=<value>\/<instance id>\/<layer id>/);
+  expect(p?.hint).not.toMatch(/#/);
+});
+
+test("a frame's layer addressed through the frame: the hint says to set it by its own id", async () => {
+  const frame = await first({ kind: "frame" });
+  const [p] = await refused("klein_apply", apply([{ op: "set", id: `${frame}/x`, props: { w: 4 } }]));
+  expect(p?.message).toMatch(/is a frame, not an instance/);
+  expect(p?.hint).toMatch(/by its own id/);
+});

@@ -189,6 +189,15 @@ describe("variants by address", () => {
     expect(
       problems([{ op: "set", id: `${card}@tone=featured/${l1}/${dot}/${dot}`, props: { w: 4 } }], r.doc),
     ).toEqual([[0, "unknown-node", "id"]]);
+    // a variant the nested component lacks, set in a variant or on a placed instance
+    const typo = { variant: { kind: "invers" } };
+    const best = r.refs.$best;
+    expect(problems([{ op: "set", id: `${card}@tone=featured/${cta}`, props: typo }], r.doc)).toEqual([
+      [0, "bad-value", "props.variant.kind"],
+    ]);
+    expect(problems([{ op: "set", id: `${best}/${cta}`, props: typo }], r.doc)).toEqual([
+      [0, "bad-value", "props.variant.kind"],
+    ]);
   });
   test("null takes away a variant's override of a layer since deleted, as lint asks; with none there it is refused", () => {
     const r = apply([
