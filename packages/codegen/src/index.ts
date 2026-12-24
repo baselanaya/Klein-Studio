@@ -740,10 +740,14 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         add("x", `${place === "row" ? "-ml" : "-mt"}-[${px(-(parent.props.gap as number))}]`);
     }
     if (n.kind === "frame") {
+      const kids = childrenOf(doc, n.id);
+      // the box its absolute children are placed from: what is placed absolutely is one already, and with both
+      // classes Tailwind's relative wins. It is placement, so a component's call writes it (OUTER)
+      if (place !== "none" && (flexBox ? kids.some((c) => c.props.absolute === true) : kids.length > 0))
+        add("x", "relative");
       if (flexBox) {
         add("layout", p.layout === "column" ? "flex flex-col" : "flex");
         if (p.wrap) add("layout", "flex-wrap");
-        if (childrenOf(doc, n.id).some((c) => c.props.absolute === true)) add("layout", "relative");
         const gap = p.gap as number;
         if (gap > 0 || variable(n, "gap", "number")) add("gap", `gap-${length(n, "gap", gap)}`);
         const pad = (p.padding as number[]).map((v, i) => ({ v, l: length(n, `padding[${i}]`, v) }));
@@ -769,7 +773,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           "crossAlign",
           `items-${{ start: "start", center: "center", end: "end", baseline: p.layout === "row" ? "baseline" : "start" }[p.crossAlign as string] ?? "start"}`,
         );
-      } else if (childrenOf(doc, n.id).length) add("layout", "relative");
+      }
       if (p.clip) add("clip", "overflow-hidden");
     }
     if (n.kind === "ellipse") add("radius", "rounded-full");
