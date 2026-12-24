@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
 import { type Id, orderBetween, parse } from "@klein/core";
 import { stillEnv } from "@klein/host";
-import { aggregate, type RunScore, readStream, scoreRun, spacers } from "./score.ts";
+import { aggregate, digest, type RunScore, readStream, scoreRun, shape, spacers } from "./score.ts";
 
 // a spy that still runs: which assets folder the scorer reads leaves no other mark on its answer
 vi.mock("@klein/host", async (importOriginal) => {
@@ -497,6 +497,44 @@ describe("brief 7: SVG logo and JSX hero, then HTML", () => {
     expect(crit(r, "the SVG logo")).toMatchObject({ pass: false, detail: "0 SVG imports, 0 markup svg ops" });
     expect(crit(r, "the hero from JSX")?.pass).toBe(false);
     expect(crit(r, "an HTML export")).toMatchObject({ pass: false, detail: "no html export" });
+  });
+});
+
+describe("digest", () => {
+  const holdsNothing = (id: string, n: number) => ({
+    problems: [
+      { op_index: n, code: "unknown-node", path: "id", message: `"Pricing card" holds nothing at "${id}"` },
+    ],
+  });
+
+  it("groups one mistake made with different ids in two runs, and quotes each run's friction", async () => {
+    const runs = await Promise.all(
+      ["n_a/n_b", "n_c/n_d"].map((id, i) => {
+        const dir = join(tmp, `brief7-run${i + 1}`);
+        mkdirSync(dir);
+        const refused = { name: k("klein_apply"), error: true, result: holdsNothing(id, i + 3) };
+        const end = {
+          subtype: "success",
+          is_error: false,
+          result: `OUTPUT\nsite.klein\nFRICTION\nrun ${i + 1}`,
+        };
+        writeFileSync(join(dir, "stream.jsonl"), stream([refused], end));
+        return scoreRun(dir);
+      }),
+    );
+    const md = digest(runs);
+    expect(md).toContain("| 2 | 7.1, 7.2 | klein_apply unknown-node id: … holds nothing at … |");
+    expect(md).toContain("- Brief 7: klein_apply 2");
+    expect(md).toContain("### Brief 7, run 1\n\nFRICTION\nrun 1");
+    expect(md).toContain("### Brief 7, run 2\n\nFRICTION\nrun 2");
+  });
+
+  it("names a refusal the client made before Klein saw the call", () => {
+    const text =
+      "<tool_use_error>InputValidationError: klein_apply was called with input that could not be parsed as JSON. You sent (first 200 of 6521 bytes)";
+    expect(shape(text)).toMatch(
+      /^client: InputValidationError: klein_apply was called with input that could not be parsed as JSON/,
+    );
   });
 });
 

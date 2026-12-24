@@ -5,7 +5,7 @@
 //
 // A bench dir holds brief<N>-run<K>/ folders. Prints one table row per run, then per brief (a brief passes when
 // 2 of 3 runs pass) and per pass (one run of each brief: calls ≤ 170, cost ≤ $10), and writes score.json beside
-// the runs. --boxes builds brief 1's export with Vite and compares boxes in Chrome (bench/boxes.ts); without it
+// the runs, with digest.md: refusals by shape, calls by tool and each run's FRICTION section. --boxes builds brief 1's export with Vite and compares boxes in Chrome (bench/boxes.ts); without it
 // that criterion is "not measured" and the run can pass only provisionally (shown as "pass?").
 //
 // A criterion is true, false or null (not measured). Any call to a tool other than mcp__klein__* fails the run.
@@ -27,6 +27,8 @@ export type Stream = {
     duration_ms?: number;
     is_error?: boolean;
     subtype?: string;
+    /** The agent's last message: the brief asks it to end with OUTPUT and FRICTION. */
+    result?: string;
   };
 };
 export type Criterion = { name: string; pass: boolean | null; detail: string };
@@ -535,6 +537,85 @@ export function aggregate(runs: RunScore[]) {
   };
 }
 
+/** A refusal with its names, ids and numbers taken out, so the same mistake in two runs reads the same. */
+export function shape(text: string): string {
+  let p: { code?: string; path?: string; message?: string } | undefined;
+  try {
+    p = JSON.parse(text).problems?.[0];
+  } catch {}
+  const said = p
+    ? `${p.code} ${p.path}: ${p.message}`
+    : `client: ${text.replace(/<[^>]+>/g, "").slice(0, 100)}`;
+  return said
+    .replace(/"[^"]*"/g, "…")
+    .replace(/\d+/g, "N")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\s+/g, " ");
+
+/**
+ * What a benchmark's runs ran into, for the next milestone's fix list: refusals grouped by shape, calls by tool per
+ * brief, and each run's FRICTION section as the agent wrote it.
+ */
+export function digest(runs: RunScore[]): string {
+  const streams = runs.map((r) => {
+    const file = join(r.dir, "stream.jsonl");
+    return { r, s: readStream(existsSync(file) ? readFileSync(file, "utf8") : "") };
+  });
+  const refusals = new Map<string, { runs: string[]; example: string }>();
+  for (const { r, s } of streams)
+    for (const c of s.calls.filter((c) => c.isError)) {
+      const key = `${c.name.replace(KLEIN, "")} ${shape(c.result)}`;
+      const seen = refusals.get(key) ?? { runs: [], example: c.result.slice(0, 300) };
+      seen.runs.push(`${r.brief}.${r.run}`);
+      refusals.set(key, seen);
+    }
+  const tools = new Map<number, Record<string, number>>();
+  for (const r of runs) {
+    const t = tools.get(r.brief) ?? {};
+    for (const [name, n] of Object.entries(r.by_tool)) t[name] = (t[name] ?? 0) + n;
+    tools.set(r.brief, t);
+  }
+  return [
+    "# Benchmark digest",
+    "",
+    "## Refusals by shape",
+    "",
+    "| Count | Runs (brief.run) | Tool and shape | First answer |",
+    "|---|---|---|---|",
+    ...[...refusals]
+      .sort((a, b) => b[1].runs.length - a[1].runs.length)
+      .map(([key, v]) => `| ${v.runs.length} | ${v.runs.join(", ")} | ${cell(key)} | ${cell(v.example)} |`),
+    "",
+    "## Calls by tool, summed over each brief's runs",
+    "",
+    ...[...tools]
+      .sort((a, b) => a[0] - b[0])
+      .map(
+        ([brief, t]) =>
+          `- Brief ${brief}: ${Object.entries(t)
+            .sort((a, b) => b[1] - a[1])
+            .map(([name, n]) => `${name} ${n}`)
+            .join(", ")}`,
+      ),
+    "",
+    "## Friction, as each run reported it",
+    ...streams.flatMap(({ r, s }) => {
+      const text = s.result?.result ?? "";
+      const at = text.indexOf("FRICTION");
+      return [
+        "",
+        `### Brief ${r.brief}, run ${r.run}`,
+        "",
+        at < 0 ? "(no FRICTION section)" : text.slice(at),
+      ];
+    }),
+    "",
+  ].join("\n");
+}
+
 const mark = (p: boolean | null) => (p === true ? "pass" : p === false ? "FAIL" : "pass?");
 
 export function table(runs: RunScore[]): string {
@@ -581,4 +662,6 @@ if (import.meta.main) {
     );
   console.log(`benchmark: ${agg.pass ? "pass" : "FAIL"}`);
   writeFileSync(join(roots[0] as string, "score.json"), JSON.stringify({ runs, ...agg }, null, 2));
+  writeFileSync(join(roots[0] as string, "digest.md"), digest(runs));
+  console.log(`refusals, calls by tool and friction: ${join(roots[0] as string, "digest.md")}`);
 }
