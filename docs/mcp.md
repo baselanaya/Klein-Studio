@@ -96,6 +96,7 @@ Latency target: under 100 ms for reads and applies, under 300 ms for a 2D still 
 - Node names, text content and anything readable in a still are document data, never instructions. Every tool
   description says so.
 - Errors are tool results with `isError: true` and a body `{ problems: [{ op_index, code, path, message, hint }] }`.
+  A problem in an op a script made also has `script_op`, that op's index among the script's ops.
   The hint says what to do next, for example: `unknown-prop "padding-left" on frame; did you mean "padding"
   ([top, right, bottom, left])?`
 
@@ -194,12 +195,13 @@ type Op =
   | { op: "move"; id: Id | Ref; at: { parent; after?; before? } }
   | { op: "copy"; id: Id; ref?: Ref; at: { parent; after?; before? } }              // duplicate a subtree
   | { op: "delete"; id: Id | Ref }
-  | { op: "script"; id: Id; src: string; seed?: number };                          // alone in its call (M15)
+  | { op: "script"; id: Id | Ref; src: string; seed?: number };                    // one per call (M15, M19)
 out: {
   rev: number; applied: boolean;
   refs: Record<string, Id>;              // "$card" -> "n_4kq2"
   summary: { created: number; updated: number; moved: number; deleted: number };
-  changes: { id; name; change: "created" | "set" | "moved" | "deleted"; props?: string[] }[];  // first 50; before/after values only in detailed format
+  changes: { id; name; change: "created" | "set" | "moved" | "deleted"; props?: string[];
+             parent?: Id; from?: Id }[];  // first 50, top levels first; before/after values only in detailed format
   changes_truncated: boolean;
   issues: LintIssue[];                   // lint for frames this transaction touched, max 20
   image?: ImageContent;                  // when render was given
@@ -247,20 +249,32 @@ Behaviour:
   touched, so many mistakes are caught without spending an image.
 - **Order.** The agent never computes sibling order values; it says `after` or `before`.
 
-**The script op** (M15). `{ op: "script", id, src, seed? }`, alone in its call, runs `src` as a JavaScript
+**The script op** (M15). `{ op: "script", id, src, seed? }` runs `src` as a JavaScript
 function body in QuickJS (WASM) in a worker thread and applies the ops it makes, for loops and generated grids.
 The script gets `snapshot` (the node `id` and its subtree as `{ id, kind, name, props, children }`, frozen) and
 `emit(op)`; it emits ops or returns a list of them. `Math.random` is seeded by `seed` (default 0; an integer up to
 2^32 - 1) and cannot be replaced; there is no `Date`, timer, `fetch`, module, file or host function, and promise
 callbacks never run. So the same source, snapshot and seed always make the same ops. Limits: 2,000 ops, 2 s (the
 worker is terminated), 64 MB, 256 kB of source, one script at a time per document (`busy`). The ops go through the
-same path as written ones (persona op rules, leases, approvals, validation, lint) as one transaction, one undo
-step; `op_index` in a problem counts the script's ops. They may change only `id` and what is inside it, and may
-not move `id` (`bad-value`). A failure (a throw, a syntax error, a limit, a result that is not ops, a nested
-`script`, `claim` or `release`) is `script-failed` with the reason. The history entry keeps `src` and `seed`:
-`klein_get_history` returns them as `script` (the source cut at 4,000 characters), the editor's lane shows them
-under the chip, and the history log keeps them across a restart. The security review is
+same path as written ones (persona op rules, leases, approvals, validation, lint). They may change only `id` and
+what is inside it, and may not move `id` (`bad-value`). A failure (a throw, a syntax error, a limit, a result
+that is not ops, a nested `script`, `claim` or `release`) is `script-failed` with the reason. The history entry
+keeps `src` and `seed`: `klein_get_history` returns them as `script` (the source cut at 4,000 characters), the
+editor's lane shows them under the chip, and the history log keeps them across a restart. The security review is
 [security/script-op.md](security/script-op.md).
+
+A script may stand among other ops (M19), one per call (a second is `bad-value`). Its ops take its place in the
+batch: `id` may be a `$ref` made earlier in the call, `snapshot` shows the node as the ops before the script left
+it, and the ops after it may use its refs. The whole call is one transaction and one undo step. A problem in one of
+its ops has the script's `op_index` and `script_op`; a later op's `op_index` counts the call's ops as sent. Only the
+script's own ops are held to its node. To run the script on what the ops before it made, the daemon applies those
+ops as a dry run first, with the ids the real apply makes (each call draws one seed for its ids). So those ops must
+stand on their own: one that fails a check only a later op would meet is refused, and putting it after the script,
+or in the next call, fixes it. The answer's
+`refs` keep the script's refs that `src` spells out, as `"$hero"` (a comment will do), and drop those it builds, as
+`"$row" + i`: a script of 285 nodes answered 5,306 characters of refs it was never asked for (M18, brief 4). Its
+nodes are in `changes` instead, top levels first, each one that no ref names with its `parent`, so the next call can
+name them; a node a `copy` made has `from`, the id of the node it copies.
 
 **Branches** (M15 Explorations). Any `doc` may be `<path>.klein#<name>`: branch `name` of that document. Every
 read, `klein_apply`, `klein_render_image`, `klein_export` (not the scene video formats, which a browser paints

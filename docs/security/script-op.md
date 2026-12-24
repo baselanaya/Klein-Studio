@@ -10,7 +10,7 @@ listed at the end; none of it lets a script do more than the agent could do with
 
 ## What the op is
 
-`{"op":"script","id":"<node id>","src":"<JavaScript>","seed":0}`, alone in a `klein_apply` call. `src` runs as a
+`{"op":"script","id":"<node id>","src":"<JavaScript>","seed":0}`, one per `klein_apply` call. `src` runs as a
 function body with two arguments, `snapshot` (the node `id` and everything inside it, as plain data, frozen) and
 `emit(op)`. The script emits ops or returns a list of them. Those ops then go through the same path as ops an
 agent writes: persona op rules, leases, approval for a deleted page or scene, core validation, lint, one
@@ -52,7 +52,10 @@ Each test is in `packages/host/test/script.test.ts`, `describe("escape suite")` 
 | the result must be ops | Returns `1`, `[1]`, `[{}]`, a promise, ops named `script`, `claim` or `release`; throws; a syntax error | Each is refused `script-failed` with the reason. A script cannot run a script or take a lease |
 | one script at a time; the daemon answers | Starts an endless script, then a second on the same document, then `klein_get_outline` | The second is refused `busy`; the outline answers in under 500 ms while the first runs; after the first is refused, a script runs again |
 | a script changes only its target | Ops that rename the page, move a node out, move the target, create on the page, delete the target's parent | Each is refused `bad-value`; a move into the target from inside it is applied |
-| a script goes in a call of its own | A script beside another op, on a node that does not exist, a negative seed, a non-string source, an unknown field | Each is refused before any worker starts |
+| a script op is checked first | Two scripts in one call, a node that does not exist, a `$ref` no earlier op made, a negative seed, a non-string source, an unknown field | Each is refused before any worker starts |
+| a script among other ops (M19) | Ops before the script make its node and a child; ops after it set a node it made and a node outside it | The script sees what the ops before it made; the call is one revision that one `klein_revert steps: 1` takes back |
+| the call stays atomic | An op before the script, a script whose second op names a missing node, a later op that fails; and a failing op before an endless script | Nothing applies; each problem names its op in the call and, for the script's, `script_op`; the endless script never runs |
+| only the script's ops are held to its node | The agent's own ops outside the node before and after a script that also sets a node outside it; then the same with a script that stays inside | The first is refused at the script's op, naming the node outside; the second applies, the agent's ops included |
 | a dry run | `dry_run: true` | The script runs and nothing changes |
 | fuzz (top level) | 60 sources of up to four statements from a grammar of hostile expressions (`globalThis`, `this`, `arguments`, `emit`, proxies, symbols, BigInts, `constructor`, prototype writes, throwing getters, nested script ops) | Each run ends in ops that are plain objects with a string `op` (never `script`, `claim` or `release`) or in a `Refused`; nothing else is thrown and the test process is unharmed |
 | personas | A reviewer's script that only writes comments; a persona with `only_kinds: ["text"]` whose script makes a frame; a designer's script; `klein.agents.json` with `script: false` and `script: true` | The reviewer is refused `not-allowed`; op rules refuse the frame; the designer's runs; the file turns scripts off and cannot turn them on |
@@ -69,6 +72,10 @@ Each test is in `packages/host/test/script.test.ts`, `describe("escape suite")` 
 - **A function sent to the worker as text was rewritten** by the test runner (`import()` became a helper from a
   scope the worker does not have), and a bundler would do the same to `require`. The worker is now plain source
   text and uses `process.getBuiltinModule`.
+- **A dry run made other ids than the apply after it** (M19). Ids were random per run, so a script that read the
+  dry run of the ops before it would have emitted ops on ids the real apply never made. Fixed: each call draws one
+  seed, and every run of the call (each dry run, the apply) makes its ids from it. The seed comes from
+  `node:crypto` per call, so the ids are no easier to guess than before.
 
 ## What is left
 
@@ -85,6 +92,11 @@ Each test is in `packages/host/test/script.test.ts`, `describe("escape suite")` 
 - **Reading outside the target.** The ops may refer to nodes outside the target (copy from, an instance of a
   component, a variable binding), as an agent's own ops may; they cannot change them. The snapshot holds only the
   target's subtree, so the script must be given such ids in its source.
+- **Ops around a script cost dry runs** (M19). The ops before a script run as a dry run, so the script sees what
+  they made, and the check that holds the script to its node splits the call's dry run at the script's ops. A part
+  that fails on its own counts more of the call as the script's: the check may refuse an op the agent wrote, and
+  never lets one of the script's through. A script first in its call needs no dry run before it; one last needs
+  none after.
 - **Time near the limit.** A script that ends at about 2 s may finish on one run and not the next. The ops it
   makes, when it finishes, are still the same.
 - **The history shows a long source cut** at 4,000 characters in `klein_get_history`; the lane and the history log
