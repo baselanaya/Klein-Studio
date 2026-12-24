@@ -82,8 +82,8 @@ How a guest gets in:
 
 - The daemon opens a second listener at `<addr>`, over TLS only, with the certificate you give. `<addr>` is one
   name or address: every address of the machine is refused however it is written, and so is a name that leads
-  there, as the daemon checks the address it bound. `--port` picks its port; by default any free one. The command prints one link, `https://<addr>:<port>/join?invite=<token>`,
-  and nothing else secret.
+  there, as the daemon checks the address it bound. `--port` picks its port; by default any free one. The command
+  prints one link, `https://<addr>:<port>/join?invite=<token>`, and nothing else secret.
 - The token is 32 random bytes. It works once, for 15 minutes. The daemon keeps only its SHA-256, so a token that
   is nearly right takes no longer to refuse than any other.
 - Opening the link signs the guest in to that document only, under the name `--name` gives (`Guest` if none).
