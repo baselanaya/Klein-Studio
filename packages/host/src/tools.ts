@@ -2746,9 +2746,10 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
     ) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
-      const nodes = [...new Set([args.target].flat())].map((id, i) =>
-        nodeIn(d, id, typeof args.target === "string" ? "target" : `target.${i}`),
-      );
+      const ids = [args.target].flat();
+      const nodes = ids
+        .map((id, i) => nodeIn(d, id, typeof args.target === "string" ? "target" : `target.${i}`))
+        .filter((n, i) => ids.indexOf(n.id) === i);
       if (nodes.length > 1) return looks(ctx, o, nodes, args);
       const named = nodes[0] as Node;
       const target = drawnAs(d, named.id);

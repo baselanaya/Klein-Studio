@@ -680,6 +680,12 @@ describe("write tools", () => {
       path: "target.1",
       message: expect.stringContaining('"nope"'),
     });
+    // the path is where the id is in the list as sent, a repeat before it counted
+    const after = await callTool(ctx, "klein_render_image", { doc, target: ["n_home", "n_home", "nope"] });
+    expect("problems" in after && after.problems[0]).toMatchObject({
+      code: "unknown-node",
+      path: "target.2",
+    });
     const list = (n: number) =>
       Array.from({ length: n }, () => "n_home").map((id, i) => (i ? `${id}-${i}` : id));
     expect(await codes("klein_render_image", { doc, target: list(9) })).toEqual(["bad-value"]);
