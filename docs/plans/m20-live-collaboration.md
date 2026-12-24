@@ -213,3 +213,7 @@ Filled in as each task is built.
   guest's handles go back to where they were before the nudge for those frames.
 - **Task 5: the share's setup is one module.** `e2e/guest.ts` makes the certificate, runs `klein share`, opens the
   guest's browser and follows the invite. `e2e/share.spec.ts` and `e2e/together.spec.ts` both import it.
+- **Review: a tab far behind in reading is cut off, and a guest has 4 tabs.** Every message to a tab goes through
+  one function. Past 64 MiB unread, it closes the tab's socket instead of sending more, for any tab. The tab
+  connects again and is sent the whole document. The presence relay keeps its own 1 MiB skip, as presence is lossy.
+  A guest's fifth tab is refused with 429.

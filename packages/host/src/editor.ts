@@ -165,6 +165,17 @@ export function shown(lines: readonly string[]): string[] {
   return out;
 }
 const MAX_MESSAGE = 4 * 2 ** 20;
+/** Unread bytes a tab may have waiting at the daemon: some 50 snapshots of a 5,000-layer document. */
+const MAX_BACKLOG = 64 * 2 ** 20;
+/**
+ * Every message to a tab goes this way. One that has stopped reading is cut off instead once MAX_BACKLOG waits for
+ * it, as the daemon would otherwise keep all it is sent: it connects again, and is sent the whole document, once it
+ * reads.
+ */
+function deliver(ws: WebSocket, text: string): void {
+  if (ws.bufferedAmount > MAX_BACKLOG) ws.terminate();
+  else ws.send(text);
+}
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -216,6 +227,8 @@ const REASONS: Record<number, string> = {
 const GUEST_COOKIE = "__Host-klein_guest";
 /** How long an invite is good for, once. */
 const INVITE_TTL_MS = 15 * 60_000;
+/** Tabs a guest may have open at once: each is sent every change, and a person needs one or two. */
+const GUEST_TABS = 4;
 /** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
 const JOIN_LIMIT = 20;
 const JOIN_WINDOW_MS = 60_000;
@@ -415,7 +428,7 @@ export async function startEditorServer(opts: {
    */
   const signedOut = new Map<string, number>();
   /** Who else is on each document, for its people's tabs (peers.ts). */
-  const peers = presenceRelay();
+  const peers = presenceRelay(deliver);
   /** Ends a tab whose session has ended, and marks the owner's document as signed out. */
   const signOut = (key: string, t: Tab) => {
     if (owns(t)) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
@@ -819,7 +832,7 @@ export async function startEditorServer(opts: {
   };
   const server = createServer(handle(loopback));
 
-  const send = (ws: WebSocket, message: unknown) => ws.send(JSON.stringify(message));
+  const send = (ws: WebSocket, message: unknown) => deliver(ws, JSON.stringify(message));
   let told = 0; // snapshots the watcher has broadcast
   /** The whole document, and the file's name for the tab to show (never its path). */
   const whole = (key: string, session: Session) => ({
@@ -852,15 +865,15 @@ export async function startEditorServer(opts: {
     if (!listeners.length) return;
     if ("branch" in e) {
       const message = JSON.stringify(branchList(key));
-      for (const t of listeners) if (owns(t)) t.ws.send(message);
+      for (const t of listeners) if (owns(t)) deliver(t.ws, message);
     } else if ("event" in e) {
       const message = JSON.stringify(txOf(e.event));
-      for (const t of listeners) t.ws.send(message);
+      for (const t of listeners) deliver(t.ws, message);
     } else if ("doc" in e) {
       gone.delete(key);
       told++;
       const message = JSON.stringify(whole(key, e.doc.session));
-      for (const t of listeners) t.ws.send(message);
+      for (const t of listeners) deliver(t.ws, message);
     } else if (!gone.has(key)) {
       gone.add(key);
       for (const t of listeners) send(t.ws, { type: "gone", message: e.gone });
@@ -937,7 +950,7 @@ export async function startEditorServer(opts: {
   /** Tells the owner's tabs of a document: approvals and the approvals setting are theirs. */
   const tell = (key: string, message: unknown) => {
     const text = JSON.stringify(message);
-    for (const t of tabs.get(key) ?? []) if (owns(t)) t.ws.send(text);
+    for (const t of tabs.get(key) ?? []) if (owns(t)) deliver(t.ws, text);
   };
   /** The end of a request, however it ends: off every screen, and whoever still waits is answered. */
   const settle = (r: Request, verdict: Verdict) => {
@@ -986,7 +999,7 @@ export async function startEditorServer(opts: {
       made.expiry.unref();
       r = made;
       requests.set(id, made);
-      for (const t of tabs.get(key) ?? []) if (owns(t)) t.ws.send(message);
+      for (const t of tabs.get(key) ?? []) if (owns(t)) deliver(t.ws, message);
     }
     const request = r;
     return new Promise<Verdict>((done) => {
@@ -1031,6 +1044,8 @@ export async function startEditorServer(opts: {
     const no =
       (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) || (signed?.keys.has(key) ? 0 : 401);
     if (no || id === undefined || !signed) return end(no || 401);
+    if (signed.role === "guest" && (tabs.get(key) ?? []).filter((t) => t.session === id).length >= GUEST_TABS)
+      return end(429);
     const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex"), role: signed.role };
@@ -1042,7 +1057,7 @@ export async function startEditorServer(opts: {
       if (owns(tab)) {
         send(ws, { type: "settings", approvals });
         send(ws, branchList(key));
-        for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
+        for (const r of requests.values()) if (r.doc === key) deliver(ws, r.message);
       }
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
       if (owns(tab)) signedOut.delete(key); // the owner is back: from now on approve() finds their tab
@@ -1346,10 +1361,10 @@ export async function startEditorServer(opts: {
       let toGuest: string | undefined;
       for (const key of keys)
         for (const t of tabs.get(key) ?? [])
-          if (owns(t)) t.ws.send(message);
+          if (owns(t)) deliver(t.ws, message);
           else if (theirs !== undefined && t.role === "guest") {
             toGuest ??= JSON.stringify({ ...told, ...ownIds(theirs, a.ids) });
-            t.ws.send(toGuest);
+            deliver(t.ws, toGuest);
           }
     },
     rendering: (real) => (tabs.get(keyOf(real)) ?? []).some((t) => t.render),

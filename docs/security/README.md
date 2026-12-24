@@ -133,7 +133,8 @@ What holds each threat:
 
 Limits: one guest listener at a time. A second share at the same address uses it; one at another address is
 refused, and the message says where Klein shares. A request's headers must arrive within 10 seconds and the whole
-request within 30.
+request within 30. A guest may have 4 tabs open at once; a fifth is refused with 429. A tab that stops reading,
+a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole document when it connects again.
 
 What is left:
 
@@ -151,3 +152,9 @@ The branch's security review found four problems. Each is fixed, with a test in
 2. Medium: a guest's `{"type":{"toString":1}}` threw in the message check.
 3. Medium: the limit on failed joins was global, so wrong invites locked out the guest whose invite was good.
 4. Medium: a guest's tab heard of agents' calls that named no document, or a branch.
+
+A second review looked at what a guest can make the daemon spend, and at what you can get back. Each finding is
+fixed, with a test in the same file that failed before its fix:
+
+1. High: a tab that stopped reading made the daemon keep everything sent to it. A guest who sent `resync` 200
+   times without reading held 669 MiB of the daemon's memory on a 5,000-layer document.

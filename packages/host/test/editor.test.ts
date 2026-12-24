@@ -1819,4 +1819,38 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
       ["end", "klein_get_nodes", undefined],
     ]);
   });
+
+  test("a tab that stops reading is cut off once 64 MiB wait for it, and comes back with the document", async () => {
+    cpSync("fixtures/grid-5000.klein", file); // a snapshot of 1.1 MiB
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const closed = new Promise<number>((done) => t.ws.on("close", (code) => done(code)));
+    t.ws.pause();
+    // 90 snapshots in a second, the most a guest may ask for in that time
+    for (let burst = 0; burst < 3; burst++) {
+      for (let i = 0; i < 30; i++) t.ws.send(JSON.stringify({ type: "resync" }));
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    await expect.poll(() => server.tabs, { timeout: 10_000 }).toBe(0);
+    t.ws.resume();
+    expect(await closed).toBe(1006);
+    expect(t.messages.length).toBeLessThan(91);
+    expect((await guestTab(s, cookie, key)).messages[0]).toMatchObject({ type: "snapshot" });
+  });
+
+  test("a guest has at most 4 tabs open: a fifth is refused with 429 until one closes; the owner has no limit", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const headers = { cookie, origin: new URL(s.link).origin };
+    const four = [];
+    for (let i = 0; i < 4; i++) four.push(await guestSocket(s, `/ws?doc=${key}`, headers));
+    await expect(guestSocket(s, `/ws?doc=${key}`, headers)).rejects.toBe(429);
+    four[0]?.close();
+    await expect.poll(() => server.tabs).toBe(3);
+    await guestSocket(s, `/ws?doc=${key}`, headers);
+    const o = await signIn();
+    for (let i = 0; i < 5; i++) await socket(`/ws?doc=${o.key}`, { cookie: o.cookie, origin });
+    expect(server.tabs).toBe(9);
+  });
 });
