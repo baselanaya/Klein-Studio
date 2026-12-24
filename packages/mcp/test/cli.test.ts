@@ -663,7 +663,8 @@ describe.skipIf(!pem)("klein share (M20)", () => {
     process.kill(pidOf() ?? 0);
     expect(await s.exited).toBe(2);
     expect(s.said.err).toBe("klein share: the Klein daemon stopped, and sharing with it\n");
-    expect(await refused(link)).toBe(true);
+    // the command hears the daemon's connection close before the daemon has shut the guest's listener
+    await until(() => refused(link));
   });
 
   test("the daemon lets a guest in only for the CLI's own connection: never for an agent's", async () => {

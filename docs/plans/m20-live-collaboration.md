@@ -359,13 +359,16 @@ Filled in as each task is built.
       that event and cleared its search there, so Ctrl+K and a search typed before it lost the search. Settings
       stayed open in the app's state until it, so a `?` before it opened nothing. The palette now runs the
       command as it closes, and both ignore a close event that comes after they were asked for again. Two tests
-      make each race certain and fail without the fix.
+      make each race certain and fail without the fix. The review found the same race in Present and Export:
+      each ask now mounts a fresh dialog of theirs, so the late close event meets the one it closed.
     - A guest's tab sent its pointer on a socket that was closing, which Chrome logs as an error. Every send now
       checks the socket is open.
     - The daemon-stops test filtered the tab's refused retries before the last one; the tab now closes first.
     - On Windows, a test cannot send Ctrl-C: `kill("SIGINT")` ends the process outright. The share tests expect
       that there, and their cleanup waits for each process to go, as Windows keeps a folder a live process works
       in.
+    - CI's second run (ad35b13) passed on Windows. On Ubuntu, the test of a share whose daemon goes looked
+      once for its listener to be shut, as the command heard the daemon go first; it now waits for it.
     - After these: `npm run check` (1,477 tests) passes, and so do the 24 browser tests of the four files that
       failed. A full untimed run, with the GPU out of memory again, failed 16: those that paint 3D or video, or
       log Skia's shader error, and the peers test, whose canvas locator found the editor's CPU canvas too. It

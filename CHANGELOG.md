@@ -53,6 +53,6 @@ In M20 (live collaboration):
   the document is fine. A context lost while painting is refused the same way: it used to give a black stage. A
   video job that fails so says why in its `error`, and `klein_export` with `wait_seconds` carries that `error`.
 - Editor: a command chosen in the palette runs even when the palette is opened again at once, and what is typed
-  then is kept. `?` opens the shortcuts even straight after Settings closes.
+  then is kept. Settings, Present and Export open even when asked for again straight after they close.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).
