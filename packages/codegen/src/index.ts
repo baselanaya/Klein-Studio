@@ -15,6 +15,7 @@ import {
   type Doc,
   type Env,
   type Id,
+  layersOf,
   layout,
   type Node,
   OVERRIDE,
@@ -1270,14 +1271,18 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     return doc.nodes.get(`${inst}/${n.id}` as Id);
   }
   /** What a component's node is in each variant it is drawn in, keyed as its tables are read, where they differ. */
-  function byVariant(c: Component, path: string, of: (m: Node | undefined, inst: Id) => string) {
+  function byVariant(
+    c: Component,
+    path: string,
+    of: (m: Node | undefined, inst: Id, values: Record<string, string>) => string,
+  ) {
     const values = new Map(
       c.combos
         // shortcut: state variants are left out, until a state changes a nested instance or a text
         .filter((v) => !c.states.includes(v.values.state as string))
         .map((v) => [
           c.axes.map((a) => v.values[a.axis]).join(" "),
-          of(doc.nodes.get(`${v.inst}/${path}` as Id), v.inst),
+          of(doc.nodes.get(`${v.inst}/${path}` as Id), v.inst, v.values),
         ]),
     );
     return new Set(values.values()).size > 1 ? values : undefined;
@@ -1331,7 +1336,26 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const picked = record(raw.props.variant);
     for (const a of c.axes) {
       const v = picked[a.axis];
-      if (typeof v === "string" && a.values.includes(v) && v !== a.values[0]) args.push(attr(a.prop, v));
+      const own = typeof v === "string" && a.values.includes(v) ? v : (a.values[0] as string);
+      // inside a component, a variant of it may pick another variant of this one (a featured card's button)
+      // a resolved instance keeps no pick of its own, so it is read from the variant layers: a layer's replaces it whole
+      const outer = scope.comp && source.nodes.get(scope.comp.id);
+      const byOuter =
+        scope.comp &&
+        outer &&
+        byVariant(scope.comp, n.id, (_m, _inst, values) => {
+          const chosen = layersOf(outer, values).reduce<unknown>(
+            (p, l) => l[`o:${n.id}:variant`] ?? p,
+            raw.props.variant,
+          );
+          const x = record(chosen)[a.axis];
+          return typeof x === "string" && a.values.includes(x) ? x : (a.values[0] as string);
+        });
+      if (byOuter)
+        args.push(
+          `${a.prop}={(${tableOf(scope, byOuter)}[v] ?? ${JSON.stringify(own)}) as ${a.values.map((x) => JSON.stringify(x)).join(" | ")}}`,
+        );
+      else if (own !== a.values[0]) args.push(attr(a.prop, own));
     }
     const state = picked.state;
     if (state === "disabled" && c.states.includes("disabled")) args.push("disabled");
@@ -1381,8 +1405,13 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     if (scope.comp && around) {
       // what the call already carries by variant: its place, size and visibility from the variant table, and the
       // visibility a boolean property gives
-      const carried = new Set(table ? ["x", "y", "w", "h", "absolute", "visible"] : []);
+      const carried = new Set(["variant", ...(table ? ["x", "y", "w", "h", "absolute", "visible"] : [])]);
       if (booleanNode(n, scope)) carried.add("visible");
+      // the state a variant picks is a CSS state in code, which a call cannot pass on
+      const states = Object.values(record(around.props.variants)).some(
+        (l) => "state" in record(record(l)[`o:${n.id}:variant`]),
+      );
+      if (states) carried.delete("variant");
       const varies = Object.values(record(around.props.variants)).some((l) =>
         Object.keys(record(l)).some(
           (k) =>

@@ -467,14 +467,19 @@ test("a boolean or swap property set on a nested instance is not lost silently",
   expect(gen(doc).warnings.filter((w) => /"dot"/.test(w))).toHaveLength(1);
 });
 
-test("a variant that changes a nested instance is not lost silently (brief 1's featured pricing card)", () => {
+test("a variant that changes a layer inside a nested instance is not lost silently", () => {
   const doc = build([
     [
       "frame",
       "f",
       { w: 400, h: 200, layout: "column" },
       [
-        ["frame", "btn", { component: true, layout: "row", axes: { kind: ["primary", "inverse"] } }],
+        [
+          "frame",
+          "btn",
+          { component: true, layout: "row", axes: { kind: ["primary", "inverse"] } },
+          [["text", "bl", { content: "Choose plan" }]],
+        ],
         [
           "frame",
           "card",
@@ -482,7 +487,7 @@ test("a variant that changes a nested instance is not lost silently (brief 1's f
             component: true,
             layout: "column",
             axes: { tone: ["default", "featured"] },
-            variants: { "tone=featured": { "o:cta:variant": { kind: "inverse" } } },
+            variants: { "tone=featured": { "o:cta/bl:content": "Start now" } },
           },
           [
             ["instance", "cta", { component: "btn" }],
@@ -611,6 +616,53 @@ describe("M16 brief 1: a variant's shown badge and a swapped icon are in the exp
     expect(layers).toContain("c1/g/o");
     expect(layers).toContain("c3/badge");
     expect(shownMarks(html)).toEqual([...layers].sort());
+    expect(compile(files)).toBe("");
+  }, 60_000);
+});
+
+describe("M19 brief 1: a variant picks its nested instance's variant, and the export draws it", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 300, layout: "column" },
+      [
+        [
+          "frame",
+          "btn",
+          {
+            component: true,
+            layout: "row",
+            fills: [{ kind: "solid", color: "#0F5753" }],
+            axes: { kind: ["primary", "inverse"] },
+            variants: { "kind=inverse": { fills: [{ kind: "solid", color: "#FFFFFF" }] } },
+          },
+          [["text", "bl", { content: "Choose plan" }]],
+        ],
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            layout: "column",
+            axes: { tone: ["default", "featured"] },
+            variants: { "tone=featured": { "o:cta:variant": { kind: "inverse" } } },
+          },
+          [["instance", "cta", { component: "btn" }]],
+        ],
+        ["instance", "k1", { component: "card" }],
+        ["instance", "k2", { component: "card", variant: { tone: "featured" } }],
+      ],
+    ],
+  ]);
+  const { files, warnings } = gen(doc, "f", true);
+  test("the featured card's button is the inverse button, and the default card's the primary", async () => {
+    const html = await render(files, "F");
+    const fill = (addr: string) =>
+      new RegExp(`<[a-z]+ [^>]*data-klein="${addr}"[^>]*>`).exec(html)?.[0].match(/bg-\[[^\]]+\]/)?.[0];
+    expect(fill("k1/cta")).toMatch(/0f5753/i);
+    expect(fill("k2/cta")).toMatch(/ffffff/i);
+    expect(warnings.filter((w) => /"cta"/.test(w))).toEqual([]);
     expect(compile(files)).toBe("");
   }, 60_000);
 });
