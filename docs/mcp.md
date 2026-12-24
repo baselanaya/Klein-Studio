@@ -669,6 +669,11 @@ file's name) and then each committed transaction's resolved ops in order (`rev`,
 daemon's document after any sequence of transactions, in `packages/core` and again over a real WebSocket in
 `packages/host`.
 
+From M20 a `state` message also carries `pointer` (page space, only while the pointer is over the canvas) and, on a
+scene, `t` and `playing`. The daemon sends each tab `peers` on connect and then `peer` and `peer-left`, about the
+document's other people (architecture §8). `klein_get_editor_state` answers as before: it does not read the
+pointer or the playhead.
+
 `klein open <file>` is the same call from a terminal. The CLI's `klein apply` goes through a running daemon
 too, so a person's edit from the terminal and an agent's edits share one history and both reach an open tab.
 
