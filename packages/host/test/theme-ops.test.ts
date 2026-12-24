@@ -449,3 +449,35 @@ test("what follows a changed variable is counted through its aliases and into in
   expect(await fill($i1)).toBe("#C42A4B");
   expect(await fill(`${$i3}/${$i2}`)).toBe("#C42A4B");
 });
+
+test("an alias followed as far as it is drawn: 16 hops, where the resolver stops", async () => {
+  const chain = Array.from({ length: 18 }, (_, i) => ({
+    op: "create",
+    ref: `$v${i}`,
+    kind: "variable",
+    name: `t/v${i}`,
+    at: { parent: "doc" },
+    props: { value: i === 0 ? "#111111" : { alias: `$v${i - 1}` } },
+  }));
+  const rect = (hops: number) => ({
+    op: "create",
+    ref: `$r${hops}`,
+    kind: "rect",
+    at: { parent: "p1" },
+    props: {
+      w: 10,
+      h: 10,
+      y: 6000,
+      fills: [{ kind: "solid", color: "#EEEEEE" }],
+      bind: { "fills[0].color": `$v${hops}` },
+    },
+  });
+  const made = await apply([...chain, rect(16), rect(17)]);
+  const { $v0, $r16, $r17 } = made.refs as Record<"$v0" | "$r16" | "$r17", string>;
+  const r = await apply([{ op: "set", id: $v0, props: { value: "#222222" } }]);
+  const said = ((r.warnings ?? []) as string[]).find((w) => w.includes("resolved: true")) ?? "";
+  expect(said.split(" ")[0]).toBe("1");
+  expect(JSON.parse(said.slice(said.lastIndexOf(": ") + 2))).toEqual([$r16]);
+  expect(await fill($r16)).toBe("#222222");
+  expect(await fill($r17)).toBe("#EEEEEE");
+});

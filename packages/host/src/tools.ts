@@ -360,21 +360,29 @@ function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): { 
       if (n.props.component === true) components.add(n.id);
   }
   if ((!variables.size && !components.size) || doc.nodes.size > 20_000) return { count: 0, first: [] };
-  // M19 bench: brief 4's role variables alias the brand, in some mode or in all
-  for (let grew = variables.size > 0; grew; ) {
-    grew = false;
-    for (const n of doc.nodes.values()) {
-      if (n.kind !== "variable" || variables.has(n.id)) continue;
-      const values = [n.props.value, ...Object.values((n.props.values ?? {}) as Record<string, unknown>)];
-      if (
-        values.some(
-          (v) => typeof v === "object" && v !== null && variables.has((v as { alias?: unknown }).alias),
-        )
-      ) {
-        variables.add(n.id);
-        grew = true;
-      }
+  // M19 bench: brief 4's role variables alias the brand, in some mode or in all; walked by an index, as far as the
+  // resolver follows an alias (16 hops), so a long chain costs one pass
+  const aliasedBy = new Map<unknown, Id[]>();
+  for (const n of doc.nodes.values()) {
+    if (n.kind !== "variable") continue;
+    for (const v of [n.props.value, ...Object.values((n.props.values ?? {}) as Record<string, unknown>)]) {
+      if (typeof v !== "object" || v === null) continue;
+      const to = (v as { alias?: unknown }).alias;
+      const by = aliasedBy.get(to);
+      if (by) by.push(n.id);
+      else aliasedBy.set(to, [n.id]);
     }
+  }
+  let ring = [...variables];
+  for (let hop = 0; hop < 16 && ring.length > 0; hop++) {
+    const next: unknown[] = [];
+    for (const v of ring)
+      for (const a of aliasedBy.get(v) ?? [])
+        if (!variables.has(a)) {
+          variables.add(a);
+          next.push(a);
+        }
+    ring = next;
   }
   // drawn, every binding a variant or an override gives is the node's own, and an instance's layers are expanded
   const followers = new Set<Id>();
