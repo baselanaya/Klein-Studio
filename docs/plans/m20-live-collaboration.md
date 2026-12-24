@@ -125,12 +125,16 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 - [x] Two people in e2e: the owner on loopback, a guest through an invite over TLS. Each sees the other's cursor
   within 150 ms on this machine, each one's undo takes back only their own edit, and at 150 ms of added latency an
   edit in flight stays on screen while the other person's lands.
-- [ ] `npm run check`, build, untimed and timed e2e, and the benchmark once.
+- [x] `npm run check`, build, untimed and timed e2e, and the benchmark once.
 
 ## Deviations
 
 Filled in as each task is built.
 
+- **Built before launch.** The v1 plan puts M20 after launch (§12.1): it waits until the single-person product is
+  public and measured. It was built now, under the owner's instruction to carry on through the remaining
+  milestones. The launch steps of docs/release.md, the npm publish and the MCP Registry among them, still wait for
+  the owner.
 - **Skipped.** No `architect` bakeoff: the data shapes above follow from the code as it is, and no choice in them
   is open between designs. The listen mode gets a security review of the branch instead (Task 2).
 - **Task 1: a tab opens on `hello`.** A tab asks the daemon for nothing until `hello` has come, rather than from
@@ -298,3 +302,53 @@ Filled in as each task is built.
   30 s, with `peer-left` when it was the person's last tab, as a closed one does. The owner's tabs are not pinged.
   The interval stops with the server. `pingMs` sets it for the test, whose client answers no ping
   (`autoPong: false`).
+- **The benchmark (Task 5).** At `791e6af`, `claude-opus-5-6` on every run, sealed, `--boxes`. 21 runs, $28.66
+  (M19: $30.18).
+
+  | Brief | Runs passed | Cost per run | Calls per run | What failed | M19 |
+  |---|---|---|---|---|---|
+  | 1 Landing + export | 3 / 3 | $1.34, $1.36, $1.39 | 17, 19, 16 | | 3 / 3 |
+  | 2 Five-screen flow | 3 / 3 | $1.70, $1.99, $1.53 | 20, 28, 24 | | 3 / 3 |
+  | 3 18 s launch video | 2 / 3 | $1.39, $1.85, $1.30 | 36, 64, 29 | run 2: 64 calls (≤ 40), 4 `klein_job` calls (≤ 3), no filmstrip of the stage | 2 / 3 |
+  | 4 Design-system sheet | 1 / 3 | $1.55, $1.37, $1.41 | 26, 27, 20 | runs 2 and 3: no `resolved` read | 1 / 3 |
+  | 5 Edit someone's file | 0 / 3 | $1.76, $1.80, $1.82 | 40, 41, 42 | dark theme in 30, 33 and 24 ops (≤ 20) | 0 / 3 |
+  | 6 Launch video with music | 3 / 3 | $1.06, $1.32, $1.16 | 26, 30, 28 | | 3 / 3 |
+  | 7 Import and HTML | 3 / 3 | $0.56, $0.45, $0.55 | 16, 14, 17 | | 3 / 3 |
+
+  Per pass (briefs 1 to 5): 139, 179 and 131 calls in 56, 64 and 53 rounds, $7.74, $8.37 and $7.45. Pass 2 is
+  over its limit of 170 calls, by brief 3 run 2's 64. 15 of 21 runs pass, as in M19, and 0 tool calls left Klein.
+  Brief 1's boxes are 100 % within 1 px in every run, of 413, 391 and 439 layers. The benchmark fails on briefs 4
+  and 5, as in M19, and on pass 2:
+  - Brief 3 run 2: the render browser could not start WebGL for the whole run. Every 3D still, filmstrip and png
+    export, and both video jobs, failed with `bad-value`, "THREE.WebGLRenderer: Error creating WebGL context.",
+    and a hint to read the schema. Runs 1 and 3 painted the stage, and each run has a daemon and a render browser
+    of its own, so the cause is the machine at the time, not the document or the code (inferred). The agent
+    changed the scene's size, time, lights, bloom and shadows to get a picture, then made a flat stand-in from PNGs
+    of the phone. The two answers that sent it that way are fixed below.
+  - Briefs 4 and 5 fail on the two criteria the owner has yet to decide (M19's plan). Brief 4's runs 2 and 3
+    checked their bindings without a `resolved` read. Brief 5's runs made the dark theme in 30, 33 and 24 counted
+    ops, M19's in 24, 32 and 25.
+- **After the benchmark.** Two answers the run found, and one more its review found, fixed and measured by tests,
+  not by a paid run:
+  - A 3D paint whose browser cannot start WebGL is refused `no-webgl`. Its hint says the document is fine, not to
+    change the scene for it, that a smaller scale or `max_px` needs less of the GPU, and that 2D stills still
+    paint. The stage painter's message says so too, so a video job's `error` and `suggest_camera`'s
+    `render_error` carry it.
+  - A context lost while painting gave a black stage and no error, as three draws nothing then and `readPixels`
+    reads zeros. The painter's context has no alpha, so every pixel of a good read is opaque: a read whose first
+    pixel is not is a paint that found nothing, and is `no-webgl` too. Chrome may say the context is lost only
+    after that read.
+  - `klein_export` with `wait_seconds` carries a failed job's `error`, as `klein_job` does, so the reason needs
+    no second call.
+- **Acceptance.** `npm run check` (1,476 tests) and the build pass. The browser tests ran while the machine's GPU
+  was out of memory, so tests that paint with WebGL failed by turns, on m20 and on main alike:
+  - Untimed, 3 workers: 203 of 211 pass. The 8 that fail paint 3D or film video. Their logs say WebGL could not
+    start or a shader did not compile, and one answer is the new `no-webgl`. 7 of the 8 pass at 1 worker. main,
+    run the same way, fails tests of the same kind.
+  - `pack.spec.ts:44` fails at 1 worker on m20 and on main. With the daemon's browser on software GL
+    (`KLEIN_CHROME_GPU=0`), its frame checks pass: the pack's MP4s are the normal export's frames. It then runs
+    out of its 600 s in the second pack, as software painting is slower.
+  - Timed, 1 worker: 5 of 6 pass. The two-shot camera move at 60 fps fails on m20 and on main alike: the
+    browser's log says `GL_OUT_OF_MEMORY`, and Chrome then blocks new WebGL contexts, so the scrub draws nothing.
+    It is not verified in M20. M20 changes only the stage painter's error messages, and how it reads a lost
+    context.
