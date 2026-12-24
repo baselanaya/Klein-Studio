@@ -52,7 +52,7 @@ async function ok(name: string, args: Record<string, unknown>, as = ctx) {
   const checked = z.strictObject((TOOLS[name] as (typeof TOOLS)[string]).output).safeParse(r.structured);
   if (!checked.success) throw new Error(`${name} output: ${checked.error.message}`);
   // biome-ignore lint/suspicious/noExplicitAny: tests read the answers freely
-  return { ...(r.structured as any), image: (r as ToolResult).image };
+  return { ...(r.structured as any), image: (r as ToolResult).images?.[0], images: (r as ToolResult).images };
 }
 async function codes(name: string, args: Record<string, unknown>, as = ctx) {
   const r = await callTool(as, name, args);
@@ -654,6 +654,41 @@ describe("write tools", () => {
       expect(squares(sheet)).toBeGreaterThan(4784 - 4 * 92);
     }
     expect(diff.changed).toHaveLength(1);
+  });
+
+  test("render_image takes a list of targets: a picture each, in the order given, or a refusal naming the id", async () => {
+    const r = await ok("klein_render_image", { doc, target: ["n_card", "n_home", "p1"], max_px: 300 });
+    expect(r.stills.map((s: { target: string }) => s.target)).toEqual(["n_card", "n_home", "p1"]);
+    expect(r).toMatchObject({ rev: 0 });
+    expect(r.images).toHaveLength(3);
+    r.images.forEach((picture: { data: string }, i: number) => {
+      const { width, height } = r.stills[i];
+      expect(sniff(new Uint8Array(Buffer.from(picture.data, "base64")))).toMatchObject({
+        w: width,
+        h: height,
+      });
+      expect(Math.max(width, height)).toBeLessThanOrEqual(300);
+    });
+    // a list of one, or of one id twice, is one picture: the answer of a single target
+    for (const target of [["n_home"], ["n_home", "n_home"]]) {
+      const one = await ok("klein_render_image", { doc, target });
+      expect([one.width, one.height, one.stills, one.images.length]).toEqual([390, 844, undefined, 1]);
+    }
+    const unknown = await callTool(ctx, "klein_render_image", { doc, target: ["n_home", "nope"] });
+    expect("problems" in unknown && unknown.problems[0]).toMatchObject({
+      code: "unknown-node",
+      path: "target.1",
+      message: expect.stringContaining('"nope"'),
+    });
+    const list = (n: number) =>
+      Array.from({ length: n }, () => "n_home").map((id, i) => (i ? `${id}-${i}` : id));
+    expect(await codes("klein_render_image", { doc, target: list(9) })).toEqual(["bad-value"]);
+    expect(await codes("klein_render_image", { doc, target: [] })).toEqual(["bad-value"]);
+    // a filmstrip, cameras and a comparison are each one picture
+    for (const extra of [{ frames: 2 }, { suggest_camera: true }, { compare_to: 0 }])
+      expect(await codes("klein_render_image", { doc, target: ["n_home", "n_card"], ...extra })).toEqual([
+        "bad-value",
+      ]);
   });
 
   test("render_image: as large as the model keeps and no larger; max_px bounds the long edge; it writes nothing", async () => {
@@ -1323,7 +1358,7 @@ describe("motion", () => {
     expect(sniff(new Uint8Array(Buffer.from(bytes(r), "base64")))).toMatchObject({ w: r.width, h: r.height });
     // 8 frames of 320 × 180, four across, fit at their own size: edges and gutters of 12 px
     expect(r.width).toBe(2 * 12 + 4 * 320 + 3 * 12);
-    expect(tokens(JSON.stringify({ ...r, image: undefined }))).toBeLessThan(200);
+    expect(tokens(JSON.stringify({ ...r, image: undefined, images: undefined }))).toBeLessThan(200);
   });
 
   test("render_image frames: chosen times are kept inside the scene; frames, columns and size are limited", async () => {
@@ -1368,6 +1403,27 @@ describe("motion", () => {
     expect((await ok("klein_render_image", { doc, target: id, t: 1 })).t).toBe(1);
     expect(await codes("klein_render_image", { doc, target: "n_home", t: 1 })).toEqual(["bad-value"]);
     expect(await codes("klein_render_image", { doc, target: id, t: -1 })).toEqual(["bad-value"]);
+  });
+
+  test("render_image: a list of targets in a scene, each at the one t, as a call for it alone draws it", async () => {
+    const id = await scene();
+    const box = (
+      await ok("klein_apply", {
+        doc,
+        label: "x",
+        ops: [{ op: "create", ref: "$r", kind: "rect", at: { parent: id }, props: { w: 20, h: 20 } }],
+      })
+    ).refs.$r;
+    const r = await ok("klein_render_image", { doc, target: [id, box], t: 2 });
+    expect(r).toMatchObject({ t: 2 });
+    expect(r.stills.map((s: { target: string }) => s.target)).toEqual([id, box]);
+    for (const [i, target] of [id, box].entries())
+      expect(r.images[i].data).toBe(bytes(await ok("klein_render_image", { doc, target, t: 2 })));
+    // the box has crossed the scene by t 2
+    expect(r.images[0].data).not.toBe(bytes(await ok("klein_render_image", { doc, target: id, t: 0 })));
+    // t needs every target in a scene, and names the one that is not
+    const page = await callTool(ctx, "klein_render_image", { doc, target: [id, "n_home"], t: 1 });
+    expect("problems" in page && page.problems[0]?.message).toMatch(/^n_home is not in a scene/);
   });
 
   // the stand-in encoder most of these use is a shell script, which Windows cannot run

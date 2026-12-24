@@ -448,6 +448,15 @@ test("every tool answers through the client, and its answer matches its output s
   const still = await call(client, "klein_render_image", { doc, target: frame });
   expect(still).toMatchObject({ width: 200, height: 100 });
   expect(still.image.data.length).toBeGreaterThan(100);
+  // a list: a picture per target in the order asked, then the answer, whose stills name them in that order
+  const listed = await call(client, "klein_render_image", { doc, target: [frame, "p1"] });
+  expect(listed.stills.map((s: { target: string }) => s.target)).toEqual([frame, "p1"]);
+  const { content } = (await client.callTool({
+    name: "klein_render_image",
+    arguments: { doc, target: [frame, "p1"] },
+  })) as { content: { type: string; data?: string }[] };
+  expect(content.map((c) => c.type)).toEqual(["image", "image", "text"]);
+  expect(content[0]?.data).toBe(still.image.data);
   expect(
     await call(client, "klein_export", { doc, target: frame, format: "png", save_as: "c.png" }),
   ).toMatchObject({

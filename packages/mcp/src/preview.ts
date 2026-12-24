@@ -45,7 +45,8 @@ const problemsOf = (r) => {
   }
 };
 // only a PNG, the one image type the tools return
-const imageOf = (r) => ((r && r.content) || []).find((c) => c.type === "image" && c.mimeType === "image/png" && typeof c.data === "string");
+const imagesOf = (r) => ((r && r.content) || []).filter((c) => c.type === "image" && c.mimeType === "image/png" && typeof c.data === "string");
+const imageOf = (r) => imagesOf(r)[0];
 const figure = (title, image, note) => {
   const f = el("figure");
   f.append(el("figcaption", title));
@@ -71,6 +72,12 @@ function show(r) {
     facts.push(s.summary.created + " created, " + s.summary.updated + " updated, " + s.summary.moved + " moved, " + s.summary.deleted + " deleted");
   if (change && !s.applied) facts.push("not applied");
   app.append(el("p", facts.join(" · "), "facts"));
+  // a list: the pictures in the order of stills
+  if (Array.isArray(s.stills)) {
+    const at = typeof s.t === "number" ? " at " + s.t + " s" : "";
+    imagesOf(r).forEach((picture, i) => app.append(figure(String((s.stills[i] || {}).target) + at, picture)));
+    return;
+  }
   const image = imageOf(r);
   let shown;
   if (image && Array.isArray(s.times)) shown = figure("Filmstrip", image, s.times.map((t) => t + " s").join(", "));

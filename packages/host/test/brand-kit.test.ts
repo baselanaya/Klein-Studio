@@ -38,7 +38,7 @@ async function ok(name: string, args: Record<string, unknown>) {
   const checked = z.strictObject((TOOLS[name] as (typeof TOOLS)[string]).output).safeParse(r.structured);
   if (!checked.success) throw new Error(`${name} output: ${checked.error.message}`);
   // biome-ignore lint/suspicious/noExplicitAny: tests read the answers freely
-  return { ...(r.structured as any), image: "image" in r ? r.image : undefined };
+  return { ...(r.structured as any), image: "images" in r ? r.images?.[0] : undefined };
 }
 async function codes(name: string, args: Record<string, unknown>) {
   const r = await callTool(ctx, name, args);

@@ -25,7 +25,10 @@ afterEach(() => rmSync(root, { recursive: true }));
 async function ok(name: string, args: Record<string, unknown>) {
   const r = await callTool(ctx, name, args);
   if ("problems" in r) throw new Error(`${name}: ${JSON.stringify(r.problems)}`);
-  return { structured: r.structured as Record<string, unknown>, image: "image" in r ? r.image : undefined };
+  return {
+    structured: r.structured as Record<string, unknown>,
+    image: "images" in r ? r.images?.[0] : undefined,
+  };
 }
 const file = (name: Name) => readFileSync(fileURLToPath(templateUrl(name)), "utf8");
 const template = (name: Name) => {

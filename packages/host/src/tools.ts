@@ -143,7 +143,10 @@ export type Ctx = {
   /** Aborts when the caller cancelled the call or has gone: a wait (a job, an approval) ends at once (M18). */
   signal?: AbortSignal;
 };
-export type ToolResult = { structured: Record<string, unknown>; image?: { data: string; mimeType: string } };
+export type ToolResult = {
+  structured: Record<string, unknown>;
+  images?: { data: string; mimeType: string }[];
+};
 export type ToolProblem = {
   op_index: number;
   /** For a problem with an op a script made: which of its ops, counted from 0. */
@@ -1077,6 +1080,42 @@ async function look(
   const kept = Math.floor(Math.max(w, h) * patchScale(w, h, KEPT.patches));
   return stagePicture(ctx, o, { target, t: t ?? 0, maxSide: Math.min(maxSide, kept) });
 }
+/** klein_render_image's list form: each node, in that order, a picture each at the one `t`. All or none. */
+async function looks(
+  ctx: Ctx,
+  o: Opened,
+  nodes: Node[],
+  args: {
+    t?: number;
+    scale?: number;
+    max_px?: number;
+    frames?: unknown;
+    suggest_camera?: unknown;
+    compare_to?: unknown;
+  },
+): Promise<ToolResult> {
+  if (args.frames !== undefined || args.suggest_camera || args.compare_to !== undefined)
+    throw new Refused("bad-value", "frames, suggest_camera and compare_to take one target");
+  const d = o.session.doc;
+  if (args.t !== undefined)
+    for (const n of nodes)
+      if (!sceneAround(d, drawnAs(d, n.id)))
+        throw new Refused("bad-value", `${n.id} is not in a scene: t is for a scene or a node inside one`);
+  const stills: { target: Id; width: number; height: number }[] = [];
+  const images: NonNullable<ToolResult["images"]> = [];
+  for (const n of nodes) {
+    let picture: Awaited<ReturnType<typeof look>>;
+    try {
+      picture = await look(ctx, o, d, drawnAs(d, n.id), args.t, args);
+    } catch (e) {
+      throw new Refused(e instanceof Refused ? e.code : "bad-value", `${n.id}: ${(e as Error).message}`);
+    }
+    stills.push({ target: n.id, width: picture.width, height: picture.height });
+    images.push(image(picture.bytes));
+  }
+  const t = args.t === undefined ? {} : { t: args.t };
+  return { structured: { rev: o.session.rev, ...t, stills }, images };
+}
 /** Camera poses for every view, framing the named device or, for anything else, every device on the stage. */
 async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | number) {
   const stage = stageAt(o.session.doc, scene.id, 0, await stillEnv(o.assetsDir, o.session.doc));
@@ -1173,6 +1212,8 @@ function fromTemplate(name: (typeof TEMPLATES)[number], docName: string): Doc {
   return fromKit(r.doc, docName, { whole: true });
 }
 const image = (bytes: Uint8Array) => ({ data: Buffer.from(bytes).toString("base64"), mimeType: "image/png" });
+/** At most this many pictures one klein_render_image call answers, a target each. */
+const MAX_LOOKS = 8;
 
 // ------------------------------------------------------------------------------------------------------------
 // Schemas. Kept terse: all definitions together must stay under 5,000 tokens (mcp.md §4).
@@ -1194,13 +1235,7 @@ const issue = z.object({
 });
 const stillIn = {
   scale: z.number().min(0.1).max(4).optional(),
-  max_px: z
-    .number()
-    .int()
-    .min(16)
-    .max(KEPT.edge)
-    .optional()
-    .describe("Long edge. Default: all the model sees"),
+  max_px: z.number().int().min(16).max(KEPT.edge).optional().describe("Long edge; default: all you see"),
 };
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const ADD = {
@@ -2563,7 +2598,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           ...(conflict ? { conflict: posix(relative(o.root, conflict)) } : {}),
           ...(render_error ? { render_error } : {}),
         },
-        ...(picture ? { image: image(picture.bytes) } : {}),
+        ...(picture ? { images: [image(picture.bytes)] } : {}),
       };
     },
   },
@@ -2650,10 +2685,12 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
 
   klein_render_image: {
     title: "Render image",
-    description: `A PNG of a page, scene or node to look at. On a scene: frames gives a filmstrip, the way to look at motion; suggest_camera gives camera poses per view. ${DATA}`,
+    description: `A PNG of a page, scene or node to look at; a list of targets gives a PNG each. On a scene: frames gives a filmstrip, to see motion; suggest_camera, camera poses per view. ${DATA}`,
     input: {
       doc,
-      target: z.string().describe("Page, scene or node id"),
+      target: z
+        .union([z.string(), z.array(z.string()).min(1).max(MAX_LOOKS)])
+        .describe("Page, scene or node id"),
       t: z.number().min(0).optional().describe("Seconds, in a scene"),
       ...stillIn,
       frames: z
@@ -2671,11 +2708,13 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       compare_to: z
         .union([z.number().int().min(0), z.string()])
         .optional()
-        .describe("A rev, .klein path or branch:<name>: adds before, a heat map, changed boxes"),
+        .describe("A rev, .klein path or branch:<name>: before, after, changed boxes"),
     },
     output: {
-      width: z.number(),
-      height: z.number(),
+      // one picture: its size; several: `stills`, one entry per picture in the answer's order
+      width: z.number().optional(),
+      height: z.number().optional(),
+      stills: z.array(z.object({ target: z.string(), width: z.number(), height: z.number() })).optional(),
       rev: z.number(),
       t: z.number().optional(),
       times: z.array(z.number()).optional(),
@@ -2695,7 +2734,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       ctx,
       args: {
         doc: string;
-        target: string;
+        target: string | string[];
         t?: number;
         scale?: number;
         max_px?: number;
@@ -2707,7 +2746,11 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
     ) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
-      const named = nodeIn(d, args.target, "target");
+      const nodes = [...new Set([args.target].flat())].map((id, i) =>
+        nodeIn(d, id, typeof args.target === "string" ? "target" : `target.${i}`),
+      );
+      if (nodes.length > 1) return looks(ctx, o, nodes, args);
+      const named = nodes[0] as Node;
       const target = drawnAs(d, named.id);
       const scene = sceneAround(d, target);
       if (!scene && (args.t !== undefined || args.frames !== undefined || args.suggest_camera))
@@ -2749,7 +2792,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         const size = sniff(bytes);
         return {
           structured: { width: size?.w ?? 0, height: size?.h ?? 0, rev, times, duration, fps, ...extra },
-          image: image(bytes),
+          images: [image(bytes)],
         };
       }
       if (args.compare_to !== undefined) {
@@ -2779,7 +2822,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
             ...(args.t === undefined ? {} : { t: args.t }),
             changed: diff.boxes,
           },
-          image: image(diff.png),
+          images: [image(diff.png)],
         };
       }
       let picture: Awaited<ReturnType<typeof still>>;
@@ -2798,7 +2841,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           ...(args.t === undefined ? {} : { t: args.t }),
           ...extra,
         },
-        image: image(picture.bytes),
+        images: [image(picture.bytes)],
       };
     },
   },
@@ -2806,7 +2849,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
   klein_export: {
     title: "Export",
     description:
-      "To klein-out/: png, svg: a still of a node (several targets, scales or t: a folder); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job: wait_seconds, then klein_job; replay: a node over revs [from, to], t s each: .mp4 + .vtt.",
+      "To klein-out/: png, svg: a still of a node (lists of target, scale, t: a file each in folder save_as, named after the layer); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job: wait_seconds, then klein_job; replay: a node over revs [from, to], t s each: .mp4 + .vtt.",
     input: {
       doc,
       target: z.union([z.string(), z.array(z.string()).min(1).max(50)]),

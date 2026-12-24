@@ -354,7 +354,8 @@ connection was not given before, by a check or an apply (same node, code and mes
 
 **`klein_render_image`**: a picture the agent can look at. Read-only: it writes nothing (exports are `klein_export`).
 ```ts
-in:  { doc; target: Id /* node, frame, page or scene */; t?: number /* seconds, scenes only */;
+in:  { doc; target: Id | Id[] /* node, frame, page or scene; a list (at most 8): a PNG each */;
+       t?: number /* seconds, scenes only; with a list, every target at t */;
        scale?: number; max_px?: number /* the long edge, at most 2,576; default: what the model keeps (below) */;
        frames?: number | number[] /* a filmstrip of the scene: n frames start to end, or these seconds (max 24) */;
        columns?: number /* filmstrip, default 4 */;
@@ -365,7 +366,13 @@ out: content: [image]; structuredContent: { width; height; rev; t?; times?; dura
        cameras?: Record<"front" | "hero-left" | "hero-right" | "top-down" | "close-up" | "screen" | "device-left" | "device-right",
                         { position; lookAt; fov }>;
        render_error? /* the poses came back but the still could not be painted */ }
+a list: content: [an image per target, text]; structuredContent: { rev; t?;
+       stills: { target; width; height }[] /* in the order of the images */ }
 ```
+A list is drawn all or none: an unknown id is refused at `target.<i>`, a target outside a scene with `t` is refused
+by id, and `frames`, `suggest_camera` and `compare_to` take one target. No label stands beside each picture: Claude
+Code gives the model the images and then `structuredContent` alone, dropping other texts (measured in M19), so
+`stills` names the pictures in order.
 The filmstrip is one contact sheet of a scene over time, the time printed under each frame. `suggest_camera` is
 camera maths the agent should not do by hand: values to put in ops, framing the target if it is a device, else every
 device on the scene's stage, in the scene's shape. `front`, `hero-left`, `hero-right` and `top-down` show the whole
@@ -391,7 +398,9 @@ in:  { doc; target: Id; format: "png" | "svg" | "react" | "mp4" | "png-seq";
        t?: number /* png, svg */; scale?: number; codec?: "h264" | "hevc" | "av1" /* mp4 */ }
 out: { path; width?; height?; rev?; files?; warnings?; job?; state?; frames? }
 ```
-`png` and `svg` write a still; `react` writes a frame as React + Tailwind files (replacing the folder); `mp4` and
+`png` and `svg` write a still. Lists of `target`, `scale` and `t` are one call: a file each in the folder
+`save_as`, named after its layer (`hero.png`; with several scales `hero@2x.png`; with several times `hero-1.5s.png`).
+`react` writes a frame as React + Tailwind files (replacing the folder); `mp4` and
 `png-seq` start a job and return at once. `react` and `html` also add or update the frame's entry in the document's `code`
 manifest, which `klein pack` reads (§21). Not built: `webm`, `gif` (the sidecar encodes H.264, HEVC and AV1
 only) and `html` (codegen writes React).

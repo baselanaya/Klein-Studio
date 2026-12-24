@@ -18,7 +18,7 @@ export const MOTION_NOTES = [
   "Numbers, colours and paint lists of the same shape are interpolated; anything else switches at t0.",
   "In an auto-layout frame a child's x and y are ignored at rest, and a block on them moves the child by its value minus the rest value: from 24 to 0 on y slides it up into place.",
   'An entrance: opacity from 0 to 1 and y from 24 to 0 over 0.5 s with { spring: { bounce: 0 } }. A stagger does the same for each item, 0.06 s apart: {"op":"stagger","children_of":"<frame>"} or "targets":[ids]; optional start, step, length, ease, and prop with from and to for another property (without to, each ends at its own value). children_of a text splits it into its lines, or its letters with by: "character". Layers on a page a device shows are staggered in the scene of that device (a text there is not split).',
-  "Look at motion with klein_render_image frames (a filmstrip) or t.",
+  "Look at motion with klein_render_image frames (a filmstrip; frames: [1, 2.5, 4] with columns: 1 shows those moments large) or t.",
   "Sound: klein_import_asset a WAV, MP3, FLAC, OGG or M4A (10 minutes at most), then an audio child of the scene: { asset, start, in?, out?, gain?, fadeIn?, fadeOut? }, seconds and dB (-60 to 12). It plays from start, the file from in to out. Up to 16 are mixed into an mp4 or webm export; gif and png-seq have no sound.",
   "Footage: klein_import_asset an MP4, MOV or WebM (H.264, VP8, VP9 or AV1; 3840 x 2160 and 10 minutes at most), then a video child of the scene: { asset, x, y, w, h, fit, start, in?, out? }. From start it shows the file from in, frame by frame, until out; past the file's end it holds the last frame. Its sound plays when an audio of the scene has the same asset (with the same start, in and out to stay in sync).",
 ];
@@ -101,7 +101,7 @@ export const TOPICS = {
   export: lines(
     "# Export (klein_export)",
     "Files go to klein-out/ in the workspace; save_as names the file or folder there.",
-    "- png, svg: a still of a node, frame or page (svg: 2D only). scale multiplies the size. An export set: target and scale may be lists ([1, 2, 3]); the files go into the folder save_as as <name>.png, <name>@2x.png ...",
+    "- png, svg: a still of a node, frame or page (svg: 2D only). scale multiplies the size. target, scale and t may be lists ([1, 2, 3]): one call writes them all into the folder save_as, a file each named after its layer: hero.png; with several scales hero@2x.png; with several t hero-1.5s.png (a second layer named Hero: hero-<id>.png).",
     "- html: a frame as index.html and styles.css, no build step: variables as CSS variables with a [data-mode] block per mode, states as :hover/:active/:focus-visible, breakpoints as media queries. A frame with links brings every frame they reach, as screens a click moves between (prototype.js). On the command line: klein export code <file> --node <id> --format react|html -o <dir>.",
     "- klein_import_asset takes images, .svg (checked, never fetched: use it with the markup op) and fonts (.ttf, .otf, .woff2; the licence is recorded, and exports copy the file only where it allows).",
     "- react: a frame as React and Tailwind: auto-layout as flex, variables as CSS variables, components as React components. The folder save_as is replaced whole.",
@@ -110,7 +110,7 @@ export const TOPICS = {
     "- motion (react, html): a scene's blocks as code, the scene written as a frame of its size. css: @keyframes in the stylesheet; waapi: Web Animations (motion.js, or Motion.tsx in react); framer-motion (react): Motion.tsx. Springs keep Klein's curve (CSS linear()). Position, size, opacity, rotation, radius and a solid fill animate; the rest, devices and the camera are named in warnings.",
     "- mp4: a scene as H.264 (codec: hevc or av1 where the encoder has them), as a job. webm: VP9 (or av1) with Opus sound; a scene whose background is not opaque keeps its transparency (VP9 only). gif: one palette for the whole scene, at most 50 fps (60 plays as 30) and 100 M pixels in all frames, no sound; transparency under half is clear. png-seq: a folder of frame-00000.png ..., as a job, needs no encoder.",
     "- A job: wait_seconds: 45 on klein_export answers once it ends, or with it still running; then klein_job { id, wait_seconds: 45 }; cancel: true stops it and leaves no file. Clients with MCP Tasks get the export as a task.",
-    "- klein_render_image only looks: it writes nothing.",
+    "- klein_render_image only looks: it writes nothing. A list of targets is one call, a PNG each.",
   ),
   camera: lines(
     "# Camera",

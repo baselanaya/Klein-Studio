@@ -4,7 +4,7 @@ import { join } from "node:path";
 import data from "../src/icons/lucide.json" with { type: "json" };
 import { MAX_QUERY, scalePath, searchIcons } from "../src/icons.ts";
 import { canvasKit } from "../src/still.ts";
-import { type Ctx, callTool } from "../src/tools.ts";
+import { type Ctx, callTool, type ToolResult } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
 import { decodePng } from "./png.ts";
 
@@ -122,7 +122,7 @@ describe("the icon op", () => {
     expect([...(p?.computeTightBounds() ?? [])].map(Math.round)).toEqual([6, 6, 42, 42]); // 3..21 doubled
     p?.delete();
     // the still shows red strokes on the frame's white
-    const png = decodePng(Buffer.from((r as { image: { data: string } }).image.data, "base64"));
+    const png = decodePng(Buffer.from((r as ToolResult).images?.[0]?.data ?? "", "base64"));
     let reds = 0;
     for (let i = 0; i < png.rgba.length; i += 4)
       if ((png.rgba[i] as number) > 200 && (png.rgba[i + 1] as number) < 80) reds++;

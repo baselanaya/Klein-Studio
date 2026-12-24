@@ -1426,10 +1426,11 @@ export async function buildTemplate(name: Template, look?: string): Promise<stri
     if (look)
       for (const n of outline.filter((x) => x.kind === "frame" || x.kind === "instance")) {
         const r = await callTool(ctx, "klein_render_image", { doc, target: n.id, max_px: 2048 });
-        if ("image" in r && r.image)
+        const png = "images" in r ? r.images?.[0] : undefined;
+        if (png)
           writeFileSync(
             join(look, `${name}-${n.name.replace(/[^A-Za-z0-9]+/g, "-")}.png`),
-            Buffer.from(r.image.data, "base64"),
+            Buffer.from(png.data, "base64"),
           );
       }
     if (problems.length) throw new Error(`${name} has issues:\n${problems.join("\n")}`);

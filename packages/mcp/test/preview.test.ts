@@ -20,9 +20,9 @@ const call = async (name: string) =>
           changes_truncated: false,
           issues: [],
         },
-        image: { data: PNG, mimeType: "image/png" },
+        images: [{ data: PNG, mimeType: "image/png" }],
       }
-    : { structured: { width: 1, height: 1, rev: 4 }, image: { data: PNG, mimeType: "image/png" } };
+    : { structured: { width: 1, height: 1, rev: 4 }, images: [{ data: PNG, mimeType: "image/png" }] };
 
 async function connect(o: { ui?: boolean; legacy?: boolean; mode?: Mode; persona?: string } = {}) {
   const [a, b] = InMemoryTransport.createLinkedPair();

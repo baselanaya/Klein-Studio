@@ -44,7 +44,7 @@ const one = (code: string, message: string, hint: string) =>
 
 /** `ask`: the person must answer `message` first (an approval with no editor tab to ask them). */
 type Answer = ToolResult | { problems: ToolProblem[]; ask?: { message: string; token: string } };
-/** A tool's answer as an MCP result: the structured part, the same as text, and the image if there is one. */
+/** A tool's answer as an MCP result: the structured part, the same as text, and its images in order. */
 function result(r: Answer): CallToolResult {
   if ("problems" in r) return failure(r.problems);
   const text = JSON.stringify(r.structured);
@@ -54,8 +54,13 @@ function result(r: Answer): CallToolResult {
       `the answer would be about ${tokens(text)} tokens; the cap is ${TOKEN_CAP}`,
       "Ask for less, with what this tool takes: a narrower target, fewer ids or props, a smaller limit or depth.",
     );
+  // shortcut: no label text per picture, as Claude Code 2.1 drops every text but structuredContent's (measured in
+  // M19); `stills` names the pictures in order. Label them if a client is found to keep such texts.
   return {
-    content: [...(r.image ? [{ type: "image" as const, ...r.image }] : []), { type: "text" as const, text }],
+    content: [
+      ...(r.images ?? []).map((i) => ({ type: "image" as const, ...i })),
+      { type: "text" as const, text },
+    ],
     structuredContent: r.structured,
   };
 }

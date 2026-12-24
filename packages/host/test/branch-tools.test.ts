@@ -30,7 +30,7 @@ async function call(as: Ctx, name: string, args: Record<string, unknown>): Promi
   if ("problems" in r) return r.problems.map((p) => p.code);
   const checked = z.strictObject((TOOLS[name] as (typeof TOOLS)[string]).output).safeParse(r.structured);
   if (!checked.success) throw new Error(`${name} output: ${checked.error.message}`);
-  return { ...r.structured, image: r.image };
+  return { ...r.structured, image: r.images?.[0] };
 }
 const apply = (as: Ctx, doc: string, ops: unknown[], extra = {}) =>
   call(as, "klein_apply", { doc, label: "x", ops, ...extra });
