@@ -163,11 +163,12 @@ What is left:
 - A guest sees all of the document: every page, its assets, and its history in the lane, with the name of whoever
   made each change, agents included.
 - A guest's changes are history as yours are. The daemon remembers a document's last 500 revisions, so a guest's 500
-  changes, some 15 seconds of them at the limit, push yours out of undo, revert and the lane. As a share starts, the
-  daemon keeps a copy of the document in `journal/shared/` of its state folder (`KLEIN_STATE_DIR`), beside the
-  history logs, and `klein share` prints where. The images, fonts, sounds and videos the copy uses stay in the
-  document's assets folder, which Klein only adds to: nothing a guest can do removes one. To go back, stop sharing
-  and copy it over the document.
+  changes, some 15 seconds of them at the limit, push yours out of undo, revert and the lane. The history log a
+  restart reads them back from holds at most 64 MiB: past that, it keeps the newest that fit in 32, so after a
+  restart fewer large changes, anyone's, are left to undo. As a share starts, the daemon keeps a copy of the
+  document in `journal/shared/` of its state folder (`KLEIN_STATE_DIR`), beside the history logs, and `klein share`
+  prints where. The images, fonts, sounds and videos the copy uses stay in the document's assets folder, which Klein
+  only adds to: nothing a guest can do removes one. To go back, stop sharing and copy it over the document.
 - The limit on wrong invites holds for the listener, not for each client. One address may hold 16 of its 64
   connections, so someone who can reach it from 4 addresses, or from a block of IPv6 addresses, can hold them all
   and keep the guest out. They cannot reach your own listener, and the daemon keeps the open files its saves and

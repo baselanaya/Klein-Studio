@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -246,6 +247,25 @@ describe("history across a restart (M10 fix 5)", () => {
     expect(b.session.rev).toBe(1200);
     expect(b.session.history()).toHaveLength(500);
     expect(b.session.at(700)?.nodes.get("n_card" as Id)?.props.x).toBe(700);
+  });
+
+  // 33 saves of a document of 1 MiB, each synced to disk, and 65 MiB of log
+  test("past 64 MiB the log keeps the newest transactions that fit in 32, and a restart goes on from them", {
+    timeout: 60_000,
+  }, () => {
+    const a = ws.use(file);
+    const content = (i: number) => String.fromCharCode(97 + (i % 26)).repeat(2 ** 20);
+    for (let i = 1; i <= 33; i++)
+      a.session.apply(tx([{ op: "set", id: "n_title" as Id, props: { content: content(i) } }]));
+    const log = historyPath(journalDir, file);
+    const lines = readFileSync(log, "utf8").trim().split("\n");
+    expect(statSync(log).size).toBeLessThanOrEqual(32 * 2 ** 20);
+    expect(JSON.parse(lines.at(-1) as string)).toMatchObject({ rev: 33 });
+    const b = restart().use(file);
+    expect(b.session.rev).toBe(33);
+    expect(b.session.history()).toHaveLength(lines.length);
+    expect(b.session.undo(me)?.ok).toBe(true);
+    expect(b.session.doc.nodes.get("n_title" as Id)?.props.content).toBe(content(32));
   });
 });
 

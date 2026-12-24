@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type Actor,
@@ -67,6 +75,8 @@ export const historyPath = (journalDir: string, real: string) =>
   join(journalDir, "history", `${sha(real)}.jsonl`);
 type HistoryLine = (Logged & { hash: string }) | { epoch: number; hash: string };
 const KEPT = 500; // transactions a restart restores; the session remembers as many
+/** A history log this long is cut back to its newest lines that fit in half: a line holds a whole transaction. */
+const MAX_LOG_BYTES = 64 * 2 ** 20;
 const revOf = (l: HistoryLine) => ("epoch" in l ? l.epoch : l.rev);
 function readHistory(path: string): HistoryLine[] {
   let text: string;
@@ -154,8 +164,9 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     }
   };
 
-  /** Lines in each open document's history log, to know when to cut it back. */
-  const logged = new Map<string, number>();
+  /** The lines and bytes in each open document's history log, to know when to cut it back. */
+  const logged = new Map<string, { lines: number; bytes: number }>();
+  const sizeOf = (log: string) => statSync(log, { throwIfNoEntry: false })?.size ?? 0;
   const attach = (real: string, doc: Doc, hash: string): OpenDoc => {
     const known = revs.get(real);
     const log = historyPath(opts.journalDir, real);
@@ -166,14 +177,14 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
       // the file is as the last logged transaction left it: go on from there, history and all
       const since = lines.slice(lines.findLastIndex((l) => "epoch" in l) + 1) as Logged[];
       session = openSession(doc, { rev: revOf(last), history: since.slice(-KEPT) });
-      logged.set(real, lines.length);
+      logged.set(real, { lines: lines.length, bytes: sizeOf(log) });
     } else {
       // a file nobody logged, or one changed underneath: a new epoch, above every revision handed out before
       const top = Math.max(known ?? -1, last ? revOf(last) : -1);
       session = openSession(doc, { rev: top + 1 });
       if (top >= 0) saveFile(log, `${JSON.stringify({ epoch: top + 1, hash })}\n`);
       else rmSync(log, { force: true });
-      logged.set(real, top >= 0 ? 1 : 0);
+      logged.set(real, { lines: top >= 0 ? 1 : 0, bytes: sizeOf(log) });
     }
     const entry: { doc: OpenDoc; hash: string; text?: string } = {
       doc: { path: real, session, assetsDir: `${real}.assets` },
@@ -239,20 +250,33 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     return entry.doc;
   };
 
-  /** Appends a saved transaction to the document's history log; cuts the log back to the last 500 at 1,000. */
+  /**
+   * Appends a saved transaction to the document's history log. Past 1,000 lines or MAX_LOG_BYTES, cuts it back to
+   * the newest 500 that fit in half of MAX_LOG_BYTES, and the newest always.
+   * shortcut: a restart after large transactions restores fewer than 500 of them; keep large transactions' ops apart
+   * from the log if undo must reach further back after one.
+   */
   const logHistory = (real: string, e: Logged, hash: string) => {
     const log = historyPath(opts.journalDir, real);
     const line: HistoryLine = { ...e, hash };
-    // shortcut: a line holds the whole transaction, so a log of 500 large batches can reach tens of MB; store
-    // big transactions by reference to the write-ahead journal if that is ever a problem
-    appendFileSync(log, `${JSON.stringify(line)}\n`, { mode: 0o600 });
-    const n = (logged.get(real) ?? 0) + 1;
+    const text = `${JSON.stringify(line)}\n`;
+    appendFileSync(log, text, { mode: 0o600 });
+    const n = logged.get(real) ?? { lines: 0, bytes: 0 };
+    n.lines += 1;
+    n.bytes += Buffer.byteLength(text);
     logged.set(real, n);
-    if (n > 2 * KEPT) {
-      const kept = readHistory(log).slice(-KEPT);
-      saveFile(log, kept.map((l) => `${JSON.stringify(l)}\n`).join(""));
-      logged.set(real, kept.length);
+    if (n.lines <= 2 * KEPT && n.bytes <= MAX_LOG_BYTES) return;
+    const kept: string[] = [];
+    let bytes = 0;
+    for (const l of readHistory(log).reverse()) {
+      const t = `${JSON.stringify(l)}\n`;
+      const size = Buffer.byteLength(t);
+      if (kept.length && (kept.length === KEPT || bytes + size > MAX_LOG_BYTES / 2)) break;
+      kept.push(t);
+      bytes += size;
     }
+    saveFile(log, kept.reverse().join(""));
+    logged.set(real, { lines: kept.length, bytes });
   };
 
   /** Commits a crashed daemon journalled but did not save, if the file is still the one they were made on. */

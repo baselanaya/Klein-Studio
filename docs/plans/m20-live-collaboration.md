@@ -279,3 +279,11 @@ Filled in as each task is built.
   `tidewell-landing.klein` take 246 bytes each, so a paste of more than about 4,300 of them is over 1 MiB. In a real
   Chrome, a guest's change padded past 1 MiB closed the tab with 1009, the tab connected again with the document as
   the daemon has it, showed "Klein is not answering. The change was not made", and its next change landed.
+- **Review: the history log is cut back by its size too.** A line holds a whole transaction, and the log was cut
+  only at 1,000 lines, so a guest, an agent or the owner could grow it to gigabytes: 40 changes of a MiB of text
+  made it 79 MiB, and a restart reads all of it. Past 64 MiB it now keeps the newest lines that fit in 32, at most
+  500, and the newest always, however large. The same 40 changes cut it from 65 MiB to 30 at the 33rd, which took
+  117 ms on tmpfs against 10 for the others, and it ended at 44 MiB. A restart went on from rev 40 with the 22
+  lines kept as its history, and undo took back the last of them. So a restart after large transactions restores
+  fewer than 500. Where the log's oldest line is a revert of a revision cut away, the lane is dropped and rev and
+  the document stand, as with a log cut at 1,000.
