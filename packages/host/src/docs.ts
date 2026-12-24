@@ -110,7 +110,7 @@ export const TOPICS = {
     "- motion (react, html): a scene's blocks as code, the scene written as a frame of its size. css: @keyframes in the stylesheet; waapi: Web Animations (motion.js, or Motion.tsx in react); framer-motion (react): Motion.tsx. Springs keep Klein's curve (CSS linear()). Position, size, opacity, rotation, radius and a solid fill animate; the rest, devices and the camera are named in warnings.",
     "- mp4: a scene as H.264 (codec: hevc or av1 where the encoder has them), as a job. webm: VP9 (or av1) with Opus sound; a scene whose background is not opaque keeps its transparency (VP9 only). gif: one palette for the whole scene, at most 50 fps (60 plays as 30) and 100 M pixels in all frames, no sound; transparency under half is clear. png-seq: a folder of frame-00000.png ..., as a job, needs no encoder.",
     "- A job: wait_seconds: 45 on klein_export answers once it ends, or with it still running; then klein_job { id, wait_seconds: 45 }; cancel: true stops it and leaves no file. Clients with MCP Tasks get the export as a task.",
-    "- klein_render_image only looks: it writes nothing. A list of targets is one call, a PNG each.",
+    "- klein_render_image only looks: it writes nothing. A list of targets is one call, a PNG each. To check a video, look at its scene at t: an mp4's frame at t matches that still at 40 dB or better, and its sound is the scene's audio children.",
   ),
   camera: lines(
     "# Camera",

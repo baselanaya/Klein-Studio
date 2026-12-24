@@ -338,7 +338,7 @@ out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | 
        summary: { total; errors; advisories;
                   by_code: Record<code, { error?: number; advisory?: number; repeated?: number }>;
                   left_out /* advisories counted but not listed */;
-                  repeated?: number /* advisories given before, counted but not listed (§24) */ };
+                  repeated?: number /* advisories given before, counted but not listed (§24.1) */ };
        more?: string /* what was not listed, and how to see it */;
        boxes?: Record<Id, { x; y; w; h; lines?: number }> }
 ```
@@ -869,7 +869,9 @@ tokens plain and 4,991 with the preview's metadata, under 5,000 in every mode an
 | Not built | a render or lint cache; the MCP Events extension (webhooks would be new network access); `where.bound`; an `affected` field (it is a line in `warnings`); progress notifications during `klein_export`'s own wait | measured as not worth it, or over the `tools/list` budget; the plan's Deviations give the numbers |
 
 
-## 24. As built in M19: lint that judges what is seen
+## 24. As built in M19
+
+### 24.1 Lint that judges what is seen
 
 The M18 benchmark's agents spent turns on issues that were not mistakes. Each rule below now decides on what a
 person would see. Measured on every state of the 21 runs' documents (206, rebuilt from each run's history log,
@@ -888,3 +890,17 @@ given. No new issue appears anywhere. `tools/list` is unchanged.
 | `intended` | a list of lint codes on any drawn node (frame, instance, rect, ellipse, line, path, image, video, text): `overflow`, `overlap`, `clipped-text`, `spacer`, `contrast`, `target-size` and `small-text`, each once. A listed code is not reported on that node. On a component's layer it holds for every instance; `o:<path>:intended` sets it on one. Flashing, missing fonts and assets, orphans and brand codes cannot be listed: they are never a design. The overflow and overlap hints name it. An optional prop, without a format version change, as `link` (M14) and `code` (M17) were added; a Klein older than M19 refuses a file that uses it | a bleed or an overlap that is the design is said once, on its node, and the rule stays for every other node |
 | `klein_check` repeats | the first check of a document on a connection lists everything. A later one lists every error and the advisories this connection was not given before by a check or an apply (same node, code and message); the rest are counted in `summary.repeated` and per code, and `more` says so | in M18, 36 of 57 checks came after a first. Replayed on the transcripts, 60 of their 93 advisory entries had been given before: about 15,900 of the 74,646 bytes all checks answered. Errors given again (70) are still listed |
 | Budget | `klein_check`'s output schema is in `klein://schema/tools.json`, not `tools/list`. `klein_get_schema` for frame and text grows from 2,178 to 2,229 tokens | |
+
+### 24.2 Looking
+
+No tool is added. `tools/list` is 14,852 bytes / 3 = 4,951 tokens plain and 4,986 with the preview's metadata.
+
+| | As built | Why |
+|---|---|---|
+| How large a look is | every picture for the model (a still, a filmstrip, a comparison) is drawn as large as Claude 4.7 and later keep and no larger: a long edge of 2,576 px and 4,784 squares of 28 px. `max_px` (at most 2,576) bounds it further; `fit` is gone. A tall 1,440 px page comes as 1,158 x 2,576 (3,864 squares), not 460 x 1,024 (629). A comparison no longer passes its `max_px` by 1 to 3 px | in M18, pictures up to 2,521 px reached the model unresized; at 1,024 px body text blurred, so agents asked again at 2,048 |
+| A list of targets | `klein_render_image` `target` may be a list of up to 8: a PNG each, in order, then one text: `{ rev, t?, stills: [{ target, width, height }] }`. Every target is drawn as a call for it alone draws it; an unknown id refuses the whole call and names it (`target.1`). `frames`, `suggest_camera` and `compare_to` take one target | in M18 a review looked at a page and its sections in 4 calls; now it is 1 |
+| No labels | the pictures carry no label text: Claude Code 2.1 keeps only `structuredContent`'s text, after the images (measured with 8 pictures of 1,440 x 2,400; all 8 arrived unresized and in order). `stills` names them in order | a label nobody receives costs bytes |
+| Export names | the description and the `export` topic say what one png or svg call writes: lists of `target`, `scale` and `t` give a file each in the folder `save_as`, named after the layer (`hero.png`, `hero@2x.png`, `hero-1.5s.png`) | in M18, 29 png and svg exports shared a turn with an earlier one: one file a call, though a call takes lists |
+| Edges | a still, a filmstrip frame and a comparison panel scale x and y apart to fill their whole pixels, so no strip of background under a pixel wide shows along one edge | three M18 runs saw "a thin line along the bottom edge" and moved or grew a layer to chase it |
+| Transparency | a comparison draws 8 px squares of two mid greys behind its before and after pictures; dark and light layers both stand out from them | on the sheet's near-black, dark text on a transparent frame could not be seen |
+| Not built | a sheet of frames decoded from a finished video and measured facts of the file (frames, codec, sound, peak). It needs a decode-at-times mode in `klein-encode` and about 18 tokens of `klein_job` and `klein_export` output schema | over the budget for this milestone; agents in 9 M18 runs wanted to check an exported video's frames or sound |

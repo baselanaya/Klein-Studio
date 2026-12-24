@@ -19,6 +19,9 @@ Since the last milestone (M18, fluency):
   in a one-line shorthand a quarter smaller; `klein_export` takes `wait_seconds` and a list of times;
   `wait_seconds` goes to 45; a cancelled call stops waiting; a client is the same actor after the daemon
   restarts; two new ops, `mode` and `bind`, make a theme in three ops.
+- MCP: `klein_render_image` takes a list of up to 8 targets, a PNG each in one call, and draws each look as large
+  as the model keeps (2,576 px, 4,784 squares of 28 px) and no larger. Filmstrips and stills have no strip of
+  background along an edge, and a comparison shows dark text on a transparent frame.
 - Editor: a refused call reads as refused, an agent's change never moves your view, an export shows its frame
   count, and the command palette reaches pages, export, settings and the shortcuts list (`?`).
 
