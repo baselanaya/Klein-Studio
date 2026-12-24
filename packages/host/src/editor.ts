@@ -738,7 +738,8 @@ export async function startEditorServer(opts: {
         "Content-Type": "text/html; charset=utf-8",
         "Set-Cookie": `${GUEST_COOKIE}=${invite.session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${Math.floor(maxMs / 1000)}`,
       },
-      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${to}"><title>Klein Studio</title><p><a href="${to}">Open the document</a></p>\n`,
+      // an icon of its own, as the editor's page has: else the browser asks for a /favicon.ico there is none of
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${to}"><link rel="icon" href="data:,"><title>Klein Studio</title><p><a href="${to}">Open the document</a></p>\n`,
     );
   };
   /**
