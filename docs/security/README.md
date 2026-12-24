@@ -80,8 +80,9 @@ of the guest's door.
 
 How a guest gets in:
 
-- The daemon opens a second listener at `<addr>`, over TLS only, with the certificate you give. `--port` picks
-  its port; by default any free one. The command prints one link, `https://<addr>:<port>/join?invite=<token>`,
+- The daemon opens a second listener at `<addr>`, over TLS only, with the certificate you give. `<addr>` is one
+  name or address: every address of the machine is refused however it is written, and so is a name that leads
+  there, as the daemon checks the address it bound. `--port` picks its port; by default any free one. The command prints one link, `https://<addr>:<port>/join?invite=<token>`,
   and nothing else secret.
 - The token is 32 random bytes. It works once, for 15 minutes. The daemon keeps only its SHA-256, so a token that
   is nearly right takes no longer to refuse than any other.
@@ -180,3 +181,5 @@ fixed, with a test that failed before its fix:
    seconds, and a request of yours made meanwhile waited as long.
 5. Low: a guest could tell which other documents the daemon had open. A document it had open was refused with 401
    and one it had not with 404.
+7. `--listen ::ffff:0.0.0.0` passed the check on its text and listened on every IPv4 address. A name that leads to
+   `0.0.0.0` would too.

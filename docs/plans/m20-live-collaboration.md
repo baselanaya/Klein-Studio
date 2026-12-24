@@ -238,3 +238,6 @@ Filled in as each task is built.
   session's keys first, so a 404 is only for a key the session holds and a path that names nothing. A guest could
   tell which documents the daemon had open by 401 against 404. The owner's editor reads no status but 413 from
   these, and a browser cannot see an upgrade's status, so its messages are the same.
+- **Review: the address bound decides.** The guest listener checks `server.address()` once it listens, and closes
+  and refuses one bound to every address: `0.0.0.0`, `::` or `::ffff:0.0.0.0`. The text check missed
+  `::ffff:0.0.0.0` and `::ffff:0:0`, which bind as the whole of IPv4, and any name that leads to `0.0.0.0`.

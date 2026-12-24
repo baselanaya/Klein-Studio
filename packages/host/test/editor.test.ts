@@ -1706,6 +1706,12 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
       await expect(share({ listen })).rejects.toThrow(
         "give the one name or address the guest's browser uses",
       );
+    // every address of the machine, however it is written: the last two bind as all of IPv4
+    const anywhere = ["0", "0x0", "0.0", "000.000.000.000", "::0", "0:0:0:0:0:0:0:0", "::0.0.0.0"];
+    for (const listen of [...anywhere, "::ffff:0.0.0.0", "::ffff:0:0"])
+      await expect(share({ listen }), listen).rejects.toThrow(
+        `--listen ${listen}: give the one name or address the guest's browser uses`,
+      );
     await expect(share({ cert: "not a certificate" })).rejects.toThrow(
       "the certificate or its key cannot be used",
     );

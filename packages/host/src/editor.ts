@@ -277,6 +277,11 @@ type TlsPem = { cert: string; key: string };
  * `listen` as a browser writes it in a URL: lowercased, an IPv6 address bracketed and shortened. Refused unless
  * it is one plain name or address, and not one that means every address.
  */
+/** A --listen that is not one name or address: every address of the machine, or not an address at all. */
+const notOne = (listen: string) =>
+  new Refused("bad-value", `--listen ${listen}: give the one name or address the guest's browser uses`);
+/** What a listener bound to every address of the machine reports, IPv4's among IPv6's included. */
+const EVERY_ADDRESS: ReadonlySet<string> = new Set(["0.0.0.0", "::", "::ffff:0.0.0.0"]);
 function hostOf(listen: string): string {
   let url: URL | undefined;
   try {
@@ -290,10 +295,7 @@ function hostOf(listen: string): string {
     url.hostname === "0.0.0.0" ||
     url.hostname === "[::]"
   )
-    throw new Refused(
-      "bad-value",
-      `--listen ${listen}: give the one name or address the guest's browser uses`,
-    );
+    throw notOne(listen);
   return url.hostname;
 }
 
@@ -1300,7 +1302,12 @@ export async function startEditorServer(opts: {
       );
       server.listen(wanted, listen, done);
     });
-    const { port: bound } = server.address() as AddressInfo;
+    const { address, port: bound } = server.address() as AddressInfo;
+    // what was bound decides: a name may lead to every address, and ::ffff:0.0.0.0 is the whole of IPv4
+    if (EVERY_ADDRESS.has(address)) {
+      await new Promise((done) => server.close(done));
+      throw notOne(listen);
+    }
     // as the guest's browser writes it in Host and Origin: the default port left out
     const url = new URL(`https://${host}`);
     url.port = String(bound);
