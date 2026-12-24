@@ -51,7 +51,10 @@ function daemon() {
   return { call, calls, jobs };
 }
 
-async function connect(d: ReturnType<typeof daemon>, tasks?: TasksClientExtension) {
+async function connect(
+  d: { call: Parameters<typeof createServer>[0]; jobs: ReturnType<typeof daemon>["jobs"] },
+  tasks?: TasksClientExtension,
+) {
   const [a, b] = InMemoryTransport.createLinkedPair();
   // the entry `klein mcp` serves through, over an in-memory pair: 2026-07-28
   serveStdio(() => createServer(d.call, "0", "all", undefined, undefined, undefined, d.jobs), {
@@ -180,4 +183,29 @@ test("a call the daemon never answered is a problem that says what to read befor
       hint: expect.stringContaining("klein_get_history"),
     }),
   ]);
+});
+
+test("a read the daemon dropped as it stopped is asked again of the next one; a write is not", async () => {
+  const d = daemon();
+  const asked: string[] = [];
+  const lost = () =>
+    Object.assign(new Error("the Klein daemon stopped while this call ran"), { code: "daemon-restarted" });
+  const client = await connect({
+    ...d,
+    call: (name: string) => {
+      asked.push(name);
+      return asked.filter((n) => n === name).length === 1
+        ? Promise.reject(lost())
+        : Promise.resolve({ structured: { doc: "a.klein", rev: 1, entries: [] } });
+    },
+  });
+  const read = await client.callTool({ name: "klein_get_history", arguments: { doc: "a.klein" } });
+  expect(read.isError).toBeFalsy();
+  expect(read.structuredContent).toMatchObject({ entries: [] });
+  const write = await client.callTool({
+    name: "klein_apply",
+    arguments: { doc: "a.klein", label: "Remove", ops: [{ op: "delete", id: "n_x" }] },
+  });
+  expect(write.isError).toBe(true);
+  expect(asked).toEqual(["klein_get_history", "klein_get_history", "klein_apply"]);
 });
