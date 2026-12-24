@@ -362,12 +362,16 @@ in:  { doc; target: Id /* node, frame, page or scene */; t?: number /* seconds, 
        compare_to?: number | string /* a rev, another .klein path, or "branch:<name>": before, after and a heat map */ }
 out: content: [image]; structuredContent: { width; height; rev; t?; times?; duration?; fps?;
        changed?: [x, y, w, h][] /* with compare_to, in the target's coordinates */;
-       cameras?: Record<"front" | "hero-left" | "hero-right" | "top-down" | "close-up", { position; lookAt; fov }>;
+       cameras?: Record<"front" | "hero-left" | "hero-right" | "top-down" | "close-up" | "screen" | "device-left" | "device-right",
+                        { position; lookAt; fov }>;
        render_error? /* the poses came back but the still could not be painted */ }
 ```
 The filmstrip is one contact sheet of a scene over time, the time printed under each frame (`max_px` default 1600
 for the sheet). `suggest_camera` is camera maths the agent should not do by hand: values to put in ops, framing
-the target if it is a device, else every device on the scene's stage.
+the target if it is a device, else every device on the scene's stage, in the scene's shape. `front`, `hero-left`,
+`hero-right` and `top-down` show the whole device in the middle. `screen` shows the screen face on and `close-up` its
+top half. `device-left` and `device-right` put the device at an angle in that half of the picture, turned to the
+other half, which is left for a headline. Every 2D layer of a scene draws over its stage, whatever their order.
 
 ### 5.5 Export
 

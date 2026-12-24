@@ -45,9 +45,11 @@ In an auto-layout frame, a block on x or y moves the child by its value minus th
 
 **Camera poses: never by hand.** Ask for them:
 `klein_render_image { doc, target: "<scene id>", suggest_camera: true }` returns `cameras` for the views
-`front`, `hero-left`, `hero-right`, `top-down` and `close-up`, framing all devices (a device as `target`
-frames only it; a number such as `suggest_camera: 0.6` is the part of the frame height to fill). Copy a pose
-into the camera: `{ "op": "set", "id": "<camera id>", "props": { "position": [...], "lookAt": [...], "fov": 30 } }`.
+`front`, `hero-left`, `hero-right` and `top-down` (the whole device in the middle), `screen` (the screen face on),
+`close-up` (the top half of the screen), and `device-left` and `device-right` (the device at an angle in that half,
+turned to the other half, which is left for a headline). They frame all devices in the scene's shape (a device as
+`target` frames only it; a number such as `suggest_camera: 0.6` is the part of the frame height to fill). Copy a
+pose into the camera: `{ "op": "set", "id": "<camera id>", "props": { "position": [...], "lookAt": [...], "fov": 30 } }`.
 
 **Camera moves.** A block on `position` from one suggested pose to another. Between two views of the same
 subject, orbit: `"orbit": { "around": <the poses' lookAt> }` keeps the distance, where a straight line would pass
@@ -60,14 +62,18 @@ Hold each pose a beat before moving.
 dreamy `{ "aperture": 1 }`; `focus` 0 keeps the lookAt sharp. Bloom, on the stage: off `0` for UI to read
 exactly, subtle `0.2` (the default), glow `0.6` for a dark scene with a bright screen.
 
-**Phone and tablet.** The screen keeps the frame's aspect (phone 0.3 to 0.9 wide per high). A 390 × 844 frame
-fits a phone exactly.
-
-**Laptop: mind the crop.** A laptop screen is 1.2 to 2.4 wide per high. A taller frame (a long landing page)
-is cropped, never stretched: it shows its middle, or from the device's `scroll` (pixels down the frame) on.
+**Screen shapes.** The screen keeps the frame's shape, wide per high: phone 0.3 to 0.9, tablet 0.5 to 2, laptop
+1.2 to 2.4. A 390 × 844 frame fits a phone exactly and a 1440 × 900 frame a laptop. A taller frame (a whole
+landing page) is a page: the screen takes the model's usual shape (phone 390 × 844, tablet 3:4, laptop 16:10)
+at the page's full width, and the page is cropped, never stretched. A 1440 px page on a laptop shows 1440 × 900
+px of it: its middle, or from the device's `scroll` (pixels down the frame) on.
 
 **Scrolling a device screen.** Animate the device's `scroll` with a block from `0` to `content height - 900`
-(for a 1440-wide page on a 16:10 screen), with an ease such as `{ "cubic": [0.65, 0, 0.35, 1] }`. Give `from`.
+(for a 1440-wide page on a laptop), with an ease such as `{ "cubic": [0.65, 0, 0.35, 1] }`. Give `from`.
+
+**The stage and 2D layers.** Every 2D layer of the scene draws over the stage, whatever the order: a full-frame
+backdrop hides the devices. The scene's `background` colour and the stage's `environment` are what is behind
+them. Put titles and captions over the stage, in the half a `device-left` or `device-right` pose leaves empty.
 
 **Animating what is on a screen.** Point the device at the real page frame and put the blocks in the scene:
 a block may target any layer on a frame a device of its scene shows, and a layer inside an instance by its

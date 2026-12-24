@@ -115,18 +115,19 @@ export const TOPICS = {
   camera: lines(
     "# Camera",
     "A scene with a stage shows devices in 3D. The stage holds one camera: position [x, y, z], lookAt [x, y, z], fov (vertical degrees, 10 to 100), focus and aperture (depth of field; aperture 0 is all sharp), roll (degrees about the line of sight).",
+    "- Every 2D layer of the scene draws over the stage, whatever the order: a layer that covers the picture hides the devices. Behind them are the scene's background colour and the stage's environment.",
     "- A block on a 3D point (position, lookAt) takes a way: orbit: { around: [x, y, z], degrees? } keeps circling the point, the distance changing evenly (the short way round, or degrees round); through: [[x, y, z], ...] is a smooth curve through those points. A straight move between two side views passes too close: orbit around the lookAt.",
-    "- Do not do the camera maths by hand: klein_render_image { target: <scene>, suggest_camera: true } returns cameras for the views front, hero-left, hero-right, top-down and close-up, framing the devices (a device as target frames only it). A number in place of true is the part of the frame height to fill (default 0.8).",
+    "- Do not do the camera maths by hand: klein_render_image { target: <scene>, suggest_camera: true } returns a camera per view, framing the devices in the scene's shape (a device as target frames only it). front, hero-left, hero-right and top-down show the whole device in the middle (top-down suits a laptop or a device lying flat). screen shows the screen face on; close-up, the top half of the screen. device-left and device-right put the device at an angle in that half of the picture, turned to the other half, which is left for a headline. A number in place of true is the part of the picture's height to fill, or of its width where the device is wider (default 0.8).",
     '- Put a pose in an op: {"op":"set","id":"<camera id>","props":{ ...cameras["hero-left"] }}, or animate position and lookAt with blocks for a camera move.',
     "- Check a move with klein_render_image frames (a filmstrip of the scene).",
   ),
   devices: lines(
     "# Devices",
     'A device is a child of a scene\'s stage: model "phone", "tablet" or "laptop"; screen, the id of a frame it shows (live, animated with the scene); position and rotation ([x, y, z], degrees); finish "graphite", "silver" or "sand"; asset, the id of a glTF model the person installed (docs/devices.md), drawn in place of the model where it loads.',
-    "- The device is built around its screen: the screen keeps the frame's aspect, within what the model allows.",
+    "- The device is built around its screen. The screen keeps the frame's shape, wide per high, from 0.3 to 0.9 on a phone, 0.5 to 2 on a tablet and 1.2 to 2.4 on a laptop; a wider frame is cropped at its sides. A taller frame is a page: the screen takes the model's usual shape (phone 390 x 844, tablet 3:4, laptop 16:10) at the page's full width. A 1440 px page on a laptop shows 1440 x 900 px of it.",
     "- asset names a bought model from assets/devices where the workspace has one; the procedural model stands in where it is missing.",
     "- Animate rotation and position with blocks, as any property. Frame the device with suggest_camera (klein://docs/camera).",
-    "- A frame taller than the screen shows its middle; scroll (pixels down the frame) shows it from there. Animate scroll with a block that has from.",
+    "- A frame taller than the screen shows its middle; scroll (pixels down the frame) shows it from there, up to the frame's height less what the screen shows (900 for that page). Animate scroll with a block that has from.",
     "- Blocks in the scene may animate the layers on the frame a device shows: the video moves them, the page stays as it is.",
   ),
   icons: lines(
