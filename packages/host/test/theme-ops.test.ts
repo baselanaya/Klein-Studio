@@ -1,8 +1,9 @@
 // M18 Task 11: a theme in a few ops. `mode` gives many variables their value in a mode; `bind` makes the
 // colours a subtree already shows follow the variables that hold them.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveDoc } from "@klein/core";
 import { type Ctx, callTool, type ToolProblem } from "../src/tools.ts";
 import { openWorkspace } from "../src/workspace.ts";
 
@@ -337,18 +338,20 @@ describe("a variable two roles share is split in one op (M18 bench)", () => {
 });
 
 test("an apply that changes a variable or a component says how many untouched nodes follow, and how to read them (M18 Task 12)", async () => {
-  const file = JSON.parse(readFileSync("fixtures/tidewell-landing.klein", "utf8")) as {
-    nodes: { id: string; props: { bind?: Record<string, string> } }[];
-  };
+  // what follows is what shows something else, as drawn; an instance's layers are named by the instance
+  const drawn = () => resolveDoc(ctx.workspace.use(join(root, doc)).session.doc).nodes;
+  const before = drawn();
+  const r = await apply([{ op: "set", id: "n_eub4bk", props: { value: "#112233" } }]);
+  expect(r.summary.updated).toBe(1);
   const followers = new Set(
-    Object.values(file.nodes)
-      .filter((n) => Object.values(n.props.bind ?? {}).includes("n_eub4bk"))
-      .map((n) => n.id),
+    [...drawn().values()]
+      .filter(
+        (n) => n.kind !== "variable" && JSON.stringify(n.props) !== JSON.stringify(before.get(n.id)?.props),
+      )
+      .map((n) => n.id.split("/")[0]),
   );
   const ink = followers.size;
   expect(ink).toBeGreaterThan(3);
-  const r = await apply([{ op: "set", id: "n_eub4bk", props: { value: "#112233" } }]);
-  expect(r.summary.updated).toBe(1);
   const said = (r.warnings as string[]).find((w) => w.includes("resolved: true")) ?? "";
   expect(Number(said.split(" ")[0])).toBe(ink);
   // M19: it names the first ten, so the read they ask for needs no lookup
@@ -366,4 +369,83 @@ test("an apply that changes a variable or a component says how many untouched no
   // a change nothing follows says nothing
   const plain = await apply([{ op: "set", id: WORDMARK, props: { content: "Tidewell!" } }]);
   expect(plain.warnings).toBeUndefined();
+});
+
+test("what follows a changed variable is counted through its aliases and into instances, as drawn (M19 bench)", async () => {
+  // brief 4's sheets bind components to role variables that alias the brand: changing the brand was said to
+  // move 2 nodes, its swatch and label, while every button, input and card followed it
+  const at = (parent: string) => ({ at: { parent } });
+  const solid = { fills: [{ kind: "solid", color: "#000000" }] };
+  const made = await apply([
+    {
+      op: "create",
+      ref: "$brand",
+      kind: "variable",
+      name: "t/brand",
+      ...at("doc"),
+      props: { value: "#2A4BC4" },
+    },
+    {
+      op: "create",
+      ref: "$action",
+      kind: "variable",
+      name: "t/action",
+      ...at("doc"),
+      props: { value: { alias: "$brand" } },
+    },
+    {
+      op: "create",
+      ref: "$button",
+      kind: "frame",
+      name: "T Button",
+      ...at("p1"),
+      props: {
+        ...solid,
+        w: 100,
+        h: 40,
+        x: 0,
+        y: 5000,
+        component: true,
+        bind: { "fills[0].color": "$action" },
+        axes: { tone: ["solid", "plain"] },
+        variants: { "tone=plain": { bind: { "fills[0].color": null }, fills: [] } },
+      },
+    },
+    {
+      op: "create",
+      ref: "$i1",
+      kind: "instance",
+      ...at("p1"),
+      props: { component: "$button", x: 0, y: 5100 },
+    },
+    {
+      op: "create",
+      ref: "$plain",
+      kind: "instance",
+      ...at("p1"),
+      props: { component: "$button", variant: { tone: "plain" }, x: 200, y: 5100 },
+    },
+    {
+      op: "create",
+      ref: "$card",
+      kind: "frame",
+      name: "T Card",
+      ...at("p1"),
+      props: { w: 200, h: 100, x: 0, y: 5200, component: true },
+    },
+    { op: "create", ref: "$i2", kind: "instance", ...at("$card"), props: { component: "$button" } },
+    { op: "create", ref: "$i3", kind: "instance", ...at("p1"), props: { component: "$card", x: 0, y: 5400 } },
+  ]);
+  const { $brand, $button, $i1, $i2, $i3 } = made.refs as Record<
+    "$brand" | "$button" | "$i1" | "$i2" | "$i3",
+    string
+  >;
+  const r = await apply([{ op: "set", id: $brand, props: { value: "#C42A4B" } }]);
+  const said = ((r.warnings ?? []) as string[]).find((w) => w.includes("resolved: true")) ?? "";
+  expect(said.split(" ")[0]).toBe("4");
+  const named = JSON.parse(said.slice(said.lastIndexOf(": ") + 2)) as string[];
+  expect(new Set(named)).toEqual(new Set([$button, $i1, $i2, $i3]));
+  // each shows the new brand where it binds it, and the plain variant, which binds nothing, is not named
+  expect(await fill($i1)).toBe("#C42A4B");
+  expect(await fill(`${$i3}/${$i2}`)).toBe("#C42A4B");
 });

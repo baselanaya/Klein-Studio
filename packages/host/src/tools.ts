@@ -343,11 +343,10 @@ const MAX_ICON_SEARCHES = 8;
 /** The connections, per document, already told that untouched nodes follow their changes. */
 const toldFollow = new Set<string>();
 /**
- * How many nodes a transaction did not touch now show something else, and the first ten of them: those bound to
- * a variable it changed and the instances of a component it changed inside. The answer names them, since no
- * `changes` line does and a `resolved` read of those ids is the way to check them (M18, M19: a count alone was
- * followed once in twelve).
- * shortcut: a variable that aliases a changed one is not followed; follow aliases if themes come to use them.
+ * How many nodes a transaction did not touch now show something else, and the first ten of them: those that, as
+ * drawn, bind a variable it changed or one aliasing it, and the instances of a component it changed inside. A
+ * layer of an instance is named by the instance. The answer names them, since no `changes` line does and a
+ * `resolved` read of those ids is the way to check them (M18, M19: a count alone was followed once in twelve).
  * shortcut: not counted past 20,000 nodes, where the scan costs every edit inside a component 6 ms of its
  * 100 (measured at 49,898); index instances by component if large documents need the line.
  */
@@ -360,18 +359,33 @@ function followersOf(doc: Doc, touched: ReadonlyMap<Id, { change: string }>): { 
     for (let n = doc.nodes.get(id); n; n = n.parent ? doc.nodes.get(n.parent) : undefined)
       if (n.props.component === true) components.add(n.id);
   }
-  const first: Id[] = [];
-  if ((!variables.size && !components.size) || doc.nodes.size > 20_000) return { count: 0, first };
-  let count = 0;
-  for (const n of doc.nodes.values()) {
-    if (touched.has(n.id)) continue;
-    const bound = Object.values((n.props.bind as Record<string, unknown> | undefined) ?? {});
-    if (!bound.some((v) => variables.has(v)) && !(n.kind === "instance" && components.has(n.props.component)))
-      continue;
-    if (count < 10) first.push(n.id);
-    count++;
+  if ((!variables.size && !components.size) || doc.nodes.size > 20_000) return { count: 0, first: [] };
+  // M19 bench: brief 4's role variables alias the brand, in some mode or in all
+  for (let grew = variables.size > 0; grew; ) {
+    grew = false;
+    for (const n of doc.nodes.values()) {
+      if (n.kind !== "variable" || variables.has(n.id)) continue;
+      const values = [n.props.value, ...Object.values((n.props.values ?? {}) as Record<string, unknown>)];
+      if (
+        values.some(
+          (v) => typeof v === "object" && v !== null && variables.has((v as { alias?: unknown }).alias),
+        )
+      ) {
+        variables.add(n.id);
+        grew = true;
+      }
+    }
   }
-  return { count, first };
+  // drawn, every binding a variant or an override gives is the node's own, and an instance's layers are expanded
+  const followers = new Set<Id>();
+  for (const n of resolveDoc(doc).nodes.values()) {
+    const top = n.id.split("/")[0] as Id;
+    if (touched.has(top) || touched.has(n.id) || followers.has(top)) continue;
+    const bound = Object.values((n.props.bind as Record<string, unknown> | undefined) ?? {});
+    if (bound.some((v) => variables.has(v)) || (n.kind === "instance" && components.has(n.props.component)))
+      followers.add(top);
+  }
+  return { count: followers.size, first: [...followers].slice(0, 10) };
 }
 
 /** A job as klein_job answers it: once done, with the file's size and how long the video is. */

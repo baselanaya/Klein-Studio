@@ -29,6 +29,8 @@ In M19 (the benchmark):
   background along an edge, and a comparison shows dark text on a transparent frame.
 - MCP: a `script` op stands among other ops in one call, its answer names what it made, and an error names its
   line. A variant's address reaches inside a nested instance, and `bind` moves one variable's bindings to another.
+- MCP: the answer to a changed variable counts what follows it as drawn, through the variables that alias it
+  and into instances.
 - MCP: `klein_check` judges what a person sees, `intended` marks an issue that is the design, and a later check
   counts the advisories it gave before. Old Lucide icon names draw the icon they became.
 - Stage: `suggest_camera` frames the device as built, in the scene's shape, with three more views (`screen`,
