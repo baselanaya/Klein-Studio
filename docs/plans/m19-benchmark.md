@@ -145,6 +145,24 @@ once, at the end.
   nested instance as in the base. The box fix made the export draw a nested instance's place, size and
   visibility by variant. The warning now names only what the code still cannot draw, such as the nested
   instance's own variant.
+- **Concat (ideas only).** One agent studied Concat, an AGPL-3.0 video editor with an MCP surface, for ideas. No
+  code or close translation of its code comes into Klein. It will not fix the call count: its tool list alone is
+  about 63,000 tokens, against Klein's 5,000. Its ideas, ranked by what they cost Klein:
+  - Show the agent the file it exported: a done video job answers with a sheet of frames decoded from the file
+    and facts measured on it. This answers the top FRICTION cluster (W1, 15 of 21 M18 runs).
+  - The soundtrack as data for agents (loudness, onsets, tempo, beats), then beat marks and snapping in the
+    timeline.
+  - Timed text: a stagger by word, a captions op that takes cues or a .vtt file, and a .vtt beside video exports.
+  - Retiming many blocks in one op, where one M18 apply held 12 retime sets.
+  - Sound in the editor's playback, with the export's own gain and fade rules.
+
+  Defects it found in Klein: a strip of background at a sheet's edge (D1) and compare sheets on a dark ground that
+  hid dark text (D6), given to the render task; `klein_job` called destructive in mcp.md though a cancel takes
+  away only its temp file (D7, fixed in the docs); the browser export writes no sound (D3, checked: it is the
+  hosted demo's export and the dialog's "this browser" choice, not the only one on Linux, since the daemon falls
+  back to x264). The other four (alpha in opaque outputs, no retry after an encoder crash, odd GIF rates, time
+  origins) are unverified and wait for a later milestone. The docs' reason for cutting voiceover is corrected:
+  offline models exist, at 0.3 to 1.1 GB with ONNX Runtime.
 - **The pass limit.** M19 keeps calls ≤ 170 and cost ≤ $10 per pass. Rounds, cost and wall time measure what
   the limit was set for (v1-product §4.3, set when one call was one round) better than calls do with a model
   that calls tools in parallel. Whether a later milestone gates on rounds is the owner's call.

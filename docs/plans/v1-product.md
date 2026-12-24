@@ -62,7 +62,7 @@ Status comes from the eval's Part 3 unless marked. **Works**: an agent used it o
 | Figma frames as SVG to editable layers | missing (SVG refused) | M13 (SVG import, plus a Figma plugin that exports through the Plugin API) |
 | After Effects import | missing | **cut**: product.md; a large proprietary format for a user Klein does not target |
 | Sound: music and effects | missing | M14 (audio tracks: import, trim, fade, mix) |
-| AI voiceover and AI music | missing | **cut**: needs paid third-party APIs; agents make audio files and import them (product.md) |
+| AI voiceover and AI music | missing | **cut**: needs a paid third-party API, or an offline model of 0.3 to 1.1 GB and ONNX Runtime; agents make audio files and import them (product.md) |
 | Screen recording; video clips as layers | missing | M14 (`video` layer kind). A Klein recorder app is **cut** from v1: the OS recorder plus import covers it |
 | Webcam as its own layer | missing | M14 (a webcam recording is a video clip) |
 | Built-in agent | missing by design | **cut**: Klein brings no model |

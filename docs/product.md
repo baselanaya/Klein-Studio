@@ -164,7 +164,7 @@ not fully build names the milestone that delivers the rest, e.g. "MVP (part); M1
 |---|---|
 | One imported audio track, trimmed and muxed into the MP4 | v1 |
 | Multitrack, waveform, beat markers | later |
-| AI voiceover and music | cut for now: needs paid third-party APIs; agents can generate audio files themselves and import them |
+| AI voiceover and music | cut for now: needs a paid third-party API, or an offline model of 0.3 to 1.1 GB and ONNX Runtime; agents can generate audio files themselves and import them |
 
 ### AI and agent
 | Feature | Tag |
