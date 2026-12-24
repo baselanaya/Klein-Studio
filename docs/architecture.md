@@ -522,6 +522,14 @@ begins and when its last call in flight ends (`{type:"activity", agent, name, st
 `activity.ts`). It is told and forgotten: nothing is stored, no tool reads it, and a tab that misses it loses only
 the cursor's words. The editor shows it as the agent's cursor ([plans/agent-presence.md](plans/agent-presence.md)).
 
+**What a person sees of others** ([plans/m20-live-collaboration.md](plans/m20-live-collaboration.md), host
+`peers.ts`). Each tab says where its person is (`state`: page, selection, viewport, pointer, playhead), and the
+daemon tells the tabs of the document's other people: `peers` on connect, in the order people joined, then `peer`
+and `peer-left`. It is told and forgotten, like `activity`: nothing is stored and no tool reads another person's
+view. A person with several tabs is one peer. Agents and render tabs are never peers. Each tab is relayed at most
+30 times a second, and only its newest state is kept, so the ceiling for `n` people with one tab each is
+`30 × n × (n − 1)` messages a second: 60 for two people and 1,680 for eight.
+
 **v1, people on different machines:** the same single-writer protocol does not survive network latency, so each
 client gets its own Session: a relay orders resolved ops and broadcasts them, and each client resolves conflicts last-writer-wins per `(id, prop)`, ignoring incoming values for cells it has
 unacknowledged changes to. This is Figma's published design [R-F1], and the op rules in section 4.2 were chosen so it

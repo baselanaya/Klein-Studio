@@ -108,7 +108,7 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 ### Task 3: Presence between people
 
-- [ ] `presence` from each tab, relayed as `peer` to the document's other tabs, `peers` on connect and
+- [x] `presence` from each tab, relayed as `peer` to the document's other tabs, `peers` on connect and
   `peer-left` on close, bounded as `cleanState` bounds the state today.
 - [ ] Approvals go to the owner's tabs, and `klein_get_editor_state` reads them.
 
@@ -156,3 +156,13 @@ Filled in as each task is built.
   pull the view to it. Any actor but the tab's own is someone else, which includes the CLI.
 - **Names keep their letters** (Task 4). `monogram` and `displayName` split on ASCII only, which cut a name such
   as Zoë short.
+- **Task 3: `state` is extended; there is no `presence` message.** A tab already sends what it shows, so it gains
+  `pointer`, `t` and `playing`. The daemon keeps those three apart from the editor state, so
+  `klein_get_editor_state` answers as before.
+- **Task 3: `t` is the playhead as the message is sent.** A receiver moves a playing head on from when it heard it,
+  so a `t` kept from when play began would send the head back with every move of the pointer. A tab still sends
+  nothing per frame. The daemon moves a playing `t` on by its own clock for someone who joins later.
+- **Task 3: a newcomer is told of at once.** The others get a `peer` with an empty selection before the tab has
+  said anything, so who is here does not wait for it.
+- **Task 3: two people in a browser without an invite.** `e2e/peers.spec.ts` runs the editor server in the test and
+  signs each in with `session()`. Task 5 covers the invite and TLS.

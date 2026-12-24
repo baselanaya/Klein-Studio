@@ -10,6 +10,7 @@ import type { AgentActivity, Where } from "./activity.ts";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import { lowerFor, lowerNow } from "./lower.ts";
 import "./lower-path.ts";
+import { presenceOf, presenceRelay } from "./peers.ts";
 import { configDir, MAX_SETTINGS_BYTES, readSettings, SettingsRefused, writeSettings } from "./settings.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -306,9 +307,12 @@ export async function startEditorServer(opts: {
    * find "nobody to ask". Past that time a document with no tab is as one nobody watches.
    */
   const signedOut = new Map<string, number>();
+  /** Who else is on each document, for its people's tabs (peers.ts). */
+  const peers = presenceRelay();
   /** Ends a tab whose session has ended, and marks a person's document as signed out. */
   const signOut = (key: string, t: { ws: WebSocket; render: boolean }) => {
     if (!t.render) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
+    peers.leave(t.ws); // at once: the socket may take its time to close
     t.ws.close(4401, "signed out");
   };
 
@@ -808,8 +812,10 @@ export async function startEditorServer(opts: {
       for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
       if (!render) signedOut.delete(key); // the person is back: from now on approve() finds their tab
+      if (!render) peers.join(key, ws, signed);
       ws.on("error", () => {});
       ws.on("close", () => {
+        peers.leave(ws);
         tabs.set(
           key,
           (tabs.get(key) ?? []).filter((t) => t !== tab),
@@ -890,6 +896,7 @@ export async function startEditorServer(opts: {
         const state = m?.type === "state" ? cleanState(m) : undefined;
         if (!state) return;
         tab.state = state;
+        peers.say(ws, presenceOf(state, m));
         tabs.set(key, [...(tabs.get(key) ?? []).filter((t) => t !== tab), tab]);
       });
     });
@@ -1017,6 +1024,7 @@ export async function startEditorServer(opts: {
     approve,
     close() {
       clearInterval(poll);
+      peers.close();
       for (const r of [...requests.values()]) settle(r, "pending");
       for (const p of pictures.values()) p.done(null);
       for (const job of [...filming.values()]) job.end(new Error("Klein is stopping"));

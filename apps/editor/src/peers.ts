@@ -20,6 +20,43 @@ export type Peer = {
   t?: number;
   playing?: boolean;
 };
+/** What the daemon says of the others: a peer as it tells of them, with no time of this tab's yet. */
+export type PeerMessage =
+  | { type: "peers"; list: Omit<Peer, "at">[] }
+  | { type: "peer"; peer: Omit<Peer, "at"> }
+  | { type: "peer-left"; id: string };
+
+/**
+ * The list after one message, stamped `now`: in the order people joined, so news of someone already here leaves
+ * them where they are.
+ */
+export function heardPeers(was: readonly Peer[], m: PeerMessage, now: number): readonly Peer[] {
+  if (m.type === "peers") return m.list.map((p) => ({ ...p, at: now }));
+  if (m.type === "peer-left") return was.filter((p) => p.actor.id !== m.id);
+  const peer = { ...m.peer, at: now };
+  const here = was.some((p) => p.actor.id === peer.actor.id);
+  return here ? was.map((p) => (p.actor.id === peer.actor.id ? peer : p)) : [...was, peer];
+}
+
+/** `run` at once, then at most once every `ms`: what is asked for in between is run once, when the wait is over. */
+export function throttled(run: () => void, ms: number) {
+  let last = Number.NEGATIVE_INFINITY;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const now = () => {
+    timer = undefined;
+    last = Date.now();
+    run();
+  };
+  const ask = () => {
+    if (timer !== undefined) return;
+    const wait = Math.min(ms, last + ms - Date.now()); // never longer, even if the clock is set back
+    if (wait <= 0) now();
+    else timer = setTimeout(now, wait);
+  };
+  ask.stop = () => clearTimeout(timer);
+  return ask;
+}
+
 /** A peer with the colour it keeps for as long as it is here. */
 export type Seated = Peer & { seat: number };
 

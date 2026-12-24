@@ -271,6 +271,8 @@ export interface CanvasView {
   /** Called with the time shown whenever it changes: every frame of playback, every seek. */
   onTime: (t: number) => void;
   viewport(): Rect;
+  /** The time shown, in seconds: the playhead of a scene, playing or not. */
+  time(): number;
   fit(animate?: boolean): void;
   zoomBy(factor: number): void;
   zoomTo(zoom: number): void;
@@ -2944,6 +2946,7 @@ export function createCanvas(
     onError: () => {},
     onTime: () => {},
     viewport: () => visible(view, size.w, size.h),
+    time: () => time,
     fit: (animate = true) => fitNow(animate),
     zoomBy,
     zoomTo(zoom) {

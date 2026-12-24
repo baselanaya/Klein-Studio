@@ -40,6 +40,8 @@ In M19 (the benchmark):
 
 In M20 (live collaboration):
 
+- Editor: people on one document see each other live: cursor, selection, page and playhead, and who is here.
+  Nothing of it is kept, and no tool reads it.
 - MCP: a read the daemon dropped as it restarted is asked again of the new daemon, so only a write in flight
   answers `daemon-restarted`.
 
