@@ -365,7 +365,10 @@ export async function startEditorServer(opts: {
     door: Door;
   };
   const sessions = new Map<string, Signed>();
-  /** What each guest's session has left of GUEST_BURST, and when it was counted. */
+  /**
+   * What each guest's session has left of GUEST_BURST, and when it was counted: by the monotonic clock, as the
+   * system's may be put back or on.
+   */
   const allowance = new WeakMap<Signed, { left: number; at: number }>();
   /**
    * Whether a guest's session may send one more message that costs the daemon, and if so counts it.
@@ -373,7 +376,7 @@ export async function startEditorServer(opts: {
    * give each guest a budget of time instead if large shared documents appear.
    */
   const spend = (s: Signed) => {
-    const now = Date.now();
+    const now = performance.now();
     const a = allowance.get(s) ?? { left: GUEST_BURST, at: now };
     a.left = Math.min(GUEST_BURST, a.left + ((now - a.at) * GUEST_RATE) / 1000);
     a.at = now;

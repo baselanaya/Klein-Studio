@@ -247,3 +247,7 @@ Filled in as each task is built.
   history logs, before it tells the link, and `klein share` prints the copy's path in one line. A copy that cannot
   be made ends the share before it starts. The asset store only adds files, and a guest may not add one, so the
   copy's assets stay reachable.
+- **Review: the limits count by the monotonic clock.** The guest's limit on changes read the system's clock. Put
+  back an hour, as NTP or a person may, it refused every change and every new tab of the guest for that hour. The
+  presence relay waited by the same clock, so a person's pointer stayed where it was for as long. Both read
+  `performance.now()` now.

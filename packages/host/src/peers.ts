@@ -45,7 +45,10 @@ type Tab = {
   /** The tab's session: its actor is read when sending, as a new name in the settings changes it. */
   signed: { actor: Actor };
   state: Presence;
-  /** When `state` came: 0 until the tab has said anything. */
+  /**
+   * When `state` came, and when it was last told: by the monotonic clock, as the system's may be put back while
+   * people work. `heard` is 0 until the tab has said anything.
+   */
   heard: number;
   sent: number;
   timer?: ReturnType<typeof setTimeout> | undefined;
@@ -63,7 +66,7 @@ export function presenceRelay(send: (ws: WebSocket, text: string) => void) {
   const peerOf = ({ signed, state, heard }: Tab): Peer => ({
     actor: signed.actor,
     ...state,
-    ...(state.playing && state.t !== undefined ? { t: state.t + (Date.now() - heard) / 1000 } : {}),
+    ...(state.playing && state.t !== undefined ? { t: state.t + (performance.now() - heard) / 1000 } : {}),
   });
   const tellOthers = (key: string, id: string, message: unknown, droppable = false) => {
     const text = JSON.stringify(message);
@@ -78,7 +81,7 @@ export function presenceRelay(send: (ws: WebSocket, text: string) => void) {
     const told = JSON.stringify({ actor: tab.signed.actor, ...tab.state });
     if (told === person.told) return;
     person.told = told;
-    tab.sent = Date.now();
+    tab.sent = performance.now();
     tellOthers(key, id, { type: "peer", peer: peerOf(tab) }, true);
   };
 
@@ -105,10 +108,10 @@ export function presenceRelay(send: (ws: WebSocket, text: string) => void) {
       const person = docs.get(key)?.get(id);
       if (!person) return;
       tab.state = state;
-      tab.heard = Date.now();
+      tab.heard = performance.now();
       person.from = tab;
       if (tab.timer) return; // the flush to come takes the newest
-      const wait = tab.sent + EVERY_MS - Date.now();
+      const wait = tab.sent + EVERY_MS - performance.now();
       if (wait <= 0) flush(key, id, tab);
       else tab.timer = setTimeout(flush, wait, key, id, tab);
     },

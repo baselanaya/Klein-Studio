@@ -1203,6 +1203,23 @@ describe("what people see of each other", () => {
     expect(pointers(b).length).toBeLessThan(30);
     expect(pointers(b).at(-1)).toBe(500);
   });
+
+  test("the system's clock put back an hour holds back no one's pointer", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    const b = await tab(asCookie(sam), key);
+    a.ws.send(state(1));
+    await b.until(() => pointers(b).length === 1);
+    const real = Date.now;
+    // by NTP, or by hand, while they work
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() - 3_600_000);
+    try {
+      a.ws.send(state(2));
+      await b.until(() => pointers(b).at(-1) === 2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });
 
 describe("a session is for what it was opened for, and ends (audit S2)", () => {
@@ -2048,5 +2065,26 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect([refused, opened >= 55]).toEqual([429, true]);
     await new Promise((r) => setTimeout(r, 100));
     await guestSocket(s, `/ws?doc=${key}`, headers);
+  });
+
+  test("the system's clock put back an hour changes nothing: a guest's changes and tabs are let through", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const move = (x: number) => ({
+      type: "apply",
+      label: "Move",
+      ops: [{ op: "set", id: "n_card", props: { x } }],
+    });
+    expect(await t.ask(move(1))).toMatchObject({ ok: true });
+    const real = Date.now;
+    // by NTP, or by hand, while the share runs
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() - 3_600_000);
+    try {
+      expect(await t.ask(move(2))).toMatchObject({ ok: true });
+      expect((await guestTab(s, cookie, key)).messages[0]).toMatchObject({ type: "snapshot" });
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
