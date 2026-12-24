@@ -53,7 +53,8 @@ type Tab = {
 /** `from`: the tab whose state is this person's, the one that spoke last. `told`: what the others were last told. */
 type Person = { tabs: Set<Tab>; from: Tab; told: string };
 
-export function presenceRelay() {
+/** `send`: the editor server's one way to a tab, which cuts off a tab far behind in reading (editor.ts). */
+export function presenceRelay(send: (ws: WebSocket, text: string) => void) {
   /** Document key → actor id → that person, in the order they joined. */
   const docs = new Map<string, Map<string, Person>>();
   const tabs = new Map<WebSocket, { key: string; id: string; tab: Tab }>();
@@ -68,7 +69,7 @@ export function presenceRelay() {
     const text = JSON.stringify(message);
     for (const [other, person] of docs.get(key) ?? [])
       if (other !== id)
-        for (const t of person.tabs) if (!droppable || t.ws.bufferedAmount < MAX_BACKLOG) t.ws.send(text);
+        for (const t of person.tabs) if (!droppable || t.ws.bufferedAmount < MAX_BACKLOG) send(t.ws, text);
   };
   const flush = (key: string, id: string, tab: Tab) => {
     tab.timer = undefined;
@@ -88,7 +89,7 @@ export function presenceRelay() {
       const people = docs.get(key) ?? new Map<string, Person>();
       docs.set(key, people);
       const list = [...people].filter(([other]) => other !== id).map(([, p]) => peerOf(p.from));
-      ws.send(JSON.stringify({ type: "peers", list }));
+      send(ws, JSON.stringify({ type: "peers", list }));
       const tab: Tab = { ws, signed, state: { selection: [] }, heard: 0, sent: 0 };
       tabs.set(ws, { key, id, tab });
       const person = people.get(id);

@@ -213,3 +213,37 @@ Filled in as each task is built.
   guest's handles go back to where they were before the nudge for those frames.
 - **Task 5: the share's setup is one module.** `e2e/guest.ts` makes the certificate, runs `klein share`, opens the
   guest's browser and follows the invite. `e2e/share.spec.ts` and `e2e/together.spec.ts` both import it.
+- **Review: a tab far behind in reading is cut off, and a guest has 4 tabs.** Every message to a tab goes through
+  one function. Past 64 MiB unread, it closes the tab's socket instead of sending more, for any tab. The tab
+  connects again and is sent the whole document. The presence relay keeps its own 1 MiB skip, as presence is lossy.
+  A guest's fifth tab is refused with 429. An owner's tab cut off this way counts as a sign-out for approvals, so
+  an agent's destructive change waits for the person instead of finding nobody to ask.
+- **Review: the guest listener closes a connection that says nothing.** Its TLS handshake has 10 s, a quiet
+  connection 10 s, the headers 10 s and the request 30 s, each checked every second. `ws` sets an upgraded socket's
+  timeout to 0, so an open tab stays. The listener keeps at most 64 connections, so it never takes the file
+  descriptors the daemon needs for its saves and the owner's tabs, and 16 from one address, so one client cannot
+  take them all. The HTTP server no longer times out a socket it hands to an upgrade, so a refused upgrade is
+  closed once answered. A share's end signs its guest out at once, not at the daemon's next look at its sessions,
+  and a second later closes every connection to the listener still open, upgraded or not.
+- **Review: a guest's session may make 30 changes a second, and 60 at once.** One token bucket per guest session
+  counts apply, undo, redo, revert, `at` and `resync`, and each tab the guest opens, since a new tab is sent the
+  whole document; `state` is presence, which the tab limit bounds. The rest are answered `not-allowed`, "Too many
+  changes at once. Wait a moment.", a `resync` is dropped, and a tab's upgrade is refused with 429, after which the
+  editor tries again with its usual backoff. The editor sends one
+  message for each repeat of a held key: an arrow, Ctrl+Z, a number field's arrows, or Left and Right through the
+  lane. Windows, KDE and X11 repeat at 25 to 30 a second, under the limit. GNOME's default and macOS's fastest
+  setting repeat at 33, so a key held for 20 seconds meets it. The client's `at` now gives the daemon's reason when
+  it refuses, so the lane shows it instead of saying the revision is too old.
+- **Review: a key outside the session is refused with 401, open or not.** The asset route and the upgrade check the
+  session's keys first, so a 404 is only for a key the session holds and a path that names nothing. A guest could
+  tell which documents the daemon had open by 401 against 404. The owner's editor reads no status but 413 from
+  these, and a browser cannot see an upgrade's status, so its messages are the same.
+- **Review: the address bound decides.** The guest listener checks `server.address()` once it listens, and closes
+  and refuses one bound to every address: `0.0.0.0`, `::` or `::ffff:0.0.0.0`. The text check missed
+  `::ffff:0.0.0.0` and `::ffff:0:0`, which bind as the whole of IPv4, and any name that leads to `0.0.0.0`.
+- **Review: a share keeps a copy of the document as it starts.** A guest's changes are history, and the session
+  keeps 500 revisions, so a guest could push the owner's out of reach in a tenth of a second (at 30 a second, in
+  some 15). The daemon copies the file to `journal/shared/<name>.<time>.klein` in the state folder, beside the
+  history logs, before it tells the link, and `klein share` prints the copy's path in one line. A copy that cannot
+  be made ends the share before it starts. The asset store only adds files, and a guest may not add one, so the
+  copy's assets stay reachable.

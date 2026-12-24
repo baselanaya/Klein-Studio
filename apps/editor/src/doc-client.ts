@@ -99,8 +99,8 @@ export interface DocClient {
   readonly busy: boolean;
   /** Takes back one past transaction, as the person. Null: it cannot be taken back any more. */
   revert(rev: number): Promise<Edit | null>;
-  /** The document as a revision left it. Null: not remembered, or no answer. */
-  at(rev: number): Promise<Doc | null>;
+  /** The document as a revision left it. Null: not remembered, or no answer. A string: refused, and why. */
+  at(rev: number): Promise<Doc | string | null>;
   /** Whether a destructive change by an agent waits for the person. */
   readonly approvals: "ask" | "auto";
   setApprovals(value: "ask" | "auto"): void;
@@ -520,7 +520,10 @@ export function remoteDoc(
       const r = await ask({ type: "revert", rev });
       return r === undefined ? LOST : editOf(r);
     },
-    at: async (rev) => docOf((await ask({ type: "at", rev }))?.doc),
+    async at(rev) {
+      const r = await ask({ type: "at", rev });
+      return r?.ok === false ? (r.problems[0]?.message ?? null) : docOf(r?.doc);
+    },
     get approvals() {
       return approvals;
     },

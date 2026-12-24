@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   appendFileSync,
+  constants,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -61,6 +63,7 @@ import {
   report,
   resolveInside,
   runtimeDir,
+  type Shared,
   saveFile,
   startDaemon,
   startEditorServer,
@@ -241,7 +244,8 @@ const actorOf = (conn: Conn): Actor => {
 /** Runs until idle. Exits 0 at once if another daemon already holds the discovery file. */
 async function daemon(): Promise<void> {
   const dir = runtimeDir();
-  const workspace = openWorkspace({ journalDir: journalDir(stateDir(), dir) });
+  const journal = journalDir(stateDir(), dir);
+  const workspace = openWorkspace({ journalDir: journal });
   // the editor is served from the first time someone asks to see a document
   let server: Promise<EditorServer> | undefined;
   let serving: EditorServer | undefined;
@@ -367,23 +371,55 @@ async function daemon(): Promise<void> {
       throw new Refused("bad-value", "share takes doc, listen, port, cert, key and name");
     const { real } = resolveInside(conn.roots, doc as string, { mustExist: true });
     if (!real.endsWith(".klein")) throw new Refused("bad-value", `${doc} is not a .klein document`);
-    const shared = await (await serve()).share(real, {
-      listen: listen as string,
-      port: port as number,
-      cert: cert as string,
-      key: key as string,
-      name: name as string,
-    });
+    let end = () => {};
     try {
-      const { link, expires } = shared;
-      started?.tell((c) => c === conn, { share: { link, name: shared.name, expires } });
+      end = invite(
+        conn,
+        await (await serve()).share(real, {
+          listen: listen as string,
+          port: port as number,
+          cert: cert as string,
+          key: key as string,
+          name: name as string,
+        }),
+        real,
+      );
       await new Promise((done) =>
         signal.aborted ? done(null) : signal.addEventListener("abort", done, { once: true }),
       );
     } finally {
-      shared.end();
+      end();
     }
     return null;
+  };
+  /**
+   * Keeps a copy of the document, then tells the klein share command its invite and where the copy is. Of the
+   * share it keeps only the end: a link held while the share waits would be the invite itself, where the daemon
+   * means to keep only its hash.
+   */
+  const invite = (conn: Conn, { end, link, name, expires }: Shared, real: string) => {
+    let copy: string;
+    try {
+      copy = keepCopy(real);
+    } catch (e) {
+      end();
+      throw new Refused("io", `cannot keep a copy of ${basename(real)} to share it: ${(e as Error).message}`);
+    }
+    started?.tell((c) => c === conn, { share: { link, name, expires, copy } });
+    return end;
+  };
+  /**
+   * The document as a share starts, beside the history logs: a guest's changes can push the owner's own out of the
+   * 500 revisions the daemon remembers. Its assets stay in the document's assets folder, which Klein only adds to.
+   * shortcut: a copy is never removed; keep only the newest few if people share often.
+   */
+  const keepCopy = (real: string) => {
+    const folder = join(journal, "shared");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const at = new Date().toISOString().replace(/[:.]/g, "-"); // a file name on every system
+    const copy = join(folder, `${basename(real, ".klein")}.${at}.klein`);
+    copyFileSync(real, copy, constants.COPYFILE_EXCL);
+    return copy;
   };
   const started = await startDaemon({
     runtimeDir: dir,
@@ -527,14 +563,22 @@ async function share(
     roots: [dirname(real)],
     spawn: spawnDaemon,
     onEvent(event) {
-      const told = (event as { share?: { link?: unknown; name?: unknown; expires?: unknown } }).share;
-      if (typeof told?.link !== "string" || typeof told.name !== "string" || typeof told.expires !== "number")
+      const told = (
+        event as { share?: { link?: unknown; name?: unknown; expires?: unknown; copy?: unknown } }
+      ).share;
+      if (
+        typeof told?.link !== "string" ||
+        typeof told.name !== "string" ||
+        typeof told.expires !== "number" ||
+        typeof told.copy !== "string"
+      )
         return;
       const minutes = Math.round((told.expires - Date.now()) / 60_000);
       console.log(`Sharing ${doc} with ${told.name}. Send them this link: it works once, for ${minutes} minutes.
 
   ${told.link}
 
+Kept a copy of ${doc} as it is now: ${told.copy}
 Ctrl-C stops sharing and signs ${told.name} out.`);
     },
   }).catch((e) => {

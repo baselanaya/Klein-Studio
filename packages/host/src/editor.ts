@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttps, type Server as HttpsServer } from "node:https";
-import { type AddressInfo, isIP } from "node:net";
+import { type AddressInfo, isIP, type Socket } from "node:net";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
@@ -165,6 +165,21 @@ export function shown(lines: readonly string[]): string[] {
   return out;
 }
 const MAX_MESSAGE = 4 * 2 ** 20;
+/** Unread bytes a tab may have waiting at the daemon: some 50 snapshots of a 5,000-layer document. */
+const MAX_BACKLOG = 64 * 2 ** 20;
+/** Tabs deliver() cut off: the person did not leave, so an approval waits for them as after a sign-out. */
+const cutOff = new WeakSet<WebSocket>();
+/**
+ * Every message to a tab goes this way. One that has stopped reading is cut off instead once MAX_BACKLOG waits for
+ * it, as the daemon would otherwise keep all it is sent: it connects again, and is sent the whole document, once it
+ * reads.
+ */
+function deliver(ws: WebSocket, text: string): void {
+  if (ws.bufferedAmount > MAX_BACKLOG) {
+    cutOff.add(ws);
+    ws.terminate();
+  } else ws.send(text);
+}
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -216,6 +231,22 @@ const REASONS: Record<number, string> = {
 const GUEST_COOKIE = "__Host-klein_guest";
 /** How long an invite is good for, once. */
 const INVITE_TTL_MS = 15 * 60_000;
+/** Tabs a guest may have open at once: each is sent every change, and a person needs one or two. */
+const GUEST_TABS = 4;
+/**
+ * Connections one address may hold to the guest listener, of its 64: a browser opens about 6, and one for each of
+ * GUEST_TABS, so one client that opens many cannot keep the guest out.
+ */
+const GUEST_CONNECTIONS_EACH = 16;
+/** How long a share's guest has to hear they are signed out before its listener's close ends their tab. */
+const GUEST_CLOSE_GRACE_MS = 1000;
+/**
+ * What a guest's session may send of what changes the document or costs a whole snapshot, all but `state` of
+ * GUEST_MESSAGES: this many a second, and up to GUEST_BURST at once. A held key sends one at each repeat, 25 to 33
+ * times a second on most systems: at 33, the burst lasts 20 seconds.
+ */
+const GUEST_RATE = 30;
+const GUEST_BURST = 60;
 /** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
 const JOIN_LIMIT = 20;
 const JOIN_WINDOW_MS = 60_000;
@@ -243,6 +274,11 @@ const GUEST_MESSAGES: ReadonlySet<string> = new Set([
 const targetOf = (req: IncomingMessage) => URL.parse(req.url ?? "/", `http://${ADDRESS}`) ?? undefined;
 /** What a guest listener serves its TLS with: PEM text. */
 type TlsPem = { cert: string; key: string };
+/** A --listen that is not one name or address: every address of the machine, or not an address at all. */
+const notOne = (listen: string) =>
+  new Refused("bad-value", `--listen ${listen}: give the one name or address the guest's browser uses`);
+/** What a listener bound to every address of the machine reports, IPv4's among IPv6's included. */
+const EVERY_ADDRESS: ReadonlySet<string> = new Set(["0.0.0.0", "::", "::ffff:0.0.0.0"]);
 /**
  * `listen` as a browser writes it in a URL: lowercased, an IPv6 address bracketed and shortened. Refused unless
  * it is one plain name or address, and not one that means every address.
@@ -260,10 +296,7 @@ function hostOf(listen: string): string {
     url.hostname === "0.0.0.0" ||
     url.hostname === "[::]"
   )
-    throw new Refused(
-      "bad-value",
-      `--listen ${listen}: give the one name or address the guest's browser uses`,
-    );
+    throw notOne(listen);
   return url.hostname;
 }
 
@@ -332,6 +365,23 @@ export async function startEditorServer(opts: {
     door: Door;
   };
   const sessions = new Map<string, Signed>();
+  /** What each guest's session has left of GUEST_BURST, and when it was counted. */
+  const allowance = new WeakMap<Signed, { left: number; at: number }>();
+  /**
+   * Whether a guest's session may send one more message that costs the daemon, and if so counts it.
+   * shortcut: counts messages, not the time they take, so a guest on a very large document can still slow the daemon;
+   * give each guest a budget of time instead if large shared documents appear.
+   */
+  const spend = (s: Signed) => {
+    const now = Date.now();
+    const a = allowance.get(s) ?? { left: GUEST_BURST, at: now };
+    a.left = Math.min(GUEST_BURST, a.left + ((now - a.at) * GUEST_RATE) / 1000);
+    a.at = now;
+    allowance.set(s, a);
+    if (a.left < 1) return false;
+    a.left -= 1;
+    return true;
+  };
   /** A new session, and the cookie value that names it: the one place sessions are made. */
   const sign = (
     actor: Actor,
@@ -409,13 +459,14 @@ export async function startEditorServer(opts: {
   const hold = (r: Request, verdict: "denied" | "pending") =>
     held.set(r.doc, { verdict, expires: Date.now() + APPROVAL_KEPT_MS });
   /**
-   * Documents whose person was signed out by a session's end, until a tab of theirs connects again or for as long
-   * as an approval is kept: they may still be looking at the tab, so an agent that waits out a session does not
-   * find "nobody to ask". Past that time a document with no tab is as one nobody watches.
+   * Documents whose person was signed out by a session's end, or whose tab deliver() cut off, until a tab of theirs
+   * connects again or for as long as an approval is kept: they may still be looking at the tab, so an agent that
+   * waits out a session, or floods a tab, does not find "nobody to ask". Past that time a document with no tab is as
+   * one nobody watches.
    */
   const signedOut = new Map<string, number>();
   /** Who else is on each document, for its people's tabs (peers.ts). */
-  const peers = presenceRelay();
+  const peers = presenceRelay(deliver);
   /** Ends a tab whose session has ended, and marks the owner's document as signed out. */
   const signOut = (key: string, t: Tab) => {
     if (owns(t)) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
@@ -506,9 +557,10 @@ export async function startEditorServer(opts: {
     signed: Signed,
     [key = "", hash, ...more]: string[],
   ) => {
+    // a key outside the session is refused alike, open or not, so that no one learns which documents are open
+    if (!signed.keys.has(key)) return refuse(res, 401);
     const real = docs.get(key);
     if (!real || more.length) return refuse(res, 404);
-    if (!signed.keys.has(key)) return refuse(res, 401);
     const dir = `${real}.assets`;
     if (req.method === "GET") {
       const image = hash === undefined ? null : assetStore(dir).read(hash);
@@ -819,7 +871,7 @@ export async function startEditorServer(opts: {
   };
   const server = createServer(handle(loopback));
 
-  const send = (ws: WebSocket, message: unknown) => ws.send(JSON.stringify(message));
+  const send = (ws: WebSocket, message: unknown) => deliver(ws, JSON.stringify(message));
   let told = 0; // snapshots the watcher has broadcast
   /** The whole document, and the file's name for the tab to show (never its path). */
   const whole = (key: string, session: Session) => ({
@@ -852,15 +904,15 @@ export async function startEditorServer(opts: {
     if (!listeners.length) return;
     if ("branch" in e) {
       const message = JSON.stringify(branchList(key));
-      for (const t of listeners) if (owns(t)) t.ws.send(message);
+      for (const t of listeners) if (owns(t)) deliver(t.ws, message);
     } else if ("event" in e) {
       const message = JSON.stringify(txOf(e.event));
-      for (const t of listeners) t.ws.send(message);
+      for (const t of listeners) deliver(t.ws, message);
     } else if ("doc" in e) {
       gone.delete(key);
       told++;
       const message = JSON.stringify(whole(key, e.doc.session));
-      for (const t of listeners) t.ws.send(message);
+      for (const t of listeners) deliver(t.ws, message);
     } else if (!gone.has(key)) {
       gone.add(key);
       for (const t of listeners) send(t.ws, { type: "gone", message: e.gone });
@@ -937,7 +989,7 @@ export async function startEditorServer(opts: {
   /** Tells the owner's tabs of a document: approvals and the approvals setting are theirs. */
   const tell = (key: string, message: unknown) => {
     const text = JSON.stringify(message);
-    for (const t of tabs.get(key) ?? []) if (owns(t)) t.ws.send(text);
+    for (const t of tabs.get(key) ?? []) if (owns(t)) deliver(t.ws, text);
   };
   /** The end of a request, however it ends: off every screen, and whoever still waits is answered. */
   const settle = (r: Request, verdict: Verdict) => {
@@ -986,7 +1038,7 @@ export async function startEditorServer(opts: {
       made.expiry.unref();
       r = made;
       requests.set(id, made);
-      for (const t of tabs.get(key) ?? []) if (owns(t)) t.ws.send(message);
+      for (const t of tabs.get(key) ?? []) if (owns(t)) deliver(t.ws, message);
     }
     const request = r;
     return new Promise<Verdict>((done) => {
@@ -1019,8 +1071,11 @@ export async function startEditorServer(opts: {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   /** One listener's WebSocket upgrade, checked by its door's rules: a tab of the document it names. */
   const attach = (door: Door, req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const end = (status: number) =>
+    // the HTTP server no longer times out a socket it has handed to "upgrade": one left half open would stay for good
+    const end = (status: number) => {
+      socket.once("finish", () => socket.destroy());
       socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    };
     const refused = refusal(req, true, door);
     if (refused) return end(refused);
     const url = targetOf(req);
@@ -1028,9 +1083,13 @@ export async function startEditorServer(opts: {
     const key = url.searchParams.get("doc") ?? "";
     const id = cookieOf(req, door);
     const signed = id === undefined ? undefined : live(id);
-    const no =
-      (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) || (signed?.keys.has(key) ? 0 : 401);
+    // as for an asset: a key outside the session is refused alike, open or not
+    const no = !signed?.keys.has(key) ? 401 : url.pathname === "/ws" && docs.has(key) ? 0 : 404;
     if (no || id === undefined || !signed) return end(no || 401);
+    if (signed.role === "guest" && (tabs.get(key) ?? []).filter((t) => t.session === id).length >= GUEST_TABS)
+      return end(429);
+    // a new tab is sent the whole document, as a resync is: connecting again and again is no way round the limit
+    if (signed.role === "guest" && !spend(signed)) return end(429);
     const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex"), role: signed.role };
@@ -1042,7 +1101,7 @@ export async function startEditorServer(opts: {
       if (owns(tab)) {
         send(ws, { type: "settings", approvals });
         send(ws, branchList(key));
-        for (const r of requests.values()) if (r.doc === key) ws.send(r.message);
+        for (const r of requests.values()) if (r.doc === key) deliver(ws, r.message);
       }
       tabs.set(key, [tab, ...(tabs.get(key) ?? [])]);
       if (owns(tab)) signedOut.delete(key); // the owner is back: from now on approve() finds their tab
@@ -1054,6 +1113,8 @@ export async function startEditorServer(opts: {
           key,
           (tabs.get(key) ?? []).filter((t) => t !== tab),
         );
+        // else an agent's destructive change would find nobody to ask until the tab is back
+        if (owns(tab) && cutOff.has(ws)) signedOut.set(key, Date.now() + APPROVAL_KEPT_MS);
         for (const job of filming.values())
           if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
       });
@@ -1072,6 +1133,15 @@ export async function startEditorServer(opts: {
               type: "result",
               n: m.n,
               result: notAllowed("only the owner of the document may do this"),
+            });
+          return;
+        }
+        if (tab.role === "guest" && m.type !== "state" && !spend(signed)) {
+          if (Number.isInteger(m.n))
+            send(ws, {
+              type: "result",
+              n: m.n,
+              result: notAllowed("Too many changes at once. Wait a moment."),
             });
           return;
         }
@@ -1165,7 +1235,14 @@ export async function startEditorServer(opts: {
    * that use it, the last of which closes it. `open` is set once it listens.
    */
   type Guests = { host: string; holders: number; ready: Promise<GuestDoor>; open?: GuestDoor };
-  type GuestDoor = { door: Door; server: HttpsServer; port: number; at: string };
+  /** `open`: every connection to the listener, by the address it comes from. */
+  type GuestDoor = {
+    door: Door;
+    server: HttpsServer;
+    port: number;
+    at: string;
+    open: Map<Socket, string | undefined>;
+  };
   let guests: Guests | undefined;
   /** Opens the guest listener at `listen`, bound as given: the guest's browser must reach it by that name. */
   const openGuests = async (
@@ -1184,13 +1261,32 @@ export async function startEditorServer(opts: {
     };
     let server: HttpsServer;
     try {
-      server = createHttps(tls, handle(door));
+      // a guest's connection that sends nothing, or sends slowly, is ended: they come from the network. The
+      // limits are checked every second, so each holds to within one
+      server = createHttps(
+        { ...tls, handshakeTimeout: 10_000, connectionsCheckingInterval: 1_000 },
+        handle(door),
+      );
     } catch (e) {
       throw new Refused("bad-value", `the certificate or its key cannot be used: ${(e as Error).message}`);
     }
-    // a guest's connection that sends nothing, or sends slowly, is ended: they come from the network
     server.headersTimeout = 10_000;
     server.requestTimeout = 30_000;
+    // idle for this long, a connection is closed; an open tab is not, as ws sets an upgraded socket's timeout to 0
+    server.timeout = 10_000;
+    // a guest needs a few: no more than this, so the guest listener never takes the descriptors the daemon
+    // needs for its saves and the owner's tabs
+    server.maxConnections = 64;
+    // shortcut: counts by address, and a host on IPv6 may have a whole /64 of them; count by prefix if guests come
+    // over IPv6
+    const open = new Map<Socket, string | undefined>();
+    server.on("connection", (socket: Socket) => {
+      const from = socket.remoteAddress;
+      if ([...open.values()].filter((a) => a === from).length >= GUEST_CONNECTIONS_EACH)
+        return socket.destroy();
+      open.set(socket, from);
+      socket.on("close", () => open.delete(socket));
+    });
     server.on("upgrade", upgrade(door));
     await new Promise<void>((done, fail) => {
       server.once("error", (e: NodeJS.ErrnoException) =>
@@ -1207,17 +1303,26 @@ export async function startEditorServer(opts: {
       );
       server.listen(wanted, listen, done);
     });
-    const { port: bound } = server.address() as AddressInfo;
+    const { address, port: bound } = server.address() as AddressInfo;
+    // what was bound decides: a name may lead to every address, and ::ffff:0.0.0.0 is the whole of IPv4
+    if (EVERY_ADDRESS.has(address)) {
+      await new Promise((done) => server.close(done));
+      throw notOne(listen);
+    }
     // as the guest's browser writes it in Host and Origin: the default port left out
     const url = new URL(`https://${host}`);
     url.port = String(bound);
     at = url.host;
-    return { door, server, port: bound, at };
+    return { door, server, port: bound, at, open };
   };
   const closeGuests = (g: GuestDoor) =>
     new Promise<void>((done) => {
       g.server.close(() => done());
       g.server.closeAllConnections();
+      // the server's own list has neither a socket it handed to "upgrade" nor one still in its TLS handshake
+      setTimeout(() => {
+        for (const socket of g.open.keys()) socket.destroy();
+      }, GUEST_CLOSE_GRACE_MS).unref();
     });
   /** The guest listener for one more share: the open one if it is at this address, else a new one. */
   const holdGuests = async (
@@ -1313,8 +1418,12 @@ export async function startEditorServer(opts: {
           if (ended) return;
           ended = true;
           invites.delete(hash);
-          // the guest's tabs are signed out as any ended session's are
-          if (invite.session !== undefined) sessions.delete(invite.session);
+          // the guest's tabs are signed out as any ended session's are, and at once: they hear it before the listener
+          // closes
+          if (invite.session !== undefined) {
+            sessions.delete(invite.session);
+            for (const t of tabs.get(key) ?? []) if (t.session === invite.session) signOut(key, t);
+          }
           releaseGuests(held);
         },
       };
@@ -1346,10 +1455,10 @@ export async function startEditorServer(opts: {
       let toGuest: string | undefined;
       for (const key of keys)
         for (const t of tabs.get(key) ?? [])
-          if (owns(t)) t.ws.send(message);
+          if (owns(t)) deliver(t.ws, message);
           else if (theirs !== undefined && t.role === "guest") {
             toGuest ??= JSON.stringify({ ...told, ...ownIds(theirs, a.ids) });
-            t.ws.send(toGuest);
+            deliver(t.ws, toGuest);
           }
     },
     rendering: (real) => (tabs.get(keyOf(real)) ?? []).some((t) => t.render),

@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { type IncomingHttpHeaders, type IncomingMessage, request } from "node:http";
 import { request as requestTls } from "node:https";
-import { connect as connectNet, type Socket } from "node:net";
+import { connect as connectNet, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect as connectTls } from "node:tls";
@@ -381,10 +381,11 @@ describe("what a tab is sent", () => {
     expect(t.messages[2]?.type).toBe("snapshot");
   });
 
-  test("an unknown document key is refused", async () => {
-    const { cookie } = await signIn();
-    await expect(socket("/ws?doc=0123456789abcdef", { cookie, origin })).rejects.toBe(404);
-    await expect(socket("/other", { cookie, origin })).rejects.toBe(404);
+  test("a key outside the session is refused alike, whether or not the daemon has it open", async () => {
+    const { cookie, key } = await signIn();
+    await expect(socket("/ws?doc=0123456789abcdef", { cookie, origin })).rejects.toBe(401);
+    await expect(socket("/other", { cookie, origin })).rejects.toBe(401);
+    await expect(socket(`/other?doc=${key}`, { cookie, origin })).rejects.toBe(404); // the session's, not a tab
   });
 });
 
@@ -610,10 +611,10 @@ describe("images, by hash and nothing else", () => {
       `/asset/${key}/${linked}`,
       `/asset/${key}/..%2f..%2fsecret.txt`,
       `/asset/${key}/${hash}.png`,
-      `/asset/${"0".repeat(16)}/${hash}`,
       `/asset/${key}`,
     ])
       expect((await get(path, { cookie })).status, path).toBe(404);
+    expect((await get(`/asset/${"0".repeat(16)}/${hash}`, { cookie })).status).toBe(401); // not the session's
   });
 
   test("an image needs the cookie and this origin, like everything else", async () => {
@@ -634,7 +635,7 @@ describe("images, by hash and nothing else", () => {
     const { hash } = JSON.parse(r.body);
     expect(assetStore(`${file}.assets`).read(hash)?.mime).toBe("image/png");
     expect((await put(cookie, key, new TextEncoder().encode("<script>"))).status).toBe(400);
-    expect((await put(cookie, "0".repeat(16), bytes())).status).toBe(404);
+    expect((await put(cookie, "0".repeat(16), bytes())).status).toBe(401);
     // refused on what it says its size is, before any of it is read
     const big = await get(
       `/asset/${key}`,
@@ -867,6 +868,22 @@ describe("approval of a destructive transaction", () => {
     expect(await server.approve(file, { actor: again, label: "x", lines: [], key: "new2" }, 60)).toBe(
       "pending",
     );
+  });
+
+  test("a tab the daemon cut off for not reading is not the person leaving: the change waits for them", async () => {
+    cpSync("fixtures/grid-5000.klein", file); // a snapshot of 1.1 MiB
+    const { cookie, key } = await signIn();
+    const t = await tab(cookie, key);
+    t.ws.pause();
+    for (let i = 0; i < 90; i++) t.ws.send(JSON.stringify({ type: "resync" }));
+    await expect.poll(() => server.tabs, { timeout: 10_000 }).toBe(0);
+    expect(await ask("k", 60)).toBe("pending");
+    const back = await tab(cookie, key);
+    expect(await ask("k", 60)).toBe("pending");
+    await back.until(() => !!got(back, "approval"));
+    back.ws.send(JSON.stringify({ type: "approve", id: got(back, "approval").id, allow: true }));
+    await back.until(() => !!got(back, "approval-done"));
+    expect(await ask("k", 60)).toBe("allowed");
   });
 
   test("an approval shows every effect, or says how many more, and the agent's words as one plain line", async () => {
@@ -1362,16 +1379,22 @@ test("with no device models installed the list is empty, not missing; any other 
 });
 
 const pem = selfSigned();
+/** Whether a socket may come from 127.0.0.2 too: Linux and Windows have the whole of 127/8, macOS only 127.0.0.1. */
+const loopbacks = await new Promise<boolean>((done) => {
+  const probe = createServer().listen(0, "127.0.0.2", () => probe.close(() => done(true)));
+  probe.on("error", () => done(false));
+});
 // the guest listener is TLS only: without openssl there is no certificate to try it with
 describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
   const tls = pem ?? { cert: "", key: "" };
   const PNG_BYTES = new Uint8Array(readFileSync("fixtures/stills/card.png"));
   const ONLY_OWNER = "only the owner of the document may do this";
+  const TOO_FAST = "Too many changes at once. Wait a moment.";
   const shares: Shared[] = [];
   afterEach(() => {
     for (const s of shares.splice(0)) s.end();
   });
-  const restart = async (more: { inviteTtlMs?: number; joinWindowMs?: number }) => {
+  const restart = async (more: { inviteTtlMs?: number; joinWindowMs?: number; pollMs?: number }) => {
     await server.close();
     server = await startEditorServer({
       workspace,
@@ -1471,6 +1494,10 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect((await visit(s.link, `/asset/${theirs.key}/${hash}`, { cookie })).status).toBe(401);
     const own = assetStore(`${file}.assets`).add(PNG_BYTES);
     expect((await visit(s.link, `/asset/${key}/${own}`, { cookie })).status).toBe(200);
+    // a key the daemon has never opened is answered as one it has: a guest cannot tell which it has open
+    const unknown = "0123456789abcdef";
+    await expect(guestSocket(s, `/ws?doc=${unknown}`, { cookie, origin: at })).rejects.toBe(401);
+    expect((await visit(s.link, `/asset/${unknown}/${hash}`, { cookie })).status).toBe(401);
   });
 
   test("an invite is good for its time only", async () => {
@@ -1651,7 +1678,8 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect(theirs.notes.filter((m) => owners.includes(m.type))).toEqual([]);
   });
 
-  test("the end of a share signs its guest out and closes the listener", async () => {
+  test("the end of a share signs its guest out at once and closes the listener", async () => {
+    await restart({ pollMs: 60_000 }); // the daemon's own look at its sessions does not come in time
     const s = await share();
     const { cookie, key } = await enter(s);
     const t = await guestTab(s, cookie, key);
@@ -1677,6 +1705,12 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     for (const listen of ["", "0.0.0.0", "::", "127.0.0.1:8443", "https://example.com", "a b", "user@host"])
       await expect(share({ listen })).rejects.toThrow(
         "give the one name or address the guest's browser uses",
+      );
+    // every address of the machine, however it is written: the last two bind as all of IPv4
+    const anywhere = ["0", "0x0", "0.0", "000.000.000.000", "::0", "0:0:0:0:0:0:0:0", "::0.0.0.0"];
+    for (const listen of [...anywhere, "::ffff:0.0.0.0", "::ffff:0:0"])
+      await expect(share({ listen }), listen).rejects.toThrow(
+        `--listen ${listen}: give the one name or address the guest's browser uses`,
       );
     await expect(share({ cert: "not a certificate" })).rejects.toThrow(
       "the certificate or its key cannot be used",
@@ -1711,13 +1745,14 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
       socket.on("error", () => {});
       socket.write(text);
     });
-  const socketTo = (s: Shared) => {
+  const socketTo = (s: Shared, more: { allowHalfOpen?: boolean; localAddress?: string } = {}) => {
     const { hostname, port } = new URL(s.link);
     return connectTls({
       host: hostname,
       port: Number(port),
       ca: tls.cert,
       checkServerIdentity: () => undefined,
+      ...more,
     });
   };
 
@@ -1818,5 +1853,200 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
       ["start", "klein_get_nodes", ["n_card"]],
       ["end", "klein_get_nodes", undefined],
     ]);
+  });
+
+  test("a tab that stops reading is cut off once 64 MiB wait for it, and comes back with the document", async () => {
+    cpSync("fixtures/grid-5000.klein", file); // a snapshot of 1.1 MiB
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const closed = new Promise<number>((done) => t.ws.on("close", (code) => done(code)));
+    t.ws.pause();
+    // 90 snapshots in a second, the most a guest may ask for in that time
+    for (let burst = 0; burst < 3; burst++) {
+      for (let i = 0; i < 30; i++) t.ws.send(JSON.stringify({ type: "resync" }));
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    await expect.poll(() => server.tabs, { timeout: 10_000 }).toBe(0);
+    t.ws.resume();
+    expect(await closed).toBe(1006);
+    expect(t.messages.length).toBeLessThan(91);
+    expect((await guestTab(s, cookie, key)).messages[0]).toMatchObject({ type: "snapshot" });
+  });
+
+  test("a guest has at most 4 tabs open: a fifth is refused with 429 until one closes; the owner has no limit", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const headers = { cookie, origin: new URL(s.link).origin };
+    const four = [];
+    for (let i = 0; i < 4; i++) four.push(await guestSocket(s, `/ws?doc=${key}`, headers));
+    await expect(guestSocket(s, `/ws?doc=${key}`, headers)).rejects.toBe(429);
+    four[0]?.close();
+    await expect.poll(() => server.tabs).toBe(3);
+    await guestSocket(s, `/ws?doc=${key}`, headers);
+    const o = await signIn();
+    for (let i = 0; i < 5; i++) await socket(`/ws?doc=${o.key}`, { cookie: o.cookie, origin });
+    expect(server.tabs).toBe(9);
+  });
+
+  test("the guest listener ends a connection that says nothing for 10 seconds, and never an open tab", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const { hostname, port, host } = new URL(s.link);
+    const started = Date.now();
+    /** How long the server kept it, or Infinity if it still had it after 12 s. */
+    const kept = (c: Socket) =>
+      new Promise<number>((done) => {
+        c.on("error", () => {});
+        c.on("close", () => done(Date.now() - started));
+        setTimeout(() => done(Number.POSITIVE_INFINITY), 12_000);
+      });
+    const silent = connectNet(Number(port), hostname); // not even a TLS handshake
+    const idle = socketTo(s);
+    const half = socketTo(s);
+    half.on("secureConnect", () => half.write(`GET / HTTP/1.1\r\nHost: ${host}\r\n`));
+    const ends = await Promise.all([silent, idle, half].map(kept));
+    expect(ends.map((ms) => ms < 12_000)).toEqual([true, true, true]);
+    expect(await t.ask({ type: "undo" })).toBeNull(); // the tab said nothing for as long
+  });
+
+  /** Whether the listener closed `c` within a second. */
+  const shutSoon = (c: Socket) =>
+    new Promise<boolean>((done) => {
+      c.on("error", () => {});
+      c.on("close", () => done(true));
+      setTimeout(() => done(false), 1000);
+    });
+
+  test.skipIf(!loopbacks)(
+    "the guest listener keeps at most 64 connections, and the owner's listener goes on answering",
+    async () => {
+      const s = await share();
+      const { hostname, port } = new URL(s.link);
+      // 16 from each of five addresses, as one address may hold no more
+      const many = Array.from({ length: 80 }, (_, i) =>
+        connectNet({ port: Number(port), host: hostname, localAddress: `127.0.0.${1 + (i % 5)}` }),
+      );
+      expect((await Promise.all(many.map(shutSoon))).filter((shut) => !shut)).toHaveLength(64);
+      expect((await get("/")).status).toBe(401);
+      for (const c of many) c.destroy();
+      await expect.poll(async () => (await enter(s)).r.status, { timeout: 5000 }).toBe(200);
+    },
+  );
+
+  test.skipIf(!loopbacks)(
+    "one address may hold 16 connections to the guest listener; another still gets in",
+    async () => {
+      const s = await share();
+      const { hostname, port, host } = new URL(s.link);
+      const sixteen = Array.from({ length: 16 }, () => connectNet(Number(port), hostname));
+      await Promise.all(sixteen.map((c) => new Promise((done) => c.on("connect", done))));
+      expect(await shutSoon(connectNet(Number(port), hostname))).toBe(true);
+      expect(sixteen.filter((c) => c.readyState === "open")).toHaveLength(16);
+      const other = socketTo(s, { localAddress: "127.0.0.2" });
+      expect(await raw(other, `GET / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`)).toMatch(
+        /^HTTP\/1\.1 /,
+      );
+      for (const c of sixteen) c.destroy();
+    },
+  );
+
+  test("an upgrade the listener refuses is closed once answered: 64 that never close do not keep the guest out", async () => {
+    const s = await share();
+    const { host, origin: at } = new URL(s.link);
+    const upgrading = [
+      "GET /ws?doc=0 HTTP/1.1",
+      `Host: ${host}`,
+      `Origin: ${at}`,
+      "Connection: Upgrade",
+      "Upgrade: websocket",
+      "Sec-WebSocket-Version: 13",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+    ];
+    const holding: Socket[] = [];
+    for (let i = 0; i < 64; i++) {
+      const c = socketTo(s, { allowHalfOpen: true }); // it never closes its side
+      holding.push(c);
+      const answer = await new Promise<string>((done) => {
+        c.on("error", () => {});
+        c.on("secureConnect", () => c.write(`${upgrading.join("\r\n")}\r\n\r\n`));
+        c.once("data", (d) => done(String(d)));
+        c.on("close", () => done("closed"));
+      });
+      expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+    }
+    const { r, cookie, key } = await enter(s);
+    expect(r.status).toBe(200);
+    expect((await guestTab(s, cookie, key)).messages[0]).toMatchObject({ type: "snapshot" });
+    for (const c of holding) c.destroy();
+  });
+
+  test("a share's end closes every connection to its listener, a tab that does not answer among them", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    t.ws.pause(); // it does not answer the daemon's close
+    const { hostname, port } = new URL(s.link);
+    const silent = connectNet(Number(port), hostname); // not even a TLS handshake
+    await new Promise((done) => silent.on("connect", done));
+    silent.on("error", () => {});
+    s.end();
+    await expect.poll(() => server.tabs, { timeout: 3000 }).toBe(0);
+    await expect.poll(() => silent.destroyed, { timeout: 1000 }).toBe(true);
+  });
+
+  test("a guest's session may send 60 changes at once and 30 a second; the rest are refused, the owner's never", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const move = (n: number) =>
+      JSON.stringify({
+        type: "apply",
+        n,
+        label: "Move",
+        ops: [{ op: "set", id: "n_card", props: { x: n } }],
+      });
+    // all at once, the snapshot a resync costs and a look back counted with the changes
+    for (let n = 1; n <= 70; n++) t.ws.send(move(n));
+    t.ws.send(JSON.stringify({ type: "resync" }));
+    t.ws.send(JSON.stringify({ type: "at", rev: 1, n: 71 }));
+    await t.until(() => t.results.length >= 71);
+    const refused = t.results.filter((r) => r.result?.problems?.[0]?.message === TOO_FAST).map((r) => r.n);
+    expect(refused.length).toBeGreaterThanOrEqual(5);
+    expect(Math.min(...refused)).toBeGreaterThan(59); // the tab's own connecting was one
+    expect(refused).toContain(71);
+    expect(t.results.find((r) => r.n === 71).result).toEqual({
+      ok: false,
+      problems: [{ opIndex: -1, code: "not-allowed", path: "op", message: TOO_FAST }],
+    });
+    expect(t.messages.filter((m) => m.type === "snapshot")).toHaveLength(1); // the resync was dropped
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    for (let n = 1; n <= 70; n++) mine.ws.send(move(n));
+    await mine.until(() => mine.results.length >= 70);
+    expect(mine.results.filter((r) => !r.result.ok)).toEqual([]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(JSON.stringify(await t.ask({ type: "undo" }))).not.toContain(TOO_FAST);
+  });
+
+  test("a tab a guest opens is sent the document and counted: reconnecting in a loop meets 429", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const headers = { cookie, origin: new URL(s.link).origin };
+    let opened = 0;
+    let refused: unknown;
+    while (opened < 100 && refused === undefined)
+      try {
+        (await guestSocket(s, `/ws?doc=${key}`, headers)).terminate();
+        opened++;
+        // one at a time, so the limit on open tabs is not what refuses, and faster than the bucket fills
+        await expect.poll(() => server.tabs, { interval: 1 }).toBe(0);
+      } catch (status) {
+        refused = status;
+      }
+    expect([refused, opened >= 55]).toEqual([429, true]);
+    await new Promise((r) => setTimeout(r, 100));
+    await guestSocket(s, `/ws?doc=${key}`, headers);
   });
 });

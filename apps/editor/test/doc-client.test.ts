@@ -448,6 +448,25 @@ test("a new connection is a new tab: a change sent on the old one fails, and the
   expect(await sent).toMatchObject({ ok: true });
 });
 
+test("a change or a look back the daemon refuses leaves nothing on screen, and says why", async () => {
+  const { client, socket } = remote();
+  const why = "Too many changes at once. Wait a moment.";
+  const refused = { ok: false, problems: [{ opIndex: -1, code: "not-allowed", path: "op", message: why }] };
+  const answer = (result: unknown) =>
+    socket.receive({ type: "result", n: (socket.sent.at(-1) as { n: number }).n, result });
+  const moved = client.apply("Move Card", moveCard(5));
+  expect(x("n_card")(client)).toBe(5);
+  answer(refused);
+  expect(await moved).toEqual({ ok: false, message: why });
+  expect([x("n_card")(client), client.busy]).toEqual([undefined, false]);
+  const back = client.at(0);
+  answer(refused);
+  expect(await back).toBe(why);
+  const before = client.at(0);
+  answer(null); // a revision the daemon no longer remembers
+  expect(await before).toBeNull();
+});
+
 test("a connection lost while a change is on its way fails the change and drops its preview", async () => {
   const { client, socket } = remote();
   const g = client.gesture("Move Card");
