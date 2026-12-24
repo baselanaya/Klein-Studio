@@ -35,6 +35,9 @@ const packed = (out: string) =>
     });
     child.on("exit", (code) => done({ code, stderr, ms: performance.now() - began }));
   });
+/** The encoder `klein pack` filmed each scene with, in order: the last name on each scene's line of progress. */
+const encodersOf = (stderr: string) =>
+  stderr.split("\n").flatMap((line) => [...line.matchAll(/frames (\S+)/g)].slice(-1).map((m) => m[1]));
 const hashes = (out: string): Record<string, string> =>
   JSON.parse(readFileSync(join(klein.root, out, "pack.json"), "utf8")).sha256;
 
@@ -81,7 +84,8 @@ test("the launch kit's pack: opened from file:// it asks nothing outside its fol
     (n: { kind: string }) => n.kind === "scene",
   );
   const scores: Record<string, Record<number, number>> = {};
-  for (const scene of scenes) {
+  const filmedWith = encodersOf(first.stderr);
+  for (const [i, scene] of scenes.entries()) {
     const name = scene.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const file = join(klein.root, "pack", "video", `${name}.mp4`);
     const started = await agent.call("klein_export", {
@@ -102,7 +106,14 @@ test("the launch kit's pack: opened from file:// it asks nothing outside its fol
     scores[scene.name] = {};
     for (const n of [0, Math.floor(frames / 2), frames - 1]) {
       const frame = videoFrame(file, n);
-      expect(frame.equals(videoFrame(normal, n)), `${scene.name} frame ${n}`).toBe(true);
+      // a GPU encoder that does not open falls back to software: two encoders give two encodings of one frame
+      if (filmedWith[i] === job.encoder)
+        expect(frame.equals(videoFrame(normal, n)), `${scene.name} frame ${n}, ${job.encoder}`).toBe(true);
+      else
+        expect(
+          psnr(frame, videoFrame(normal, n)),
+          `${scene.name} frame ${n}: filmed with ${filmedWith[i]}, exported with ${job.encoder}`,
+        ).toBeGreaterThanOrEqual(40);
       const still = await agent.raw("klein_render_image", {
         doc,
         target: scene.id,
