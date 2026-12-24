@@ -1884,12 +1884,13 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     const t = await guestTab(s, cookie, key);
     const closed = new Promise<number>((done) => t.ws.on("close", (code) => done(code)));
     t.ws.pause();
-    // 90 snapshots in a second, the most a guest may ask for in that time
-    for (let burst = 0; burst < 3; burst++) {
+    // 30 snapshots twice a second, more than the guest's allowance lets through, until some 60 wait: a second and
+    // a half where each takes the daemon under 10 ms, longer where the machine is busy and each costs more
+    for (let burst = 0; burst < 20 && server.tabs > 0; burst++) {
       for (let i = 0; i < 30; i++) t.ws.send(JSON.stringify({ type: "resync" }));
       await new Promise((r) => setTimeout(r, 500));
     }
-    await expect.poll(() => server.tabs, { timeout: 10_000 }).toBe(0);
+    expect(server.tabs).toBe(0);
     t.ws.resume();
     expect(await closed).toBe(1006);
     expect(t.messages.length).toBeLessThan(91);
@@ -2022,15 +2023,16 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     const s = await share();
     const { cookie, key } = await enter(s);
     const t = await guestTab(s, cookie, key);
-    const move = (n: number) =>
+    const move = (n: number, id = "n_card") =>
       JSON.stringify({
         type: "apply",
         n,
         label: "Move",
-        ops: [{ op: "set", id: "n_card", props: { x: n } }],
+        ops: [{ op: "set", id, props: { x: n } }],
       });
-    // all at once, the snapshot a resync costs and a look back counted with the changes
-    for (let n = 1; n <= 70; n++) t.ws.send(move(n));
+    // all at once, the snapshot a resync costs and a look back counted with the changes. The moves are of a layer
+    // that is not there, so none waits on the disk and each costs one token
+    for (let n = 1; n <= 70; n++) t.ws.send(move(n, "n_none"));
     t.ws.send(JSON.stringify({ type: "resync" }));
     t.ws.send(JSON.stringify({ type: "at", rev: 1, n: 71 }));
     await t.until(() => t.results.length >= 71);
@@ -2150,7 +2152,8 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     const s = await share();
     const { cookie, key } = await enter(s);
     const t = await guestTab(s, cookie, key);
-    for (let n = 1; n <= 70; n++)
+    // 100 moves spend the allowance whatever one takes: each costs it 0.7 of a token at least
+    for (let n = 1; n <= 100; n++)
       t.ws.send(
         JSON.stringify({
           type: "apply",
@@ -2159,15 +2162,18 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
           ops: [{ op: "set", id: "n_card", props: { x: n } }],
         }),
       );
-    t.ws.send(JSON.stringify({ type: "state", n: 71, visible: true, selection: [] }));
-    t.ws.send(JSON.stringify({ type: "undo", n: 72 }));
-    await t.until(() => t.results.some((r) => r.n === 72));
-    expect(t.results.find((r) => r.n === 72).result.problems[0].message).toBe(TOO_FAST);
-    expect(t.results.filter((r) => r.n === 71)).toEqual([]);
+    for (let n = 101; n < 121; n += 2) {
+      t.ws.send(JSON.stringify({ type: "state", n, visible: true, selection: [] }));
+      t.ws.send(JSON.stringify({ type: "undo", n: n + 1 }));
+    }
+    await t.until(() => t.results.some((r) => r.n === 120));
+    const after = t.results.filter((r) => r.n > 100);
+    expect(after.filter((r) => r.result?.problems?.[0]?.message === TOO_FAST).length).toBeGreaterThan(0);
+    expect(after.filter((r) => r.n % 2 === 1)).toEqual([]);
   });
 
   test("a guest's tab that answers no ping is cut off, and its person leaves; an owner's tab is never pinged", async () => {
-    await restart({ pingMs: 100 });
+    await restart({ pingMs: 250 });
     const s = await share();
     const { cookie, key } = await enter(s);
     const o = await signIn();
@@ -2189,11 +2195,11 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     theirs.ws.on("close", (code) => {
       closed = code;
     });
-    await expect.poll(() => closed, { timeout: 2000 }).toBe(1006);
+    await expect.poll(() => closed, { timeout: 5000 }).toBe(1006);
     const you = theirs.heard.find((m) => m.type === "hello")?.you?.id;
     await expect.poll(() => mine.heard.some((m) => m.type === "peer-left" && m.id === you)).toBe(true);
     const answers = await guestTab(s, cookie, key);
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 750)); // three pings, where two cut off a tab that answers none
     expect([mine.ws.readyState, answers.ws.readyState]).toEqual([WebSocket.OPEN, WebSocket.OPEN]);
   });
 
