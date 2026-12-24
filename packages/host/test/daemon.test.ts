@@ -64,6 +64,10 @@ const client = async (opts: Partial<Parameters<typeof connectDaemon>[0]> = {}) =
   return c;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits for what the daemon does next, which a loaded machine delays past any fixed sleep; the test's timeout ends a wait that never comes. */
+const until = async (ok: () => boolean) => {
+  while (!ok()) await sleep(5);
+};
 const file = () => join(dir, "daemon.json");
 /** A raw connection: sends lines, collects lines. */
 const raw = (port: number) => {
@@ -165,10 +169,12 @@ test("a call round-trips and carries the connection's name, roots and persona", 
 
 test("a cancelled call's wait ends, and so does every wait of a connection that closes (M18)", async () => {
   const ended: string[] = [];
+  const started: string[] = [];
   // a handler that waits as a job or an approval does: until its signal says the caller has gone
   const waits: Handler = (_conn, method, _params, _ask, signal) =>
     new Promise((done) => {
       if (method !== "wait") return done("quick");
+      started.push(method);
       signal?.addEventListener("abort", () => {
         ended.push(method);
         done("stopped waiting");
@@ -178,7 +184,7 @@ test("a cancelled call's wait ends, and so does every wait of a connection that 
   const c = await client();
   const gone = new AbortController();
   const waiting = c.call("wait", null, undefined, gone.signal);
-  await sleep(30);
+  await until(() => started.length === 1);
   gone.abort();
   // the call still answers: what the daemon had when the wait ended
   expect(await waiting).toBe("stopped waiting");
@@ -189,9 +195,9 @@ test("a cancelled call's wait ends, and so does every wait of a connection that 
   late.abort();
   // a connection that closes ends its waits
   void c.call("wait", null).catch(() => {});
-  await sleep(30);
+  await until(() => started.length === 2);
   c.close();
-  await sleep(50);
+  await until(() => ended.length === 2);
   expect(ended).toEqual(["wait", "wait"]);
 });
 
