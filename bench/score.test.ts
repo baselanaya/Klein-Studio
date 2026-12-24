@@ -409,6 +409,26 @@ describe("brief 5: edit someone's file", () => {
     expect(crit(r, "dark theme")).toMatchObject({ pass: false, detail: "mode set: false; 0 ops" });
   });
 
+  it("counts the theme ops M18 added, mode and bind, and names the scripts whose ops it cannot see", async () => {
+    const ops = [
+      { op: "create", ref: "$t", kind: "variable", name: "on_accent", at: { parent: "doc" } },
+      ...["text", "frame"].map((kind) => ({ op: "bind", within: "p1", from: "white", to: "$t", kind })),
+      { op: "mode", name: "dark", values: { white: "#10242A" } },
+      { op: "copy", id: "page", ref: "$d", at: { parent: "p1" } },
+      { op: "set", id: "$d", props: { mode: "dark" } },
+      { op: "script", code: "emit({ op: 'set', id: 'page', props: { bind: {} } })" },
+    ];
+    const dark = klein([
+      { id: "p1", kind: "page", parent: "doc" },
+      { id: "page", kind: "frame", parent: "p1", props: { w: 1440, h: 900, mode: "dark" } },
+    ]);
+    const r = await scoreRun(run(5, [{ name: k("klein_apply"), input: { ops } }], ["landing.klein", dark]));
+    expect(crit(r, "dark theme")).toMatchObject({
+      pass: true,
+      detail: "mode set: true; 5 ops, and 1 script whose ops are not seen",
+    });
+  });
+
   it("fails a device that shows a copy inside the scene", async () => {
     const r = await scoreRun(run(5, [], ["landing.klein", file(true)]));
     expect(crit(r, "the promo")).toMatchObject({

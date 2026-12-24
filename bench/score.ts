@@ -337,16 +337,27 @@ function brief4(x: Ctx): Criterion[] {
 
 function brief5(x: Ctx): Criterion[] {
   const out: Criterion[] = [];
-  // theme ops: variables and collections made, and the sets that bind, give mode values or pick a mode
-  const ops = appliedOps(x.calls).filter(
+  // theme ops: variables and collections made, M18's mode and bind ops, and the sets that bind, give mode values or
+  // pick a mode
+  const sent = appliedOps(x.calls);
+  const ops = sent.filter(
     (o) =>
+      o.op === "mode" ||
+      o.op === "bind" ||
       (o.op === "create" && (o.kind === "variable" || o.kind === "collection")) ||
       (o.op === "set" &&
         Object.keys(o.props ?? {}).some((k) => ["bind", "mode", "values", "modes"].includes(k))),
   ).length;
+  // shortcut: what a script emits reaches the file but not the transcript, so its ops are named, not counted
+  const scripts = sent.filter((o) => o.op === "script").length;
+  const unseen = scripts ? `, and ${scripts} script${scripts === 1 ? "" : "s"} whose ops are not seen` : "";
   const moded = [...(x.doc?.nodes.values() ?? [])].some((n) => typeof n.props.mode === "string");
   out.push(
-    has(moded && ops <= 20, "dark theme through a mode in ≤ 20 ops", `mode set: ${moded}; ${ops} ops`),
+    has(
+      moded && ops <= 20,
+      "dark theme through a mode in ≤ 20 ops",
+      `mode set: ${moded}; ${ops} ops${unseen}`,
+    ),
   );
   return [...out, realPage(x.doc, "the promo animates the real page")];
 }
