@@ -81,9 +81,9 @@ once, at the end.
 
 - [ ] `klein_render_image` takes a list of targets, at a size the client keeps; the list forms of render and
   export are stated where agents read.
-- [ ] A script can stand among other ops; script answers name what they made; a copy maps old ids to new;
+- [x] A script can stand among other ops; script answers name what they made; a copy maps old ids to new;
   a script error names its line.
-- [ ] klein_check: no overflow error under a clipping parent, target-size only on controls, reduced-motion only
+- [x] klein_check: no overflow error under a clipping parent, target-size only on controls, reduced-motion only
   where it applies, scene lint over time, a way to mark one issue as intended, repeated issues as counts.
 
 ### Task 7: The stage
@@ -145,6 +145,25 @@ once, at the end.
   nested instance as in the base. The box fix made the export draw a nested instance's place, size and
   visibility by variant. The warning now names only what the code still cannot draw, such as the nested
   instance's own variant.
+- **Scripts (Task 6).** A script had to be alone in its call for a reason that did not hold. The real obstacle was
+  ids: a dry run of the ops before a script made other random ids than the apply after it. Each call now draws one
+  seed, so every run of it makes the same ids, and a script stands among other ops, sees what the ops before it
+  made, and the call stays one transaction. A script answer keeps only the refs its source spells out, and lists
+  what it made top levels first, with a parent id where no ref names a node. Replaying brief 4 run 3, the answers
+  of its two big scripts fall from 8,644 and 7,742 characters to 4,453 and 5,222 (measured). The agent's estimate
+  of calls saved is 1.3 to 3.7 a pass, net of the lookups the dropped refs may cost. Shared helpers between
+  scripts (W4) are not built: later scripts repeat 10 % of earlier ones' source, and retries are where the bytes
+  go.
+- **Lint (Task 6).** Every state of the 21 M18 documents was rebuilt from its history (206 revisions) and linted
+  with the old and the new rules. The new rules add no issue anywhere. In the final documents overflow falls from
+  63 to 7, overlap from 15 to 0, reduced-motion from 9 to 0, target-size advisories from 116 to 77 and spacer
+  from 20 to 11. A node's `intended` lists the codes that are the design, and a later klein_check counts the
+  advisories it gave before instead of listing them again. The scorer reads no lint, so `intended` cannot move a
+  verdict. Left for later: no export reads `reducedMotion` yet, so the advisory that remains for a scene shipped
+  as code asks for a prop nothing uses; and the code export still makes an empty frame named "Content Button" a
+  `<button>`, which lint no longer takes for a control.
+- **A flaky test.** A daemon test slept 30 and 50 ms for events and failed one run in three while other test
+  runs loaded the machine, on m19 as on every branch. It now waits for the events.
 - **Concat (ideas only).** One agent studied Concat, an AGPL-3.0 video editor with an MCP surface, for ideas. No
   code or close translation of its code comes into Klein. It will not fix the call count: its tool list alone is
   about 63,000 tokens, against Klein's 5,000. Its ideas, ranked by what they cost Klein:
