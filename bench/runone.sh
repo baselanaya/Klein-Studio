@@ -17,7 +17,8 @@
 # Sealing: `--tools ""` removes every built-in tool and --disallowedTools denies them by name as well (in the eval,
 # --allowedTools alone let run 5 call Bash). bench/score.ts fails any run that still calls a non-Klein tool.
 # Env: KLEIN_CLI (the server to start), KLEIN_BENCH_BUDGET (USD cap per run, default 8), KLEIN_BENCH_MODEL
-# (default opus), KLEIN_BENCH_DIR.
+# (default claude-opus-5-6, an exact id: the alias `opus` moved from claude-opus-5-5 to 5-6 between M17 and M18,
+# and milestones compare only on one model), KLEIN_BENCH_DIR.
 set -euo pipefail
 
 brief=${1:?usage: runone.sh <brief 1-7> <run>}
@@ -62,7 +63,7 @@ builtins+=,ReadMcpResourceTool,CronCreate,CronDelete,CronList,Workflow
 cd "$dir"
 start=$(date +%s)
 set +e
-claude -p "$(cat brief.txt)" --model "${KLEIN_BENCH_MODEL:-opus}" --mcp-config mcp.json --strict-mcp-config \
+claude -p "$(cat brief.txt)" --model "${KLEIN_BENCH_MODEL:-claude-opus-5-6}" --mcp-config mcp.json --strict-mcp-config \
   --tools "" --allowedTools "mcp__klein__*" --disallowedTools "$builtins" --setting-sources project \
   --disable-slash-commands --no-session-persistence --max-turns 80 --max-budget-usd "${KLEIN_BENCH_BUDGET:-8}" \
   --output-format stream-json --verbose </dev/null >stream.jsonl 2>stderr.txt

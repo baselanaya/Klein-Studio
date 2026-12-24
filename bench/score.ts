@@ -21,6 +21,8 @@ export type Stream = {
   model?: string;
   tools: string[];
   calls: Call[];
+  /** Model responses that called tools: one round trip each, however many calls it made at once. */
+  rounds: number;
   result?: {
     num_turns?: number;
     total_cost_usd?: number;
@@ -36,9 +38,11 @@ export type RunScore = {
   dir: string;
   brief: number;
   run: number;
+  model: string | null;
   pass: boolean | null;
   cost: number | null;
   turns: number | null;
+  rounds: number;
   wall_s: number | null;
   exit: number | null;
   calls: number;
@@ -71,9 +75,11 @@ const textOf = (content: unknown): string =>
 
 /** The tool calls of a `claude -p --output-format stream-json --verbose` transcript, with their results. */
 export function readStream(text: string): Stream {
-  const out: Stream = { tools: [], calls: [] };
+  const out: Stream = { tools: [], calls: [], rounds: 0 };
   const byId = new Map<string, Call>();
-  for (const line of text.split("\n")) {
+  // a response with several tool calls comes as several assistant events with one message id
+  const responses = new Set<string>();
+  for (const [i, line] of text.split("\n").entries()) {
     // biome-ignore lint/suspicious/noExplicitAny: a transcript line, read field by field
     let e: Record<string, any>;
     try {
@@ -90,6 +96,7 @@ export function readStream(text: string): Stream {
           const call: Call = { name: c.name, input: c.input ?? {}, isError: false, result: "" };
           byId.set(c.id, call);
           out.calls.push(call);
+          responses.add(String(e.message?.id ?? `line ${i}`));
         }
     } else if (e.type === "user" && Array.isArray(e.message?.content)) {
       for (const c of e.message.content) {
@@ -98,6 +105,7 @@ export function readStream(text: string): Stream {
       }
     } else if (e.type === "result") out.result = e;
   }
+  out.rounds = responses.size;
   return out;
 }
 
@@ -497,9 +505,11 @@ export async function scoreRun(dir: string, opts: { boxes?: boolean } = {}): Pro
     dir,
     brief,
     run,
+    model: s.model ?? null,
     pass: verdict(criteria),
     cost: s.result?.total_cost_usd ?? null,
     turns: s.result?.num_turns ?? null,
+    rounds: s.rounds,
     wall_s: meta.wall_s ?? null,
     exit: meta.exit ?? null,
     calls: s.calls.length,
@@ -523,9 +533,10 @@ export function aggregate(runs: RunScore[]) {
   const passes = [...new Set(runs.map((r) => r.run))].sort().map((run) => {
     const rs = runs.filter((r) => r.run === run && r.brief <= 5);
     const calls = rs.reduce((a, r) => a + r.calls, 0);
+    const rounds = rs.reduce((a, r) => a + r.rounds, 0);
     const cost = +rs.reduce((a, r) => a + (r.cost ?? 0), 0).toFixed(2);
     const whole = rs.length === 5;
-    return { run, briefs: rs.length, calls, cost, pass: whole ? calls <= 170 && cost <= 10 : null };
+    return { run, briefs: rs.length, calls, rounds, cost, pass: whole ? calls <= 170 && cost <= 10 : null };
   });
   return {
     briefs,
@@ -621,14 +632,14 @@ const mark = (p: boolean | null) => (p === true ? "pass" : p === false ? "FAIL" 
 export function table(runs: RunScore[]): string {
   const rows = runs.map(
     (r) =>
-      `| ${r.brief} | ${r.run} | ${mark(r.pass)} | ${r.cost?.toFixed(2) ?? "-"} | ${r.turns ?? "-"} | ${r.wall_s ?? "-"} | ${r.calls} | ${r.refusals} | ${r.non_klein.length} | ${r.criteria
+      `| ${r.brief} | ${r.run} | ${mark(r.pass)} | ${r.cost?.toFixed(2) ?? "-"} | ${r.turns ?? "-"} | ${r.wall_s ?? "-"} | ${r.calls} | ${r.rounds} | ${r.refusals} | ${r.non_klein.length} | ${r.criteria
         .filter((c) => c.pass !== true)
         .map((c) => `${c.name}: ${c.detail}`)
         .join("; ")} |`,
   );
   return [
-    "| Brief | Run | Result | Cost $ | Turns | Wall s | Calls | Refused | Non-Klein | Failing or unmeasured |",
-    "|---|---|---|---|---|---|---|---|---|---|",
+    "| Brief | Run | Result | Cost $ | Turns | Wall s | Calls | Rounds | Refused | Non-Klein | Failing or unmeasured |",
+    "|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
   ].join("\n");
 }
@@ -658,8 +669,11 @@ if (import.meta.main) {
   );
   for (const p of agg.passes)
     console.log(
-      `pass ${p.run}: ${p.briefs} briefs, ${p.calls} calls, $${p.cost} ${p.pass === null ? "(not judged: needs briefs 1 to 5)" : mark(p.pass)}`,
+      `pass ${p.run}: ${p.briefs} briefs, ${p.calls} calls in ${p.rounds} rounds, $${p.cost} ${p.pass === null ? "(not judged: needs briefs 1 to 5)" : mark(p.pass)}`,
     );
+  // milestones compare only on one model: M18's run took a newer one when the alias `opus` moved
+  const models = [...new Set(runs.map((r) => r.model ?? "unknown"))];
+  console.log(`model: ${models.join(", ")}${models.length > 1 ? " (MIXED: these runs do not compare)" : ""}`);
   console.log(`benchmark: ${agg.pass ? "pass" : "FAIL"}`);
   writeFileSync(join(roots[0] as string, "score.json"), JSON.stringify({ runs, ...agg }, null, 2));
   writeFileSync(join(roots[0] as string, "digest.md"), digest(runs));

@@ -93,6 +93,18 @@ describe("readStream", () => {
     ]);
     expect(s.result?.total_cost_usd).toBe(1.25);
   });
+
+  it("counts a response that calls three tools at once as one round", () => {
+    const use = (msg: string, id: string) => ({
+      type: "assistant",
+      message: { id: msg, content: [{ type: "tool_use", id, name: k("klein_render_image"), input: {} }] },
+    });
+    const text = [use("m1", "t1"), use("m1", "t2"), use("m1", "t3"), use("m2", "t4")]
+      .map((e) => JSON.stringify(e))
+      .join("\n");
+    expect(readStream(text)).toMatchObject({ rounds: 2 });
+    expect(readStream(text).calls).toHaveLength(4);
+  });
 });
 
 describe("every run", () => {
@@ -540,7 +552,7 @@ describe("digest", () => {
 
 describe("aggregate", () => {
   const score = (brief: number, run: number, pass: boolean, calls = 30, cost = 2) =>
-    ({ brief, run, pass, calls, cost }) as RunScore;
+    ({ brief, run, pass, calls, rounds: 10, cost }) as RunScore;
   it("a brief passes on 2 of 3 runs; a pass is judged on all five briefs' calls and cost", () => {
     const runs = [1, 2, 3, 4, 5].flatMap((b) => [
       score(b, 1, true),
@@ -550,16 +562,16 @@ describe("aggregate", () => {
     const a = aggregate(runs);
     expect(a.briefs.map((b) => b.pass)).toEqual([false, true, true, true, true]);
     expect(a.passes).toEqual([
-      { run: 1, briefs: 5, calls: 150, cost: 10, pass: true },
-      { run: 2, briefs: 5, calls: 150, cost: 10, pass: true },
-      { run: 3, briefs: 5, calls: 200, cost: 12.5, pass: false },
+      { run: 1, briefs: 5, calls: 150, rounds: 50, cost: 10, pass: true },
+      { run: 2, briefs: 5, calls: 150, rounds: 50, cost: 10, pass: true },
+      { run: 3, briefs: 5, calls: 200, rounds: 50, cost: 12.5, pass: false },
     ]);
     expect(a.pass).toBe(false);
   });
   it("briefs 6 and 7 count as briefs but not toward a pass's calls and cost", () => {
     const runs = [1, 2, 3, 4, 5, 6, 7].map((b) => score(b, 1, true, b > 5 ? 100 : 30));
     const a = aggregate(runs);
-    expect(a.passes).toEqual([{ run: 1, briefs: 5, calls: 150, cost: 10, pass: true }]);
+    expect(a.passes).toEqual([{ run: 1, briefs: 5, calls: 150, rounds: 50, cost: 10, pass: true }]);
     expect(a.briefs).toHaveLength(7);
     expect(a.pass).toBe(true);
     expect(aggregate(runs.filter((r) => r.brief !== 3)).pass).toBe(false);
@@ -632,6 +644,7 @@ describe("runone.sh with a stub claude", () => {
     ])
       expect(args).toContain(f);
     expect(flag("--max-turns")).toBe("80");
+    expect(flag("--model")).toBe("claude-opus-5-6");
     expect(JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"))).toMatchObject({
       brief: 5,
       run: 2,
