@@ -1853,4 +1853,44 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     for (let i = 0; i < 5; i++) await socket(`/ws?doc=${o.key}`, { cookie: o.cookie, origin });
     expect(server.tabs).toBe(9);
   });
+
+  test("the guest listener ends a connection that says nothing for 10 seconds, and never an open tab", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    const { hostname, port, host } = new URL(s.link);
+    const started = Date.now();
+    /** How long the server kept it, or Infinity if it still had it after 12 s. */
+    const kept = (c: Socket) =>
+      new Promise<number>((done) => {
+        c.on("error", () => {});
+        c.on("close", () => done(Date.now() - started));
+        setTimeout(() => done(Number.POSITIVE_INFINITY), 12_000);
+      });
+    const silent = connectNet(Number(port), hostname); // not even a TLS handshake
+    const idle = socketTo(s);
+    const half = socketTo(s);
+    half.on("secureConnect", () => half.write(`GET / HTTP/1.1\r\nHost: ${host}\r\n`));
+    const ends = await Promise.all([silent, idle, half].map(kept));
+    expect(ends.map((ms) => ms < 12_000)).toEqual([true, true, true]);
+    expect(await t.ask({ type: "undo" })).toBeNull(); // the tab said nothing for as long
+  });
+
+  test("the guest listener keeps at most 64 connections, and the owner's listener goes on answering", async () => {
+    const s = await share();
+    const { hostname, port } = new URL(s.link);
+    const many = Array.from({ length: 80 }, () => connectNet(Number(port), hostname));
+    const closed = many.map(
+      (c) =>
+        new Promise<boolean>((done) => {
+          c.on("error", () => {});
+          c.on("close", () => done(true));
+          setTimeout(() => done(false), 1000);
+        }),
+    );
+    expect((await Promise.all(closed)).filter((shut) => !shut)).toHaveLength(64);
+    expect((await get("/")).status).toBe(401);
+    for (const c of many) c.destroy();
+    await expect.poll(async () => (await enter(s)).r.status, { timeout: 5000 }).toBe(200);
+  });
 });

@@ -132,16 +132,19 @@ What holds each threat:
   an agent. Out of scope: an agent with a shell can run `klein share`, as it can run anything you can.
 
 Limits: one guest listener at a time. A second share at the same address uses it; one at another address is
-refused, and the message says where Klein shares. A request's headers must arrive within 10 seconds and the whole
-request within 30. A guest may have 4 tabs open at once; a fifth is refused with 429. A tab that stops reading,
+refused, and the message says where Klein shares. The listener keeps at most 64 connections. It closes one whose
+TLS handshake takes more than 10 seconds, or that sends nothing for 10 seconds. A request's headers must arrive
+within 10 seconds and the whole request within 30. An open tab is never closed for being quiet. A guest may have 4
+tabs open at once; a fifth is refused with 429. A tab that stops reading,
 a guest's or yours, is cut off once 64 MiB wait for it, and is sent the whole document when it connects again.
 
 What is left:
 
 - A guest sees all of the document: every page, its assets, and its history in the lane, with the name of whoever
   made each change, agents included.
-- The limit on wrong invites holds for the listener, not for each client, and nothing limits how many TLS
-  connections one client opens.
+- The limits on wrong invites and on connections hold for the listener, not for each client. Someone who can reach
+  it can hold its 64 connections and so keep the guest out. They cannot reach your own listener, and the daemon
+  keeps the open files its saves and your tabs need.
 - A second share at the same address keeps the first share's certificate.
 - No log says who joined, or when.
 
@@ -158,3 +161,5 @@ fixed, with a test in the same file that failed before its fix:
 
 1. High: a tab that stopped reading made the daemon keep everything sent to it. A guest who sent `resync` 200
    times without reading held 669 MiB of the daemon's memory on a 5,000-layer document.
+3. Medium: the guest listener never closed a connection that sent nothing. 3,000 idle TLS connections held 197
+   MiB, and enough of them would leave the daemon no file descriptors for its saves.

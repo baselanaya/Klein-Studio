@@ -217,3 +217,7 @@ Filled in as each task is built.
   one function. Past 64 MiB unread, it closes the tab's socket instead of sending more, for any tab. The tab
   connects again and is sent the whole document. The presence relay keeps its own 1 MiB skip, as presence is lossy.
   A guest's fifth tab is refused with 429.
+- **Review: the guest listener closes a connection that says nothing.** Its TLS handshake has 10 s, a quiet
+  connection 10 s, the headers 10 s and the request 30 s, each checked every second. `ws` sets an upgraded socket's
+  timeout to 0, so an open tab stays. The listener keeps at most 64 connections, so it never takes the file
+  descriptors the daemon needs for its saves and the owner's tabs.

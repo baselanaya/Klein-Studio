@@ -1199,13 +1199,22 @@ export async function startEditorServer(opts: {
     };
     let server: HttpsServer;
     try {
-      server = createHttps(tls, handle(door));
+      // a guest's connection that sends nothing, or sends slowly, is ended: they come from the network. The
+      // limits are checked every second, so each holds to within one
+      server = createHttps(
+        { ...tls, handshakeTimeout: 10_000, connectionsCheckingInterval: 1_000 },
+        handle(door),
+      );
     } catch (e) {
       throw new Refused("bad-value", `the certificate or its key cannot be used: ${(e as Error).message}`);
     }
-    // a guest's connection that sends nothing, or sends slowly, is ended: they come from the network
     server.headersTimeout = 10_000;
     server.requestTimeout = 30_000;
+    // idle for this long, a connection is closed; an open tab is not, as ws sets an upgraded socket's timeout to 0
+    server.timeout = 10_000;
+    // a guest needs a few: no more than this, so the guest listener never takes the descriptors the daemon
+    // needs for its saves and the owner's tabs
+    server.maxConnections = 64;
     server.on("upgrade", upgrade(door));
     await new Promise<void>((done, fail) => {
       server.once("error", (e: NodeJS.ErrnoException) =>
