@@ -1031,6 +1031,148 @@ describe("stills painted in a tab", () => {
   });
 });
 
+describe("what people see of each other", () => {
+  const sam = { kind: "user", id: "guest:sam", name: "Sam" } as const;
+  const lee = { kind: "user", id: "guest:lee", name: "Lee" } as const;
+  const asCookie = (actor: typeof sam | typeof lee) =>
+    `klein_session=${server.session(file, actor, "guest")}`;
+  const state = (x: number, more: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      type: "state",
+      visible: true,
+      page: "p1",
+      selection: ["n_card"],
+      pointer: [x, 2],
+      ...more,
+    });
+  /** What a tab has been told of the others. */
+  const told = (t: Awaited<ReturnType<typeof tab>>) =>
+    t.notes.filter((m) => ["peers", "peer", "peer-left"].includes(m.type));
+  const pointers = (t: Awaited<ReturnType<typeof tab>>) =>
+    told(t).flatMap((m) => (m.peer?.pointer ? [m.peer.pointer[0]] : []));
+  const rest = (ms = 100) => new Promise((r) => setTimeout(r, ms));
+  const closed = (t: Awaited<ReturnType<typeof tab>>) =>
+    new Promise<void>((done) => {
+      t.ws.on("close", () => done());
+      t.ws.close();
+    });
+
+  test("a tab's state reaches the others as its person's, cleaned, and `peers` lists them in join order", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    const b = await tab(asCookie(sam), key);
+    await b.until(() => told(b).length === 1);
+    expect(told(b)).toEqual([{ type: "peers", list: [{ actor: owner, selection: [] }] }]);
+    await a.until(() => told(a).length === 2);
+    expect(told(a)).toEqual([
+      { type: "peers", list: [] },
+      { type: "peer", peer: { actor: sam, selection: [] } },
+    ]);
+    a.ws.send(state(5, { viewport: [0, 0, 8, 6], t: 1.5, playing: false, extra: 1 }));
+    await b.until(() => told(b).length === 2);
+    const where = { page: "p1", selection: ["n_card"], viewport: [0, 0, 8, 6], pointer: [5, 2] };
+    expect(told(b)[1]).toEqual({ type: "peer", peer: { actor: owner, ...where, t: 1.5, playing: false } });
+    a.ws.send(state(5, { pointer: [1, "2"], t: -1, playing: true, selection: Array(300).fill("n") }));
+    await b.until(() => told(b).length === 3);
+    expect(told(b)[2].peer).toEqual({ actor: owner, page: "p1", selection: Array(200).fill("n") });
+    // the agent's view of the person is as before: what only other people are told is not kept for it
+    expect(Object.keys(server.state(file) ?? {}).sort()).toEqual(["page", "selection", "visible"]);
+    const c = await tab(asCookie(lee), key);
+    await c.until(() => told(c).length === 1);
+    expect(told(c)[0].list.map((p: { actor: { id: string } }) => p.actor.id)).toEqual([
+      "editor",
+      "guest:sam",
+    ]);
+    expect(told(a).filter((m) => m.peer?.actor.id === "editor")).toEqual([]);
+  });
+
+  test("a playing head has moved on for someone who joins later", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    a.ws.send(state(1, { t: 1, playing: true }));
+    await rest(250);
+    const b = await tab(asCookie(sam), key);
+    await b.until(() => told(b).length === 1);
+    expect(told(b)[0].list[0].t).toBeGreaterThan(1.2);
+  });
+
+  test("a person's tabs are one peer, not told of each other, and they leave with the last one", async () => {
+    const { cookie, key } = await signIn();
+    const theirs = await tab(asCookie(sam), key);
+    const one = await tab(cookie, key);
+    const two = await tab(cookie, key);
+    await theirs.until(() => told(theirs).length === 2);
+    one.ws.send(state(1));
+    await theirs.until(() => pointers(theirs).length === 1);
+    two.ws.send(state(2));
+    await theirs.until(() => pointers(theirs).length === 2);
+    await rest();
+    expect([...told(one), ...told(two)].map((m) => m.type)).toEqual(["peers", "peers"]);
+    const late = await tab(asCookie(lee), key);
+    await late.until(() => told(late).length === 1);
+    expect(told(late)[0].list).toMatchObject([{ actor: sam }, { actor: owner, pointer: [2, 2] }]);
+    // the tab they were last seen in closes: they are where the other one is
+    await closed(two);
+    await theirs.until(() => pointers(theirs).at(-1) === 1);
+    expect(told(theirs).filter((m) => m.type === "peer-left")).toEqual([]);
+    await closed(one);
+    await theirs.until(() => told(theirs).some((m) => m.type === "peer-left"));
+    expect(told(theirs).at(-1)).toEqual({ type: "peer-left", id: "editor" });
+  });
+
+  test("a tab that is signed out has left", async () => {
+    await server.close();
+    server = await startEditorServer({
+      workspace,
+      staticDir: join(dir, "static"),
+      codeTtlMs: 300,
+      pollMs: 40,
+      configDir: join(dir, "config"),
+      sessionIdleMs: 400,
+    });
+    origin = `http://127.0.0.1:${server.port}`;
+    const { cookie, key } = await signIn();
+    await tab(cookie, key); // says nothing, so its session ends
+    const b = await tab(asCookie(sam), key);
+    for (let i = 0; i < 16 && !told(b).some((m) => m.type === "peer-left"); i++) {
+      b.ws.send(state(i));
+      await rest(50);
+    }
+    expect(told(b).at(-1)).toEqual({ type: "peer-left", id: "editor" });
+  });
+
+  test("a render tab is neither told of anyone nor told of", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    const url = new URL(server.link(file, { render: true }));
+    const r = await get(url.pathname + url.search);
+    const render = await tab((r.headers["set-cookie"]?.[0] ?? "").split(";")[0] as string, key);
+    const b = await tab(asCookie(sam), key);
+    render.ws.send(state(9));
+    a.ws.send(state(1));
+    await b.until(() => pointers(b).length === 1);
+    await rest();
+    expect(pointers(b)).toEqual([1]);
+    expect(told(render)).toEqual([]);
+    await closed(render);
+    await rest();
+    expect(told(b).filter((m) => m.type === "peer-left")).toEqual([]);
+  });
+
+  test("a flood is relayed about 30 times a second at most, and the last state arrives", async () => {
+    const { cookie, key } = await signIn();
+    const a = await tab(cookie, key);
+    const b = await tab(asCookie(sam), key);
+    const began = Date.now();
+    for (let x = 1; x <= 500; x++) a.ws.send(state(x));
+    await b.until(() => pointers(b).at(-1) === 500);
+    await rest();
+    expect(pointers(b).length).toBeLessThanOrEqual(2 + Math.floor((Date.now() - began) / 33));
+    expect(pointers(b).length).toBeLessThan(30);
+    expect(pointers(b).at(-1)).toBe(500);
+  });
+});
+
 describe("a session is for what it was opened for, and ends (audit S2)", () => {
   const PNG_BYTES = new Uint8Array(readFileSync("fixtures/stills/card.png"));
   const renderIn = async (real = file) => {
