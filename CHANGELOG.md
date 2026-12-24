@@ -38,4 +38,9 @@ In M19 (the benchmark):
 - Code export: absolute layers, fill items in a column and a nested instance's variants come out where the
   design has them.
 
+In M20 (live collaboration):
+
+- MCP: a read the daemon dropped as it restarted is asked again of the new daemon, so only a write in flight
+  answers `daemon-restarted`.
+
 What each milestone built before this release is in [docs/plans/](docs/plans).

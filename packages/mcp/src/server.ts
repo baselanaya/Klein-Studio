@@ -324,10 +324,17 @@ export function createServer(
         token !== undefined && waiting
           ? progress(ctx, token, String((args as { id: unknown }).id))
           : undefined;
+      const ask = askOf(server, ctx);
+      // the client's cancel, or its going, ends a wait on the daemon at once
+      const send = () => call(name, args, client, ask, ctx.mcpReq.signal) as Promise<Answer>;
       let r: Answer;
       try {
-        // the client's cancel, or its going, ends a wait on the daemon at once
-        r = (await call(name, args, client, askOf(server, ctx), ctx.mcpReq.signal)) as Answer;
+        // a read the daemon dropped as it stopped changed nothing: the next daemon is asked it again
+        r = await send().catch((e) => {
+          if ((e as { code?: unknown }).code !== "daemon-restarted" || !TOOLS[name]?.annotations.readOnlyHint)
+            throw e;
+          return send();
+        });
       } catch (e) {
         // the daemon went while the call ran (a crash, an upgrade): the next call starts it again as the same
         // actor, and whether this one committed is in the history

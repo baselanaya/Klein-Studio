@@ -94,6 +94,7 @@ test("the daemon restarts and the client is the same actor: its history and its 
   expect(alive(pid)).toBe(false);
   // the next call starts a daemon; the transaction from before is this client's, and steps undoes it
   const history = await call(client, "klein_get_history", { doc: "again.klein" });
+  expect(history.isError, history.text).toBeUndefined();
   expect(history.entries.find((e: Answer) => e.rev === made.rev)).toMatchObject({ mine: true });
   expect(readDiscovery(run)?.pid).not.toBe(pid);
   const undone = await call(client, "klein_revert", { doc: "again.klein", steps: 1 });

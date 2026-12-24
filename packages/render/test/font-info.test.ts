@@ -138,7 +138,9 @@ describe("fontInfo's work is bounded", () => {
   };
 
   it("65,535 name records pointing at one 8 KB licence text", () => {
-    expect(quick(() => fontInfo(named(65_535, 13, "x".repeat(4096))))).toBeLessThan(200);
+    // built before the clock starts: building it takes longer than fontInfo itself
+    const font = named(65_535, 13, "x".repeat(4096));
+    expect(quick(() => fontInfo(font))).toBeLessThan(200);
     expect(fontInfo(named(2, 1, "Brand")).family).toBe("Brand");
   });
 
