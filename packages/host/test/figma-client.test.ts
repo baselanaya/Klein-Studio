@@ -156,9 +156,10 @@ test("no answer in time, too large, or a redirect: refused, and the redirect's t
     "Figma's API: no answer in 0.3 s for /v1/files/SLOW",
   );
   await expect(api.getJson("/v1/files/BIG", {}, 1024)).rejects.toThrow(/larger than/);
-  seen.length = 0;
   await expect(api.getJson("/v1/files/REDIR")).rejects.toThrow(/a redirect, which is refused/);
-  expect(seen.map((s) => s.url)).toEqual(["/v1/files/REDIR"]);
+  // judged by what was asked, not by everything this port heard: another client can reach a port the system reuses
+  expect(seen.map((s) => s.url)).toContain("/v1/files/REDIR");
+  expect(seen.map((s) => s.url)).not.toContain("/stolen");
 });
 
 test("image URLs: https only (outside tests), never with credentials, capped", async () => {
