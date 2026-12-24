@@ -187,7 +187,12 @@ once, at the end.
 - **Flaky tests.** A daemon test slept 30 and 50 ms for events and failed one run in three while other test
   runs loaded the machine, on m19 as on every branch. It now waits for the events. A Figma client test expected
   exactly one request at its test server and once heard a stray one under load; it now asserts what it is
-  for, that a redirect's target is never asked.
+  for, that a redirect's target is never asked. The pack test failed 2 times in 10 on this machine: a pack's
+  MP4 and an export of the same scene differed, one file another size (732,124 bytes against 1,841,740) and
+  every frame at 46 to 51 dB, as two encodings of one frame do. klein-encode falls back to software when NVENC
+  does not open, and the test compared bytes as if one encoder always made both. That is likely, not proven:
+  6 runs that logged the encoder all used NVENC and matched. The test now compares bytes when both name one
+  encoder and asks for 40 dB otherwise, naming both, so the next mismatch says which it was.
 - **Concat (ideas only).** One agent studied Concat, an AGPL-3.0 video editor with an MCP surface, for ideas. No
   code or close translation of its code comes into Klein. It will not fix the call count: its tool list alone is
   about 63,000 tokens, against Klein's 5,000. Its ideas, ranked by what they cost Klein:
