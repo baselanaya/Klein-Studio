@@ -330,3 +330,23 @@ test("a bought model is scaled to centimetres, centred on its screen, and its sc
     /no mesh named "Nope"/,
   );
 });
+
+test("a browser that gives no WebGL says so, and that the document is fine (M20 benchmark)", async () => {
+  const { createStagePainter } = await import("../src/stage/painter.ts");
+  const canvas = {
+    addEventListener() {},
+    removeEventListener() {},
+    getContext: () => null,
+  } as unknown as HTMLCanvasElement;
+  let said = "";
+  try {
+    createStagePainter({ canvas, screen: () => new Uint8Array(4) });
+  } catch (e) {
+    said = (e as Error).message;
+  }
+  expect(said).toMatch(
+    /^the browser that paints 3D could not start WebGL \(.*Error creating WebGL context.*\).+The document is fine/,
+  );
+  // whole, past the 300 characters of a render tab's failure that the daemon keeps
+  expect(said.length).toBeLessThanOrEqual(300);
+});

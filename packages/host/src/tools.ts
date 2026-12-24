@@ -219,6 +219,8 @@ const HINTS: Record<string, string> = {
   "script-failed":
     "Fix the script: it gets snapshot and emit(op), and returns or emits at most 2,000 ops within 2 s and 64 MB.",
   "approval-denied": "Do not retry. Tell the person what you wanted to do and why, and go on without it.",
+  "no-webgl":
+    "Not the document: the browser that paints 3D has no WebGL now, often as the GPU is busy or out of memory. Do not change the scene for it. 2D stills still paint; try the 3D again in a minute, and if it still fails, tell the person.",
   "approval-stale":
     "Read the document again, then make the call again: the person will be asked about what it does now.",
   "approval-pending":
@@ -1167,7 +1169,9 @@ async function stagePicture(ctx: Ctx, o: Opened, req: RenderRequest) {
   try {
     bytes = await ctx.editor.paint(o.path, req);
   } catch (e) {
-    throw new Refused("bad-value", (e as Error).message);
+    const message = (e as Error).message;
+    // three says WebGL when the browser gives it none: the machine's doing, which no change to the scene mends
+    throw new Refused(/\bWebGL\b/.test(message) ? "no-webgl" : "bad-value", message);
   }
   const size = sniff(bytes);
   return { bytes, width: size?.w ?? 0, height: size?.h ?? 0 };
@@ -2810,7 +2814,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
               : {}),
           });
         } catch (e) {
-          throw new Refused("bad-value", (e as Error).message);
+          throw e instanceof Refused ? e : new Refused("bad-value", (e as Error).message);
         }
         const size = sniff(bytes);
         return {
@@ -2903,6 +2907,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       // after wait_seconds, as klein_job answers them
       bytes: z.number().optional(),
       duration: z.number().optional(),
+      error: z.string().optional(),
     },
     annotations: ADD,
     async run(
@@ -2949,13 +2954,14 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           : undefined;
         if (!job) return started;
         // what a report of the job needs, so one that ended needs no second call; klein_job has the rest
-        const { state, bytes, duration } = jobOut(job);
+        const { state, bytes, duration, error } = jobOut(job);
         return {
           structured: {
             ...started.structured,
             state,
             ...(bytes === undefined ? {} : { bytes }),
             ...(duration === undefined ? {} : { duration }),
+            ...(error === undefined ? {} : { error }),
           },
         };
       };

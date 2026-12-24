@@ -1699,6 +1699,15 @@ printf video > "$out"; echo '{"done":1}'
       expect(await codes("klein_job", { id: r.job, wait_seconds: 46 }, c)).toEqual(["bad-value"]);
     });
 
+    test("klein_export wait_seconds: a job that failed says why in the same answer (M20 benchmark)", async () => {
+      const id = await scene();
+      const { c } = exporting({ encoderExit: 4 });
+      const args = { doc, target: id, format: "mp4", save_as: "x.mp4", scale: 0.1, wait_seconds: 45 };
+      const r = await ok("klein_export", args, c);
+      expect(r).toMatchObject({ state: "failed", error: expect.stringMatching(/./) });
+      expect(r.error).toBe((await ok("klein_job", { id: r.job }, c)).error);
+    });
+
     test("klein_export wait_seconds: the job's end in the call that starts it, or the job still running (M18)", async () => {
       const id = await scene();
       const { c } = exporting({ slow: true });
@@ -1978,6 +1987,36 @@ describe("the stage", () => {
         { ...ctx, editor },
       ),
     ).toEqual(["bad-value"]);
+  });
+
+  test("a stage the machine cannot paint, its browser having no WebGL, is no-webgl: not the scene's doing (M20 benchmark)", async () => {
+    const refs = await staged();
+    // as the render tab says it (packages/render's stage painter), cut to the 300 characters the daemon keeps
+    const said =
+      "the browser that paints 3D could not start WebGL (THREE.WebGLRenderer: Error creating WebGL context.), so this machine cannot paint a stage now. The document is fine, and 2D stills still paint";
+    const editor: NonNullable<Ctx["editor"]> = {
+      show: async () => ({ opened: false, attached: false }),
+      state: () => undefined,
+      approve: async () => "none",
+      async paint() {
+        throw new Error(said);
+      },
+    };
+    const c = { ...ctx, editor };
+    const r = await callTool(c, "klein_render_image", { doc, target: refs.$scene });
+    expect(r).toMatchObject({
+      problems: [
+        { code: "no-webgl", message: said, hint: expect.stringContaining("Do not change the scene") },
+      ],
+    });
+    expect(await codes("klein_render_image", { doc, target: refs.$scene, frames: 3 }, c)).toEqual([
+      "no-webgl",
+    ]);
+    expect(
+      await codes("klein_export", { doc, target: refs.$scene, format: "png", save_as: "a.png" }, c),
+    ).toEqual(["no-webgl"]);
+    // a page is painted here, without the browser
+    expect(await codes("klein_render_image", { doc, target: "n_home" }, c)).toEqual(["ok"]);
   });
 
   /** A stand-in render tab that paints every frame one known colour, and notes what it was asked. */

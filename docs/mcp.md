@@ -923,3 +923,14 @@ preview's metadata.
 | Theme `bind` | `{"op":"bind","within","from","to","kind"?}` moves every binding to one variable in a subtree to another, on layers of `kind` only when given | on brief 5's page six variables play two roles; agents moved each binding with a `set`. On that page it is now 15 ops sent and 7 counted (a test, not a paid run) |
 | The stage | `suggest_camera` fits the device as built, turned, in perspective and in the scene's shape, with three more views: `screen`, `device-left` and `device-right`. A page on a device takes the model's usual screen: a 1440 px page on a laptop shows 1440 x 900 | the old fit cut a laptop's lid (its box sat 5 to 7 cm low and was 6 to 7 cm shallow), and a page on a laptop showed 1440 x 1200 |
 | Not built | a 2D layer behind the 3D stage; shared helpers between scripts | the first is a design change of about 2 to 3 days (depth of field, bloom and the floor's shadows assume an opaque stage); later scripts repeat 10 % of earlier ones' source |
+
+## 25. As built in M20
+
+M20 lets two people work on one document (docs/plans/m20-live-collaboration.md). For agents, a change made by
+the person's guest is history as the person's own is, under the guest's name. The benchmark of M20 found two
+answers that sent an agent the wrong way:
+
+| | As built | Why |
+|---|---|---|
+| A browser with no WebGL | A 3D still, filmstrip or png export whose render browser cannot start WebGL is refused `no-webgl`. The hint says the document is fine, not to change the scene for it, that 2D stills still paint, and to try again in a minute or tell the person. A video job that fails so says the same in its `error`, and `suggest_camera`'s poses still come back with `render_error` | in one run, every 3D picture and video failed with `bad-value`, "THREE.WebGLRenderer: Error creating WebGL context.", and a hint to read the schema: 9 of its 64 calls were refused so. Between them the agent changed the scene's size, time, lights, bloom and shadows to get a picture |
+| A failed export | `klein_export` with `wait_seconds` carries the job's `error` when the job failed within the wait, as `klein_job` does | the agent needed one more call to learn why the export failed |

@@ -48,6 +48,21 @@ type Placed = {
   shown?: ResolvedScene | null;
 };
 
+/**
+ * three's renderer, or an error that says why there is none: the machine's, not the document's. An agent told only
+ * three's words changed the scene's size, lights and bloom to get a picture, and was refused 9 times (M20's
+ * benchmark).
+ */
+function webgl(params: THREE.WebGLRendererParameters): THREE.WebGLRenderer {
+  try {
+    return new THREE.WebGLRenderer(params);
+  } catch (e) {
+    throw new Error(
+      `the browser that paints 3D could not start WebGL (${(e as Error).message}), so this machine cannot paint a stage now. The document is fine, and 2D stills still paint`,
+    );
+  }
+}
+
 export function createStagePainter(opts: {
   canvas?: HTMLCanvasElement | OffscreenCanvas;
   /** The 2D painter for a screen: RGBA rows top first, w × h. */
@@ -60,7 +75,7 @@ export function createStagePainter(opts: {
   canvas.addEventListener("webglcontextlost", () => {
     lost = true;
   });
-  const renderer = new THREE.WebGLRenderer({
+  const renderer = webgl({
     canvas,
     antialias: true,
     alpha: false,
