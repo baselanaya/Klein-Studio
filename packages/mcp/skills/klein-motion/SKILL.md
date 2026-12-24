@@ -46,7 +46,7 @@ In an auto-layout frame, a block on x or y moves the child by its value minus th
 **Camera poses: never by hand.** Ask for them:
 `klein_render_image { doc, target: "<scene id>", suggest_camera: true }` returns `cameras` for the views
 `front`, `hero-left`, `hero-right` and `top-down` (the whole device in the middle), `screen` (the screen face on),
-`close-up` (the top half of the screen), and `device-left` and `device-right` (the device at an angle in that half,
+`close-up` (the top half of the screen at the picture's full height: a laptop's sides are cut), and `device-left` and `device-right` (the device at an angle in that half,
 turned to the other half, which is left for a headline). They frame all devices in the scene's shape (a device as
 `target` frames only it; a number such as `suggest_camera: 0.6` is the part of the frame height to fill). Copy a
 pose into the camera: `{ "op": "set", "id": "<camera id>", "props": { "position": [...], "lookAt": [...], "fov": 30 } }`.

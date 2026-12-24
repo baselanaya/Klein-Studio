@@ -370,7 +370,7 @@ The filmstrip is one contact sheet of a scene over time, the time printed under 
 for the sheet). `suggest_camera` is camera maths the agent should not do by hand: values to put in ops, framing
 the target if it is a device, else every device on the scene's stage, in the scene's shape. `front`, `hero-left`,
 `hero-right` and `top-down` show the whole device in the middle. `screen` shows the screen face on and `close-up` its
-top half. `device-left` and `device-right` put the device at an angle in that half of the picture, turned to the
+top half, filling the picture's height, so a wide screen's sides are cut. `device-left` and `device-right` put the device at an angle in that half of the picture, turned to the
 other half, which is left for a headline. Every 2D layer of a scene draws over its stage, whatever their order.
 
 ### 5.5 Export
