@@ -49,5 +49,7 @@ In M20 (live collaboration):
   answers `daemon-restarted`.
 - Daemon: a document's history log is cut back once it passes 64 MiB, so after a restart undo reaches back over
   fewer than 500 changes when they are large.
+- MCP: a 3D picture or video the machine cannot paint, as its browser could not start WebGL, is refused
+  `no-webgl`, with a hint that the document is fine. `klein_export` with `wait_seconds` says why a job failed.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).
