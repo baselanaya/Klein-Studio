@@ -242,7 +242,8 @@ const GUEST_CONNECTIONS_EACH = 16;
 const GUEST_CLOSE_GRACE_MS = 1000;
 /**
  * What a guest's session may send of what changes the document or costs a whole snapshot, all but `state` of
- * GUEST_MESSAGES: this many a second, and up to GUEST_BURST at once. A held key sends one each time it repeats.
+ * GUEST_MESSAGES: this many a second, and up to GUEST_BURST at once. A held key sends one at each repeat, 25 to 33
+ * times a second on most systems: at 33, the burst lasts 20 seconds.
  */
 const GUEST_RATE = 30;
 const GUEST_BURST = 60;
@@ -273,15 +274,15 @@ const GUEST_MESSAGES: ReadonlySet<string> = new Set([
 const targetOf = (req: IncomingMessage) => URL.parse(req.url ?? "/", `http://${ADDRESS}`) ?? undefined;
 /** What a guest listener serves its TLS with: PEM text. */
 type TlsPem = { cert: string; key: string };
-/**
- * `listen` as a browser writes it in a URL: lowercased, an IPv6 address bracketed and shortened. Refused unless
- * it is one plain name or address, and not one that means every address.
- */
 /** A --listen that is not one name or address: every address of the machine, or not an address at all. */
 const notOne = (listen: string) =>
   new Refused("bad-value", `--listen ${listen}: give the one name or address the guest's browser uses`);
 /** What a listener bound to every address of the machine reports, IPv4's among IPv6's included. */
 const EVERY_ADDRESS: ReadonlySet<string> = new Set(["0.0.0.0", "::", "::ffff:0.0.0.0"]);
+/**
+ * `listen` as a browser writes it in a URL: lowercased, an IPv6 address bracketed and shortened. Refused unless
+ * it is one plain name or address, and not one that means every address.
+ */
 function hostOf(listen: string): string {
   let url: URL | undefined;
   try {
