@@ -114,11 +114,11 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 ### Task 4: Seeing each other
 
-- [ ] A peer's cursor, named and smoothed, shown while they are on the same page; their selection outlined;
+- [x] A peer's cursor, named and smoothed, shown while they are on the same page; their selection outlined;
   their page in the Pages list; their playhead in the timeline; who is here in the top bar, with a way to go to
   them.
-- [ ] A peer's edit never moves the view.
-- [ ] A screen reader hears when someone joins or leaves.
+- [x] A peer's edit never moves the view.
+- [x] A screen reader hears when someone joins or leaves.
 
 ### Task 5: Acceptance
 
@@ -133,3 +133,14 @@ Filled in as each task is built.
 
 - **Skipped.** No `architect` bakeoff: the data shapes above follow from the code as it is, and no choice in them
   is open between designs. The listen mode gets a security review of the branch instead (Task 2).
+- **A peer's `at` is stamped by the tab that receives it** (Task 4), not by the daemon. A guest's machine has
+  its own clock, and the fade and the playing playhead compare `at` with the viewer's.
+- **Colours are kept while a person is there** (Task 4). A newcomer takes the lowest free one, so no one changes
+  colour when someone else leaves. Each tab counts what it was told, so `peers` should be sent in the order
+  people joined.
+- **Holding the view covers more than the refit** (Task 4). The first layers another person puts on an empty
+  page already shown are not fitted either, and their edit counts as already seen, so a later redraw does not
+  pull the view to it. Any actor but the tab's own is someone else, which includes the CLI.
+- **Names keep their letters** (Task 4). `monogram` and `displayName` split on ASCII only, which cut a name such
+  as Zoë short.
+

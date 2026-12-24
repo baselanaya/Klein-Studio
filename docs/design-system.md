@@ -59,6 +59,7 @@ theme switch and `data-theme` are gone, and the rows below describe the dark val
 | **A selected timeline block is solid gold**; blocks at rest are a tint. | Selecting makes the one block in hand the brightest thing in the timeline. The focus ring stays ultramarine, outside the block, where it is measured against the track. |
 | **Accepted chips turn neutral.** | Once you accept a change it is part of your document. Rose marks only what is still the agent's. |
 | **Agent tints stay inside the rose–magenta arc** (rose, fuchsia, mulberry, orchid) and repeat after four. | "Pink means agent" must hold for every agent. Identity comes from the two-letter monogram, not the tint. |
+| **Another person is drawn in an accent the viewer did not pick** (M20), never in rose. | Pink means an agent. The viewer's own accent means them, so the other three are what is left for other people. |
 | **Status colours are vermilion, orange and green.** | Red is pushed toward orange so it cannot be read as rose; warning is orange, not yellow, so it cannot be read as gold. Each always comes with an icon and text. |
 | **Body tracking is +0.005em and captions +0.01em**, not zero. | Hanken Grotesk sets tight at 11–12px. Display sizes stay tight (−0.015 to −0.03em) as the brief asks. |
 | **The neutrals are nearly achromatic**, with a trace of the ultramarine hue, in a ladder of canvas, sunken, panel, raised, overlay and thumb. | Chrome that is visibly blue biases how people judge their own colours. Each step is 1.14:1 to 1.24:1 from the next, so depth comes from the ladder and hairlines, not shadows. |
@@ -260,6 +261,15 @@ gets rose again: with five agents connected, colour has stopped helping, so ever
 header also shows the agent's two-letter monogram (CC, CX, GM), and the lane groups chips by agent. Tints are
 predefined rather than computed so that each one is checked by the contrast contract.
 
+### People's colours
+
+Colour by role on a document with several people: rose and its tints are agents, the viewer's accent is the
+viewer, and each other person takes one of the three accents left. They are taken in the order people join, a
+colour is kept while its person is there, and a fourth person shares the first colour, so every mark of a person
+also has their name or monogram (the Pages dot and the playhead take it from the top bar). Lines, pointers,
+dots and playheads use the accent's 400, which reads on every surface; a name tag, edge marker or monogram is
+white on its 500, a pair the contrast contract already checks for every accent.
+
 ### 3.4 Canvas tokens
 
 Everything here is drawn by CanvasKit in the overlay pass, above the document. Import from `@klein/tokens`:
@@ -315,6 +325,8 @@ paint.setStrokeWidth(canvasMetrics.selectionStrokeWidth * devicePixelRatio);
 | Agent edit | 1.5px `agentEditStroke` on each node an agent's transaction touched, and an `agentEditFill` wash on those it changed (not on those it made), with a label (monogram and verb) beside the frame label. Holds 600ms, fades over 900ms. Hovering a lane chip brings it back for as long as the pointer stays. The agent's tint replaces rose for agents 2 to 4. |
 | Agent build-in | What an agent's transaction made arrives in document order: each part over 320ms, parts at most 70ms apart, the whole within 900ms (past 24 parts, layers arrive in runs). A text is written from its first letter, a shape grows from its top left corner from 90%, a run fades. Each part's box is marked with a 1px edge and a 14% wash in the agent's tint, which give way as it arrives. What it changed is wiped over left to right in 320ms behind a 2px line in the tint. Reduced motion: none of it; the change is whole at once. |
 | Agent cursor | An element over the canvas: a 20px pointer in the agent's mark with a 1.25px `surface.canvas` edge, and a 20px-high tag in the mark (name in `caption` 600, what it is doing in `caption`). Three dots run after the words while a call or a build-in is in flight. It glides to where the agent works, rests there for 45s after its last sign of life, then fades over 240ms. It steps aside when the person takes the canvas. What a call in flight names is held in 14px corner brackets, 1.5px, in the mark. Reduced motion: it jumps, and the dots stand still. |
+| Person's cursor | The agent cursor's element in the person's colour, with their name and nothing else. It shows while they are on this page with a pointer, fades 10s after they were last heard of, and does not step aside. Out of sight, their monogram waits at the edge and goes there. |
+| Person's selection | 1.5px in their colour, 2.5px outside each layer, under your own selection. |
 | Frame label | `caption` in `frameLabel`, 6px above the frame; `user.text` when selected. |
 | Frame and scene edge | 1px `frameEdge` round a scene and each top-level frame, so dark artwork has an edge on the dark pasteboard. Not drawn while a scene plays. |
 | Playhead | 1px `playhead` line with an 11×14 head in the ruler. |
@@ -692,6 +704,8 @@ Radix primitives supply behaviour and ARIA where named.
   at both ends with a 24 target), dragging, muted, pending from an agent (dashed agent edge until accepted).
 - **Playhead.** 1px gold line across ruler and tracks with an 11×14 head. Drag the head or click the ruler to
   scrub, 1:1. It never animates on its own except during playback.
+- **Another person's playhead** (M20). A 1px line in their colour with a 7px cap under the ruler. While they
+  play, it moves by the clock from where they were last heard.
 - The sheet opens by dragging its top edge, by a flick (`springs.sheetFlick`), or with a key (`springs.panel`).
   Collapsed, only the header shows.
 - **Keyboard.** The ruler is a slider (Left and Right move one frame, Shift one second, Home and End). Tracks form
