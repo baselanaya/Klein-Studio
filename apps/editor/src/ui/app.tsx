@@ -243,7 +243,14 @@ export function App(props: {
           : null;
       const again = step && whoOf(step.tx.actor.id);
       if (step && again) view.setDoc(d, current, step.ids, { tx: step.tx, who: again, replay: true });
-      else view.setDoc(d, current, same ? touched : undefined, tx && who ? { tx, who } : undefined);
+      else
+        view.setDoc(
+          d,
+          current,
+          same ? touched : undefined,
+          tx && who ? { tx, who } : undefined,
+          change.tx?.actor,
+        );
       shown = current;
       peeked = peek;
       peekedRev = rev;
@@ -283,7 +290,13 @@ export function App(props: {
       sync(change);
       tellPresence(!!change.tx);
     });
+    let peers = store.get().peers;
     const offStore = store.subscribe(() => {
+      // what other people do is not what this person looks at: it is not told back to them
+      if (store.get().peers !== peers) {
+        peers = store.get().peers;
+        return;
+      }
       if (store.get().page !== shown || store.get().peek?.doc !== peeked) {
         sync({});
         tellPresence(true);

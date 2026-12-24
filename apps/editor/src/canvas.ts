@@ -1,3 +1,4 @@
+import type { Actor } from "@klein/core";
 import {
   childrenOf,
   DEFAULTS,
@@ -23,7 +24,7 @@ import { orbit, type Pose } from "./camera.ts";
 import { type ClientGesture, type DocClient, rewriting } from "./doc-client.ts";
 import { pressed } from "./keymap.ts";
 import { fitLabels, labelCache } from "./labels.ts";
-import { scheme, tintVars } from "./look.ts";
+import { peerColors, peerVars, scheme, tintVars } from "./look.ts";
 import {
   type CreateKind,
   createOp,
@@ -44,6 +45,7 @@ import {
   textFill,
 } from "./manip.ts";
 import { restOps } from "./motion.ts";
+import { cursorShown, PEER_FADE_MS, peerMono, peerName, type Seated, viewAfter } from "./peers.ts";
 import {
   type Anchor,
   type Contour,
@@ -188,6 +190,11 @@ export type Probe = {
   assembled: number;
   /** The agents' cursors: what each says, whether it shows, and where its tip is, in CSS pixels. */
   cursors: { name: string; said: string; shown: boolean; busy: boolean; x: number; y: number }[];
+  /**
+   * The other people's cursors, as `cursors` is the agents', and the layers of each one's selection outlined in
+   * the last frame.
+   */
+  peers: { id: string; name: string; shown: boolean; x: number; y: number; outlined: string[] }[];
   /** The agent labels drawn in the last frame, in CSS pixels, and the top-level layer each sits above. */
   labels: { text: string; x: number; y: number; w: number; h: number; top: string }[];
   /** The selection's handles as drawn in the last frame, in CSS pixels from the canvas's top left. */
@@ -229,7 +236,19 @@ export interface CanvasView {
    * agent whose committed transaction this is; what it made builds in and what it changed is wiped over.
    * `replay`: it is an old one shown again (a step through the lane), not one that has just landed.
    */
-  setDoc(doc: Doc, page: Id, changed?: readonly Id[], by?: { tx: AgentTx; who: Who; replay?: boolean }): void;
+  setDoc(
+    doc: Doc,
+    page: Id,
+    changed?: readonly Id[],
+    by?: { tx: AgentTx; who: Who; replay?: boolean },
+    /** Who made the transaction that brought this document: someone else's never moves the view. */
+    from?: Actor,
+  ): void;
+  /**
+   * Goes to where another person is, on the page shown: what they look at, or else their pointer. The view is
+   * the person's from then on. The other people themselves are read from the store's `peers`.
+   */
+  visit(peer: Pick<Seated, "viewport" | "pointer">): void;
   /**
    * What each agent is doing now (presence.ts): its cursor shows it, on the page it is working on. `near`: the
    * layers it last touched, so a cursor that comes into sight is where the work is.
@@ -278,6 +297,8 @@ export function createCanvas(
     client: DocClient;
     assets: Assets;
     onView(): void;
+    /** This tab's own actor id. */
+    me?: string;
   },
 ): CanvasView {
   const { ck, renderer, env, store } = deps;
@@ -311,6 +332,14 @@ export function createCanvas(
   const builds = new Map<Id, Build>();
   let effects: Effect[] = [];
   const cursors = new Map<string, Cursor>();
+  /** The other people's cursors: the agents' elements, shown and hidden by rules of their own. */
+  const peers = new Map<string, Cursor>();
+  /** The layers of each person's selection outlined in the last frame. */
+  const outlined = new Map<string, string[]>();
+  let peersSeen = store.get().peers;
+  /** What of the other people the canvas last drew: news that changes none of it asks for no frame. */
+  let peersDrawn = "[]";
+  let fadeTimer = 0;
   /** The element the cursors are in, made with the first of them. */
   let cursorLayer: HTMLElement | null = null;
   /** The element the edge markers are in. Not hidden from a screen reader: a marker is a button. */
@@ -346,6 +375,16 @@ export function createCanvas(
         busy: c.busy,
         x: c.at ? (c.at.x - view.x) * view.zoom : 0,
         y: c.at ? (c.at.y - view.y) * view.zoom : 0,
+      }));
+    },
+    get peers() {
+      return [...peers].map(([id, c]) => ({
+        id,
+        name: c.who.name,
+        shown: c.shown,
+        x: c.at ? (c.at.x - view.x) * view.zoom : 0,
+        y: c.at ? (c.at.y - view.y) * view.zoom : 0,
+        outlined: outlined.get(id) ?? [],
       }));
     },
     labels: [],
@@ -987,28 +1026,32 @@ export function createCanvas(
     }
     const dt = Math.min(32, lastPaint ? began - lastPaint : 0); // a canvas that sat idle did not sit gliding
     lastPaint = began;
-    for (const c of cursors.values()) {
-      if (!c.shown) continue;
-      // with nowhere to be yet (it has only read so far), it waits a little under the middle of the view
-      c.to ??= toPage(view, size.w / 2, size.h / 2 + 96);
-      c.at ??= c.to;
-      if (c.at.x !== c.to.x || c.at.y !== c.to.y) {
-        c.at = still ? c.to : glide(c.at, c.to, dt);
-        if (c.at !== c.to) assembling = true;
-      }
+    /** Puts a shown cursor where it is now on its way to where it is going. True while it is still on the way. */
+    const place = (c: Cursor, to: Point, says: string): boolean => {
+      c.at ??= to;
+      if (c.at.x !== to.x || c.at.y !== to.y) c.at = still ? to : glide(c.at, to, dt);
       const x = Math.round((c.at.x - view.x) * view.zoom * 10) / 10;
       const y = Math.round((c.at.y - view.y) * view.zoom * 10) / 10;
       c.el.style.transform = `translate(${x}px, ${y}px)`;
       // where it is going is out of sight: its monogram waits at the nearest edge, under the toolbar's band
-      const [tx, ty] = [(c.to.x - view.x) * view.zoom, (c.to.y - view.y) * view.zoom];
+      const [tx, ty] = [(to.x - view.x) * view.zoom, (to.y - view.y) * view.zoom];
       const out = tx < 0 || ty < 0 || tx > size.w || ty > size.h;
       if (out || c.marker) {
-        const m = markerOf(c);
+        const m = markerOf(c, says);
         m.hidden = !out;
         const mx = Math.round(Math.min(size.w - MARKER.side, Math.max(MARKER.side, tx)));
         const my = Math.round(Math.min(size.h - MARKER.side, Math.max(MARKER.top, ty)));
         if (out) m.style.transform = `translate(${mx}px, ${my}px)`;
       }
+      return c.at.x !== to.x || c.at.y !== to.y;
+    };
+    for (const c of peers.values())
+      if (c.shown && c.to && place(c, c.to, "is out of view. Go there")) assembling = true;
+    for (const c of cursors.values()) {
+      if (!c.shown) continue;
+      // with nowhere to be yet (it has only read so far), it waits a little under the middle of the view
+      c.to ??= toPage(view, size.w / 2, size.h / 2 + 96);
+      if (place(c, c.to, "is working out of view. Go there")) assembling = true;
       // what a call in flight names (a still's target, the layers being read): held in the corners of a viewfinder
       const looked = c.busy ? c.focus.flatMap((id) => rectOf(id) ?? []) : [];
       if (!looked.length || !stroke) continue;
@@ -1050,6 +1093,17 @@ export function createCanvas(
       });
       stroke.setStrokeCap(ck.StrokeCap.Butt);
     };
+    // what the other people have selected: in each one's colour, outside the layer, under the person's own
+    outlined.clear();
+    for (const p of state.peers) {
+      if (p.page !== page) continue;
+      const items = itemsOf(p.selection as Id[], false);
+      for (const it of items) trace(quadOf(it), peerColors(p.seat).line, M.agentEditStrokeWidth, 2.5);
+      outlined.set(
+        p.actor.id,
+        items.map((it) => it.id),
+      );
+    }
     const picked = itemsOf(state.selection, false);
     const box = selectionQuad(itemsOf(state.selection, true));
     if (hover && !selected.has(hover) && !drag) {
@@ -1294,9 +1348,7 @@ export function createCanvas(
   // --- the agents' cursors: elements over the canvas, so one that rests costs no frames ---------------------
   const POINTER =
     '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2 17 9.2l-6.3 1.7L8.2 17Z"/></svg>';
-  const cursorOf = (who: Who): Cursor => {
-    const had = cursors.get(who.id);
-    if (had) return had;
+  const makeCursor = (who: Who, vars: Record<string, string>): Cursor => {
     if (!cursorLayer) {
       cursorLayer = document.createElement("div");
       cursorLayer.className = "ed-cursors";
@@ -1306,7 +1358,7 @@ export function createCanvas(
     const node = document.createElement("div");
     node.className = "ed-cursor";
     node.innerHTML = `${POINTER}<span class="tag"><b></b><span class="said"></span></span>`;
-    for (const [name, value] of Object.entries(tintVars(who.index))) node.style.setProperty(name, value);
+    for (const [name, value] of Object.entries(vars)) node.style.setProperty(name, value);
     (node.querySelector("b") as HTMLElement).textContent = who.name;
     cursorLayer.append(node);
     const c: Cursor = {
@@ -1325,6 +1377,10 @@ export function createCanvas(
       rect: null,
       marker: null,
     };
+    return c;
+  };
+  const cursorOf = (who: Who): Cursor => {
+    const c = cursors.get(who.id) ?? makeCursor(who, tintVars(who.index));
     cursors.set(who.id, c);
     return c;
   };
@@ -1345,8 +1401,8 @@ export function createCanvas(
       );
     c.el.classList.toggle("is-busy", c.busy || effects.some((fx) => fx.who.id === c.who.id));
   };
-  /** The marker for a cursor that is out of sight: the agent's monogram at the nearest edge, a button that goes there. */
-  const markerOf = (c: Cursor): HTMLButtonElement => {
+  /** The marker for a cursor that is out of sight: its monogram at the nearest edge, a button that goes there. */
+  const markerOf = (c: Cursor, says: string): HTMLButtonElement => {
     if (c.marker) return c.marker;
     if (!markerLayer) {
       markerLayer = document.createElement("div");
@@ -1362,9 +1418,11 @@ export function createCanvas(
     mono.setAttribute("aria-hidden", "true");
     mono.textContent = c.who.mono;
     name.className = "sr-only";
-    name.textContent = `${c.who.name} is working out of view. Go there`;
+    name.textContent = `${c.who.name} ${says}`;
     b.append(mono, name);
-    for (const [name, value] of Object.entries(tintVars(c.who.index))) b.style.setProperty(name, value);
+    // the same colours as the cursor it stands for
+    for (const prop of ["--tint-mark", "--tint-on"])
+      b.style.setProperty(prop, c.el.style.getPropertyValue(prop));
     b.addEventListener("click", () => {
       const to = c.to;
       if (!to) return;
@@ -1396,6 +1454,53 @@ export function createCanvas(
     }
     clearTimeout(lingerTimer);
     if (next < Number.POSITIVE_INFINITY) lingerTimer = window.setTimeout(syncCursors, next + 20);
+    invalidate();
+  };
+  const dropPeer = (id: string, c: Cursor) => {
+    c.marker?.remove();
+    c.el.remove();
+    peers.delete(id);
+  };
+  /**
+   * The other people's cursors: one shows while they are on this page with a pointer and have been heard of
+   * lately. Unlike an agent's it does not step aside for this person.
+   */
+  const syncPeers = () => {
+    const list = store.get().peers;
+    const now = Date.now();
+    let next = Number.POSITIVE_INFINITY;
+    const here = new Set(list.map((p) => p.actor.id));
+    for (const [id, c] of peers) if (!here.has(id)) dropPeer(id, c);
+    const drawing = list.map((p) => {
+      const id = p.actor.id;
+      // a new seat or name is a new element: both are written into it once
+      let c = peers.get(id);
+      if (c && (c.who.index !== p.seat || c.who.name !== peerName(p.actor))) {
+        dropPeer(id, c);
+        c = undefined;
+      }
+      c ??= makeCursor(
+        { id, index: p.seat, name: peerName(p.actor), mono: peerMono(p.actor) },
+        peerVars(p.seat),
+      );
+      c.el.classList.add("is-peer");
+      peers.set(id, c);
+      c.shown = cursorShown(p, page, now);
+      c.el.classList.toggle("is-shown", c.shown);
+      if (c.shown && p.pointer) {
+        c.to = { x: p.pointer[0], y: p.pointer[1] };
+        next = Math.min(next, p.at + PEER_FADE_MS - now);
+      } else {
+        c.at = null; // next time it appears where it is, it does not fly in from where it left
+        if (c.marker) c.marker.hidden = true;
+      }
+      return [id, p.seat, c.shown && p.pointer, p.page === page && p.selection];
+    });
+    clearTimeout(fadeTimer);
+    if (next < Number.POSITIVE_INFINITY) fadeTimer = window.setTimeout(syncPeers, next + 20);
+    const drawn = JSON.stringify(drawing);
+    if (drawn === peersDrawn) return;
+    peersDrawn = drawn;
     invalidate();
   };
   /** The person is working on the canvas: the agents' resting cursors step out of their way. */
@@ -2570,7 +2675,12 @@ export function createCanvas(
   document.addEventListener("visibilitychange", onAway, { signal });
   const observer = new ResizeObserver(resize);
   observer.observe(el);
-  const offStore = store.subscribe(invalidate);
+  // news of other people is not the person's own change: it asks for a frame only if it changes what is drawn
+  const offStore = store.subscribe(() => {
+    if (store.get().peers === peersSeen) return invalidate();
+    peersSeen = store.get().peers;
+    syncPeers();
+  });
   const offClock = store.subscribe(() => {
     syncClock();
     const { tool, selection } = store.get();
@@ -2650,7 +2760,7 @@ export function createCanvas(
   };
 
   const api: CanvasView = {
-    setDoc(next, nextPage, changed, by) {
+    setDoc(next, nextPage, changed, by, from) {
       const samePage = page === nextPage && doc !== null;
       const before = doc;
       doc = next;
@@ -2737,11 +2847,30 @@ export function createCanvas(
         syncCursors();
       }
       syncClock();
-      // the first content is fitted to the view, unless the person is the one putting it there
-      if (!fitted && tops.size && size.w > 1 && !following) fitted = true;
-      if (!fitted && tops.size && size.w > 1) fitNow(false);
-      // an agent's change never moves the view: where it works out of sight, a marker at the edge says so
-      else if (following && fitted && !by && JSON.stringify(contentBounds()) !== fittedTo) fitNow(true);
+      if (!samePage) for (const c of peers.values()) c.at = null;
+      syncPeers();
+      // the first content is fitted to the view, unless the person is the one putting it there. Nothing that an
+      // agent or another person does moves it after that: where they work out of sight, a marker says so
+      if (fitted || (tops.size && size.w > 1)) {
+        const bounds = JSON.stringify(contentBounds());
+        const move = viewAfter({
+          fitted,
+          following,
+          from,
+          me: deps.me ?? "editor",
+          agent: !!by,
+          samePage,
+          grown: bounds !== fittedTo,
+        });
+        if (move === "first") fitNow(false);
+        else if (move === "follow") fitNow(true);
+        else if (move === "hold") {
+          // taken as it is: a later change of the person's own is measured from here
+          if (!fitted) following = false;
+          fitted = true;
+          fittedTo = bounds;
+        }
+      }
       settleSoon();
       invalidate();
     },
@@ -2784,6 +2913,18 @@ export function createCanvas(
       following = false;
       moveTo(fit(union(rects), size.w, size.h, 64, 52, MAX_ZOOM), true);
     },
+    visit({ viewport, pointer }) {
+      if (!viewport && !pointer) return;
+      following = false;
+      fitted = true; // the page just opened for this is not then fitted over it
+      if (viewport) {
+        const [x, y, w, h] = viewport;
+        return moveTo(fit({ x, y, w, h }, size.w, size.h, 0, 0, MAX_ZOOM), true);
+      }
+      const [px, py] = pointer as [number, number];
+      const { zoom } = view;
+      moveTo({ x: px - size.w / zoom / 2, y: py - size.h / zoom / 2, zoom }, true);
+    },
     layerOf: (id) => layerById.get(id),
     items: (ids) => itemsOf(ids, true),
     editText(id, opts = {}) {
@@ -2813,6 +2954,7 @@ export function createCanvas(
       clearTimeout(settleTimer);
       clearTimeout(stageRetry);
       clearTimeout(lingerTimer);
+      clearTimeout(fadeTimer);
       for (const id of [...builds.keys()]) endBuild(id);
       fade.delete();
       cursorLayer?.remove();

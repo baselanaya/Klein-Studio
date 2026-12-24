@@ -437,6 +437,14 @@ dialog .k-field {
   border-radius: 50%;
   background: var(--k-agent-mark);
 }
+/* a person on that page: an accent's mark, never rose */
+.dot-peer {
+  width: 6px;
+  height: 6px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--peer-line);
+}
 .k-toolbar {
   display: inline-flex;
   align-items: center;
@@ -1748,6 +1756,20 @@ dialog.k-cmd::backdrop {
   background: var(--k-canvas-playhead);
   pointer-events: none;
 }
+/* another person's: their colour, with a cap narrower than your own head so the two are told apart */
+.tl-peer {
+  background: var(--peer-line);
+}
+.tl-peer::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 0 0 50% 50%;
+  background: var(--peer-line);
+}
 /* a sound: where it plays, and how loud, drawn under the blocks' colours so it reads as context, not a control */
 .tl-sound {
   position: absolute;
@@ -2312,6 +2334,10 @@ dialog.st-dialog {
 }
 .ed-cursor .said:empty {
   display: none;
+}
+/* a person's pointer takes the accent's mark, which reads on the pasteboard; the tag behind white is darker */
+.ed-cursor.is-peer svg {
+  fill: var(--peer-line);
 }
 /* a call in flight: three dots after what it is, one after the other */
 .ed-cursor.is-busy .tag::after {
