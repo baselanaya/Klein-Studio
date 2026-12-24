@@ -105,23 +105,26 @@ test("? opens the shortcuts again even when it comes before the last close event
 const closeAndAskAgain = (page: Page, selector: string, ask: string) =>
   page.evaluate(
     async ({ selector, ask }) => {
-      document.querySelector<HTMLDialogElement>(selector)?.close();
-      document.querySelector<HTMLButtonElement>(ask)?.click();
+      const dialog = document.querySelector<HTMLDialogElement>(selector);
+      const button = document.querySelector<HTMLButtonElement>(ask);
+      if (!dialog?.open || !button) throw new Error(`no open ${selector}, or no ${ask}`);
+      dialog.close();
+      button.click();
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     },
     { selector, ask },
   );
 
-test("Present and Export open again when asked before their last close event", async ({ page }) => {
+test("Present opens again when asked before its last close event", async ({ page }) => {
   await page.getByRole("treeitem", { name: "Home" }).click();
   await page.getByRole("button", { name: "Present" }).click();
   const present = page.getByRole("dialog", { name: "Present" });
   await expect(present).toBeVisible();
   await closeAndAskAgain(page, "dialog.present", "button[aria-label=Present]");
   await expect(present).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(present).toBeHidden();
+});
 
+test("Export opens again when asked before its last close event", async ({ page }) => {
   await agent.apply("hello.klein", "Film", [
     {
       op: "create",
