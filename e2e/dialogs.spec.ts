@@ -98,6 +98,47 @@ test("? opens the shortcuts again even when it comes before the last close event
   await expect(settings.getByRole("button", { name: "Undo: Ctrl+Z" })).toBeFocused();
 });
 
+/**
+ * Closes `selector`'s dialog and asks for it again by clicking `ask`, both before its close event, then waits two
+ * frames: Chrome fires that event in the next one, at the dialog the ask may already have replaced.
+ */
+const closeAndAskAgain = (page: Page, selector: string, ask: string) =>
+  page.evaluate(
+    async ({ selector, ask }) => {
+      document.querySelector<HTMLDialogElement>(selector)?.close();
+      document.querySelector<HTMLButtonElement>(ask)?.click();
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    },
+    { selector, ask },
+  );
+
+test("Present and Export open again when asked before their last close event", async ({ page }) => {
+  await page.getByRole("treeitem", { name: "Home" }).click();
+  await page.getByRole("button", { name: "Present" }).click();
+  const present = page.getByRole("dialog", { name: "Present" });
+  await expect(present).toBeVisible();
+  await closeAndAskAgain(page, "dialog.present", "button[aria-label=Present]");
+  await expect(present).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(present).toBeHidden();
+
+  await agent.apply("hello.klein", "Film", [
+    {
+      op: "create",
+      kind: "scene",
+      name: "Film",
+      at: { parent: "doc" },
+      props: { w: 320, h: 180, duration: 1 },
+    },
+  ]);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Film/ }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const exporting = page.getByRole("dialog", { name: "Export video" });
+  await expect(exporting).toBeVisible();
+  await closeAndAskAgain(page, "dialog.ex-dialog", ".tl-head button[aria-haspopup=dialog]");
+  await expect(exporting).toBeVisible();
+});
+
 /** How many undo and redo messages the tab has sent: counted as they are sent, so no wait is needed to see none. */
 const sentTravels = (page: Page) =>
   page.evaluate(() => (window as unknown as { __travels: number }).__travels);

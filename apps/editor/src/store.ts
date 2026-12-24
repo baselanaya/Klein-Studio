@@ -33,8 +33,11 @@ export type UiState = {
   block: Id | null;
   /** A variant being edited: the inspector writes into it, for the component and the layers in it. */
   variant: { component: Id; values: Readonly<Record<string, string>> } | null;
-  /** The export dialog of the scene shown is open (the timeline's button, the palette's "Export…"). */
-  exporting: boolean;
+  /**
+   * The export dialog of the scene shown: 0 while shut, one more for each ask (the timeline's button, the palette's
+   * "Export…"). Each ask mounts a fresh dialog, so one that comes before the last close event opens it again.
+   */
+  exporting: number;
   /** The characters last selected while typing in a text, kept after the typing ends: what a run colour goes on. */
   textRange: { id: Id; start: number; end: number } | null;
 };
@@ -62,7 +65,7 @@ export function createStore(): Store {
     recording: false,
     block: null,
     variant: null,
-    exporting: false,
+    exporting: 0,
     textRange: null,
   };
   const listeners = new Set<() => void>();

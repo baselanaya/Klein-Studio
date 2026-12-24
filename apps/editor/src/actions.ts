@@ -144,7 +144,7 @@ export const goTo = (page: Id) => ({
   block: null,
   t: 0,
   playing: false,
-  exporting: false,
+  exporting: 0,
 });
 
 export function actions(ctx: ActionContext): Action[] {
@@ -414,7 +414,12 @@ export function actions(ctx: ActionContext): Action[] {
       group: "View",
       // a scene is what the dialog exports: the one shown, or else the document's first
       enabled: !!scene && !state.peek,
-      run: () => scene && store.set({ ...(scene.id === state.page ? {} : goTo(scene.id)), exporting: true }),
+      run: () =>
+        scene &&
+        store.set({
+          ...(scene.id === state.page ? {} : goTo(scene.id)),
+          exporting: store.get().exporting + 1,
+        }),
     },
     ...pages
       .filter((p) => p.id !== state.page)

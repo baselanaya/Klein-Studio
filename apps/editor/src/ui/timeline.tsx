@@ -49,7 +49,6 @@ export function Timeline({
   onError(message: string): void;
 }) {
   const exporting = useUi(store, (s) => s.exporting);
-  const setExporting = (exporting: boolean) => store.set({ exporting });
   const page = useUi(store, (s) => s.page);
   const playing = useUi(store, (s) => s.playing);
   const loop = useUi(store, (s) => s.loop);
@@ -223,19 +222,20 @@ export function Timeline({
             type="button"
             className="k-btn k-btn--secondary k-btn--sm"
             aria-haspopup="dialog"
-            onClick={() => setExporting(true)}
+            onClick={() => store.set({ exporting: store.get().exporting + 1 })}
           >
             <Film className="i" aria-hidden="true" />
             Export
           </button>
         )}
-        {exporting && (
+        {exporting > 0 && (
           <ExportDialog
+            key={exporting}
             client={client}
             scene={node}
             renderer={renderer}
             env={env}
-            onClose={() => setExporting(false)}
+            onClose={() => store.set({ exporting: 0 })}
           />
         )}
       </div>

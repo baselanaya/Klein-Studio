@@ -88,7 +88,9 @@ export function App(props: {
   const accepted = useUi(store, (s) => s.accepted);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvas, setCanvas] = useState<CanvasView | null>(null);
-  const [presenting, setPresenting] = useState<Id | null>(null);
+  /** Present: shut, or the frame it starts at. `n` counts the asks: as Export's, each mounts a fresh dialog (store.ts). */
+  const [presenting, setPresenting] = useState<{ start: Id; n: number } | null>(null);
+  const startPresent = (start: Id) => setPresenting((p) => ({ start, n: (p?.n ?? 0) + 1 }));
   /** Something the person asked for that could not be done, said once and then put away. */
   const [notice, setNotice] = useState(props.notice ?? "");
   useEffect(() => {
@@ -253,7 +255,7 @@ export function App(props: {
       let current = store.get().page;
       if (!current || !d.nodes.has(current)) {
         current = pages[0]?.id ?? null;
-        store.set({ page: current, selection: [], exporting: false });
+        store.set({ page: current, selection: [], exporting: 0 });
       }
       if (!current) return;
       // a message about something else (a branch, an approval, the settings): the pictures are still right
@@ -395,7 +397,7 @@ export function App(props: {
     canvas,
     travel,
     onError: setNotice,
-    present: setPresenting,
+    present: startPresent,
     settings: (at?: "keys") => setSettingsOpen({ at: at ?? "all" }),
     layout: (p: keyof typeof presets) => changeLayout(presets[p]),
     guest: !!props.guest,
@@ -477,7 +479,7 @@ export function App(props: {
             aria-label="Present"
             {...tip("tip-present")}
             disabled={!presented}
-            onClick={() => presented && setPresenting(presented)}
+            onClick={() => presented && startPresent(presented)}
           >
             <Play className="i" aria-hidden="true" />
           </button>
@@ -640,10 +642,11 @@ export function App(props: {
         />
       )}
       <Palette open={palette} actions={palette ? actions(ctx) : []} onClose={() => setPalette(0)} />
-      {presenting && doc?.nodes.has(presenting) && (
+      {presenting && doc?.nodes.has(presenting.start) && (
         <Present
+          key={presenting.n}
           doc={doc}
-          start={presenting}
+          start={presenting.start}
           renderer={props.renderer}
           env={props.env}
           onClose={() => setPresenting(null)}
