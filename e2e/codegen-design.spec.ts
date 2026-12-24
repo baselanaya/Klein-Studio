@@ -204,6 +204,48 @@ test("each layout primitive, exported, has Klein's boxes within 1 px", async ({ 
       ],
       rect("sides", { w: 100, strokes: solid("#FFFFFF"), strokeWidths: [0, 0, 3, 0] }),
       label("spaced", "Letter spacing", { letterSpacing: 2 }),
+      // placed absolutely and holding layers of their own (M18 brief 1 run 2): a frame, frames side by side in a
+      // frame without auto layout, an instance of a component without it
+      ["frame", "deco", { absolute: true, x: 300, y: 40, w: 120, h: 50 }, [rect("art", { x: 10, y: 5 })]],
+      [
+        "frame",
+        "pair",
+        { w: 300, h: 100 },
+        [
+          ["frame", "one", { x: 0, y: 0, w: 100, h: 50 }, [rect("o1")]],
+          ["frame", "two", { x: 150, y: 40, w: 100, h: 50 }, [rect("o2")]],
+        ],
+      ],
+      ["frame", "icon", { component: true, w: 24, h: 24 }, [rect("glyph", { x: 4, y: 4, w: 16, h: 16 })]],
+      ["instance", "placed", { component: "icon", absolute: true, x: 420, y: 10 }],
+      // fill on the axis a frame hugs: as big as its content, as Klein lays it out
+      [
+        "frame",
+        "hugcol",
+        { w: 200, h: "hug", layout: "column" },
+        [label("grows", "Grows to its text", { w: "fill", h: "fill" })],
+      ],
+      [
+        "frame",
+        "hugrow",
+        { w: "hug", h: "hug", layout: "row", gap: 8 },
+        [label("short", "A", { w: "fill" }), label("long", "Long text here", { w: "fill" })],
+      ],
+      // M17 brief 1 run 3: cards stretched across a row that hugs, each a column whose text fills it
+      [
+        "frame",
+        "cards",
+        { w: "fill", h: "hug", layout: "row", gap: 8 },
+        [
+          "Our Monday used to be six back-to-back calls, and now the team notices by Wednesday.",
+          "Short.",
+        ].map((quote, i) => [
+          "frame",
+          `card${i}`,
+          { w: "fill", h: "fill", layout: "column", gap: 12, padding: [16, 16, 16, 16] },
+          [label(`quote${i}`, quote, { w: "fill", h: "fill" }), label(`who${i}`, "Ines Calder")],
+        ]),
+      ],
     ],
   ]);
   const env = await stillEnv(resolve("fixtures"));
@@ -221,7 +263,8 @@ test("each layout primitive, exported, has Klein's boxes within 1 px", async ({ 
       }),
     );
   });
-  for (const l of evaluate(doc, "screen" as Id, 0, env).layers) {
+  // every layer that is off, so one run shows each primitive that breaks
+  const off = evaluate(doc, "screen" as Id, 0, env).layers.flatMap((l) => {
     const b = browser[l.addr];
     const d =
       b &&
@@ -231,8 +274,9 @@ test("each layout primitive, exported, has Klein's boxes within 1 px", async ({ 
         Math.abs(b.w - l.rect.w),
         Math.abs(b.h - l.rect.h),
       );
-    expect(d, `${l.addr}: Klein ${JSON.stringify(l.rect)}, Chrome ${JSON.stringify(b)}`).toBeLessThanOrEqual(
-      1,
-    );
-  }
+    return d !== undefined && d <= 1
+      ? []
+      : [`${l.addr}: Klein ${JSON.stringify(l.rect)}, Chrome ${JSON.stringify(b)}`];
+  });
+  expect(off).toEqual([]);
 });

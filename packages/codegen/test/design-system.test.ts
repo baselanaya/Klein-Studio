@@ -566,3 +566,54 @@ describe("M16 brief 1: a variant's shown badge and a swapped icon are in the exp
     expect(compile(files)).toBe("");
   }, 60_000);
 });
+
+describe("M18 brief 1: what a variant shows of a component is in the export", () => {
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 400, h: 300, layout: "column" },
+      [
+        ["frame", "btn", { component: true, layout: "row" }, [["text", "bl", { content: "Choose plan" }]]],
+        [
+          "frame",
+          "chip",
+          {
+            component: true,
+            layout: "column",
+            axes: { shift: ["open", "swap"] },
+            properties: { name: { type: "text", node: "n" } },
+            variants: {
+              "shift=swap": { "o:n:content": "Close, swap", "o:cta:visible": false, "o:alt:visible": true },
+            },
+          },
+          [
+            ["text", "n", { content: "Open" }],
+            ["instance", "cta", { component: "btn" }],
+            ["instance", "alt", { component: "btn", visible: false }],
+          ],
+        ],
+        ["instance", "c1", { component: "chip", variant: { shift: "swap" } }],
+        ["instance", "c2", { component: "chip", variant: { shift: "swap" }, properties: { name: "Mine" } }],
+      ],
+    ],
+  ]);
+  const { files } = gen(doc, "f", true);
+  const layers = evaluate(doc, "f" as Id, 0, fakeEnv).layers;
+  test("every layer Klein draws has its element, a nested instance the variant shows included", async () => {
+    const html = await render(files, "F");
+    const marked = [...html.matchAll(/data-klein="([^"]+)"/g)].map((m) => m[1]).sort();
+    expect(layers.map((l) => l.addr)).toContain("c1/alt");
+    expect(marked).toEqual(layers.map((l) => l.addr).sort());
+    expect(compile(files)).toBe("");
+  }, 60_000);
+  test("with no value given, a text property says what the variant says, as Klein resolves it", async () => {
+    const html = await render(files, "F");
+    const said = Object.fromEntries(
+      [...html.matchAll(/data-klein="([^"]+)">([^<]*)</g)].map((m) => [m[1], m[2]]),
+    );
+    expect(said).toMatchObject(
+      Object.fromEntries(layers.flatMap((l) => (l.text ? [[l.addr, l.text.content]] : []))),
+    );
+  });
+});
