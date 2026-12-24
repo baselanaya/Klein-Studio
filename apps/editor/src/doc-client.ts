@@ -52,8 +52,6 @@ export type DocChange = {
   /** Set when only `activity` changed: the document, its history and the connection are as they were. */
   activity?: true;
 };
-/** The person at this editor. The daemon decides this for a remote document; a local one uses the same. */
-const PERSON: Actor = { kind: "user", id: "editor", name: "You" };
 
 /**
  * The document as the editor sees it. It hides whether the Session lives in the daemon (`remoteDoc`) or in
@@ -62,6 +60,11 @@ const PERSON: Actor = { kind: "user", id: "editor", name: "You" };
 export interface DocClient {
   /** The file's name, once known. */
   readonly name: string;
+  /**
+   * Who is at this tab, as the daemon says first on each connection: the tab says "You" of this actor's id. Null
+   * until the daemon has said.
+   */
+  readonly you: Actor | null;
   /** Null until the first snapshot. */
   readonly doc: Doc | null;
   readonly rev: number;
@@ -142,11 +145,14 @@ const editOf = (r: Wire): Edit | null =>
  */
 function overlay(deps: {
   base(): Doc | null;
+  /** Whose the previews are: a dry run by the tab's own actor shows what its transaction will make. */
+  you(): Actor | null;
   tell(change: DocChange): void;
-  /** Sends one transaction to the owner. */
-  commit(label: string, ops: readonly Op[]): Promise<Wire>;
+  /** Sends one transaction to the owner, telling `sent` the tag its transaction will land with as it goes. */
+  commit(label: string, ops: readonly Op[], sent: (tag: string) => void): Promise<Wire>;
 }) {
-  type Item = { label: string; ops: readonly Op[]; sent: boolean; answer?: Promise<Wire> };
+  /** `tag`: the one the item's transaction will carry, once it is on its way. */
+  type Item = { label: string; ops: readonly Op[]; sent: boolean; tag?: string; answer?: Promise<Wire> };
   /** Sent ones first, oldest first; then at most one that is still a preview. */
   let items: Item[] = [];
   let view: { doc: Doc; ids: readonly Id[] } | null = null;
@@ -159,13 +165,15 @@ function overlay(deps: {
     ops.map((op, i) => (op.op === "create" && op.ref === undefined ? { ...op, ref: `$new${i}` } : op));
   const build = (list: readonly Item[]) => {
     let doc = deps.base();
+    const you = deps.you();
     const ids = new Set<Id>();
     const failed = new Set<Item>();
     const made = new Map<Id, { item: Item; ref: string }>();
     let n = 0; // the same ops give the same ids, so a layer being drawn is one layer from frame to frame
-    for (const it of doc ? list : []) {
-      const r = openSession(doc as Doc, { mint: () => `draft${++n}` as Id }).apply(
-        { actor: PERSON, label: it.label, ops: it.ops },
+    for (const it of list) {
+      if (!doc || !you) break;
+      const r = openSession(doc, { mint: () => `draft${++n}` as Id }).apply(
+        { actor: you, label: it.label, ops: it.ops },
         { dryRun: true },
       );
       if (r.ok && r.preview) {
@@ -197,7 +205,9 @@ function overlay(deps: {
       const ops = swap.size
         ? (JSON.parse(json, (_, v) => (typeof v === "string" ? (swap.get(v) ?? v) : v)) as Op[])
         : it.ops;
-      const r = await deps.commit(it.label, ops);
+      const r = await deps.commit(it.label, ops, (tag) => {
+        it.tag = tag;
+      });
       if (r?.ok)
         for (const [d, f] of mine)
           if (r.refs[f.ref as TempRef]) landed.set(d, r.refs[f.ref as TempRef] as Id);
@@ -251,11 +261,15 @@ function overlay(deps: {
     get busy() {
       return items.length > 0;
     },
-    /** The owner's document changed: what the overlay must now show, as ids to redraw. */
-    rebase(tx?: HistoryEntry): readonly Id[] {
+    /**
+     * The owner's document changed, by a transaction with this tag if it had one: what the overlay must now
+     * show, as ids to redraw. The tag says which tab's request it answers, so the same person's other tab is not
+     * this one.
+     */
+    rebase(tag?: string): readonly Id[] {
       if (!items.length) return [];
       // our own transaction has landed: the document has it, the overlay has done its work for that one
-      return show(items[0]?.sent && tx?.actor.id === PERSON.id ? items.slice(1) : items);
+      return show(tag === undefined ? items : items.filter((it) => it.tag !== tag));
     },
     gesture,
     /** One change, shown at once and sent. If it does not apply here it is sent anyway: the owner says why not. */
@@ -288,6 +302,10 @@ export function remoteDoc(
   let message: string | undefined;
   let name = "";
   let socket: WebSocket | undefined;
+  /** Who is at the tab, and the tab's id on this connection: the daemon's `hello`, the first thing it says. */
+  let you: Actor | null = null;
+  let tab = "";
+  /** Connected and told who it is: only then may the tab ask, so each request's tag is known as it goes. */
   let open = false;
   let closed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -309,20 +327,23 @@ export function remoteDoc(
   const say = (m: unknown) => {
     if (open) socket?.send(JSON.stringify(m));
   };
+  /** `sent`: told the tag the daemon gives the transaction that answers this, the tab's id and the number. */
   // biome-ignore lint/suspicious/noExplicitAny: the daemon's answers are read by whoever asked
-  const ask = (m: Record<string, unknown>): Promise<any> =>
+  const ask = (m: Record<string, unknown>, sent?: (tag: string) => void): Promise<any> =>
     new Promise((done) => {
       if (!open || !socket) return done(undefined);
       const n = ++asked;
       waiting.set(n, done);
+      sent?.(`${tab}:${n}`);
       socket.send(JSON.stringify({ ...m, n }));
     });
   const LOST: Edit = { ok: false, message: "Klein is not answering. The change was not made" };
   const over = overlay({
     base: () => replica.doc,
+    you: () => you,
     tell,
-    commit: async (label, ops) =>
-      (await ask({ type: "apply", label, ops })) ?? {
+    commit: async (label, ops, sent) =>
+      (await ask({ type: "apply", label, ops }, sent)) ?? {
         ok: false,
         problems: [{ opIndex: -1, code: "bad-file", path: "", message: LOST.message as string }],
       },
@@ -336,16 +357,13 @@ export function remoteDoc(
     const ws = new Socket(url);
     socket = ws;
     ws.onopen = () => {
-      open = true;
       wait = 500;
       lostAt = 0;
       clearTimeout(stopped);
-      if (lastState) ws.send(lastState);
-      // the setting is the person's: this browser keeps it and tells each daemon it meets
-      if (globalThis.localStorage?.getItem(APPROVALS) === "auto") say({ type: "approvals", value: "auto" });
     };
     ws.onmessage = (e) => {
       let m:
+        | { type: "hello"; you: Actor; role: "owner" | "guest"; tab: string }
         | (ReplicaMessage & { name?: unknown })
         | { type: "gone"; message: string }
         | { type: "settings"; approvals: "ask" | "auto" }
@@ -365,6 +383,15 @@ export function remoteDoc(
         const done = waiting.get(m.n);
         waiting.delete(m.n);
         return done?.(m.result);
+      }
+      if (m.type === "hello") {
+        you = m.you;
+        tab = m.tab;
+        open = true;
+        if (lastState) ws.send(lastState);
+        // the setting is the person's: this browser keeps it and tells each daemon it meets
+        if (globalThis.localStorage?.getItem(APPROVALS) === "auto") say({ type: "approvals", value: "auto" });
+        return tell();
       }
       if (m.type === "render") {
         const { id } = m;
@@ -413,7 +440,7 @@ export function remoteDoc(
       status = "live";
       message = undefined;
       const tx = m.type === "tx" ? (replica.history.at(-1) as HistoryEntry) : undefined;
-      const ids = over.rebase(tx);
+      const ids = over.rebase(m.type === "tx" ? m.tag : undefined);
       tell(tx ? { tx, ...(ids.length ? { ids } : {}) } : {});
     };
     ws.onclose = (e?: CloseEvent) => {
@@ -453,6 +480,9 @@ export function remoteDoc(
   return {
     get name() {
       return name;
+    },
+    get you() {
+      return you;
     },
     get doc() {
       return over.doc;
@@ -533,22 +563,31 @@ export function remoteDoc(
 /** A Session inside the tab: the hosted demo and tests. The session is exposed so they can change the document. */
 export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Session } {
   const session = openSession(doc);
+  // no daemon to say who is here: the person at the tab owns the document, the same actor as the daemon's owner
+  const you: Actor = { kind: "user", id: "editor", name: "Owner" };
   const listeners = new Set<(change: DocChange) => void>();
   const tell = (change: DocChange) => {
     for (const fn of listeners) fn(change);
   };
+  let applied = 0;
   const over = overlay({
     base: () => session.doc,
+    you: () => you,
     tell,
-    commit: async (label, ops) => session.apply({ actor: PERSON, label, ops }),
+    commit: async (label, ops, sent) => {
+      const tag = `local:${++applied}`;
+      sent(tag);
+      return session.apply({ actor: you, label, ops, tag });
+    },
   });
-  session.subscribe(() => {
+  session.subscribe((e) => {
     const tx = session.history().at(-1) as HistoryEntry;
-    const ids = over.rebase(tx);
+    const ids = over.rebase(e.tag);
     tell({ tx, ...(ids.length ? { ids } : {}) });
   });
   return {
     name,
+    you,
     session,
     get doc() {
       return over.doc;
@@ -558,9 +597,9 @@ export function localDoc(doc: Doc, name = "Untitled"): DocClient & { session: Se
     },
     apply: over.apply,
     gesture: over.gesture,
-    undo: async () => editOf(session.undo(PERSON)),
-    redo: async () => editOf(session.redo(PERSON)),
-    revert: async (rev) => editOf(session.revert(PERSON, rev)),
+    undo: async () => editOf(session.undo(you)),
+    redo: async () => editOf(session.redo(you)),
+    revert: async (rev) => editOf(session.revert(you, rev)),
     at: async (rev) => session.at(rev),
     approvals: "auto", // nobody else is here to ask
     setApprovals() {},

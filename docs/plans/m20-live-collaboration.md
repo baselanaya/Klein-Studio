@@ -88,7 +88,7 @@ type Invite = { id: string; key: string; name: string; expires: number }; // key
 
 ### Task 1: Each person is their own actor
 
-- [ ] A tab is told who it is (`hello`). A transaction from a tab names the tab and the request (`tag`), and the
+- [x] A tab is told who it is (`hello`). A transaction from a tab names the tab and the request (`tag`), and the
   overlay matches its own edit by the tag. A test with two tabs of one person first shows the flicker.
 - [ ] The person's actor comes from the session. Undo, revert, merge, comments and the lane use it, and the
   owner is `editor` as before. "You" is said by the tab. The owner's name is set in Settings and is "Owner" until
@@ -133,3 +133,8 @@ Filled in as each task is built.
 
 - **Skipped.** No `architect` bakeoff: the data shapes above follow from the code as it is, and no choice in them
   is open between designs. The listen mode gets a security review of the branch instead (Task 2).
+- **Task 1: a tab opens on `hello`.** A tab asks the daemon for nothing until `hello` has come, rather than from
+  the socket's open. So the tag of each request is known as it goes. A change made before then is refused at once,
+  as one made offline is.
+- **Task 1: only an apply is tagged.** An undo, redo, revert or merge from a tab carries no tag. The overlay holds
+  only applies, so nothing waits to match the others, and the core's undo and merge take no tag.
