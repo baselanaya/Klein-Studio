@@ -391,7 +391,7 @@ Annotations are static per tool, so each tool carries its worst case.
 | `klein_create_document`, `klein_import_asset`, `klein_open_in_editor`, `klein_export` | false | false | true |
 | `klein_apply` (can delete) | false | true | false (true only with `key`) |
 | `klein_revert` | false | true | false |
-| `klein_job` (can cancel) | false | true | true |
+| `klein_job` (a cancel takes away only the unfinished temp file; the file already there stays) | false | false | true |
 
 All tools have `openWorldHint: false`: nothing touches the network. Annotations are hints for the client; Klein
 enforces §6 regardless.
