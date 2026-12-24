@@ -117,7 +117,7 @@ test("what the person looks at is sent, and only when it changed", () => {
 
 test("a tab asks for nothing until the daemon has said who it is", async () => {
   const client = connect();
-  const socket = FakeSocket.all[0]!;
+  const socket = FakeSocket.all[0] as FakeSocket;
   socket.onopen?.();
   client.send({ visible: true, selection: [] });
   expect(await client.apply("Move Card", moveCard(5))).toMatchObject({ ok: false }); // said at once
