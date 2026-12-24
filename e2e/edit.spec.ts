@@ -150,7 +150,7 @@ test("draw a frame and three layers in it, move one, resize it: each drag is one
     "Resize Rectangle 1",
     "Rotate Rectangle 1",
   ]);
-  expect(new Set(entries.map((e) => `${e.actor.kind} ${e.actor.name}`))).toEqual(new Set(["user You"]));
+  expect(new Set(entries.map((e) => `${e.actor.kind} ${e.actor.name}`))).toEqual(new Set(["user Owner"]));
   // what the person did is theirs: the agent lane lists agents' changes only
   await expect(page.getByLabel("Agent lane")).toContainText("No agent has changed this document");
 });
