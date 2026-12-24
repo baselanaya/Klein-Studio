@@ -8,6 +8,7 @@ import {
   check,
   drawing,
   MAX_FILMSTRIP_FRAMES,
+  renderDiff,
   renderFilmstrip,
   renderStill,
 } from "../src/index.ts";
@@ -160,7 +161,9 @@ describe("scenes", () => {
     const still = decodePng(
       (await renderStill(doc, "s2" as Id, { assetsDir, format: "png", maxSide: 1000 })) as Uint8Array,
     );
-    const px = (x: number, y: number) => [...still.rgba.subarray((y * still.w + x) * 4, (y * still.w + x) * 4 + 3)];
+    const px = (x: number, y: number) => [
+      ...still.rgba.subarray((y * still.w + x) * 4, (y * still.w + x) * 4 + 3),
+    ];
     expect([still.w, still.h]).toEqual([1000, 563]);
     expect(px(500, still.h - 1)).toEqual(blue);
   });
@@ -172,6 +175,37 @@ describe("scenes", () => {
     await expect(strip("s1", 0)).rejects.toThrow(/at least one/);
     await expect(strip("p1", 2)).rejects.toThrow(/not a scene/);
   });
+});
+
+test("a comparison shows dark and light layers on a transparent frame against what is behind them (D6)", async () => {
+  const doc = docOf([
+    "frame",
+    "f",
+    { w: 200, h: 100 },
+    [
+      ["rect", "dark", { x: 10, y: 10, w: 20, h: 20, fills: [{ kind: "solid", color: "#111111" }] }],
+      ["rect", "light", { x: 50, y: 10, w: 20, h: 20, fills: [{ kind: "solid", color: "#FFFFFF" }] }],
+    ],
+  ]);
+  const { png } = await renderDiff(doc, doc, "f" as Id, { assetsDir });
+  const sheet = decodePng(png);
+  // the before panel at 1:1, 12 px in: each square's middle, and an empty spot
+  const lum = (x: number, y: number) => {
+    const i = (y * sheet.w + x) * 4;
+    const lin = (v: number) => ((v / 255 + 0.055) / 1.055) ** 2.4;
+    const [r, g, b] = [...sheet.rgba.subarray(i, i + 3)].map((v) =>
+      v / 255 <= 0.04045 ? v / 255 / 12.92 : lin(v),
+    );
+    return 0.2126 * (r as number) + 0.7152 * (g as number) + 0.0722 * (b as number);
+  };
+  const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  for (const [x, y] of [
+    [162, 92],
+    [112, 72],
+  ] as const) {
+    expect(contrast(lum(32, 32), lum(x, y))).toBeGreaterThanOrEqual(3);
+    expect(contrast(lum(72, 32), lum(x, y))).toBeGreaterThanOrEqual(3);
+  }
 });
 
 test("a document's font draws its text and sizes its box; without the font node the text falls back", async () => {

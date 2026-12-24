@@ -669,6 +669,34 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
     return { w, h, data };
   }
 
+  /**
+   * What a comparison shows behind a picture's transparent parts: squares of two mid greys, which dark and light
+   * layers both stand out from (3.7:1 or more for #111 and white) and which read as nothing there. On the sheet's
+   * near-black, dark text on a transparent frame could not be seen (D6, M18).
+   */
+  function checker(canvas: Canvas, x: number, y: number, w: number, h: number) {
+    const square = 8;
+    const paint = new ck.Paint();
+    try {
+      paint.setColor(color("#7E7E7EFF"));
+      canvas.drawRect(ck.XYWHRect(x, y, w, h), paint);
+      paint.setColor(color("#6E6E6EFF"));
+      for (let j = 0; j * square < h; j++)
+        for (let i = j % 2; i * square < w; i += 2)
+          canvas.drawRect(
+            ck.XYWHRect(
+              x + i * square,
+              y + j * square,
+              Math.min(square, w - i * square),
+              Math.min(square, h - j * square),
+            ),
+            paint,
+          );
+    } finally {
+      paint.delete();
+    }
+  }
+
   function toDiff(before: ResolvedScene | null, after: ResolvedScene | null, scale: number) {
     const a = pixelsOf(before, scale);
     const b = pixelsOf(after, scale);
@@ -694,6 +722,7 @@ export function createRenderer(ck: CanvasKit, fonts: readonly FontData[], images
       panels.forEach(([p, name], i) => {
         const x = pad + i * (d.w + gap);
         if (p.w && p.h) {
+          if (i < 2) checker(canvas, x, pad, p.w, p.h);
           const picture = ck.MakeImage(rgbaInfo(p.w, p.h), p.data, p.w * 4);
           if (!picture) throw new Error("a compared picture could not be drawn");
           canvas.drawImage(picture, x, pad, null);
