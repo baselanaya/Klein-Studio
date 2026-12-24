@@ -18,7 +18,7 @@ is served once instead of repeated here: read `klein://docs/ops`, `klein://docs/
    One call is atomic: if any op fails, nothing is applied and each problem names its `op_index`.
 4. Read the `issues` the apply returns (`overflow`, `clipped-text`, `overlap`, `missing-font`,
    `missing-asset`, `orphan`, `contrast`, `target-size`, `spacer`) and fix them in the next call.
-5. Look: `klein_render_image { doc, target: "<screen id>", max_px: 1600, fit: "width" }`. Judge alignment,
+5. Look: `klein_render_image { doc, target: "<screen id>" }`. Judge alignment,
    spacing rhythm, hierarchy and contrast as a designer would, and fix what looks wrong.
 6. `klein_check { doc, target: "<page id>" }` before you say you are done.
 

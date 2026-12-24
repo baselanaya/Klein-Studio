@@ -21,9 +21,9 @@ reads, `klein_render_image`, `klein_get_history` and `klein_revert`. Read `klein
    a look, not failures. Every failure is listed; advisories with the same code and message come as one entry
    with `count` and the first `ids`, and when `summary.left_out` is above 0, check each frame as the target to
    see the rest. `boxes_for: ["<id>"]` adds laid-out boxes to measure.
-3. Look at every screen: `klein_render_image { doc, target: "<screen id>", max_px: 1600, fit: "width" }`
-   (`fit: "width"` keeps a long mobile page readable). Judge hierarchy, alignment, spacing rhythm, contrast,
-   and consistency between screens.
+3. Look at every screen: `klein_render_image { doc, target: "<screen id>" }`. It comes as large as you can
+   see it; for the detail of a long page, look at its sections. Judge hierarchy, alignment, spacing rhythm,
+   contrast, and consistency between screens.
 4. Read values where they matter:
    `klein_get_nodes { doc, ids: ["<id>"], resolved: true, props: ["fills", "size", "weight", "gap", "padding"] }`
    gives the values as drawn: bindings and overrides applied, instances expanded (ids inside them are

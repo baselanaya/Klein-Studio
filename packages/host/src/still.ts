@@ -80,6 +80,17 @@ async function open(assetsDir: string, doc?: Doc) {
   return { renderer, env, read };
 }
 
+/**
+ * The largest scale at which a picture w·s + dw wide and h·s + dh tall (dw, dh: a sheet's margins, which do not
+ * scale) covers at most `patches` squares of 28 px. Each side may round up to a whole square, so the bound is
+ * (w·s + dw + 28)(h·s + dh + 28) ≤ 784 · patches.
+ */
+export function patchScale(w: number, h: number, patches: number, dw = 0, dh = 0): number {
+  const [p, q] = [dw + 28, dh + 28];
+  const [a, b, c] = [w * h, w * q + h * p, p * q - 784 * patches];
+  return a > 0 ? (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a) : Infinity;
+}
+
 /** One painted image of a page or a design node: PNG bytes or SVG text. Throws an Error with a plain message. */
 export async function renderStill(
   doc: Doc,
@@ -88,18 +99,26 @@ export async function renderStill(
     assetsDir: string;
     format: "png" | "svg";
     scale?: number;
+    /** The long edge at most. */
     maxSide?: number;
-    /** What `maxSide` bounds: the long edge (default) or the width, for a tall page read at its own width. */
-    fit?: "long-edge" | "width";
+    /** At most this many squares of 28 px (`patchScale`). */
+    maxPatches?: number;
     t?: number;
   },
 ): Promise<Uint8Array | string> {
   if (!((opts.scale ?? 1) > 0)) throw new Error("scale must be more than 0");
   const { renderer, env, read } = await open(opts.assetsDir, doc);
   const scene = evaluate(doc, target, opts.t ?? 0, env);
-  // `maxSide` lowers the scale until the bounded edge fits
-  const edge = opts.fit === "width" ? scene.size.w : Math.max(scene.size.w, scene.size.h);
-  const scale = Math.min(opts.scale ?? 1, edge > 0 ? (opts.maxSide ?? Infinity) / edge : Infinity);
+  const { w: sw, h: sh } = scene.size;
+  const edge = Math.max(sw, sh);
+  const max = opts.maxSide ?? Infinity;
+  // edge × (max / edge) can come out a float above max, its ceil a pixel past: then a hair under
+  const side = edge * (max / edge) > max ? (max - 1e-6) / edge : max / edge;
+  const scale = Math.min(
+    opts.scale ?? 1,
+    edge > 0 ? side : Infinity,
+    opts.maxPatches ? patchScale(sw, sh, opts.maxPatches) : Infinity,
+  );
   const [w, h] = [Math.ceil(scene.size.w * scale), Math.ceil(scene.size.h * scale)];
   if (!(w > 0 && h > 0)) throw new Error(`nothing to draw: "${target}" has no area`);
   if (w > MAX_STILL_SIDE || h > MAX_STILL_SIDE)
@@ -131,7 +150,7 @@ export async function renderDiff(
   before: Doc,
   after: Doc,
   target: Id,
-  opts: { assetsDir: string; scale?: number; maxSide?: number; t?: number },
+  opts: { assetsDir: string; scale?: number; maxSide?: number; maxPatches?: number; t?: number },
 ): Promise<{ png: Uint8Array; width: number; height: number; boxes: Box[] }> {
   const { renderer, env } = await open(opts.assetsDir, after); // shortcut: both sides in after's fonts
   const t = opts.t ?? 0;
@@ -178,12 +197,15 @@ export async function renderDiff(
   const w = Math.max(...scenes.map((s) => s?.size.w ?? 0));
   const h = Math.max(...scenes.map((s) => s?.size.h ?? 0));
   if (!(w > 0 && h > 0)) throw new Error(`nothing to draw: "${target}" has no area`);
-  // three pictures in a row, with the sheet's edges, gutters and labels, fit maxSide
+  // three pictures in a row, with the sheet's edges, gutters and labels, fit maxSide; each picture rounds up a
+  // pixel, three across and one down
   const max = Math.min(opts.maxSide ?? 1024, MAX_STILL_SIDE);
+  const [dw, dh] = [2 * SHEET.pad + 2 * SHEET.gap + 3, 2 * SHEET.pad + SHEET.label + 1];
   const scale = Math.min(
     opts.scale ?? 1,
-    (max - 2 * SHEET.pad - 2 * SHEET.gap) / (3 * w),
-    (max - 2 * SHEET.pad - SHEET.label) / h,
+    (max - dw) / (3 * w),
+    (max - dh) / h,
+    opts.maxPatches ? patchScale(3 * w, h, opts.maxPatches, dw, dh) : Infinity,
   );
   if (!(scale * Math.min(w, h) >= 1))
     throw new Error("the comparison would be too small to see: raise max_px");
@@ -267,6 +289,8 @@ export async function renderFilmstrip(
     times: readonly number[];
     columns?: number;
     maxSide?: number;
+    /** The whole sheet at most this many squares of 28 px (`patchScale`). */
+    maxPatches?: number;
     /** Paints the whole scene, stage and all, at `t` and at most `maxSide` on its long edge (a render tab). */
     paint?: (t: number, maxSide: number) => Promise<Uint8Array>;
   },
@@ -284,7 +308,17 @@ export async function renderFilmstrip(
   const max = Math.min(opts.maxSide ?? 1600, MAX_STILL_SIDE);
   const across = (max - 2 * SHEET.pad - (cols - 1) * SHEET.gap) / (cols * w);
   const down = (max - 2 * SHEET.pad - (rows - 1) * SHEET.gap - rows * SHEET.label) / (rows * h);
-  const scale = Math.min(1, across, down);
+  // the margins as patchScale takes them, each frame rounding up a pixel
+  const [dw, dh] = [
+    2 * SHEET.pad + (cols - 1) * SHEET.gap + cols,
+    2 * SHEET.pad + (rows - 1) * SHEET.gap + rows * (SHEET.label + 1),
+  ];
+  const scale = Math.min(
+    1,
+    across,
+    down,
+    opts.maxPatches ? patchScale(cols * w, rows * h, opts.maxPatches, dw, dh) : Infinity,
+  );
   if (!(Math.floor(w * scale) >= 8 && Math.floor(h * scale) >= 8))
     throw new Error(
       "the frames would be too small to see: ask for fewer frames, more columns or a larger max_px",

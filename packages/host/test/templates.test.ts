@@ -109,7 +109,8 @@ test.each([
 ] as const)("%s: %s matches its golden still", async (name, frame, still) => {
   const { doc, nodes } = await made(name);
   const target = nodes.find((n) => n.name === frame && n.kind === "frame")?.id;
-  const { image } = await ok("klein_render_image", { doc, target });
+  // the size the goldens were drawn at; the default is what the model keeps, tested in tools.test.ts
+  const { image } = await ok("klein_render_image", { doc, target, max_px: 1024 });
   if (!image) throw new Error("no image");
   const png = Buffer.from(image.data, "base64");
   const golden = `fixtures/templates/${still}.png`;

@@ -88,6 +88,7 @@ import {
   facesOf,
   MAX_FILMSTRIP_FRAMES,
   MAX_STILL_SIDE,
+  patchScale,
   renderDiff,
   renderFilmstrip,
   renderStill,
@@ -1007,22 +1008,23 @@ function checked(all: readonly IssueOut[], before: ReadonlySet<string> = new Set
   };
 }
 
-type Fit = "long-edge" | "width";
+/**
+ * The most of a picture a model keeps: Claude 4.7 and later shrink one whose edge passes 2,576 px or that covers
+ * more than 4,784 squares of 28 px (the API's high-resolution tier; Claude Code shrinks it before sending), so
+ * Klein draws a look no larger. Docs: platform.claude.com/docs/en/build-with-claude/vision-coordinates.
+ */
+// shortcut: that tier only; a standard-tier model keeps 1,568 px and 1,568 squares, so it is sent bytes its client
+// drops unless max_px is 1568. Read the tier from the client if MCP ever says which model it runs.
+const KEPT = { edge: 2576, patches: 4784 } as const;
+
 async function still(
   doc: Doc,
   target: Id,
   o: OpenDoc,
-  opts: { scale?: number; max_px?: number; fit?: Fit; t?: number },
+  opts: { scale?: number; maxSide: number; maxPatches?: number; t?: number },
 ) {
   try {
-    const bytes = await renderStill(doc, target, {
-      assetsDir: o.assetsDir,
-      format: "png",
-      scale: opts.scale ?? 1,
-      maxSide: opts.max_px ?? 1024,
-      ...(opts.fit ? { fit: opts.fit } : {}),
-      ...(opts.t === undefined ? {} : { t: opts.t }),
-    });
+    const bytes = await renderStill(doc, target, { assetsDir: o.assetsDir, format: "png", ...opts });
     const size = sniff(bytes as Uint8Array);
     return { bytes: bytes as Uint8Array, width: size?.w ?? 0, height: size?.h ?? 0 };
   } catch (e) {
@@ -1051,11 +1053,29 @@ function sceneAround(doc: Doc, id: Id): Node | undefined {
 }
 const sceneSize = (doc: Doc, scene: Id) =>
   ({ ...DEFAULTS.scene, ...doc.nodes.get(scene)?.props }) as { w: number; h: number };
-/** `max_px` and `fit` as the long edge a stage painter takes: a scene is drawn at its own w × h. */
-function longEdge(doc: Doc, scene: Id, o: { max_px?: number; fit?: Fit }): number {
-  const { w, h } = sceneSize(doc, scene);
-  const max = o.max_px ?? 1024;
-  return o.fit === "width" && w > 0 ? Math.round((max * Math.max(w, h)) / w) : max;
+/** A picture of `target` for the model to look at, at most `max_px` on its long edge and never more than it keeps. */
+async function look(
+  ctx: Ctx,
+  o: Opened,
+  doc: Doc,
+  target: Id,
+  t: number | undefined,
+  size: { scale?: number; max_px?: number },
+) {
+  const maxSide = size.max_px ?? KEPT.edge;
+  if (!inBrowser(doc, target))
+    return still(doc, target, o, {
+      maxSide,
+      maxPatches: KEPT.patches,
+      ...(size.scale === undefined ? {} : { scale: size.scale }),
+      ...(t === undefined ? {} : { t }),
+    });
+  // the painter draws a scene at its own w × h at most, its long edge bounded
+  // shortcut: the painter's ceil can pass maxSide by a pixel for some sizes (renderStill's float case); give it
+  // the same hair under if a stage still ever comes back a pixel too large
+  const { w, h } = sceneSize(doc, target);
+  const kept = Math.floor(Math.max(w, h) * patchScale(w, h, KEPT.patches));
+  return stagePicture(ctx, o, { target, t: t ?? 0, maxSide: Math.min(maxSide, kept) });
 }
 /** Camera poses for every view, framing the named device or, for anything else, every device on the stage. */
 async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | number) {
@@ -1174,8 +1194,13 @@ const issue = z.object({
 });
 const stillIn = {
   scale: z.number().min(0.1).max(4).optional(),
-  max_px: z.number().int().min(16).max(2048).optional().describe("Default 1024"),
-  fit: z.enum(["long-edge", "width"]).optional().describe("The edge max_px bounds"),
+  max_px: z
+    .number()
+    .int()
+    .min(16)
+    .max(KEPT.edge)
+    .optional()
+    .describe("Long edge. Default: all the model sees"),
 };
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const ADD = {
@@ -1787,7 +1812,7 @@ async function stillFile(
         t: t ?? 0,
         maxSide: Math.round(Math.max(sceneSize(d, target).w, sceneSize(d, target).h) * scale),
       })
-    : await still(d, target, o, { scale, max_px: MAX_STILL_SIDE, ...(t === undefined ? {} : { t }) });
+    : await still(d, target, o, { scale, maxSide: MAX_STILL_SIDE, ...(t === undefined ? {} : { t }) });
   return { data: picture.bytes, width: picture.width, height: picture.height };
 }
 
@@ -2513,9 +2538,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           // the stage is painted by the render tab from the live document (eval bug 2), which a dry run leaves be
           if (inBrowser(after, drawn) && r.preview)
             throw new Error("a dry run's stage or clip is not painted: apply it, then render it");
-          picture = inBrowser(after, drawn)
-            ? await stagePicture(ctx, o, { target: drawn, t: 0, maxSide: args.max_px ?? 1024 })
-            : await still(after, drawn, o, args);
+          picture = await look(ctx, o, after, drawn, undefined, args);
         } catch (e) {
           render_error = (e as Error).message;
         }
@@ -2676,7 +2699,6 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         t?: number;
         scale?: number;
         max_px?: number;
-        fit?: Fit;
         frames?: number | number[];
         columns?: number;
         suggest_camera?: boolean | number;
@@ -2711,7 +2733,8 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
             assetsDir: o.assetsDir,
             times,
             ...(args.columns ? { columns: args.columns } : {}),
-            ...(args.max_px ? { maxSide: args.max_px } : {}),
+            maxSide: args.max_px ?? KEPT.edge,
+            maxPatches: KEPT.patches,
             // the 3D stage is painted by the render tab, frame by frame (eval bug 1)
             ...(inBrowser(d, scene.id)
               ? {
@@ -2741,7 +2764,8 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
           diff = await renderDiff(before, d, target, {
             assetsDir: o.assetsDir,
             scale: args.scale ?? 1,
-            maxSide: args.max_px ?? 1024,
+            maxSide: args.max_px ?? KEPT.edge,
+            maxPatches: KEPT.patches,
             ...(args.t === undefined ? {} : { t: args.t }),
           });
         } catch (e) {
@@ -2760,9 +2784,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       }
       let picture: Awaited<ReturnType<typeof still>>;
       try {
-        picture = inBrowser(d, target)
-          ? await stagePicture(ctx, o, { target, t: args.t ?? 0, maxSide: longEdge(d, target, args) })
-          : await still(d, target, o, args);
+        picture = await look(ctx, o, d, target, args.t, args);
       } catch (e) {
         // the poses are numbers worked out without a browser: they come back even when the still cannot be painted
         if (!cameras) throw e;

@@ -45,6 +45,20 @@ test("a frame renders to a PNG of its size, and to SVG", async () => {
   expect(svg).toContain("<tspan");
 });
 
+test("maxSide bounds the long edge and maxPatches the squares of 28 px, neither passed by a pixel", async () => {
+  const px = (doc: Doc, o: { maxSide?: number; maxPatches?: number }) =>
+    renderStill(doc, "r" as Id, { assetsDir, format: "png", ...o }) as Promise<Uint8Array>;
+  // 151 × (100 / 151) comes out a float above 100, whose ceil is 101
+  expect(size(await px(docOf(["rect", "r", { w: 151, h: 20, fills: red }]), { maxSide: 100 }))).toEqual([
+    100, 14,
+  ]);
+  const [w, h] = size(await px(docOf(["rect", "r", { w: 2400, h: 2400, fills: red }]), { maxPatches: 4784 }));
+  const squares = Math.ceil((w as number) / 28) * Math.ceil((h as number) / 28);
+  expect(squares).toBeLessThanOrEqual(4784);
+  // the largest that fits: within a row and a column of squares of the bound
+  expect(squares).toBeGreaterThan(4784 - 2 * 69);
+});
+
 test("an image fill comes from the asset store and changes the picture", async () => {
   const picture = (await still(docOf(["rect", "r", { w: 8, h: 8, fills: red }]), "r")) as Uint8Array;
   const doc = (asset: string) => docOf(["image", "i", { w: 16, h: 16, asset }]);

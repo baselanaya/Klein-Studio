@@ -355,7 +355,7 @@ connection was not given before, by a check or an apply (same node, code and mes
 **`klein_render_image`**: a picture the agent can look at. Read-only: it writes nothing (exports are `klein_export`).
 ```ts
 in:  { doc; target: Id /* node, frame, page or scene */; t?: number /* seconds, scenes only */;
-       scale?: number; max_px?: number /* default 1024, max 2048 */; fit?: "long-edge" | "width" /* what max_px bounds */;
+       scale?: number; max_px?: number /* the long edge, at most 2,576; default: what the model keeps (below) */;
        frames?: number | number[] /* a filmstrip of the scene: n frames start to end, or these seconds (max 24) */;
        columns?: number /* filmstrip, default 4 */;
        suggest_camera?: boolean | number /* camera poses per view; a number is the part of the frame height to fill */;
@@ -366,12 +366,19 @@ out: content: [image]; structuredContent: { width; height; rev; t?; times?; dura
                         { position; lookAt; fov }>;
        render_error? /* the poses came back but the still could not be painted */ }
 ```
-The filmstrip is one contact sheet of a scene over time, the time printed under each frame (`max_px` default 1600
-for the sheet). `suggest_camera` is camera maths the agent should not do by hand: values to put in ops, framing
-the target if it is a device, else every device on the scene's stage, in the scene's shape. `front`, `hero-left`,
-`hero-right` and `top-down` show the whole device in the middle. `screen` shows the screen face on and `close-up` its
-top half, filling the picture's height, so a wide screen's sides are cut. `device-left` and `device-right` put the device at an angle in that half of the picture, turned to the
-other half, which is left for a headline. Every 2D layer of a scene draws over its stage, whatever their order.
+The filmstrip is one contact sheet of a scene over time, the time printed under each frame. `suggest_camera` is
+camera maths the agent should not do by hand: values to put in ops, framing the target if it is a device, else every
+device on the scene's stage, in the scene's shape. `front`, `hero-left`, `hero-right` and `top-down` show the whole
+device in the middle. `screen` shows the screen face on and `close-up` its top half, filling the picture's height, so
+a wide screen's sides are cut. `device-left` and `device-right` put the device at an angle in that half of the
+picture, turned to the other half, which is left for a headline. Every 2D layer of a scene draws over its stage,
+whatever their order.
+
+Every picture for the model (a still, a stage, a filmstrip or comparison sheet, `klein_apply`'s `render`) is drawn
+no larger than the model keeps: a long edge of 2,576 px and at most 4,784 squares of 28 px, the high-resolution tier
+of Claude 4.7 and later. Without `max_px` a picture comes at its own size times `scale` (default 1), up to that
+bound. A larger one is shrunk before the model sees it, so its extra bytes are sent for nothing. Exports are not
+bound by it.
 
 ### 5.5 Export
 

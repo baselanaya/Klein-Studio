@@ -69,6 +69,8 @@ const create = (name: string, props = {}) => ({
   at: { parent: "n_home" },
   props,
 });
+/** The squares of 28 px a model counts a picture in. */
+const squares = (r: { width: number; height: number }) => Math.ceil(r.width / 28) * Math.ceil(r.height / 28);
 
 describe("read tools", () => {
   test("list_documents: every document under the root, not dot-folders, paged", async () => {
@@ -626,17 +628,59 @@ describe("write tools", () => {
     ).toEqual(["bad-value"]);
   });
 
-  test("render_image: size cap on the long edge or the width; it writes nothing", async () => {
+  test("render_image: a filmstrip and a comparison are sheets no larger than the model keeps", async () => {
+    const fill = (color: string) => ({ fills: [{ kind: "solid", color }] });
+    const made = await ok("klein_apply", {
+      doc,
+      label: "big",
+      ops: [
+        { op: "create", ref: "$s", kind: "scene", at: { parent: "doc" } },
+        { op: "create", ref: "$r", kind: "rect", at: { parent: "$s" }, props: { w: 400, h: 400 } },
+        { op: "create", ref: "$tall", kind: "rect", at: { parent: "p1" }, props: { w: 1440, h: 3205 } },
+      ],
+    });
+    // 3 × 3 frames of 1920 × 1080 at the 2,576 px edge alone would be 92 × 55 squares
+    const strip = await ok("klein_render_image", { doc, target: made.refs.$s, frames: 9, columns: 3 });
+    // a 1440 × 3205 page three times across at that edge would be 92 × 69
+    await ok("klein_apply", {
+      doc,
+      label: "red",
+      ops: [{ op: "set", id: made.refs.$tall, props: fill("#FF0000") }],
+    });
+    const diff = await ok("klein_render_image", { doc, target: made.refs.$tall, compare_to: made.rev });
+    for (const sheet of [strip, diff]) {
+      expect(Math.max(sheet.width, sheet.height)).toBeLessThanOrEqual(2576);
+      expect(squares(sheet)).toBeLessThanOrEqual(4784);
+      expect(squares(sheet)).toBeGreaterThan(4784 - 4 * 92);
+    }
+    expect(diff.changed).toHaveLength(1);
+  });
+
+  test("render_image: as large as the model keeps and no larger; max_px bounds the long edge; it writes nothing", async () => {
     const r = await ok("klein_render_image", { doc, target: "n_home", max_px: 100 });
     expect(sniff(new Uint8Array(Buffer.from(r.image.data, "base64")))).toMatchObject({ h: 100 });
     expect(r).toMatchObject({ height: 100, rev: 0 });
+    // a 390 x 844 screen comes at its own size with no max_px
+    expect(await ok("klein_render_image", { doc, target: "n_home" })).toMatchObject({
+      width: 390,
+      height: 844,
+    });
     const twice = await ok("klein_render_image", { doc, target: "n_home", scale: 2, max_px: 2048 });
     expect([twice.width, twice.height]).toEqual([780, 1688]);
-    // a 390 px wide page read at its own width (M10 deferred fit)
-    const wide = await ok("klein_render_image", { doc, target: "n_home", max_px: 390, fit: "width" });
-    expect([wide.width, wide.height]).toEqual([390, 844]);
+    // the edge Claude keeps, 2,576 px, binds a tall picture: 844 x 4 would be 3,376
+    const tall = await ok("klein_render_image", { doc, target: "n_home", scale: 4 });
+    expect([tall.width, tall.height]).toEqual([1191, 2576]);
+    // its 4,784 squares of 28 px bind a square one, at the largest size that fits them
+    const big = await ok("klein_apply", {
+      doc,
+      label: "big",
+      ops: [{ ...create("Big", { w: 2400, h: 2400 }), ref: "$b" }],
+    });
+    const square = await ok("klein_render_image", { doc, target: big.refs.$b });
+    expect(squares(square)).toBeLessThanOrEqual(4784);
+    expect(squares(square)).toBeGreaterThan(4784 - 2 * 69);
     expect(await codes("klein_render_image", { doc, target: "nope" })).toEqual(["unknown-node"]);
-    expect(await codes("klein_render_image", { doc, target: "n_home", max_px: 4096 })).toEqual(["bad-value"]);
+    expect(await codes("klein_render_image", { doc, target: "n_home", max_px: 2577 })).toEqual(["bad-value"]);
     expect(await codes("klein_render_image", { doc, target: "n_home", save_as: "a.png" })).toEqual([
       "bad-value",
     ]);
@@ -1277,7 +1321,8 @@ describe("motion", () => {
     expect([r.times[0], r.times[7]]).toEqual([0, 2]);
     expect(r).toMatchObject({ duration: 2, fps: 30, rev: 1 });
     expect(sniff(new Uint8Array(Buffer.from(bytes(r), "base64")))).toMatchObject({ w: r.width, h: r.height });
-    expect(Math.max(r.width, r.height)).toBeLessThanOrEqual(1600);
+    // 8 frames of 320 × 180, four across, fit at their own size: edges and gutters of 12 px
+    expect(r.width).toBe(2 * 12 + 4 * 320 + 3 * 12);
     expect(tokens(JSON.stringify({ ...r, image: undefined }))).toBeLessThan(200);
   });
 
