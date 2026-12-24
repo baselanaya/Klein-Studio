@@ -236,7 +236,8 @@ describe("history across a restart (M10 fix 5)", () => {
     expect(restart().use(file).session.rev).toBe(4);
   });
 
-  test("the log keeps the last 500 transactions and stays bounded", () => {
+  // 1,200 commits are 1,200 saves, each synced to disk (save.ts): 21 s on the Windows runner, 0.2 s on Linux
+  test("the log keeps the last 500 transactions and stays bounded", { timeout: 60_000 }, () => {
     const a = ws.use(file);
     for (let x = 1; x <= 1200; x++) a.session.apply(tx([setX(x)]));
     const lines = readFileSync(historyPath(journalDir, file), "utf8").trim().split("\n");
