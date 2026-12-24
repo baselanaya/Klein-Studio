@@ -100,7 +100,7 @@ What a guest may do. The daemon checks each request and message, whatever the gu
 | Request or message | Your tab | A guest's tab |
 |---|---|---|
 | The editor's own files (`GET`) | Yes | Yes |
-| `GET /asset/<doc>/<hash>`: the document's images, fonts and sounds | Yes | Their document's only |
+| `GET /asset/<doc>/<hash>`: the document's images, fonts and sounds | Yes | Their document's only; any other is refused (401), open or not |
 | `POST /asset/<doc>`: an image added | Yes | Refused (403) |
 | `/rendered/` and `/frames/`: stills and video frames for the daemon | The daemon's render tab | Refused (403) |
 | `/devices/`: your device models | Yes | Refused (403); the editor draws its own |
@@ -111,7 +111,9 @@ What a guest may do. The daemon checks each request and message, whatever the gu
 | Told what an agent is doing | Every call | Only a call that named their document itself (not a branch of it), with only that document's node ids |
 | Counts as you: an open editor, the tab a still is painted from, the editor state an agent reads | Yes | Never |
 
-A guest's cookie works only at the guest listener, and yours only on `127.0.0.1`.
+A guest's cookie works only at the guest listener, and yours only on `127.0.0.1`. A document the session was not
+signed in for is refused with 401 whether or not the daemon has it open, at `/asset` and for a tab, so a guest
+cannot learn which documents you have open.
 
 What holds each threat:
 
@@ -176,3 +178,5 @@ fixed, with a test that failed before its fix:
    file descriptors and 194 MiB, and enough of them would leave the daemon none for its saves.
 4. Medium: nothing limited how fast a guest wrote. 300 renames on a 5,000-layer document held the daemon for 0.9
    seconds, and a request of yours made meanwhile waited as long.
+5. Low: a guest could tell which other documents the daemon had open. A document it had open was refused with 401
+   and one it had not with 404.

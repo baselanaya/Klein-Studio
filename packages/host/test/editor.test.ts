@@ -381,10 +381,11 @@ describe("what a tab is sent", () => {
     expect(t.messages[2]?.type).toBe("snapshot");
   });
 
-  test("an unknown document key is refused", async () => {
-    const { cookie } = await signIn();
-    await expect(socket("/ws?doc=0123456789abcdef", { cookie, origin })).rejects.toBe(404);
-    await expect(socket("/other", { cookie, origin })).rejects.toBe(404);
+  test("a key outside the session is refused alike, whether or not the daemon has it open", async () => {
+    const { cookie, key } = await signIn();
+    await expect(socket("/ws?doc=0123456789abcdef", { cookie, origin })).rejects.toBe(401);
+    await expect(socket("/other", { cookie, origin })).rejects.toBe(401);
+    await expect(socket(`/other?doc=${key}`, { cookie, origin })).rejects.toBe(404); // the session's, not a tab
   });
 });
 
@@ -610,10 +611,10 @@ describe("images, by hash and nothing else", () => {
       `/asset/${key}/${linked}`,
       `/asset/${key}/..%2f..%2fsecret.txt`,
       `/asset/${key}/${hash}.png`,
-      `/asset/${"0".repeat(16)}/${hash}`,
       `/asset/${key}`,
     ])
       expect((await get(path, { cookie })).status, path).toBe(404);
+    expect((await get(`/asset/${"0".repeat(16)}/${hash}`, { cookie })).status).toBe(401); // not the session's
   });
 
   test("an image needs the cookie and this origin, like everything else", async () => {
@@ -634,7 +635,7 @@ describe("images, by hash and nothing else", () => {
     const { hash } = JSON.parse(r.body);
     expect(assetStore(`${file}.assets`).read(hash)?.mime).toBe("image/png");
     expect((await put(cookie, key, new TextEncoder().encode("<script>"))).status).toBe(400);
-    expect((await put(cookie, "0".repeat(16), bytes())).status).toBe(404);
+    expect((await put(cookie, "0".repeat(16), bytes())).status).toBe(401);
     // refused on what it says its size is, before any of it is read
     const big = await get(
       `/asset/${key}`,
@@ -1493,6 +1494,10 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect((await visit(s.link, `/asset/${theirs.key}/${hash}`, { cookie })).status).toBe(401);
     const own = assetStore(`${file}.assets`).add(PNG_BYTES);
     expect((await visit(s.link, `/asset/${key}/${own}`, { cookie })).status).toBe(200);
+    // a key the daemon has never opened is answered as one it has: a guest cannot tell which it has open
+    const unknown = "0123456789abcdef";
+    await expect(guestSocket(s, `/ws?doc=${unknown}`, { cookie, origin: at })).rejects.toBe(401);
+    expect((await visit(s.link, `/asset/${unknown}/${hash}`, { cookie })).status).toBe(401);
   });
 
   test("an invite is good for its time only", async () => {

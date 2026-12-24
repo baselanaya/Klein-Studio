@@ -234,3 +234,7 @@ Filled in as each task is built.
   lane. Windows, KDE and X11 repeat at 25 to 30 a second, under the limit. GNOME's default and macOS's fastest
   setting repeat at 33, so a key held for 20 seconds meets it. The client's `at` now gives the daemon's reason when
   it refuses, so the lane shows it instead of saying the revision is too old.
+- **Review: a key outside the session is refused with 401, open or not.** The asset route and the upgrade check the
+  session's keys first, so a 404 is only for a key the session holds and a path that names nothing. A guest could
+  tell which documents the daemon had open by 401 against 404. The owner's editor reads no status but 413 from
+  these, and a browser cannot see an upgrade's status, so its messages are the same.

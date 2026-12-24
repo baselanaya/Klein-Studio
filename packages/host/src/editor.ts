@@ -554,9 +554,10 @@ export async function startEditorServer(opts: {
     signed: Signed,
     [key = "", hash, ...more]: string[],
   ) => {
+    // a key outside the session is refused alike, open or not, so that no one learns which documents are open
+    if (!signed.keys.has(key)) return refuse(res, 401);
     const real = docs.get(key);
     if (!real || more.length) return refuse(res, 404);
-    if (!signed.keys.has(key)) return refuse(res, 401);
     const dir = `${real}.assets`;
     if (req.method === "GET") {
       const image = hash === undefined ? null : assetStore(dir).read(hash);
@@ -1079,8 +1080,8 @@ export async function startEditorServer(opts: {
     const key = url.searchParams.get("doc") ?? "";
     const id = cookieOf(req, door);
     const signed = id === undefined ? undefined : live(id);
-    const no =
-      (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) || (signed?.keys.has(key) ? 0 : 401);
+    // as for an asset: a key outside the session is refused alike, open or not
+    const no = !signed?.keys.has(key) ? 401 : url.pathname === "/ws" && docs.has(key) ? 0 : 404;
     if (no || id === undefined || !signed) return end(no || 401);
     if (signed.role === "guest" && (tabs.get(key) ?? []).filter((t) => t.session === id).length >= GUEST_TABS)
       return end(429);
