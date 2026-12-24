@@ -70,7 +70,7 @@ export function PeerStatus({
   );
 }
 
-/** A dot in the Pages list for each person on a page that is not the one shown. */
+/** A dot in the Pages list beside the page each person is on. */
 export function PeerDots({ store, page }: { store: Store; page: Id }) {
   const peers = useUi(store, (s) => s.peers);
   return peers.map((p) =>
