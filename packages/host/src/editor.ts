@@ -7,7 +7,7 @@ import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
 import { type Actor, type Op, type Session, serialize, snapshotOf, type TxResult, txOf } from "@klein/core";
-import { type WebSocket, WebSocketServer } from "ws";
+import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { AgentActivity, Where } from "./activity.ts";
 import { assetStore, MAX_IMAGE_BYTES, sniff } from "./assets.ts";
 import { lowerFor, lowerNow } from "./lower.ts";
@@ -228,6 +228,8 @@ const GUEST_MESSAGES: ReadonlySet<string> = new Set([
   "resync",
   "state",
 ]);
+/** The path and query a request names, or undefined for a target that is none (`http://[`, say). */
+const targetOf = (req: IncomingMessage) => URL.parse(req.url ?? "/", `http://${ADDRESS}`) ?? undefined;
 /** What a guest listener serves its TLS with: PEM text. */
 type TlsPem = { cert: string; key: string };
 /**
@@ -744,10 +746,11 @@ export async function startEditorServer(opts: {
   };
 
   /** One listener's requests, checked by its door's rules: the loopback one, and the guest one (M20). */
-  const handle = (door: Door) => (req: IncomingMessage, res: ServerResponse) => {
+  const route = (door: Door, req: IncomingMessage, res: ServerResponse) => {
     const no = refusal(req, false, door);
     if (no) return refuse(res, no, door.reasons);
-    const url = new URL(req.url ?? "/", `http://${ADDRESS}`);
+    const url = targetOf(req);
+    if (!url) return answer(res, 400, {}, "Refused: not a path this server knows.\n");
     if (url.pathname === door.signIn) {
       if (door !== loopback) return admit(req, res, url, door);
       const code = url.searchParams.get("code") ?? "";
@@ -788,6 +791,14 @@ export async function startEditorServer(opts: {
           )
         : refuse(res, 404);
     sendFile(res, file);
+  };
+  /** A request that throws ends its own connection and nothing else: the guest listener's come from the network. */
+  const handle = (door: Door) => (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      route(door, req, res);
+    } catch {
+      res.destroy();
+    }
   };
   const server = createServer(handle(loopback));
 
@@ -989,19 +1000,20 @@ export async function startEditorServer(opts: {
     problems: [{ opIndex: -1, code: "not-allowed", path: "op", message }],
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
-  /** One listener's WebSocket upgrades, checked by its door's rules. */
-  const upgrade = (door: Door) => (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    socket.on("error", () => {});
-    const url = new URL(req.url ?? "/", `http://${ADDRESS}`);
+  /** One listener's WebSocket upgrade, checked by its door's rules: a tab of the document it names. */
+  const attach = (door: Door, req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const end = (status: number) =>
+      socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    const refused = refusal(req, true, door);
+    if (refused) return end(refused);
+    const url = targetOf(req);
+    if (!url) return end(400);
     const key = url.searchParams.get("doc") ?? "";
     const id = cookieOf(req, door);
     const signed = id === undefined ? undefined : live(id);
     const no =
-      refusal(req, true, door) ||
-      (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) ||
-      (signed?.keys.has(key) ? 0 : 401);
-    if (no || id === undefined || !signed)
-      return socket.end(`HTTP/1.1 ${no || 401} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      (url.pathname === "/ws" && docs.has(key) ? 0 : signed ? 404 : 401) || (signed?.keys.has(key) ? 0 : 401);
+    if (no || id === undefined || !signed) return end(no || 401);
     const render = signed.render;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tab: Tab = { ws, render, session: id, id: randomBytes(8).toString("hex"), role: signed.role };
@@ -1026,7 +1038,7 @@ export async function startEditorServer(opts: {
         for (const job of filming.values())
           if (job.key === key && tab.render) job.end(new Error("the render tab went away"));
       });
-      ws.on("message", (data) => {
+      const heard = (data: RawData) => {
         if (!live(id)) return signOut(key, tab); // the session ended: the tab must sign in again
         let m: Record<string, unknown>;
         try {
@@ -1034,7 +1046,7 @@ export async function startEditorServer(opts: {
         } catch {
           return;
         }
-        if (tab.role === "guest" && !GUEST_MESSAGES.has(String(m?.type))) {
+        if (tab.role === "guest" && !(typeof m?.type === "string" && GUEST_MESSAGES.has(m.type))) {
           // a request is answered; a message nobody waits on is dropped, as the owner's would be from a render tab
           if (Number.isInteger(m?.n))
             send(ws, {
@@ -1100,8 +1112,25 @@ export async function startEditorServer(opts: {
         if (!state) return;
         tab.state = state;
         tabs.set(key, [...(tabs.get(key) ?? []).filter((t) => t !== tab), tab]);
+      };
+      // a message that throws closes its own tab's socket and nothing else
+      ws.on("message", (data) => {
+        try {
+          heard(data);
+        } catch {
+          ws.close(1011, "internal error");
+        }
       });
     });
+  };
+  /** An upgrade that throws ends its own connection and nothing else. */
+  const upgrade = (door: Door) => (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on("error", () => {});
+    try {
+      attach(door, req, socket, head);
+    } catch {
+      socket.destroy();
+    }
   };
   server.on("upgrade", upgrade(loopback));
 

@@ -12,8 +12,10 @@ import {
 } from "node:fs";
 import { type IncomingHttpHeaders, type IncomingMessage, request } from "node:http";
 import { request as requestTls } from "node:https";
+import { connect as connectNet, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { connect as connectTls } from "node:tls";
 import { type Id, openReplica, parse, type Replica, serialize } from "@klein/core";
 import { DEFAULT_LAYOUT } from "@klein/tokens";
 import * as fc from "fast-check";
@@ -1549,5 +1551,80 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect(shut.r.body).toContain("too many wrong invites");
     await new Promise((r) => setTimeout(r, 350));
     expect((await enter(s)).r.status).toBe(200);
+  });
+
+  /** All a listener says to a request sent as bytes, on a socket of its own, once it closes. */
+  const raw = (socket: Socket, text: string) =>
+    new Promise<string>((done) => {
+      let got = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (d: string) => {
+        got += d;
+      });
+      socket.on("close", () => done(got));
+      socket.on("error", () => {});
+      socket.write(text);
+    });
+  const socketTo = (s: Shared) => {
+    const { hostname, port } = new URL(s.link);
+    return connectTls({
+      host: hostname,
+      port: Number(port),
+      ca: tls.cert,
+      checkServerIdentity: () => undefined,
+    });
+  };
+
+  test("a request the server cannot read is refused, and both listeners go on answering", async () => {
+    const s = await share();
+    const { host } = new URL(s.link);
+    const unreadable = "GET http://[ HTTP/1.1\r\n";
+    const closing = `${unreadable}Host: ${host}\r\nConnection: close\r\n\r\n`;
+    expect(await raw(socketTo(s), closing)).toMatch(/^HTTP\/1\.1 400 /);
+    const upgrading = [
+      `Host: ${host}`,
+      `Origin: https://${host}`,
+      "Connection: Upgrade",
+      "Upgrade: websocket",
+      "Sec-WebSocket-Version: 13",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+    ];
+    expect(await raw(socketTo(s), `${unreadable}${upgrading.join("\r\n")}\r\n\r\n`)).toMatch(
+      /^HTTP\/1\.1 400 /,
+    );
+    const loopback = connectNet(server.port, "127.0.0.1");
+    const here = `${unreadable}Host: 127.0.0.1:${server.port}\r\nConnection: close\r\n\r\n`;
+    expect(await raw(loopback, here)).toMatch(/^HTTP\/1\.1 400 /);
+    expect((await enter(s)).r.status).toBe(200);
+    expect((await get("/")).status).toBe(401);
+  });
+
+  test("a message whose type is not a string is refused as any other, and the daemon goes on", async () => {
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    const s = await share();
+    const g = await enter(s);
+    const theirs = await guestTab(s, g.cookie, g.key);
+    const unprintable = { type: { toString: 1 } };
+    expect(await theirs.ask(unprintable)).toMatchObject({ ok: false, problems: [{ code: "not-allowed" }] });
+    theirs.ws.send(JSON.stringify(unprintable));
+    expect(await mine.ask({ type: "undo" })).toBeNull();
+    expect(await theirs.ask({ type: "undo" })).toBeNull();
+  });
+
+  test("a message that throws closes its own tab's socket, and nothing else", async () => {
+    const o = await signIn();
+    const mine = await tab(o.cookie, o.key);
+    const other = await tab(o.cookie, o.key);
+    mine.ws.send(JSON.stringify({ type: "state", visible: true, selection: [] }));
+    await new Promise((r) => setTimeout(r, 50));
+    const painted = server.render(file, { target: "n_home", t: 0, maxSide: 64 }, "visible", 300);
+    await mine.until(() => mine.notes.some((m) => m.type === "render"));
+    const closed = new Promise<number>((done) => mine.ws.on("close", (code) => done(code)));
+    const { id } = mine.notes.find((m) => m.type === "render");
+    mine.ws.send(JSON.stringify({ type: "render-failed", id, message: { toString: 1 } }));
+    expect(await closed).toBe(1011);
+    expect(await painted).toBeNull();
+    expect(await other.ask({ type: "undo" })).toBeNull();
   });
 });
