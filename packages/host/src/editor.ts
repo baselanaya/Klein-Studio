@@ -215,7 +215,7 @@ const REASONS: Record<number, string> = {
 const GUEST_COOKIE = "__Host-klein_guest";
 /** How long an invite is good for, once. */
 const INVITE_TTL_MS = 15 * 60_000;
-/** This many joins refused within a window shut joining for the next window. */
+/** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
 const JOIN_LIMIT = 20;
 const JOIN_WINDOW_MS = 60_000;
 /** What the guest listener says instead: a guest has no agent and no `klein open`. */
@@ -310,7 +310,7 @@ export async function startEditorServer(opts: {
   configDir?: string;
   /** How long an invite is good for (M20). */
   inviteTtlMs?: number;
-  /** The window in which JOIN_LIMIT refused joins shut joining, and how long it stays shut. */
+  /** The window in which JOIN_LIMIT wrong invites are counted, and how long wrong ones are then answered 429. */
   joinWindowMs?: number;
 }): Promise<EditorServer> {
   const { workspace } = opts;
