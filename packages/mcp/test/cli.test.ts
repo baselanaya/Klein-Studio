@@ -30,7 +30,7 @@ beforeEach(() => {
   cpSync("fixtures", dir, { recursive: true });
 });
 afterEach(async () => {
-  if (daemon?.exitCode === null) {
+  if (daemon && daemon.exitCode === null && daemon.signalCode === null) {
     daemon.kill(); // the one this test started
     await new Promise((done) => daemon?.once("exit", done));
   }
@@ -515,7 +515,7 @@ describe.skipIf(!pem)("klein share (M20)", () => {
       }
     const pid = pidOf();
     if (pid !== undefined && alive(pid)) {
-      process.kill(pid); // the daemon a share started, and only that one
+      process.kill(pid); // the daemon of this test's runtime directory, and only that one
       await until(() => !alive(pid));
     }
   });

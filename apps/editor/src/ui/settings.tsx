@@ -42,8 +42,10 @@ const swatch = (color: string, label: string) => (
  */
 export function SettingsDialog(props: {
   settings: Settings;
-  /** "keys": it opens at the list of shortcuts, the focus on the first of them. */
-  /** Where it opens. A new object for each ask, so an ask that comes before the last close event opens it again. */
+  /**
+   * Where it opens: "keys" is at the list of shortcuts, the focus on the first of them. A new object for each ask,
+   * so an ask that comes before the last close event opens it again.
+   */
   open: { at: "all" | "keys" };
   onChange(change: Partial<Settings>): void;
   onClose(): void;

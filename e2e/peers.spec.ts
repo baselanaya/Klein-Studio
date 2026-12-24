@@ -38,7 +38,8 @@ test("each sees where the other is, and nothing is drawn while neither moves", a
     await expect(sam.page.getByRole("button", { name: "Go to Owner" })).toBeVisible();
     await expect(owner.page.getByRole("button", { name: "Go to Sam" })).toBeVisible();
 
-    const box = await owner.page.locator("canvas").boundingBox();
+    // the editor's canvas: one that draws on the CPU, when the GPU fails, is a second
+    const box = await owner.page.locator("canvas").first().boundingBox();
     if (!box) throw new Error("no canvas");
     await owner.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(async () => (await peer())?.shown).toBe(true);

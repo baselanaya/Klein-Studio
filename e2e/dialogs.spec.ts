@@ -31,9 +31,15 @@ test("Ctrl+K opens the palette again even when it comes before the last close ev
   await expect(palette).toBeVisible();
   // Escape closes the dialog at once, but its close event is a task of its own, and Chrome runs input first: the
   // next Ctrl+K can be handled before it. Both in one task here, so that order is certain.
-  await page.evaluate(() => {
-    document.querySelector<HTMLDialogElement>("dialog.k-cmd")?.close();
+  await page.evaluate(async () => {
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.k-cmd");
+    if (!dialog) throw new Error("no palette");
+    const closed = new Promise((done) => dialog.addEventListener("close", done, { once: true }));
+    dialog.close();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true }));
+    // what is seen below is after the close event, which a dialog that heeds it would act on
+    await closed;
+    for (let i = 0; i < 10; i++) await Promise.resolve();
   });
   await expect(palette).toBeVisible();
   await expect(palette.getByRole("combobox")).toBeFocused();
@@ -48,8 +54,10 @@ test("a command chosen just before the palette is asked for again runs, and what
   await input.fill("rectangle tool");
   // as above, with the close that Enter makes: the palette asked for again and a search typed, all before it
   await page.evaluate(async () => {
-    const field = document.querySelector<HTMLInputElement>("dialog.k-cmd input");
-    if (!field) throw new Error("no palette");
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.k-cmd");
+    const field = dialog?.querySelector("input");
+    if (!dialog || !field) throw new Error("no palette");
+    const closed = new Promise((done) => dialog.addEventListener("close", done, { once: true }));
     // React's updates run as microtasks, so here; the close event is a task, and waits for this one to end
     const settle = async () => {
       for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -61,6 +69,8 @@ test("a command chosen just before the palette is asked for again runs, and what
     // as typing does: React reads a field through the value setter it wraps
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "ellipse tool");
     field.dispatchEvent(new Event("input", { bubbles: true }));
+    // what is seen below is after the close event, which a palette that heeds it would act on
+    await closed;
     await settle();
   });
   await expect(page.getByRole("button", { name: "Rectangle" })).toHaveAttribute("aria-pressed", "true");
@@ -74,9 +84,15 @@ test("? opens the shortcuts again even when it comes before the last close event
   await page.locator("canvas").press("?");
   await expect(settings).toBeVisible();
   // as the palette's above: closed and asked for again, both before its close event
-  await page.evaluate(() => {
-    document.querySelector<HTMLDialogElement>("dialog.st-dialog")?.close();
+  await page.evaluate(async () => {
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.st-dialog");
+    if (!dialog) throw new Error("no settings");
+    const closed = new Promise((done) => dialog.addEventListener("close", done, { once: true }));
+    dialog.close();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", code: "Slash", shiftKey: true }));
+    // what is seen below is after the close event, which a dialog that heeds it would act on
+    await closed;
+    for (let i = 0; i < 10; i++) await Promise.resolve();
   });
   await expect(settings).toBeVisible();
   await expect(settings.getByRole("button", { name: "Undo: Ctrl+Z" })).toBeFocused();
