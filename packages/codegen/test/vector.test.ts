@@ -101,7 +101,7 @@ describe("the hard test's ring: a path's gradient fill is an SVG gradient in the
   ]);
   const attrsOf = (s: string) =>
     Object.fromEntries([...s.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k as string, v as string]));
-  /** Each path's fill in page order, and each gradient by id with its stops. */
+  /** Each svg's fill in page order, and each gradient by id with its stops. */
   const read = (html: string) => {
     const gradients = new Map(
       [...html.matchAll(/<(linearGradient|radialGradient)\b([^>]*)>(.*?)<\/\1>/gs)].map(
@@ -114,8 +114,12 @@ describe("the hard test's ring: a path's gradient fill is an SVG gradient in the
         },
       ),
     );
-    const ids = [...html.matchAll(/<path\b([^>]*)>/g)].map(
+    const ids = [...html.matchAll(/<svg\b([^>]*)>/g)].map(
       ([, a]) => /^url\(#(.+)\)$/.exec(attrsOf(a as string).fill ?? "")?.[1],
+    );
+    // a path inherits its svg's fill, so a solid fill class on the svg (an override's, a state's) wins over it
+    expect([...html.matchAll(/<path\b([^>]*)>/g)].filter(([, a]) => "fill" in attrsOf(a as string))).toEqual(
+      [],
     );
     return { gradients, ids };
   };
@@ -157,6 +161,23 @@ describe("the hard test's ring: a path's gradient fill is an SVG gradient in the
 
   test("in HTML, the same", () => {
     expectDrawn(byPath(generateHtml(doc, "f" as Id, fakeEnv))["index.html"] as string);
+  });
+
+  test("in a prototype page, a frame that is a screen and inside another screen has its own ids in each", () => {
+    const linked = docOf([
+      "frame",
+      "a",
+      { w: 300, h: 200, layout: "column" },
+      [
+        ["rect", "go", { w: 50, h: 20, link: { to: "inner", transition: "dissolve" } }],
+        ["frame", "inner", { w: 200, h: 100, layout: "row" }, [["path", "ring", ring]]],
+      ],
+    ]);
+    const html = byPath(generateHtml(linked, "a" as Id, fakeEnv))["index.html"] as string;
+    expect(html.match(/data-screen=/g)).toHaveLength(2);
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2); // the copy in a hidden screen draws nothing
   });
 });
 

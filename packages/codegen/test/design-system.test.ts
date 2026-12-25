@@ -808,7 +808,7 @@ test("a path's gradient stop bound to a colour follows the mode, and a gradient 
     '<stop offset="1" className="[stop-color:var(--color-ink)]" />',
   );
   expect(warnings).toContain(
-    '"ring" is a path whose gradient changes by variant or width; code keeps the one it has as drawn',
+    '"ring" is a path that a variant, a state or a width gives another gradient; code cannot draw it',
   );
   expect(byPath(generateHtml(doc, "f" as Id, fakeEnv))["styles.css"]).toContain(
     "stop-color: var(--color-ink);",
@@ -817,6 +817,56 @@ test("a path's gradient stop bound to a colour follows the mode, and a gradient 
 
 describe("review of the gradient and width fixes", () => {
   const solid = (color: string) => [{ kind: "solid", color }];
+  const gradient = (first: string) => [
+    {
+      kind: "linear",
+      from: [0, 0],
+      to: [1, 1],
+      stops: [
+        { at: 0, color: first },
+        { at: 1, color: "#000000" },
+      ],
+    },
+  ];
+  test("a solid fill an instance or a state gives a gradient path is drawn: its class wins over the gradient", async () => {
+    const icon: T = [
+      "frame",
+      "gicon",
+      {
+        component: true,
+        layout: "row",
+        axes: { state: ["default", "hover"] },
+        variants: { "state=hover": { "o:gp:fills": solid("#00AA00") } },
+      },
+      [["path", "gp", { w: 24, h: 24, d: "M0 0 L24 24", fills: gradient("#FFFFFF") }]],
+    ];
+    const page = (...instances: T[]) =>
+      build([["frame", "f", { w: 300, h: 100, layout: "row" }, [icon, ...instances]]]);
+    /** How many svgs carry both the gradient and a class matching `cls`. */
+    const both = (html: string, cls: RegExp) =>
+      [...html.matchAll(/<svg\b([^>]*)>/g)].filter(
+        ([, a]) => /fill="url\(#/.test(a as string) && cls.test(a as string),
+      ).length;
+    // an instance's solid fill: its class, on the svg the path inherits the gradient from
+    const overridden = page(
+      ["instance", "green", { component: "gicon", "o:gp:fills": solid("#00AA00") }],
+      ["instance", "fancy", { component: "gicon", "o:gp:fills": gradient("#FF0000") }],
+    );
+    const o = gen(overridden);
+    expect(o.text["F.tsx"]).toMatch(/<Gicon [^>]*gpClass="fill-\[#00AA00\]"/);
+    expect(o.warnings).toContain(
+      '"fancy" gives the path "gp" a gradient; code cannot pass one into a component',
+    );
+    expect(compile(o.files)).toBe("");
+    expect(both(await render(o.files, "F"), /\sfill-\[#00AA00\]/)).toBe(1);
+    // the hover state's solid fill: a group-hover class on that svg, in React and in HTML
+    const hovered = page(["instance", "plain", { component: "gicon" }]);
+    const h = gen(hovered);
+    expect(both(await render(h.files, "F"), /group-hover:fill-\[#00AA00\]/)).toBe(2);
+    const html = byPath(generateHtml(hovered, "f" as Id, fakeEnv))["index.html"] as string;
+    expect(both(html, /group-hover:fill-\[#00AA00\]/)).toBe(1);
+  }, 60_000);
+
   test("a component whose widths would take it past 64 variants keeps its other variants", async () => {
     const doc = build([
       [
@@ -853,4 +903,24 @@ describe("review of the gradient and width fixes", () => {
     expect(await render(files, "F")).toContain("bg-[#111111]");
     expect(compile(files)).toBe("");
   }, 60_000);
+
+  test("a prop named uid keeps its name: a document with no gradient exports as before", () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 200, h: 100, layout: "row" },
+        [
+          [
+            "frame",
+            "tag",
+            { component: true, layout: "row", properties: { uid: { type: "text", node: "t" } } },
+            [["text", "t", { content: "A-1" }]],
+          ],
+          ["instance", "x", { component: "tag", properties: { uid: "A-17" } }],
+        ],
+      ],
+    ]);
+    expect(gen(doc).text["F.tsx"]).toMatch(/<Tag [^>]*uid="A-17"/);
+  });
 });

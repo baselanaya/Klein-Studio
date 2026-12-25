@@ -76,7 +76,7 @@ const RESERVED = new Set(
     "yield let static implements interface package private protected public await async of any boolean number " +
     "string symbol never unknown object undefined type from as is keyof readonly declare abstract namespace module " +
     "require global className klein key ref children props React Fragment Object Array String Number Boolean Symbol " +
-    "Map Set Promise Error Date Math JSON Function Infinity NaN ReactNode disabled v Motion uid useId"
+    "Map Set Promise Error Date Math JSON Function Infinity NaN ReactNode disabled v Motion"
   ).split(" "),
 );
 const words = (s: string) =>
@@ -963,18 +963,27 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       .flat()
       .join(",");
 
+  /** A node's first fill when it is a gradient: the one paint of a path that a CSS fill class cannot be. */
+  const gradientFill = (n: Node) => {
+    const f = ((propsOf(n).fills ?? []) as Paint[])[0];
+    return f?.kind === "linear" || f?.kind === "radial" ? f : undefined;
+  };
+  const sameGradient = (a: Node, b: Node | undefined) =>
+    !!b && JSON.stringify(gradientFill(a)) === JSON.stringify(gradientFill(b));
   /**
-   * A path's gradient fill as an SVG gradient (a CSS fill cannot be one), in the path's box as Klein draws it
-   * (render/src/svg.ts). Expanded, the id is the path's address, unique in the page; in React, a component draws
-   * many times, so the id starts with the drawing's useId.
+   * A path's gradient fill as an SVG gradient, in the path's box as Klein draws it (render/src/svg.ts). Its `fill`
+   * goes on the svg, which the path inherits from, so a solid fill class there (an override's, a state's, a
+   * variant's) wins over it. Expanded, the id is the screen's and the path's address, unique in a page of several
+   * screens; in React, a component draws many times, so the id starts with the drawing's useId.
    */
   function gradientOf(n: Node, w: number, h: number, pad: string) {
-    const f = ((propsOf(n).fills ?? []) as Paint[])[0];
-    if (f?.kind !== "linear" && f?.kind !== "radial") return;
+    const f = gradientFill(n);
+    if (!f) return;
     const local = n.id.replace(/[^a-z0-9_]/g, "-");
+    const at = `kg-${target.replace(/[^a-z0-9_]/g, "-")}-${local}`;
     const [id, fill] = expand
-      ? [`id="kg-${local}"`, ` fill="url(#kg-${local})"`]
-      : [`id={\`\${uid}-${local}\`}`, ` fill={\`url(#\${uid}-${local})\`}`];
+      ? [`id="${at}"`, ` fill="url(#${at})"`]
+      : [`id={\`\${_uid}-${local}\`}`, ` fill={\`url(#\${_uid}-${local})\`}`];
     const tag = f.kind === "linear" ? "linearGradient" : "radialGradient";
     const where =
       f.kind === "linear"
@@ -1001,7 +1010,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   }
 
   // --- elements -------------------------------------------------------------------------------------------
-  /** `ids`: the gradients drawn in it, each id made unique per drawing with useId (a component draws many times). */
+  /** `ids`: the gradients drawn in it, each id made unique per drawing with React.useId (a component draws many times). */
   type Scope = { comp?: Component; root: string; button: boolean; tables: string[]; ids: string[] };
   const tagOf = (n: Node, scope: Scope) => {
     const p = propsOf(n);
@@ -1223,12 +1232,15 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       previous = mine;
     }
     const states = expand ? stateRoot(n.id) : undefined;
+    const own = states?.at === n.id;
+    const copies = (states?.copies ?? []).map(([s, copy]) => {
+      const at = own ? copy : `${copy}/${n.id.slice((states?.at.length ?? 0) + 1)}`;
+      return [s, copy, doc.nodes.get(at as Id)] as const;
+    });
     if (states) {
-      const own = states.at === n.id;
       const outer = (c: Classes) => new Map([...c].filter(([g]) => !OUTER.has(g)));
-      for (const [s, copy] of states.copies) {
+      for (const [s, copy, m] of copies) {
         const how = STATES[s];
-        const m = doc.nodes.get((own ? copy : `${copy}/${n.id.slice(states.at.length + 1)}`) as Id);
         if (!how || s === "disabled" || !m) continue;
         const d = diff(outer(all), outer(classes(m, placeOf(m, copy))), display(n));
         if (d) extra.push(prefixed(own ? how.self : how.group, d));
@@ -1285,18 +1297,21 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         Array.isArray(p.strokeDash) && p.strokeDash.length
           ? ` strokeDasharray="${(p.strokeDash as number[]).map(num).join(" ")}"`
           : "";
-      const looks = [...variants, ...levels].map((v) => vnode(v.inst, n, scope));
-      const paint = (m: Node) => JSON.stringify(propsOf(m).fills);
       const gradient = gradientOf(n, w, h, pad);
       if (gradient) scope.ids.push(gradient.local);
-      if (looks.some((m) => m && paint(m) !== paint(n) && (gradient || gradientOf(m, w, h, pad))))
+      // a look that turns the path solid is drawn by its class; one with a gradient of its own is not
+      const looks = [
+        ...[...variants, ...levels].map((v) => vnode(v.inst, n, scope)),
+        ...copies.map((c) => c[2]),
+      ];
+      if (looks.some((m) => m && gradientFill(m) && !sameGradient(m, n)))
         warn(
-          `"${n.name}" is a path whose gradient changes by variant or width; code keeps the one it has as drawn`,
+          `"${n.name}" is a path that a variant, a state or a width gives another gradient; code cannot draw it`,
         );
       return [
-        `${pad}<svg ${attrs.join(" ")} viewBox="0 0 ${num(w)} ${num(h)}" overflow="visible" aria-hidden="true">`,
+        `${pad}<svg ${attrs.join(" ")}${gradient?.fill ?? ""} viewBox="0 0 ${num(w)} ${num(h)}" overflow="visible" aria-hidden="true">`,
         ...(gradient?.defs ?? []),
-        `${pad}  <path ${d}${cap}${dash}${gradient?.fill ?? ""} />`,
+        `${pad}  <path ${d}${cap}${dash} />`,
         `${pad}</svg>`,
       ];
     }
@@ -1453,6 +1468,15 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           if (typeof v !== "string" || !slot.values?.includes(v)) continue;
           args.push(attr(slot.prop, v));
         } else if (slot.kind === "class" && [...props].some((x) => x !== "content" && x !== "d")) {
+          // the component's own drawing of that path is at the same address inside it
+          if (
+            target.kind === "path" &&
+            gradientFill(target) &&
+            !sameGradient(target, doc.nodes.get(path as Id))
+          )
+            warn(
+              `"${raw.name}" gives the path "${target.name}" a gradient; code cannot pass one into a component`,
+            );
           // the whole slot, not only what this instance overrides: the slot replaces every group in it
           const where = placeOf(target, path === comp ? n.id : "");
           args.push(attr(slot.prop, pick(classes(target, where), slot.groups)));
@@ -1625,7 +1649,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       });
     const lines = [
       ...(usesNode ? ['import type { ReactNode } from "react";'] : []),
-      ...(ids ? ['import { useId } from "react";'] : []),
+      ...(ids ? ['import * as React from "react";'] : []),
       ...imports,
       ...(imports.length || usesNode || ids ? [""] : []),
       `type ${typeName} = {`,
@@ -1655,7 +1679,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       ...(trace
         ? [`  const k = (id: string) => (klein === ${JSON.stringify(c.id)} ? id : \`\${klein}/\${id}\`);`]
         : []),
-      ...(ids ? ["  const uid = useId();"] : []),
+      ...(ids ? ["  const _uid = React.useId();"] : []),
       ...(tables.length
         ? [`  const v = ${c.axes.length ? `[${c.axes.map((a) => a.prop).join(", ")}].join(" ")` : '""'};`]
         : []),
@@ -1671,11 +1695,11 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   files.unshift({
     path: `${screenName}.tsx`,
     text: [
-      ...(screenScope.ids.length ? ['import { useId } from "react";'] : []),
+      ...(screenScope.ids.length ? ['import * as React from "react";'] : []),
       ...importsOf(screenLines),
       ...(importsOf(screenLines).length || screenScope.ids.length ? [""] : []),
       `export function ${screenName}() {`,
-      ...(screenScope.ids.length ? ["  const uid = useId();"] : []),
+      ...(screenScope.ids.length ? ["  const _uid = React.useId();"] : []),
       "  return (",
       ...screenLines,
       "  );",
