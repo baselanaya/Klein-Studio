@@ -86,6 +86,8 @@ test("codegen's classes, as CSS", () => {
   expect(decls("mix-blend-multiply")).toEqual([["mix-blend-mode", "multiply"]]);
   expect(decls("opacity-[0.4]")).toEqual([["opacity", "0.4"]]);
   expect(decls("-ml-[8px]")).toEqual([["margin-left", "-8px"]]);
+  expect(decls("-z-1")).toEqual([["z-index", "-1"]]);
+  expect(decls("isolate")).toEqual([["isolation", "isolate"]]);
   expect(classCss("max-[390px]:hidden")).toEqual({ decls: [["display", "none"]], variants: ["max-[390px]"] });
   expect(classCss("group-hover:bg-[#FFFFFF]")?.variants).toEqual(["group-hover"]);
 });

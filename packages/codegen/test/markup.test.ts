@@ -144,6 +144,19 @@ test("hostile markup is inert: no code runs, nothing is fetched, scripts and han
   expect(text).toContain('"content":"inside"');
 });
 
+test("the svg the export lays over a box to draw its strokes is left out, and said, not read as a layer", () => {
+  const { ops, warnings } = run(
+    `<section className="w-[120px] h-[80px] relative flex isolate" data-name="card">
+      <svg className="absolute inset-0 -z-1 overflow-visible pointer-events-none" width="100%" height="100%" aria-hidden="true">
+        <rect width="100%" height="100%" fill="none" stroke="#FF0000" strokeWidth="4" />
+      </svg>
+      <div className="w-[20px] h-[20px]" data-name="dot" />
+    </section>`,
+  );
+  expect(ops.map((o) => o.name)).toEqual(["card", "dot"]);
+  expect(warnings).toContain("an <svg> laid over its whole box draws that box's strokes; they are not read");
+});
+
 test("what cannot be read at all is a problem: too big, too deep, too many elements, a DOCTYPE with entities", () => {
   const problem = (text: string, syntax: "jsx" | "html" = "html") => {
     const r = markupOps(text, syntax, { at: { parent: "p1" }, warn: () => {} });

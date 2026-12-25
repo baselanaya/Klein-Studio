@@ -1217,6 +1217,17 @@ export function markupOps(
         `<${el.tag.slice(0, 40)}> is a component the import cannot see inside; it is read as a frame of its children`,
       );
     const style = declsOf(el);
+    // Klein's export draws a box's strokes CSS cannot draw as an svg over the whole box, which holds no layer
+    const edges = ["top", "right", "bottom", "left"].every((k) => /^0(px)?$/.test(style.get(k) ?? ""));
+    if (
+      el.tag === "svg" &&
+      edges &&
+      style.get("position") === "absolute" &&
+      style.get("pointer-events") === "none"
+    ) {
+      warn("an <svg> laid over its whole box draws that box's strokes; they are not read");
+      continue;
+    }
     const text = textOf(style, job.parentText, el.tag);
     if (el.tag === "a") text.link = linkOf(el, warn);
     const block = isBlockTag(el.tag) && !/inline/.test(style.get("display") ?? "");

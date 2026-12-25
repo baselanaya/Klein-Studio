@@ -1,5 +1,5 @@
 // M13: blend modes, masks, italic, joins and fill rules in code.
-import type { Id } from "@klein/core";
+import { evaluate, type Id } from "@klein/core";
 import { docOf, fakeEnv } from "../../core/test/env.ts";
 import { generate, generateHtml, moved } from "../src/index.ts";
 import { byPath, compile, render } from "./helpers.ts";
@@ -269,5 +269,709 @@ describe("document fonts", () => {
     const { files, warnings } = run(withFonts("Brand Serif", [free]), () => undefined as never);
     expect(files.some((f) => f.asset)).toBe(false);
     expect(warnings).toEqual([expect.stringContaining("not beside the document")]);
+  });
+});
+
+describe("every fill and every stroke is drawn, gradients included, in Klein's order", () => {
+  const solid = (color: string) => ({ kind: "solid", color });
+  const lin = (a: string, b: string) => ({
+    kind: "linear",
+    from: [0, 0],
+    to: [1, 0],
+    stops: [
+      { at: 0, color: a },
+      { at: 1, color: b },
+    ],
+  });
+  const d = "M0 0 L40 0 L40 40 L0 40 Z";
+  const doc = docOf([
+    "frame",
+    "f",
+    { w: 600, h: 100, layout: "row" },
+    [
+      ["path", "two", { w: 40, h: 40, d, fills: [solid("#FF0000"), solid("#0000FF80")] }],
+      [
+        "path",
+        "mix",
+        {
+          w: 40,
+          h: 40,
+          d,
+          fills: [lin("#FF0000", "#00FF00"), solid("#0000FF")],
+          strokes: [lin("#000000", "#FFFFFF")],
+          strokeWidth: 2,
+        },
+      ],
+      ["path", "edge", { w: 40, h: 40, d, strokes: [lin("#000000", "#FFFFFF")], strokeWidth: 3 }],
+      [
+        "path",
+        "edges",
+        {
+          w: 40,
+          h: 40,
+          d,
+          strokes: [solid("#FF0000"), solid("#0000FF")],
+          strokeWidth: 2,
+          strokeDash: [4, 2],
+        },
+      ],
+      [
+        "path",
+        "layers",
+        {
+          w: 40,
+          h: 40,
+          d,
+          fills: [solid("#FF0000"), solid("#0000FF")],
+          strokes: [solid("#00000080")],
+          strokeWidth: 2,
+        },
+      ],
+      ["line", "ln", { w: 120, h: 0, strokes: [lin("#FF0000", "#0000FF")], strokeWidth: 3 }],
+      ["image", "pic", { w: 40, h: 40, strokes: [lin("#FF0000", "#0000FF")], strokeWidth: 2 }],
+      [
+        "frame",
+        "card",
+        {
+          w: 120,
+          h: 80,
+          radius: 12,
+          layout: "row",
+          fills: [solid("#111111")],
+          strokes: [lin("#FF0000", "#0000FF")],
+          strokeWidth: 2,
+        },
+        [["text", "ct", { content: "Hi" }]],
+      ],
+      [
+        "rect",
+        "duo",
+        { w: 60, h: 40, strokes: [solid("#FF0000"), solid("#0000FF80")], strokeWidth: 4, strokeDash: [6, 3] },
+      ],
+    ],
+  ]);
+  const attrsOf = (s: string) =>
+    Object.fromEntries([...s.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k as string, v as string]));
+  const key = (p: { kind: string; color?: string; stops?: { color: string }[] }) =>
+    p.kind === "solid"
+      ? (p.color as string).replace(/FF$/, "")
+      : `${p.kind}:${(p.stops ?? []).map((s) => s.color.replace(/FF$/, "")).join(",")}`;
+  /** Klein's paints of a layer, in the order it draws them: its fills, then its strokes with their width and dashes. */
+  const klein = (addr: string) => {
+    const l = evaluate(doc, "f" as Id, 0, fakeEnv).layers.find((x) => x.addr === addr);
+    if (!l) throw new Error(`no layer ${addr}`);
+    return [
+      ...l.style.fills.map((f) => `fill ${key(f as never)}`),
+      ...l.style.strokes.map(
+        (s) =>
+          `stroke ${key(s as never)} ${l.style.strokeWidth}${l.style.strokeDash ? ` dash ${l.style.strokeDash.join(" ")}` : ""}`,
+      ),
+    ];
+  };
+  /**
+   * The paints an exported svg draws, in order: each shape's fill, then its stroke, as the browser resolves them (a
+   * class beats an attribute, the shape's own beat what it inherits from the svg).
+   */
+  const drawn = (html: string, svgAttrs: Record<string, string>, inner: string) => {
+    const gradients = new Map(
+      [...html.matchAll(/<(linearGradient|radialGradient)\b([^>]*)>(.*?)<\/\1>/gs)].map(
+        ([, tag, a, stops]) => [
+          attrsOf(a as string).id,
+          `${(tag as string).replace("Gradient", "")}:${[...(stops as string).matchAll(/stop-color="([^"]+)"/g)].map((m) => m[1]).join(",")}`,
+        ],
+      ),
+    );
+    const own = (a: Record<string, string>, prop: "fill" | "stroke") => {
+      const cls = (a.class ?? "").split(" ");
+      const c = cls.find((x) => x.startsWith(`${prop}-[#`));
+      if (c) return c.slice(prop.length + 2, -1);
+      if (cls.includes(`${prop}-none`)) return "none";
+      return a[prop];
+    };
+    const width = (a: Record<string, string>) =>
+      (a.class ?? "")
+        .split(" ")
+        .find((x) => /^stroke-\[\d+(\.\d+)?\]$/.test(x))
+        ?.slice(8, -1) ?? a["stroke-width"];
+    const out: string[] = [];
+    const shapes = inner.replace(/<defs>.*?<\/defs>/gs, "");
+    for (const [, tag, a] of shapes.matchAll(/<(path|rect|ellipse|line)\b([^>]*?)\/?>/g)) {
+      const mine = attrsOf(a as string);
+      for (const prop of ["fill", "stroke"] as const) {
+        if (prop === "fill" && tag === "line") continue;
+        const v = own(mine, prop) ?? own(svgAttrs, prop) ?? (prop === "fill" ? "#000000" : "none");
+        if (v === "none") continue;
+        const g = /^url\(#(.+)\)$/.exec(v)?.[1];
+        const paint = g ? gradients.get(g) : v;
+        const dash = mine["stroke-dasharray"] ?? svgAttrs["stroke-dasharray"];
+        out.push(
+          prop === "fill"
+            ? `fill ${paint}`
+            : `stroke ${paint} ${width(mine) ?? width(svgAttrs)}${dash ? ` dash ${dash}` : ""}`,
+        );
+      }
+    }
+    return out;
+  };
+  /** Each marked element's drawing: the svg it is, or the svg it holds that draws its strokes. */
+  const svgOf = (html: string, mark: string) => {
+    const at = html.search(new RegExp(`<[a-z]+ [^>]*data-klein="${mark}"`));
+    const m = /<svg\b([^>]*)>(.*?)<\/svg>/s.exec(html.slice(at));
+    if (!m) throw new Error(`no svg for ${mark}`);
+    return drawn(html, attrsOf(m[1] as string), m[2] as string);
+  };
+
+  for (const [name, run] of [
+    ["React", async () => render(generate(doc, "f" as Id, fakeEnv, { trace: true }), "F")],
+    [
+      "HTML",
+      async () => byPath(generateHtml(doc, "f" as Id, fakeEnv, { trace: true }))["index.html"] as string,
+    ],
+  ] as const)
+    test(`in ${name}, each path and box paints what Klein paints`, async () => {
+      const html = await run();
+      for (const id of ["two", "mix", "edge", "edges", "layers"])
+        expect(svgOf(html, id), id).toEqual(klein(id));
+      // a box's gradient or several strokes are an svg in it; its fill stays its background
+      for (const id of ["card", "duo", "ln"]) {
+        expect(svgOf(html, id), id).toEqual(klein(id).filter((p) => p.startsWith("stroke")));
+        expect(html.match(new RegExp(`<[a-z]+ [^>]*data-klein="${id}"[^>]*>`))?.[0], id).not.toContain(
+          "outline-",
+        );
+      }
+      const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+      expect(new Set(ids).size, "ids are unique").toBe(ids.length);
+      for (const [, ref] of html.matchAll(/url\(#([^)]+)\)/g))
+        expect(ids, "a paint names a drawn id").toContain(ref);
+    });
+  test("an image keeps only its first solid stroke, and says so", () => {
+    const warnings: string[] = [];
+    generate(doc, "f" as Id, fakeEnv, { warnings });
+    expect(warnings).toContain(
+      `"pic" is an image with a gradient stroke or several; code draws only its first solid stroke`,
+    );
+  });
+  test("it compiles", () => {
+    expect(compile(generate(doc, "f" as Id, fakeEnv))).toBe("");
+  }, 60_000);
+
+  /** The class list of the element marked `mark` in rendered HTML. */
+  const classOf = (html: string, mark: string) =>
+    new RegExp(`<[a-z]+ [^>]*class="([^"]*)"[^>]*data-klein="${mark}"`).exec(html)?.[1]?.split(" ") ?? [];
+  const IMAGE = { kind: "image", asset: "ab".repeat(32), fit: "cover" };
+
+  test("a path's image fill is left out, and the colours beside it are drawn", async () => {
+    const pics = docOf([
+      "frame",
+      "f",
+      { w: 200, h: 100, layout: "row" },
+      [
+        ["path", "p", { w: 40, h: 40, d, fills: [solid("#FF0000"), IMAGE] }],
+        ["path", "q", { w: 40, h: 40, d, fills: [IMAGE, solid("#00FF00")] }],
+      ],
+    ]);
+    const html = await render(generate(pics, "f" as Id, fakeEnv, { trace: true }), "F");
+    expect(svgOf(html, "p")).toEqual(["fill #FF0000"]);
+    expect(svgOf(html, "q")).toEqual(["fill #00FF00"]);
+  });
+
+  test("a stroke CSS cannot draw that only a variant, a state or a width gives keeps its first solid colour there, and says so", async () => {
+    const looks = docOf(
+      [
+        "frame",
+        "f",
+        { w: 600, h: 200, layout: "row" },
+        [
+          [
+            "frame",
+            "btn",
+            {
+              component: true,
+              layout: "row",
+              w: 120,
+              h: 40,
+              strokes: [solid("#333333")],
+              strokeWidth: 2,
+              axes: { state: ["default", "hover"] },
+              variants: { "state=hover": { strokes: [solid("#FF0000"), solid("#0000FF80")] } },
+            },
+            [],
+          ],
+          ["instance", "i1", { component: "btn" }],
+        ],
+      ],
+      [
+        "frame",
+        "page",
+        {
+          component: true,
+          w: 1200,
+          h: 200,
+          layout: "row",
+          axes: { width: ["1200", "390"] },
+          variants: { "width=390": { w: 390, "o:card:strokes": [solid("#FF0000"), solid("#0000FF80")] } },
+        },
+        [["frame", "card", { w: 100, h: 100, strokes: [solid("#333333")], strokeWidth: 4 }]],
+      ],
+    );
+    const warnings: string[] = [];
+    const html = await render(generate(looks, "f" as Id, fakeEnv, { trace: true, warnings }), "F");
+    expect(classOf(html, "i1")).toContain("outline-[#333333]");
+    expect(classOf(html, "i1").filter((c) => c.endsWith(":outline-[#FF0000]")).length).toBe(1);
+    expect(classOf(html, "i1").filter((c) => c.includes("isolate"))).toEqual([]);
+    const narrow: string[] = [];
+    const page = await render(
+      generate(looks, "page" as Id, fakeEnv, { trace: true, warnings: narrow }),
+      "Page",
+    );
+    expect(classOf(page, "card")).toContain("max-[1200px]:outline-[#FF0000]");
+    expect(classOf(page, "card").filter((c) => c.includes("isolate"))).toEqual([]);
+    const said = (name: string) =>
+      `"${name}" gets a gradient stroke or several in a variant, a state or at a width; code draws only its first solid stroke there`;
+    expect(warnings).toContain(said("btn"));
+    expect(narrow).toContain(said("card"));
+  }, 60_000);
+
+  test("a stroke drawn as SVG whose width or corner a variant, a state or an instance changes says code cannot draw it", () => {
+    const sized = docOf([
+      "frame",
+      "f",
+      { w: 600, h: 200, layout: "row" },
+      [
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            layout: "row",
+            w: 120,
+            h: 60,
+            radius: 8,
+            strokes: [lin("#FF0000", "#0000FF")],
+            strokeWidth: 2,
+            axes: { size: ["s", "l"] },
+            variants: { "size=l": { strokeWidth: 6 } },
+          },
+          [["rect", "inner", { w: 20, h: 20, strokes: [lin("#00FF00", "#000000")], strokeWidth: 1 }]],
+        ],
+        [
+          "frame",
+          "tile",
+          {
+            component: true,
+            layout: "row",
+            w: 120,
+            h: 60,
+            radius: 8,
+            strokes: [lin("#FF0000", "#0000FF")],
+            strokeWidth: 2,
+            axes: { state: ["default", "hover"] },
+            variants: { "state=hover": { radius: 30 } },
+          },
+          [],
+        ],
+        ["instance", "large", { component: "card", variant: { size: "l" } }],
+        ["instance", "thick", { component: "card", "o:inner:strokeWidth": 5 }],
+        ["instance", "t1", { component: "tile" }],
+      ],
+    ]);
+    const warnings: string[] = [];
+    generate(sized, "f" as Id, fakeEnv, { warnings });
+    for (const name of ["card", "tile"])
+      expect(warnings).toContain(
+        `"${name}" has strokes CSS cannot draw, which a variant, a state or a width changes; code cannot draw the change`,
+      );
+    expect(warnings).toContain(
+      `"thick" changes the strokes of "inner", which code draws as SVG; code cannot pass them into a component`,
+    );
+  });
+
+  test("an instance that changes only the fill of a box with strokes drawn as SVG passes it, and says nothing", async () => {
+    const tiles = docOf([
+      "frame",
+      "f",
+      { w: 600, h: 200, layout: "row" },
+      [
+        [
+          "frame",
+          "tile",
+          { component: true, layout: "row", w: 120, h: 60 },
+          [
+            [
+              "rect",
+              "edge",
+              {
+                w: 40,
+                h: 40,
+                fills: [solid("#EEEEEE")],
+                strokes: [lin("#FF0000", "#0000FF")],
+                strokeWidth: 2,
+              },
+            ],
+          ],
+        ],
+        ["instance", "red", { component: "tile", "o:edge:fills": [solid("#FF0000")] }],
+      ],
+    ]);
+    const warnings: string[] = [];
+    const html = await render(generate(tiles, "f" as Id, fakeEnv, { trace: true, warnings }), "F");
+    expect(warnings.filter((w) => w.includes('"edge"'))).toEqual([]);
+    expect(classOf(html, "red/edge")).toContain("bg-[#FF0000]");
+    expect(svgOf(html, "red/edge")).toEqual(["stroke linear:#FF0000,#0000FF 2"]);
+  });
+
+  test("a paint, a stroke width or a corner bound to a variable is that variable in every mode: no change is warned, and the stroke svg follows it", () => {
+    const under = docOf([
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "row", mode: "dark" },
+      [
+        [
+          "frame",
+          "chip",
+          {
+            component: true,
+            layout: "row",
+            w: 100,
+            h: 50,
+            axes: { size: ["a", "b"] },
+            variants: { "size=b": { w: 120 } },
+          },
+          [
+            [
+              "path",
+              "p",
+              {
+                w: 20,
+                h: 20,
+                d,
+                fills: [lin("#FFFFFF", "#000000")],
+                bind: { "fills[0].stops[0].color": "bg" },
+              },
+            ],
+            [
+              "rect",
+              "r",
+              {
+                w: 20,
+                h: 20,
+                strokes: [lin("#FFFFFF", "#000000")],
+                strokeWidth: 2,
+                radius: 4,
+                bind: { "strokes[0].stops[0].color": "bg", strokeWidth: "sw", radius: "rad" },
+              },
+            ],
+          ],
+        ],
+        ["instance", "c1", { component: "chip" }],
+      ],
+    ]);
+    const nodes = new Map(under.nodes);
+    for (const [i, [kind, id, props, parent]] of (
+      [
+        ["collection", "theme", { modes: ["light", "dark"] }, "doc"],
+        ["variable", "ink", { value: "#111111" }, "theme"],
+        ["variable", "bg", { value: "#FFFFFF", values: { dark: { alias: "ink" } } }, "theme"],
+        ["variable", "sw", { value: 2, values: { dark: 4 } }, "theme"],
+        ["variable", "rad", { value: 4, values: { dark: 8 } }, "theme"],
+      ] as const
+    ).entries())
+      nodes.set(id as Id, { id: id as Id, kind, name: id, parent: parent as Id, order: `b${i}`, props });
+    const warnings: string[] = [];
+    const files = byPath(generate({ ...under, nodes }, "f" as Id, fakeEnv, { warnings }));
+    expect(warnings.filter((w) => /"(p|r)"/.test(w))).toEqual([]);
+    expect(files["components/Chip.tsx"]).toContain('className="[rx:var(--rad)] [stroke-width:var(--sw)]"');
+    const css = byPath(generateHtml({ ...under, nodes }, "f" as Id, fakeEnv))["styles.css"];
+    expect(css).toContain("rx: var(--rad)");
+    expect(css).toContain("stroke-width: var(--sw)");
+  });
+
+  test("a box with strokes drawn as SVG lets what it holds blend with what is behind it", () => {
+    const blend = docOf([
+      "frame",
+      "f",
+      { w: 200, h: 120, layout: "row", padding: [20, 20, 20, 20], fills: [solid("#FF0000")] },
+      [
+        [
+          "frame",
+          "card",
+          {
+            w: 80,
+            h: 80,
+            layout: "row",
+            padding: [10, 10, 10, 10],
+            strokes: [lin("#000000", "#FFFFFF")],
+            strokeWidth: 2,
+          },
+          [["rect", "dot", { w: 40, h: 40, fills: [solid("#0000FF")], blend: "multiply" }]],
+        ],
+      ],
+    ]);
+    const html = byPath(generateHtml(blend, "f" as Id, fakeEnv, { trace: true }))["index.html"] as string;
+    // a stacking context of its own would blend the dot with the card alone, where Klein blends it with the red
+    expect(classOf(html, "card").filter((c) => c === "isolate" || c.includes("z-"))).toEqual([]);
+  });
+
+  test("a component whose root strokes are drawn as SVG places them from each call, whatever its own strokes are", async () => {
+    const card = docOf([
+      "frame",
+      "f",
+      { w: 400, h: 200, layout: "row", gap: 40, padding: [60, 60, 60, 60], fills: [solid("#FFFFFF")] },
+      [
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            w: 80,
+            h: 80,
+            layout: "row",
+            fills: [solid("#EEEEEE")],
+            strokes: [lin("#FF0000", "#0000FF")],
+            strokeWidth: 6,
+            axes: { size: ["l", "s"] },
+            variants: { "size=s": { strokes: [solid("#00AA00")] } },
+          },
+          [],
+        ],
+        ["instance", "c1", { component: "card", strokes: [solid("#00AA00")] }],
+        ["instance", "c2", { component: "card", variant: { size: "s" } }],
+      ],
+    ]);
+    const warnings: string[] = [];
+    const html = await render(generate(card, "f" as Id, fakeEnv, { trace: true, warnings }), "F");
+    // else the svg is placed from the page, round all of it
+    for (const m of ["card", "c1", "c2"]) expect(classOf(html, m)).toContain("relative");
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        '"c1" changes its own strokes, which code draws as SVG; code cannot pass them into a component',
+        '"card" has strokes CSS cannot draw, which a variant, a state or a width changes; code cannot draw the change',
+      ]),
+    );
+  });
+
+  test("a path's one gradient stroke yields to a solid one that an instance or a state gives it", async () => {
+    const icon = docOf([
+      "frame",
+      "f",
+      { w: 300, h: 100, layout: "row" },
+      [
+        [
+          "frame",
+          "ic",
+          {
+            component: true,
+            layout: "row",
+            axes: { state: ["default", "hover"] },
+            variants: { "state=hover": { "o:pq:strokes": [solid("#00AA00")] } },
+          },
+          [
+            [
+              "path",
+              "pq",
+              {
+                w: 40,
+                h: 40,
+                d,
+                fills: [solid("#EEEEEE")],
+                strokes: [lin("#FF0000", "#0000FF")],
+                strokeWidth: 2,
+              },
+            ],
+          ],
+        ],
+        ["instance", "i1", { component: "ic" }],
+        ["instance", "i2", { component: "ic", "o:pq:strokes": [solid("#FF00FF")] }],
+      ],
+    ]);
+    const warnings: string[] = [];
+    const html = await render(generate(icon, "f" as Id, fakeEnv, { trace: true, warnings }), "F");
+    expect(classOf(html, "i1/pq")).toEqual(
+      expect.arrayContaining(["stroke-[2]", "group-hover:stroke-[#00AA00]"]),
+    );
+    expect(classOf(html, "i2/pq")).toEqual(expect.arrayContaining(["stroke-[#FF00FF]", "stroke-[2]"]));
+    expect(warnings).toEqual([]);
+  });
+
+  test("a solid paint that a state or an instance gives a path with a gradient is drawn, and not said to be one", async () => {
+    const paths = docOf([
+      "frame",
+      "f",
+      { w: 300, h: 100, layout: "row" },
+      [
+        [
+          "frame",
+          "gf",
+          {
+            component: true,
+            layout: "row",
+            axes: { state: ["default", "hover"] },
+            variants: { "state=hover": { "o:pa:strokes": [solid("#00AA00")] } },
+          },
+          [
+            [
+              "path",
+              "pa",
+              {
+                w: 40,
+                h: 40,
+                d,
+                fills: [lin("#FF0000", "#0000FF")],
+                strokes: [solid("#000000")],
+                strokeWidth: 2,
+              },
+            ],
+          ],
+        ],
+        [
+          "frame",
+          "gs",
+          {
+            component: true,
+            layout: "row",
+            axes: { state: ["default", "hover"] },
+            variants: { "state=hover": { "o:pb:fills": [solid("#00AA00")] } },
+          },
+          [
+            [
+              "path",
+              "pb",
+              {
+                w: 40,
+                h: 40,
+                d,
+                fills: [solid("#EEEEEE")],
+                strokes: [lin("#FF0000", "#0000FF")],
+                strokeWidth: 2,
+              },
+            ],
+          ],
+        ],
+        ["instance", "i1", { component: "gf", "o:pa:strokes": [solid("#FF00FF")] }],
+        ["instance", "i2", { component: "gs", "o:pb:fills": [solid("#FF00FF")] }],
+      ],
+    ]);
+    const warnings: string[] = [];
+    const html = await render(generate(paths, "f" as Id, fakeEnv, { trace: true, warnings }), "F");
+    expect(classOf(html, "i1/pa")).toContain("stroke-[#FF00FF]");
+    expect(classOf(html, "i2/pb")).toContain("fill-[#FF00FF]");
+    expect(warnings).toEqual([]);
+  });
+
+  test("what an instance puts in a slot of a box with strokes drawn as SVG blends with what is behind the box", async () => {
+    const slot = docOf([
+      "frame",
+      "f",
+      { w: 200, h: 120, layout: "row", padding: [20, 20, 20, 20], fills: [solid("#FF0000")] },
+      [
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            w: 80,
+            h: 80,
+            layout: "row",
+            padding: [10, 10, 10, 10],
+            strokes: [lin("#000000", "#FFFFFF")],
+            strokeWidth: 2,
+          },
+          [["frame", "body", { slot: true, layout: "row", w: 60, h: 60 }]],
+        ],
+        [
+          "instance",
+          "c1",
+          { component: "card" },
+          [["rect", "dot", { w: 40, h: 40, fills: [solid("#0000FF")], blend: "multiply" }]],
+        ],
+      ],
+    ]);
+    const warnings: string[] = [];
+    const html = await render(generate(slot, "f" as Id, fakeEnv, { trace: true, warnings }), "F");
+    for (const m of ["card", "c1"]) expect(classOf(html, m)).not.toContain("isolate");
+    expect(html).not.toContain("-z-1");
+    expect(warnings).toContain('"card" holds a layer that blends; code draws its strokes over what it holds');
+  });
+
+  test("slot content that blends in only some instances keeps the strokes under the others' content, and says so", async () => {
+    const mixed = docOf([
+      "frame",
+      "f",
+      { w: 260, h: 100, layout: "row", gap: 20, padding: [10, 10, 10, 10], fills: [solid("#FF0000")] },
+      [
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            w: 60,
+            h: 60,
+            layout: "row",
+            strokes: [lin("#000000", "#FFFFFF")],
+            strokeWidth: 6,
+          },
+          [["frame", "body", { slot: true, layout: "row", w: 60, h: 60 }]],
+        ],
+        [
+          "instance",
+          "c1",
+          { component: "card" },
+          [["rect", "dot", { w: 40, h: 40, fills: [solid("#0000FF")], blend: "multiply" }]],
+        ],
+        [
+          "instance",
+          "c2",
+          { component: "card" },
+          [["rect", "dot2", { w: 60, h: 60, fills: [solid("#00FF00")] }]],
+        ],
+      ],
+    ]);
+    const warnings: string[] = [];
+    const html = await render(generate(mixed, "f" as Id, fakeEnv, { trace: true, warnings }), "F");
+    for (const m of ["c1", "c2"]) expect(classOf(html, m)).toContain("isolate");
+    expect(warnings).toContain('"c1" puts a layer that blends in "card"; code blends it with that box alone');
+    expect(warnings.filter((w) => w.includes("holds a layer that blends"))).toEqual([]);
+  });
+
+  test("an image that a state gives a gradient stroke, and a path that one fills with an image, say what code leaves out", () => {
+    const looks = docOf([
+      "frame",
+      "f",
+      { w: 300, h: 100, layout: "row" },
+      [
+        [
+          "frame",
+          "card",
+          {
+            component: true,
+            layout: "row",
+            axes: { state: ["default", "hover"] },
+            variants: {
+              "state=hover": {
+                "o:pic:strokes": [lin("#FF0000", "#0000FF")],
+                "o:pth:fills": [solid("#00FF00"), IMAGE],
+              },
+            },
+          },
+          [
+            [
+              "image",
+              "pic",
+              { w: 64, h: 48, asset: "ab".repeat(32), strokes: [solid("#000000")], strokeWidth: 2 },
+            ],
+            ["path", "pth", { w: 20, h: 20, d, fills: [solid("#FF0000")] }],
+          ],
+        ],
+        ["instance", "c1", { component: "card" }],
+      ],
+    ]);
+    const warnings: string[] = [];
+    generate(looks, "f" as Id, fakeEnv, { warnings });
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        '"pic" gets a gradient stroke or several in a variant, a state or at a width; code draws only its first solid stroke there',
+        '"pth" is a path that a variant, a state or a width fills with an image; code draws no image in a path',
+      ]),
+    );
   });
 });

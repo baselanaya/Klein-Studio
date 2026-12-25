@@ -158,6 +158,7 @@ const STATIC: Record<string, Decl[]> = {
   relative: [["position", "relative"]],
   static: [["position", "static"]],
   fixed: [["position", "fixed"]],
+  isolate: [["isolation", "isolate"]],
   "overflow-hidden": [["overflow", "hidden"]],
   "overflow-visible": [["overflow", "visible"]],
   "overflow-clip": [["overflow", "clip"]],
@@ -544,7 +545,7 @@ function utilityCss(u: string, theme: ReadonlySet<string>): Decl[] | undefined {
     case "mix-blend":
       return /^[a-z]+(?:-[a-z]+)?$/.test(value) ? [["mix-blend-mode", value]] : undefined;
     case "z":
-      return /^-?\d{1,4}$/.test(value) || !named ? [["z-index", value]] : undefined;
+      return /^-?\d{1,4}$/.test(value) || !named ? [["z-index", negate(value)]] : undefined;
     case "aspect":
       return value === "square"
         ? [["aspect-ratio", "1 / 1"]]

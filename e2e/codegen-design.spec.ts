@@ -1,9 +1,9 @@
-// M12 in Chrome: an exported button's states are CSS states, and an exported responsive page at a breakpoint's
-// width has that breakpoint's boxes (within 2 px).
+// M12 in Chrome: an exported button's states are CSS states, an exported responsive page at a breakpoint's
+// width has that breakpoint's boxes (within 2 px), and an exported page paints the pixels Klein paints.
 import { resolve } from "node:path";
 import { type CodeFile, generate } from "@klein/codegen";
 import { type Doc, evaluate, type Id } from "@klein/core";
-import { stillEnv } from "@klein/host";
+import { renderStill, stillEnv } from "@klein/host";
 import { expect, test } from "@playwright/test";
 import { docOf } from "../packages/core/test/env.ts";
 import { serveApp } from "./codegen-app.ts";
@@ -316,6 +316,171 @@ test("an exported responsive page swaps its nav for the narrow one, and shows ea
       "green",
     ]);
   }
+});
+
+test("an exported page paints every fill and stroke Klein paints, gradients included", async ({ page }) => {
+  const lin = (a: string, b: string) => ({
+    kind: "linear",
+    from: [0, 0],
+    to: [1, 1],
+    stops: [
+      { at: 0, color: a },
+      { at: 1, color: b },
+    ],
+  });
+  const radial = { ...lin("#FF00FF", "#00AAAA"), kind: "radial", center: [0.5, 0.5], radius: 0.5 };
+  const d = "M4 4 L76 4 L76 76 L4 76 Z";
+  const [W, H] = [1300, 150];
+  const doc = docOf([
+    "frame",
+    "f",
+    { w: W, h: H, layout: "row", gap: 20, padding: [20, 20, 20, 20], fills: solid("#FFFFFF") },
+    [
+      ["path", "two", { w: 80, h: 80, d, fills: [...solid("#FF0000"), ...solid("#0000FF80")] }],
+      [
+        "path",
+        "mix",
+        {
+          w: 80,
+          h: 80,
+          d,
+          fills: [lin("#FF0000", "#00FF00"), ...solid("#0000FF60")],
+          strokes: [lin("#000000", "#FFFFFF")],
+          strokeWidth: 6,
+        },
+      ],
+      ["path", "edge", { w: 80, h: 80, d, strokes: [radial], strokeWidth: 8 }],
+      [
+        "path",
+        "edges",
+        { w: 80, h: 80, d, strokes: [...solid("#FF0000"), ...solid("#0000FF80")], strokeWidth: 8 },
+      ],
+      [
+        "path",
+        "layers",
+        {
+          w: 80,
+          h: 80,
+          d,
+          fills: [...solid("#FF0000"), ...solid("#0000FF80")],
+          strokes: solid("#00000080"),
+          strokeWidth: 8,
+        },
+      ],
+      [
+        "line",
+        "ln",
+        { w: 80, h: 0, strokes: [lin("#FF0000", "#0000FF")], strokeWidth: 6, strokeCap: "round" },
+      ],
+      [
+        "frame",
+        "card",
+        {
+          w: 120,
+          h: 80,
+          radius: 16,
+          layout: "row",
+          padding: [10, 10, 10, 10],
+          fills: solid("#EEEEEE"),
+          strokes: [lin("#FF0000", "#0000FF")],
+          strokeWidth: 6,
+        },
+        [["rect", "dot", { w: 20, h: 20, fills: solid("#333333") }]],
+      ],
+      [
+        "rect",
+        "duo",
+        {
+          w: 80,
+          h: 80,
+          fills: solid("#FFEE00"),
+          strokes: [...solid("#FF0000"), ...solid("#0000FF80")],
+          strokeWidth: 8,
+        },
+      ],
+      [
+        "rect",
+        "sides",
+        {
+          w: 80,
+          h: 80,
+          fills: solid("#DDDDDD"),
+          strokes: [lin("#00AA00", "#0000AA"), ...solid("#FF000060")],
+          strokeWidth: 4,
+          strokeWidths: [2, 8, 4, 0],
+        },
+      ],
+      // what a frame holds covers its stroke, as in Klein
+      [
+        "frame",
+        "wrap",
+        {
+          w: 80,
+          h: 80,
+          layout: "column",
+          fills: solid("#EEEEEE"),
+          strokes: [lin("#FF0000", "#0000FF")],
+          strokeWidth: 10,
+        },
+        [["rect", "full", { w: "fill", h: 40, fills: solid("#333333") }]],
+      ],
+      // what it holds blends with what is behind it, as in Klein
+      [
+        "frame",
+        "under",
+        { w: 80, h: 80, layout: "row", padding: [10, 10, 10, 10], fills: solid("#FF0000") },
+        [
+          [
+            "frame",
+            "ring",
+            {
+              w: 60,
+              h: 60,
+              layout: "row",
+              padding: [10, 10, 10, 10],
+              strokes: [lin("#000000", "#FFFFFF")],
+              strokeWidth: 4,
+            },
+            [["rect", "mul", { w: 40, h: 40, fills: solid("#0000FF"), blend: "multiply" }]],
+          ],
+        ],
+      ],
+    ],
+  ]);
+  const env = await stillEnv(resolve("fixtures"));
+  const klein = pngRgb(
+    Buffer.from(
+      (await renderStill(doc, "f" as Id, { assetsDir: resolve("fixtures"), format: "png" })) as Uint8Array,
+    ),
+  );
+  server = await serve(generate(doc, "f" as Id, env, { trace: true }), "F");
+  await page.setViewportSize({ width: W, height: H });
+  await page.goto(server.url);
+  await page.locator("[data-klein]").first().waitFor();
+  const code = pngRgb(await page.screenshot());
+  // a pixel with its neighbours: a paint drawn wrong covers an area, where Chrome and Klein smooth an edge apart
+  const near = (img: Buffer, x: number, y: number, k: number) => {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        sum += img[
+          (Math.min(H - 1, Math.max(0, y + dy)) * W + Math.min(W - 1, Math.max(0, x + dx))) * 3 + k
+        ] as number;
+    return sum / 9;
+  };
+  const boxes = await page
+    .locator("[data-klein]")
+    .evaluateAll((all) =>
+      all.map((el) => ({ id: (el as HTMLElement).dataset.klein, ...el.getBoundingClientRect().toJSON() })),
+    );
+  const wrong = boxes.map((b) => {
+    let n = 0;
+    for (let y = Math.max(0, Math.floor(b.y) - 8); y < Math.min(H, Math.ceil(b.bottom) + 8); y++)
+      for (let x = Math.max(0, Math.floor(b.x) - 8); x < Math.min(W, Math.ceil(b.right) + 8); x++)
+        if ([0, 1, 2].some((k) => Math.abs(near(klein, x, y, k) - near(code, x, y, k)) > 32)) n++;
+    return `${b.id}: ${n}`;
+  });
+  expect(wrong, "pixels each box paints otherwise than Klein").toEqual(boxes.map((b) => `${b.id}: 0`));
 });
 
 test("each layout primitive, exported, has Klein's boxes within 1 px", async ({ page }) => {

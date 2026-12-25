@@ -559,7 +559,6 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           survey(n.props.component as Id);
         }
       }
-
   // a class slot passed on to a nested instance stands for the whole slot it reaches there, which other instances
   // may have given more groups: it carries them all, or what it passes wipes the rest
   for (let more = true; more; ) {
@@ -724,7 +723,11 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   };
 
   // --- classes ------------------------------------------------------------------------------------------
-  function classes(n: Node, place: Place): Classes {
+  /**
+   * `svg`: whether the element draws the strokes as SVG, which its base look decides for its variants', states' and
+   * breakpoints' looks too, as an element draws them one way.
+   */
+  function classes(n: Node, place: Place, svg = strokesAsSvg(n)): Classes {
     const p = propsOf(n);
     const out: Classes = new Map();
     const add = (key: string, ...cs: string[]) => out.set(key, [...(out.get(key) ?? []), ...cs]);
@@ -840,17 +843,25 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     else if (typeof p.radius === "number" && (p.radius || variable(n, "radius", "number")))
       add("radius", `rounded-${length(n, "radius", p.radius)}`);
 
-    const fills = (p.fills ?? []) as Paint[];
+    const fills = n.kind === "path" ? paintsOf(n, "fills") : ((p.fills ?? []) as Paint[]);
     if (fills.length) {
       const one = fills[0] as Paint;
       const prefix = isText ? "text" : n.kind === "path" ? "fill" : "bg";
       if (fills.length === 1 && one.kind === "solid")
         add("fills", `${prefix}-${colour(n, "fills[0].color", one.color)}`);
       else if (!isText && n.kind !== "path") add("fills", `bg-[${backgrounds(n, fills)}]`);
-      else if (one.kind === "solid") add("fills", `${prefix}-${colour(n, "fills[0].color", one.color)}`);
+      else if (isText && one.kind === "solid")
+        add("fills", `${prefix}-${colour(n, "fills[0].color", one.color)}`);
     } else if (n.kind === "path") add("fills", "fill-none");
-    const strokes = ((p.strokes ?? []) as Paint[]).filter((s) => s.kind === "solid");
+    // strokes drawn as SVG (strokeOverlay, a path's shapes or its gradient): a path keeps its width here, for them;
+    // else CSS draws the first solid one
+    const strokes = svg ? [] : ((p.strokes ?? []) as Paint[]).filter((s) => s.kind === "solid");
     const width = (p.strokeWidth ?? 0) as number;
+    if (n.kind === "path" && width > 0 && !strokes.length && paintsOf(n, "strokes").length)
+      add("strokes", `stroke-[${num(width)}]`);
+    // the overlay is placed from the box; element() gives it the stacking context it is drawn in
+    if (svg && n.kind !== "path" && place !== "none" && !out.get("x")?.includes("relative"))
+      add("x", "relative");
     const sides = Array.isArray(p.strokeWidths) ? (p.strokeWidths as number[]) : undefined;
     const dashed = Array.isArray(p.strokeDash) && (p.strokeDash as number[]).some((d) => d > 0);
     const inset: string[] = [];
@@ -1010,50 +1021,235 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       .flat()
       .join(",");
 
+  /** A stroke's caps and joins, and its dashes, as SVG attributes, where they are not SVG's defaults. */
+  const capOf = (p: Record<string, unknown>) =>
+    (["round", "square"].includes(String(p.strokeCap)) ? ` strokeLinecap="${p.strokeCap}"` : "") +
+    (["round", "bevel"].includes(String(p.strokeJoin)) ? ` strokeLinejoin="${p.strokeJoin}"` : "");
+  const dashOf = (p: Record<string, unknown>) =>
+    Array.isArray(p.strokeDash) && p.strokeDash.length
+      ? ` strokeDasharray="${(p.strokeDash as number[]).map(num).join(" ")}"`
+      : "";
+  /** A node's fills or strokes that can be drawn (an image paint is a fill of its own); no strokes without a width. */
+  const paintsOf = (n: Node, k: "fills" | "strokes") => {
+    const p = propsOf(n);
+    if (k === "strokes" && !(Number(p.strokeWidth) > 0) && !Array.isArray(p.strokeWidths)) return [];
+    return ((p[k] ?? []) as Paint[]).filter((x) => x.kind !== "image");
+  };
+  /** Strokes CSS cannot draw: a gradient, or several. */
+  const pastCss = (n: Node) => {
+    const s = paintsOf(n, "strokes");
+    return s.length > 1 || s.some((x) => x.kind !== "solid");
+  };
+  /** Those of a path, drawn as its shapes, or of a box or a line, drawn as an svg in it (strokeOverlay). */
+  const svgStrokes = (n: Node) => n.kind !== "text" && n.kind !== "image" && pastCss(n);
+  /** A path with several fills or strokes is one shape per paint, each painted itself, as Klein draws it. */
+  const layered = (n: Node) => paintsOf(n, "fills").length > 1 || paintsOf(n, "strokes").length > 1;
+  /**
+   * Strokes a class cannot draw: a box's that CSS cannot, drawn in an svg of its own, or a path's shapes, one per
+   * paint. A path's one gradient is an attribute of its svg, which a solid class wins over.
+   */
+  const strokesAsSvg = (n: Node) => (n.kind === "path" ? layered(n) : svgStrokes(n));
   /** A node's first fill when it is a gradient: the one paint of a path that a CSS fill class cannot be. */
   const gradientFill = (n: Node) => {
-    const f = ((propsOf(n).fills ?? []) as Paint[])[0];
+    const f = paintsOf(n, "fills")[0];
     return f?.kind === "linear" || f?.kind === "radial" ? f : undefined;
   };
-  const sameGradient = (a: Node, b: Node | undefined) =>
-    !!b && JSON.stringify(gradientFill(a)) === JSON.stringify(gradientFill(b));
+  /** A node's paints as code writes them: a colour bound to a variable is that variable, in whatever mode. */
+  const paintsAsWritten = (n: Node, k: "fills" | "strokes") => {
+    const bind = (n.props.bind ?? {}) as Record<string, string>;
+    const all = (propsOf(n)[k] ?? []) as Paint[];
+    return paintsOf(n, k).map((f) => {
+      const at = `${k}[${all.indexOf(f)}]`;
+      if (f.kind === "solid") return { ...f, color: bind[`${at}.color`] ?? f.color };
+      if (f.kind !== "linear" && f.kind !== "radial") return f;
+      return {
+        ...f,
+        stops: f.stops.map((x, j) => ({ ...x, color: bind[`${at}.stops[${j}].color`] ?? x.color })),
+      };
+    });
+  };
+  const paintKey = (n: Node) => JSON.stringify([paintsAsWritten(n, "fills"), paintsAsWritten(n, "strokes")]);
   /**
-   * A path's gradient fill as an SVG gradient, in the path's box as Klein draws it (render/src/svg.ts). Its `fill`
-   * goes on the svg, which the path inherits from, so a solid fill class there (an override's, a state's, a
-   * variant's) wins over it. Expanded, the id is the screen's and the path's address, unique in a page of several
-   * screens; in React, a component draws many times, so the id starts with the drawing's useId.
+   * Whether classes draw a path's look over its base's drawing. Shapes, one per paint, keep their own paints. Else
+   * its gradients are attributes of its svg: a solid class wins over one (fill-none too), and a gradient no class is.
    */
-  function gradientOf(n: Node, w: number, h: number, pad: string, copy = "") {
-    const f = gradientFill(n);
-    if (!f) return;
-    const local = `${n.id}${copy}`.replace(/[^a-z0-9_]/g, "-");
+  const classDraws = (base: Node, look: Node) => {
+    if (layered(base) || layered(look)) return paintKey(base) === paintKey(look);
+    return (["fills", "strokes"] as const).every((k) => {
+      const [b, l] = [paintsAsWritten(base, k)[0], paintsAsWritten(look, k)[0]];
+      if (l?.kind === "solid" || (!l && k === "fills")) return true;
+      // a solid stroke a look takes away stays drawn, as on any layer (no class undoes one); a gradient one too
+      return JSON.stringify(l) === JSON.stringify(b) || (!l && b?.kind === "solid");
+    });
+  };
+  /** What code draws of a box's strokes as SVG, which a class cannot change: a change to it is one code cannot draw. */
+  const svgKey = (n: Node | undefined) => {
+    if (!n || n.kind === "path" || !svgStrokes(n)) return "";
+    const p = propsOf(n);
+    // a bound width or corner is its variable, in whatever mode; bands are cut by the box's corners, whatever they
+    // are; an edge's stroke is drawn round its own
+    const bind = (n.props.bind ?? {}) as Record<string, string>;
+    const corner = Array.isArray(p.strokeWidths) ? undefined : (bind.radius ?? p.radius);
+    return JSON.stringify([
+      paintsAsWritten(n, "strokes"),
+      bind.strokeWidth ?? p.strokeWidth,
+      p.strokeWidths,
+      p.strokeDash,
+      p.strokeCap,
+      p.strokeJoin,
+      corner,
+    ]);
+  };
+  const blending = (k: Node): boolean =>
+    (typeof k.props.blend === "string" && k.props.blend !== "normal") || blends(k);
+  /** Whether anything a layer holds blends with what is under it. */
+  const blends = (n: Node): boolean => childrenOf(doc, n.id as Id).some(blending);
+  /**
+   * The same, in a component's file, where what instances put in a slot inside the layer counts too: true when
+   * every instance's does, else the instances whose does.
+   */
+  const blendsIn = (n: Node, scope: Scope): boolean | Node[] => {
+    const c = scope.comp;
+    if (blends(n) || !c) return blends(n);
+    const inside = (id: string) => {
+      for (let x = doc.nodes.get(id as Id); x; x = x.parent ? doc.nodes.get(x.parent) : undefined)
+        if (x.id === n.id) return true;
+      return false;
+    };
+    const holes = c.holes.filter((h) => inside(h.slot));
+    const all = [...source.nodes.values()].filter((i) => i.kind === "instance" && i.props.component === c.id);
+    const some = all.filter((i) =>
+      childrenOf(source, i.id as Id).some((k) => {
+        const drawn = doc.nodes.get(k.id);
+        const hole = c.holes.find((h) => drawn?.parent === `${i.id}/${h.slot}`) ?? c.holes[0];
+        return !!drawn && !!hole && holes.includes(hole) && blending(drawn);
+      }),
+    );
+    return some.length > 0 && some.length === all.length ? true : some;
+  };
+  /**
+   * An svg definition's id, unique per drawing: with React.useId in a component, by the target's name in a page. A
+   * breakpoint's copy of an instance draws what it holds again, in the same drawing, so its ids end with the copy's.
+   */
+  function svgId(name: string, scope: Scope) {
+    const local = `${name}${scope.copy ?? ""}`.replace(/[^a-z0-9_]/g, "-");
+    scope.ids.push(local);
     const at = `kg-${target.replace(/[^a-z0-9_]/g, "-")}-${local}`;
-    const [id, fill] = expand
-      ? [`id="${at}"`, ` fill="url(#${at})"`]
-      : [`id={\`\${_uid}-${local}\`}`, ` fill={\`url(#\${_uid}-${local})\`}`];
+    return expand
+      ? { id: `id="${at}"`, url: `"url(#${at})"` }
+      : { id: `id={\`\${_uid}-${local}\`}`, url: `{\`url(#\${_uid}-${local})\`}` };
+  }
+  /**
+   * A gradient paint, laid over `box` (a layer's design size) as Klein lays it; with no box, over the shape it paints
+   * (SVG's objectBoundingBox), which is the same when the shape is the layer's box and fits it at any size.
+   */
+  function svgGradient(
+    n: Node,
+    f: Paint,
+    field: string,
+    name: string,
+    pad: string,
+    scope: Scope,
+    box?: { w: number; h: number },
+  ) {
+    if (f.kind !== "linear" && f.kind !== "radial") return;
+    const { id, url } = svgId(name, scope);
     const tag = f.kind === "linear" ? "linearGradient" : "radialGradient";
     const where =
       f.kind === "linear"
         ? `x1="${unit(f.from[0])}" y1="${unit(f.from[1])}" x2="${unit(f.to[0])}" y2="${unit(f.to[1])}"`
         : `cx="${unit(f.center[0])}" cy="${unit(f.center[1])}" r="${unit(f.radius)}"`;
     const stops = f.stops.map((s, j) => {
-      const v = variable(n, `fills[0].stops[${j}].color`, "color");
+      const v = variable(n, `${field}.stops[${j}].color`, "color");
       if (v) return `${pad}      <stop offset="${unit(s.at)}" className="[stop-color:var(--color-${v})]" />`;
       const c = hex(s.color);
       const alpha = Number.parseInt(c.slice(7, 9) || "FF", 16) / 255;
       return `${pad}      <stop offset="${unit(s.at)}" stopColor="${c.slice(0, 7)}"${alpha < 1 ? ` stopOpacity="${unit(alpha)}"` : ""} />`;
     });
     return {
-      local,
-      fill,
+      url,
       defs: [
-        `${pad}  <defs>`,
-        `${pad}    <${tag} ${id} gradientUnits="userSpaceOnUse" gradientTransform="scale(${num(w || 1)} ${num(h || 1)})" ${where}>`,
+        `${pad}    <${tag} ${id}${box ? ` gradientUnits="userSpaceOnUse" gradientTransform="scale(${num(box.w || 1)} ${num(box.h || 1)})"` : ""} ${where}>`,
         ...stops,
         `${pad}    </${tag}>`,
-        `${pad}  </defs>`,
       ],
     };
+  }
+  /**
+   * A box's or a line's strokes when CSS cannot draw them, a gradient or several: an svg in it, under what it holds,
+   * each stroke as Klein draws it (render/src/svg.ts), on the edge or, when the sides differ, in bands inside. It is
+   * sized by the box, so it fits one that is not its design size; a line's gradient is laid along its design length.
+   */
+  function strokeOverlay(n: Node, scope: Scope, pad: string, under: boolean): string[] {
+    const p = propsOf(n);
+    const strokes = paintsOf(n, "strokes");
+    const defs: string[] = [];
+    const paint = (s: Paint, i: number, prop: "fill" | "stroke", box?: { w: number; h: number }) => {
+      const g = svgGradient(n, s, `strokes[${i}]`, `${n.id}-s${i}`, pad, scope, box);
+      if (!g)
+        return ` className="${prop}-${colour(n, `strokes[${i}].color`, (s as { color: string }).color)}"`;
+      defs.push(...g.defs);
+      return ` ${prop}=${g.url}`;
+    };
+    let shapes: string[];
+    const banded = Array.isArray(p.strokeWidths) && (n.kind === "frame" || n.kind === "rect");
+    if (banded) {
+      // the bands clip each stroke, which paints the whole box, so a gradient spans the box as in Klein
+      const [t, r, b, l] = p.strokeWidths as [number, number, number, number];
+      const clip = svgId(`${n.id}-sides`, scope);
+      const bands = [
+        t > 0 && `<rect width="100%" height="${num(t)}" />`,
+        r > 0 && `<rect x="100%" width="${num(r)}" height="100%" transform="translate(${num(-r)} 0)" />`,
+        b > 0 && `<rect y="100%" width="100%" height="${num(b)}" transform="translate(0 ${num(-b)})" />`,
+        l > 0 && `<rect width="${num(l)}" height="100%" />`,
+      ].filter((x) => typeof x === "string");
+      defs.push(
+        `${pad}    <clipPath ${clip.id}>`,
+        ...bands.map((x) => `${pad}      ${x}`),
+        `${pad}    </clipPath>`,
+      );
+      shapes = strokes.map(
+        (s, i) => `${pad}  <rect width="100%" height="100%" clipPath=${clip.url}${paint(s, i, "fill")} />`,
+      );
+    } else {
+      if (p.clip)
+        warn(`"${n.name}" clips what it holds, and in code that clips the outer half of its strokes too`);
+      const shape =
+        n.kind === "ellipse"
+          ? `<ellipse cx="50%" cy="50%" rx="50%" ry="50%"`
+          : n.kind === "line"
+            ? `<line x2="100%"`
+            : `<rect width="100%" height="100%"${typeof p.radius === "number" && p.radius > 0 ? ` rx="${num(p.radius)}"` : ""}`;
+      // a line has no height for a gradient to span, so it spans the line's design length, as Klein's does
+      const box =
+        n.kind === "line" ? { w: typeof p.w === "number" ? p.w : (boxOf(n.id)?.w ?? 0), h: 0 } : undefined;
+      // a bound corner or width follows its variable, in every mode, as the box's own corners do
+      const corner = n.kind === "frame" || n.kind === "rect" ? variable(n, "radius", "number") : undefined;
+      const wide = variable(n, "strokeWidth", "number");
+      const bound = [corner && `[rx:var(--${corner})]`, wide && `[stroke-width:var(--${wide})]`]
+        .filter(Boolean)
+        .join(" ");
+      shapes = strokes.map((s, i) => {
+        const drawn = paint(s, i, "stroke", box);
+        const painted = !bound
+          ? drawn
+          : drawn.startsWith(" className=")
+            ? drawn.replace('className="', `className="${bound} `)
+            : `${drawn} className="${bound}"`;
+        return `${pad}  ${shape} fill="none"${painted} strokeWidth="${num(Number(p.strokeWidth) || 0)}"${capOf(p)}${dashOf(p)} />`;
+      });
+    }
+    // under what the box holds, in the box's stacking context; with none, a blend in it blends with what is behind
+    // the box, and the strokes are drawn over what the box holds that is not placed itself
+    if (!under) warn(`"${n.name}" holds a layer that blends; code draws its strokes over what it holds`);
+    return [
+      // bands are inside the box, cut by its corners (shortcut: their inner corners stay square, where Klein rounds
+      // them by the radius less the widest side); an svg with no height is not drawn, and a line has none
+      `${pad}<svg className="absolute inset-0${under ? " -z-1" : ""} ${banded ? "overflow-hidden rounded-[inherit]" : "overflow-visible"} pointer-events-none" width="100%" height="${n.kind === "line" ? 1 : "100%"}" aria-hidden="true">`,
+      ...(defs.length ? [`${pad}  <defs>`, ...defs, `${pad}  </defs>`] : []),
+      ...shapes,
+      `${pad}</svg>`,
+    ];
   }
 
   // --- elements -------------------------------------------------------------------------------------------
@@ -1223,6 +1419,15 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     if (!shownSomewhere) return [];
 
     const tag = tagOf(n, scope);
+    const svg = strokesAsSvg(n);
+    // strokes in an svg of the box's own are drawn under what it holds, as Klein draws them: in a stacking context
+    // of the box's, unless something in it blends, which would then blend with the box alone
+    const overlay = n.kind !== "path" && svgStrokes(n);
+    const blend = overlay ? blendsIn(n, scope) : false;
+    const under = overlay && blend !== true;
+    if (under && Array.isArray(blend))
+      for (const i of blend)
+        warn(`"${i.name}" puts a layer that blends in "${n.name}"; code blends it with that box alone`);
     const all = classes(n, place);
     const isRoot = n.id === scope.root;
     const slots = scope.comp?.slots.get(n.id) ?? [];
@@ -1242,7 +1447,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       const cls = new Map(
         variants.map((v) => {
           const m = at.get(v);
-          return [v, m ? classes(m, placeOf(m, v.inst)) : new Map()] as const;
+          return [v, m ? classes(m, placeOf(m, v.inst), svg) : new Map()] as const;
         }),
       );
       const groups = new Set(plain.flatMap((v) => [...(cls.get(v)?.keys() ?? [])]));
@@ -1309,7 +1514,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     for (const l of lv) {
       const m = vnode(l.inst, n, scope);
       if (!m) continue;
-      const mine = classes(m, placeOf(m, l.inst));
+      const mine = classes(m, placeOf(m, l.inst), svg);
       const d = diff(previous, mine, display(n));
       if (d) extra.push(prefixed(`max-[${px(l.max)}]:`, d));
       if (n.kind === "text" && m.props.content !== p.content)
@@ -1327,14 +1532,25 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       for (const [s, copy, m] of copies) {
         const how = STATES[s];
         if (!how || s === "disabled" || !m) continue;
-        const d = diff(outer(all), outer(classes(m, placeOf(m, copy))), display(n));
+        const d = diff(outer(all), outer(classes(m, placeOf(m, copy), svg)), display(n));
         if (d) extra.push(prefixed(own ? how.self : how.group, d));
       }
       if (own) extra.unshift("group");
     }
+    // the variants', the states' and the breakpoints' looks of the node
+    const looks = [...[...variants, ...lv].map((v) => vnode(v.inst, n, scope)), ...copies.map((c) => c[2])];
+    if (
+      !svg &&
+      n.kind !== "path" &&
+      looks.some((m) => m && (svgStrokes(m) || (m.kind === "image" && pastCss(m))))
+    )
+      warn(
+        `"${n.name}" gets a gradient stroke or several in a variant, a state or at a width; code draws only its first solid stroke there`,
+      );
     const base = joinClasses(constant, slotted);
     const extras = [
       ...(isRoot && scope.comp?.states.length ? ["group"] : []),
+      ...(under ? ["isolate"] : []),
       ...slots
         .filter((s) => s.kind === "class")
         .map((s) => (heldTable ? `\${${s.prop} ?? ${heldTable}[v] ?? ""}` : `\${${s.prop}}`)),
@@ -1376,30 +1592,67 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       const h = typeof p.h === "number" ? p.h : (boxOf(n.id)?.h ?? 0);
       const slot = slots.find((s) => s.kind === "d");
       const d = slot ? `d={${slot.prop}}` : attr("d", PATH_DATA.test(String(p.d)) ? String(p.d) : "");
-      const cap =
-        (["round", "square"].includes(String(p.strokeCap)) ? ` strokeLinecap="${p.strokeCap}"` : "") +
-        (["round", "bevel"].includes(String(p.strokeJoin)) ? ` strokeLinejoin="${p.strokeJoin}"` : "") +
-        (p.fillRule === "evenodd" ? ` fillRule="evenodd"` : "");
-      const dash =
-        Array.isArray(p.strokeDash) && p.strokeDash.length
-          ? ` strokeDasharray="${(p.strokeDash as number[]).map(num).join(" ")}"`
-          : "";
-      const gradient = gradientOf(n, w, h, pad, scope.copy);
-      if (gradient) scope.ids.push(gradient.local);
-      // a look that turns the path solid is drawn by its class; one with a gradient of its own is not
-      const looks = [...[...variants, ...lv].map((v) => vnode(v.inst, n, scope)), ...copies.map((c) => c[2])];
-      if (looks.some((m) => m && gradientFill(m) && !sameGradient(m, n)))
+      const cap = capOf(p) + (p.fillRule === "evenodd" ? ` fillRule="evenodd"` : "");
+      const dash = dashOf(p);
+      const fills = paintsOf(n, "fills");
+      const strokes = paintsOf(n, "strokes");
+      const defs: string[] = [];
+      /** A paint as an attribute that names its gradient, or as its class when it is a colour. */
+      const paint = (f: Paint, field: string, name: string, prop: "fill" | "stroke") => {
+        const g = svgGradient(n, f, field, name, pad, scope, { w, h });
+        if (!g) return ` className="${prop}-${colour(n, `${field}.color`, (f as { color: string }).color)}"`;
+        defs.push(...g.defs);
+        return ` ${prop}=${g.url}`;
+      };
+      let own = "";
+      let shapes = [`${pad}  <path ${d}${cap}${dash} />`];
+      if (layered(n))
+        shapes = [
+          ...fills.map(
+            (f, i) => `${pad}  <path ${d}${cap}${paint(f, `fills[${i}]`, `${n.id}-f${i}`, "fill")} />`,
+          ),
+          ...strokes.map((s, i) => {
+            const drawn = paint(s, `strokes[${i}]`, `${n.id}-s${i}`, "stroke");
+            const none = drawn.startsWith(" className=")
+              ? drawn.replace('className="', 'className="fill-none ')
+              : ` fill="none"${drawn}`;
+            return `${pad}  <path ${d}${cap}${dash}${none} />`;
+          }),
+        ];
+      else {
+        // on the svg, which the path inherits from: a solid class there (an override's, a state's) wins over it
+        const f = fills[0] && gradientFill(n) ? paint(fills[0], "fills[0]", n.id, "fill") : "";
+        const s =
+          strokes[0] && strokes[0].kind !== "solid"
+            ? paint(strokes[0], "strokes[0]", `${n.id}-s0`, "stroke")
+            : "";
+        own = f + s;
+      }
+      const image = (m: Node | undefined) =>
+        !!m && ((propsOf(m).fills ?? []) as Paint[]).some((f) => f.kind === "image");
+      if (image(n)) warn(`"${n.name}" is a path filled with an image; code draws no image in a path`);
+      else if (looks.some(image))
         warn(
-          `"${n.name}" is a path that a variant, a state or a width gives another gradient; code cannot draw it`,
+          `"${n.name}" is a path that a variant, a state or a width fills with an image; code draws no image in a path`,
+        );
+      if (looks.some((m) => m && !classDraws(n, m)))
+        warn(
+          layered(n) || looks.some((m) => m && layered(m))
+            ? `"${n.name}" is a path with several fills or strokes that a variant, a state or a width changes; code cannot draw the change`
+            : `"${n.name}" is a path that a variant, a state or a width gives another gradient; code cannot draw it`,
         );
       return [
-        `${pad}<svg ${attrs.join(" ")}${gradient?.fill ?? ""} viewBox="0 0 ${num(w)} ${num(h)}" overflow="visible" aria-hidden="true">`,
-        ...(gradient?.defs ?? []),
-        `${pad}  <path ${d}${cap}${dash} />`,
+        `${pad}<svg ${attrs.join(" ")}${own} viewBox="0 0 ${num(w)} ${num(h)}" overflow="visible" aria-hidden="true">`,
+        ...(defs.length ? [`${pad}  <defs>`, ...defs, `${pad}  </defs>`] : []),
+        ...shapes,
         `${pad}</svg>`,
       ];
     }
     if (n.kind === "image") {
+      if (pastCss(n))
+        warn(
+          `"${n.name}" is an image with a gradient stroke or several; code draws only its first solid stroke`,
+        );
       const asset = /^[0-9a-f]{64}$/.test(String(p.asset)) ? String(p.asset) : "";
       // shortcut: the image is referred to by its hash; copy the document's .assets folder beside the code
       return [`${pad}<img ${[...attrs, attr("src", `./assets/${asset}`), attr("alt", n.name)].join(" ")} />`];
@@ -1418,6 +1671,13 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
             `${pad}  )}`,
           ]
         : [`${pad}  {${hole.prop}}`];
+    if (overlay) {
+      if (looks.some((m) => m && svgKey(m) !== svgKey(n)))
+        warn(
+          `"${n.name}" has strokes CSS cannot draw, which a variant, a state or a width changes; code cannot draw the change`,
+        );
+      kids = [...strokeOverlay(n, scope, `${pad}  `, under), ...kids];
+    }
     const open = attrs.length ? `<${tag} ${attrs.join(" ")}` : `<${tag}`;
     return kids.length ? [`${pad}${open}>`, ...kids, `${pad}</${tag}>`] : [`${pad}${open} />`];
   }
@@ -1512,7 +1772,11 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const pad = "  ".repeat(depth);
     const p = propsOf(n);
     const c = componentOf(comp);
-    const own = classes(n, place);
+    // placed as the component draws its root: strokes it draws in an svg are placed from it, whatever this
+    // instance's own strokes are
+    const root = doc.nodes.get(comp);
+    const svg = root && strokesAsSvg(root);
+    const own = classes(n, place, svg);
     let outer = pick(own, OUTER);
     // a responsive screen: where the call sits and how big it is, per breakpoint
     const lv = scope.comp ? [] : levels;
@@ -1520,7 +1784,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     for (const l of lv) {
       const m = vnode(l.inst, n, scope);
       if (!m) continue;
-      const mine = classes(m, placeOf(m, l.inst));
+      const mine = classes(m, placeOf(m, l.inst), svg);
       const d = diff(
         new Map([...previous].filter(([g]) => OUTER.has(g))),
         new Map([...mine].filter(([g]) => OUTER.has(g))),
@@ -1662,17 +1926,23 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           args.push(attr(slot.prop, v));
         } else if (slot.kind === "class" && [...props].some((x) => x !== "content" && x !== "d")) {
           // the component's own drawing of that path is at the same address inside it
+          const drawn = doc.nodes.get(path as Id);
+          const whose = path === comp ? "its own strokes" : `the strokes of "${target.name}"`;
           if (
-            target.kind === "path" &&
-            gradientFill(target) &&
-            !sameGradient(target, doc.nodes.get(path as Id))
+            drawn &&
+            (target.kind === "path" ? !classDraws(drawn, target) : svgKey(target) !== svgKey(drawn))
           )
             warn(
-              `"${raw.name}" gives the path "${target.name}" a gradient; code cannot pass one into a component`,
+              target.kind !== "path"
+                ? `"${raw.name}" changes ${whose}, which code draws as SVG; code cannot pass them into a component`
+                : layered(target) || layered(drawn)
+                  ? `"${raw.name}" changes paints of "${target.name}" that code draws as SVG; code cannot pass them into a component`
+                  : `"${raw.name}" gives the path "${target.name}" a gradient; code cannot pass one into a component`,
             );
-          // the whole slot, not only what this instance overrides: the slot replaces every group in it
+          // the whole slot, not only what this instance overrides: the slot replaces every group in it, drawn the
+          // way the component draws the layer
           const where = placeOf(target, path === comp ? from.id : "");
-          args.push(attr(slot.prop, pick(classes(target, where), slot.groups)));
+          args.push(attr(slot.prop, pick(classes(target, where, drawn && strokesAsSvg(drawn)), slot.groups)));
           // so a state's change to anything in those groups this instance does not override is lost for it: a state
           // of this component, or of one that an instance on the way to that layer calls, in the variant picked
           const lost = new Set<string>();

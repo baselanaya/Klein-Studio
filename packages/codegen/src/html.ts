@@ -13,6 +13,8 @@ const HTML_NAMES: Record<string, string> = {
   fillRule: "fill-rule",
   stopColor: "stop-color",
   stopOpacity: "stop-opacity",
+  clipPath: "clip-path",
+  strokeWidth: "stroke-width",
 };
 const VOID = new Set(["img", "br", "hr", "input"]);
 /** Codegen's own output is read back: as big as a document can be, and no deeper than one. */

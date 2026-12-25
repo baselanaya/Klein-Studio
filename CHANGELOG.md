@@ -76,5 +76,14 @@ After M20, from a hard test (one agent, one brief: a design system, pages, a pro
   binding overrides only the properties it binds, so instances with either keep their pressed and disabled looks and
   their variant's colours and sizes. A layer passed on into a nested instance keeps the rest of its look, such as its
   padding, and strokes taken away on some sides are gone.
+- Code export: every fill and stroke is drawn, in Klein's order, gradients included. A path draws each of its fills and
+  strokes; an image fill is left out, and the export says so. A solid fill or stroke from an instance, a state or a
+  breakpoint wins over a path's one gradient. A box, an ellipse or a line whose strokes CSS cannot draw, a gradient or
+  several, draws them in an SVG of its own, inside it and under what it holds, at any size it is drawn; a bound width
+  or corner follows its variable in every mode. What it holds still blends with what is behind it, and so does what
+  instances put in its slots when every instance's content blends; otherwise the export says so. A variant, a state or
+  a breakpoint that gives such strokes draws the first solid one, and the export says so; it also says when one
+  changes the width or corners of strokes drawn in SVG. An image with such strokes keeps its first solid stroke.
+  Markup import leaves the stroke SVG out.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).
