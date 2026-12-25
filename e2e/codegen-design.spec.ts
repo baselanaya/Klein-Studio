@@ -399,6 +399,18 @@ test("an exported page paints every fill and stroke Klein paints, gradients incl
         },
       ],
       [
+        "ellipse",
+        "oval",
+        {
+          w: 80,
+          h: 60,
+          fills: solid("#FFEE00"),
+          strokes: [radial, ...solid("#0000FF40")],
+          strokeWidth: 8,
+          strokeDash: [10, 6],
+        },
+      ],
+      [
         "rect",
         "sides",
         {

@@ -85,5 +85,6 @@ After M20, from a hard test (one agent, one brief: a design system, pages, a pro
   a breakpoint that gives such strokes draws the first solid one, and the export says so; it also says when one
   changes the width or corners of strokes drawn in SVG. An image with such strokes keeps its first solid stroke.
   Markup import leaves the stroke SVG out.
+- Code export: an ellipse that is not a circle is drawn as an ellipse. It was a pill.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).

@@ -839,7 +839,8 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       }
       if (p.clip) add("clip", "overflow-hidden");
     }
-    if (n.kind === "ellipse") add("radius", "rounded-full");
+    // half each side, an ellipse at any size; rounded-full gives a box that is not square straight sides
+    if (n.kind === "ellipse") add("radius", "rounded-[50%]");
     else if (typeof p.radius === "number" && (p.radius || variable(n, "radius", "number")))
       add("radius", `rounded-${length(n, "radius", p.radius)}`);
 
