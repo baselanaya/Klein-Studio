@@ -171,6 +171,18 @@ const STATES: Record<string, { self: string; group: string; buttonSelf?: string;
   },
 };
 
+/** `v`, a property's value, without what is at `path` inside it, a binding's path such as `fills[0].color`. */
+const drop = (v: unknown, path: string): unknown => {
+  const [, ...steps] = path.match(/[A-Za-z]+|\d+/g) ?? [];
+  if (!steps.length) return v;
+  const out = structuredClone(v);
+  let at: unknown = out;
+  for (const k of steps.slice(0, -1)) at = (at as Record<string, unknown> | undefined)?.[k];
+  if (at && typeof at === "object") delete (at as Record<string, unknown>)[steps.at(-1) as string];
+  return out;
+};
+/** The property a binding's path is in: `padding` for `padding[1]`, `fills` for `fills[0].color`. */
+const baseOf = (path: string) => /^[a-z][A-Za-z]*/.exec(path)?.[0] ?? path;
 const record = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 const axesOf = (n: Node | undefined): [string, string[]][] =>
@@ -266,7 +278,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   };
 
   // --- components, found before anything is resolved, so their variants can be drawn too -------------------
-  /** A prop an override makes; `variant`: an axis of a nested instance, passed to its call as that axis's prop. */
+  /**
+   * A prop an override makes; `variant`: an axis of a nested instance, passed to its call as that axis's prop.
+   * `loose`, on a slot or an axis: a component that holds this one passes it on, given or not, so it takes undefined.
+   */
   type Slot = {
     kind: "class" | "content" | "d" | "variant";
     prop: string;
@@ -274,10 +289,11 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     via?: string;
     axis?: string;
     values?: string[];
+    loose?: boolean;
   };
   type Hole = { slot: Id; prop: string };
   type Property = { name: string; prop: string; type: "text" | "boolean" | "swap"; node: string };
-  type Axis = { axis: string; prop: string; values: string[] };
+  type Axis = { axis: string; prop: string; values: string[]; loose?: boolean };
   type Combo = { values: Record<string, string>; inst: Id };
   type Component = {
     id: Id;
@@ -299,7 +315,8 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   /** An instance is a call of its component when the component is still there. */
   const callable = (raw: Node) => !expand && isComponent(raw.props.component);
   /** The overrides of one instance by the node path they change: the component root for the instance's own look. */
-  const NOT_LOOKS = new Set(["swapTo", "variant", "properties", "inSlot", "mode"]);
+  // a prototype link, or lint codes a layer is meant to have, are not looks: an instance with one overrides nothing
+  const NOT_LOOKS = new Set(["swapTo", "variant", "properties", "inSlot", "mode", "link", "intended"]);
   const overridesOf = (raw: Node, comp: Id) => {
     const out = new Map<string, Set<string>>();
     // what properties set is passed as those properties
@@ -314,8 +331,16 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           : [comp as string, key];
       // a nested instance's variant is one prop per axis it picks; its properties or slot are not classes: as a
       // class slot they passed "" and wiped its look
+      // a binding changes the properties it binds; the instance's own place and size are its call's
       const picks =
-        m && prop === "variant" ? Object.keys(record(raw.props[key])).map((a) => `variant.${a}`) : [prop];
+        m && prop === "variant"
+          ? Object.keys(record(raw.props[key])).map((a) => `variant.${a}`)
+          : prop === "bind" && Object.keys(record(raw.props[key])).length
+            ? // by path, so a binding of part of a property leaves a state's change to the rest of it lost
+              Object.keys(record(raw.props[key])).filter(
+                (b) => m || !["x", "y", "w", "h"].includes(baseOf(b)),
+              )
+            : [prop];
       // a nested instance's text property is a content override of the text it sets
       if (m && prop === "properties") {
         const inner = source.nodes.get(m[1]?.split("/").at(-1) as Id)?.props.component;
@@ -330,7 +355,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
             warn(`"${raw.name}" sets "${name}" on an instance inside it; code shows the component's own`);
         }
       }
-      if (node && (!NOT_LOOKS.has(prop) || prop === "variant"))
+      if (node && picks.length && (!NOT_LOOKS.has(prop) || prop === "variant"))
         out.set(node, new Set([...(out.get(node) ?? []), ...picks]));
     }
     return out;
@@ -477,8 +502,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
    * The class groups an overridden property changes: a binding changes whatever can be bound, and a text's size
    * its line height, which is written in pixels.
    */
-  const groupsOf = (prop: string): string[] =>
-    prop === "strokeWidth" || prop === "strokeWidths" || prop === "strokeDash"
+  const groupsOf = (path: string): string[] => {
+    const prop = baseOf(path);
+    // strokes on some sides only are drawn as inset shadows
+    return prop === "strokes" || prop === "strokeWidth" || prop === "strokeWidths" || prop === "strokeDash"
       ? ["strokes", "shadows"]
       : prop === "bind"
         ? ["fills", "strokes", "shadows", "radius", "gap", "padding", "size", "lineHeight", "opacity"]
@@ -489,6 +516,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
             : prop === "effectStyle"
               ? ["shadows", "blur"]
               : [prop];
+  };
 
   /** Finds every instance that will be a call, so each component knows its props before any is written. */
   const survey = (id: Id) => {
@@ -531,6 +559,24 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           survey(n.props.component as Id);
         }
       }
+
+  // a class slot passed on to a nested instance stands for the whole slot it reaches there, which other instances
+  // may have given more groups: it carries them all, or what it passes wipes the rest
+  for (let more = true; more; ) {
+    more = false;
+    for (const c of components.values())
+      for (const list of c.slots.values())
+        for (const s of list) {
+          const via = s.kind === "class" && s.via ? through(s.via) : undefined;
+          if (!via) continue;
+          const reached = components.get(source.nodes.get(via[0])?.props.component as Id);
+          for (const g of reached?.slots.get(via[1])?.find((x) => x.kind === "class")?.groups ?? [])
+            if (!s.groups.has(g)) {
+              s.groups.add(g);
+              more = true;
+            }
+        }
+  }
 
   // --- every variant drawn once, off the page, so its classes can be read like any node's -------------
   const extra = new Map(source.nodes);
@@ -1013,8 +1059,9 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   // --- elements -------------------------------------------------------------------------------------------
   /**
    * `ids`: the gradients drawn in it, each id made unique per drawing with React.useId (a component draws many
-   * times). `stages`: in a breakpoint's copy of an instance, the stages (the base, then each breakpoint) it shows at,
-   * where what it holds is drawn; `copy` ends the ids of what it holds.
+   * times). `open`: the class props with no default, which show the variant's and the state's classes when not given.
+   * `stages`: in a breakpoint's copy of an instance, the stages (the base, then each breakpoint) it shows at, where
+   * what it holds is drawn; `copy` ends the ids of what it holds.
    */
   type Scope = {
     comp?: Component;
@@ -1022,6 +1069,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     button: boolean;
     tables: string[];
     ids: string[];
+    open: Set<string>;
     stages?: boolean[];
     copy?: string;
   };
@@ -1185,6 +1233,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     // variants: the groups that differ by variant come from a table keyed by the variant's values
     let constant = all;
     let contentTable: string | undefined;
+    let heldTable: string | undefined;
     if (scope.comp && variants.length > 1) {
       const c = scope.comp;
       const rest = (v: Combo) => c.axes.map((a) => v.values[a.axis]).join(" ");
@@ -1203,10 +1252,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         ),
       );
       constant = new Map([...all].filter(([g]) => !varying.has(g)));
-      const table = new Map<string, string>();
-      for (const v of plain) {
-        const mine = cls.get(v) as Classes;
-        const parts = [pick(mine, varying)];
+      /** A variant's states as classes, for the groups `keep` takes. */
+      const stated = (v: Combo, keep: (g: string) => boolean) => {
+        const only = (m: Classes) => new Map([...m].filter(([g]) => keep(g)));
+        const out: string[] = [];
         for (const s of c.states) {
           const sv = variants.find(
             (o) => o.values.state === s && c.axes.every((a) => o.values[a.axis] === v.values[a.axis]),
@@ -1220,17 +1269,38 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           const prefix = isRoot
             ? (button && how.buttonSelf) || how.self
             : (button && how.buttonGroup) || how.group;
-          const d = diff(
-            new Map([...mine].filter(([g]) => !slotted.has(g))),
-            new Map([...theirs].filter(([g]) => !slotted.has(g))),
-            display(n),
-          );
-          if (d) parts.push(prefixed(prefix, d));
+          const d = diff(only(cls.get(v) as Classes), only(theirs), display(n));
+          if (d) out.push(prefixed(prefix, d));
         }
-        table.set(rest(v), parts.filter(Boolean).join(" "));
-      }
+        return out;
+      };
+      const table = new Map<string, string>();
+      for (const v of plain)
+        table.set(
+          rest(v),
+          [pick(cls.get(v) as Classes, varying), ...stated(v, (g) => !slotted.has(g))]
+            .filter(Boolean)
+            .join(" "),
+        );
       if (new Set(table.values()).size > 1 || [...table.values()].some(Boolean))
         extra.push(`\${${tableOf(scope, table)}[v] ?? ""}`);
+      // a layer an instance overrides: that instance passes its own classes, which Klein lays over every variant
+      // and state; an instance that does not shows the component's, which may differ by variant and state
+      const held = slots.find((s) => s.kind === "class");
+      if (held) {
+        const own = new Map<string, string>();
+        for (const v of plain)
+          own.set(
+            rest(v),
+            [pick(cls.get(v) as Classes, held.groups), ...stated(v, (g) => held.groups.has(g))]
+              .filter(Boolean)
+              .join(" "),
+          );
+        if ([...own.values()].some((x) => x !== pick(all, held.groups))) {
+          heldTable = tableOf(scope, own);
+          scope.open.add(held.prop);
+        }
+      }
       const texts = n.kind === "text" ? variantTexts(c, n) : undefined;
       if (texts) contentTable = tableOf(scope, texts);
     }
@@ -1265,7 +1335,9 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const base = joinClasses(constant, slotted);
     const extras = [
       ...(isRoot && scope.comp?.states.length ? ["group"] : []),
-      ...slots.filter((s) => s.kind === "class").map((s) => `\${${s.prop}}`),
+      ...slots
+        .filter((s) => s.kind === "class")
+        .map((s) => (heldTable ? `\${${s.prop} ?? ${heldTable}[v] ?? ""}` : `\${${s.prop}}`)),
       ...extra,
       ...(isRoot && scope.comp ? [`\${className}`] : []),
     ];
@@ -1394,6 +1466,35 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     return values && tableOf(scope, values);
   }
 
+  /**
+   * The components whose states draw the layer at `path` in `c`, with its path in each and the variant picked
+   * there: `c`, as the instance `raw` picks it, and each one that an instance on the way calls.
+   */
+  const owners = (
+    c: Component,
+    path: string,
+    raw: Node,
+    pick: unknown = raw.props.variant,
+    around: [Node, string][] = [],
+  ): [Component, string, unknown][] => {
+    const [head, ...tail] = path.split("/");
+    const inner = tail.length ? source.nodes.get(head as Id) : undefined;
+    if (inner?.kind !== "instance" || !isComponent(inner.props.component)) return [[c, path, pick]];
+    // the variant the nested instance shows: its own, under what each instance around it picks, the outermost last
+    const outer = [...around, [raw, ""] as [Node, string]].map(([o, p]): [Node, string] => [
+      o,
+      p ? `${p}/${head}` : (head as string),
+    ]);
+    const shown = Object.assign(
+      {},
+      record(inner.props.variant),
+      ...outer.toReversed().map(([o, p]) => record(o.props[`o:${p}:variant`])),
+    );
+    return [
+      [c, path, pick],
+      ...owners(componentOf(inner.props.component as Id), tail.join("/"), inner, shown, outer),
+    ];
+  };
   /**
    * An instance written as a call of its component, with its variant, properties, overrides and slot content. In a
    * responsive page, `shown` is where this call of it shows: one call for each variant it picks across breakpoints.
@@ -1572,6 +1673,44 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           // the whole slot, not only what this instance overrides: the slot replaces every group in it
           const where = placeOf(target, path === comp ? from.id : "");
           args.push(attr(slot.prop, pick(classes(target, where), slot.groups)));
+          // so a state's change to anything in those groups this instance does not override is lost for it: a state
+          // of this component, or of one that an instance on the way to that layer calls, in the variant picked
+          const lost = new Set<string>();
+          for (const [k, at, pick] of owners(c, path, raw)) {
+            const node = (v: Combo) => doc.nodes.get((at === k.id ? v.inst : `${v.inst}/${at}`) as Id);
+            const picked = (v: Combo) =>
+              k.axes.every((a) => v.values[a.axis] === (record(pick)[a.axis] ?? a.values[0]));
+            for (const v of k.combos) {
+              if (!k.states.includes(v.values.state as string) || !picked(v)) continue;
+              const o = k.combos.find(
+                (x) =>
+                  !k.states.includes(x.values.state as string) &&
+                  k.axes.every((a) => x.values[a.axis] === v.values[a.axis]),
+              );
+              const [m, b] = [node(v), o && node(o)];
+              if (!m || !b) continue;
+              const differ = (x: Record<string, unknown>, y: Record<string, unknown>) =>
+                [...new Set([...Object.keys(x), ...Object.keys(y)])].filter(
+                  (k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]),
+                );
+              const binds = props.has("bind") ? [] : differ(record(m.props.bind), record(b.props.bind));
+              // a difference only in what this instance binds is no loss: its binding wins in every state
+              const unbound = (key: string, v: unknown) =>
+                JSON.stringify([...props].filter((p) => p !== key && baseOf(p) === key).reduce(drop, v));
+              for (const key of [...differ(m.props, b.props).filter((k) => k !== "bind"), ...binds])
+                if (
+                  unbound(key, m.props[key]) !== unbound(key, b.props[key]) &&
+                  !props.has(key) &&
+                  !props.has(baseOf(key)) &&
+                  groupsOf(key).some((g) => slot.groups.has(g))
+                )
+                  lost.add(baseOf(key));
+            }
+          }
+          if (lost.size)
+            warn(
+              `"${raw.name}" overrides ${path === comp ? "its own look" : `"${target.name}"`}, so code keeps its ${[...lost].join(", ")} as this instance shows them, in every state`,
+            );
         } else continue;
         given.add(slot.prop);
       }
@@ -1609,9 +1748,14 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
               ? c.axes.find((a) => a.axis === s.axis)
               : c.slots.get(via[1])?.find((x) => x.kind === s.kind && x.axis === s.axis);
           if (!inner) continue;
+          // given nothing, the nested call shows what it would: its own value (the prop's default, or under the prop
+          // when it is by variant); with none, what its component shows itself
           const i = args.findIndex((x) => x.startsWith(`${inner.prop}=`));
-          if (i >= 0) args.splice(i, 1);
-          args.push(`${inner.prop}={${s.prop}}`);
+          const mine = i < 0 ? undefined : (args.splice(i, 1)[0] as string).slice(inner.prop.length + 1);
+          const byVariant = mine !== undefined && !/^\{?"/.test(mine);
+          if (mine === undefined || byVariant) scope.open.add(s.prop);
+          if (mine === undefined) inner.loose = true;
+          args.push(`${inner.prop}={${s.prop}${byVariant ? ` ?? (${mine.slice(1, -1)})` : ""}}`);
         }
     if (typeof n.props.mode === "string" && LABEL.test(n.props.mode))
       warn(
@@ -1668,7 +1812,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       )
       .map((c) => `import { ${c.name} } from "${self ? "./" : "./components/"}${c.name}";`);
 
-  const screenScope: Scope = { root: top.id, button: false, tables: [], ids: [] };
+  const screenScope: Scope = { root: top.id, button: false, tables: [], ids: [], open: new Set() };
   const screenLines = element(top, screenScope, 2);
   if (levels.length && top.props.component === true)
     warn(
@@ -1680,9 +1824,9 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     let changed = false;
     for (const c of [...components.values()]) {
       const node = doc.nodes.get(c.id) as Node;
-      const scope: Scope = { comp: c, root: c.id, button: false, tables: [], ids: [] };
+      const scope: Scope = { comp: c, root: c.id, button: false, tables: [], ids: [], open: new Set() };
       const body = element(node, scope, 2);
-      const text = componentFile(c, body, scope.tables, scope.ids.length > 0);
+      const text = componentFile(c, body, scope.tables, scope.ids.length > 0, scope.open);
       if (written.get(c.id) !== text) {
         written.set(c.id, text);
         changed = true;
@@ -1698,7 +1842,13 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const v = record(leaf?.props.variant)[s.axis as string];
     return typeof v === "string" && s.values?.includes(v) ? v : (s.values?.[0] ?? "");
   }
-  function componentFile(c: Component, body: string[], tables: string[], ids: boolean): string {
+  function componentFile(
+    c: Component,
+    body: string[],
+    tables: string[],
+    ids: boolean,
+    open: Set<string>,
+  ): string {
     const props = [...c.props.values()];
     const defaults = props.map((s) => {
       const [path] = [...c.slots].find(([, list]) => list.includes(s)) ?? [];
@@ -1714,6 +1864,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
               : pick(classes(target, placeOf(target, c.id)), s.groups);
       // a text a variant changes has no default: given no words, it says the variant's
       if (target && s.kind === "content" && !s.via && variantTexts(c, target)) return s.prop;
+      if (open.has(s.prop)) return s.prop;
       return `${s.prop} = ${JSON.stringify(value)}`;
     });
     const typeName = `${c.name}Props`;
@@ -1747,14 +1898,17 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       `type ${typeName} = {`,
       "  className?: string;",
       ...(trace ? ["  klein?: string;"] : []),
-      ...c.axes.map((a) => `  ${a.prop}?: ${a.values.map((v) => JSON.stringify(v)).join(" | ")};`),
+      ...c.axes.map(
+        (a) =>
+          `  ${a.prop}?: ${a.values.map((v) => JSON.stringify(v)).join(" | ")}${a.loose ? " | undefined" : ""};`,
+      ),
       ...(c.states.includes("disabled") ? ["  disabled?: boolean;"] : []),
       ...c.properties.filter((q) => q.type === "boolean").map((q) => `  ${q.prop}?: boolean;`),
       ...c.properties.filter((q) => q.type === "swap").map((q) => `  ${q.prop}?: ReactNode;`),
       ...c.holes.map((h) => `  ${h.prop}?: ReactNode;`),
       ...props.map(
         (s) =>
-          `  ${s.prop}?: ${s.kind === "variant" ? (s.values ?? []).map((v) => JSON.stringify(v)).join(" | ") : "string"};`,
+          `  ${s.prop}?: ${s.kind === "variant" ? (s.values ?? []).map((v) => JSON.stringify(v)).join(" | ") : "string"}${s.loose ? " | undefined" : ""};`,
       ),
       "};",
       "",

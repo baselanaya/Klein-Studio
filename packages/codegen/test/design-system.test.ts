@@ -1171,3 +1171,471 @@ describe("a responsive set exported itself: what each breakpoint's copy of an in
     );
   });
 });
+
+describe("a layer an instance overrides: that instance wins in every state, and the others follow the component", () => {
+  const solid = (color: string) => [{ kind: "solid", color }];
+  const doc = build([
+    [
+      "frame",
+      "f",
+      { w: 600, h: 100, layout: "row" },
+      [
+        [
+          "frame",
+          "gicon",
+          {
+            component: true,
+            layout: "row",
+            axes: { tone: ["light", "dark"], state: ["default", "hover"] },
+            variants: {
+              "tone=dark": { "o:gp:fills": solid("#222222") },
+              "state=hover": { "o:gp:fills": solid("#00AA00") },
+            },
+          },
+          [["rect", "gp", { w: 24, h: 24, fills: solid("#FFFFFF") }]],
+        ],
+        ["instance", "red", { component: "gicon", "o:gp:fills": solid("#FF0000") }],
+        ["instance", "plain", { component: "gicon" }],
+        ["instance", "dark", { component: "gicon", variant: { tone: "dark" } }],
+        [
+          "instance",
+          "redhover",
+          { component: "gicon", variant: { state: "hover" }, "o:gp:fills": solid("#FF0000") },
+        ],
+        [
+          "instance",
+          "outlined",
+          { component: "gicon", "o:gp:strokes": solid("#0000FF"), "o:gp:strokeWidth": 2 },
+        ],
+      ],
+    ],
+  ]);
+  /** The class attribute of the element marked `mark` in rendered HTML. */
+  const classOf = (html: string, mark: string) =>
+    new RegExp(`<[a-z]+ [^>]*class="([^"]*)"[^>]*data-klein="${mark}"`).exec(html)?.[1]?.split(" ") ?? [];
+
+  test("Klein draws an instance's own fill over the hover's", () => {
+    const fill = (addr: string) =>
+      evaluate(doc, "f" as Id, 0, fakeEnv).layers.find((l) => l.addr === addr)?.style.fills[0];
+    expect(fill("redhover/gp")).toMatchObject({ color: "#FF0000FF" });
+    expect(fill("dark/gp")).toMatchObject({ color: "#222222FF" });
+  });
+
+  test("in code, the overriding instance keeps its fill; the others keep the tone's and the hover's", async () => {
+    const { files, warnings } = gen(doc, "f", true);
+    const html = await render(files, "F");
+    expect(classOf(html, "plain/gp")).toEqual(
+      expect.arrayContaining(["bg-[#FFFFFF]", "group-hover:bg-[#00AA00]"]),
+    );
+    expect(classOf(html, "dark/gp")).toEqual(
+      expect.arrayContaining(["bg-[#222222]", "group-hover:bg-[#00AA00]"]),
+    );
+    expect(classOf(html, "red/gp")).toContain("bg-[#FF0000]");
+    expect(classOf(html, "red/gp").filter((c) => c.startsWith("group-hover:"))).toEqual([]);
+    // the outlined one passes its fill too, as the slot holds both: the hover's fill is lost for it, and said
+    expect(warnings).toContain(
+      '"outlined" overrides "gp", so code keeps its fills as this instance shows them, in every state',
+    );
+    expect(compile(files)).toBe("");
+  }, 60_000);
+});
+
+describe("a layer an instance overrides, through a component or in part", () => {
+  const solid = (color: string) => [{ kind: "solid", color }];
+
+  test("a layer overridden through a nested instance keeps its variants and states in the other instances", async () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 600, h: 100, layout: "row" },
+        [
+          [
+            "frame",
+            "gicon",
+            {
+              component: true,
+              layout: "row",
+              axes: { tone: ["light", "dark"], state: ["default", "hover"] },
+              variants: {
+                "tone=dark": { "o:gp:fills": solid("#222222") },
+                "state=hover": { "o:gp:fills": solid("#00AA00") },
+              },
+            },
+            [["rect", "gp", { w: 24, h: 24, fills: solid("#FFFFFF") }]],
+          ],
+          [
+            "frame",
+            "bbox",
+            {
+              component: true,
+              layout: "row",
+              axes: { mode: ["light", "dark"] },
+              variants: { "mode=dark": { "o:a:variant": { tone: "dark" } } },
+            },
+            [["instance", "a", { component: "gicon" }]],
+          ],
+          ["instance", "b1", { component: "bbox", "o:a/gp:fills": solid("#FF0000") }],
+          ["instance", "b2", { component: "bbox" }],
+          ["instance", "b3", { component: "bbox", variant: { mode: "dark" } }],
+          // its own pick of the nested tone wins over the dark mode's, and makes the others' a prop passed on
+          [
+            "instance",
+            "b4",
+            { component: "bbox", variant: { mode: "dark" }, "o:a:variant": { tone: "light" } },
+          ],
+        ],
+      ],
+    ]);
+    const { files } = gen(doc, "f", true);
+    const html = await render(files, "F");
+    const classes = (mark: string) => shownAt(html).find((e) => e.mark === mark)?.classes ?? [];
+    expect(classes("b2/a/gp")).toEqual(expect.arrayContaining(["bg-[#FFFFFF]", "group-hover:bg-[#00AA00]"]));
+    expect(classes("b3/a/gp")).toEqual(expect.arrayContaining(["bg-[#222222]", "group-hover:bg-[#00AA00]"]));
+    expect(classes("b1/a/gp")).toContain("bg-[#FF0000]");
+    expect(classes("b1/a/gp").filter((c) => c.startsWith("group-hover:"))).toEqual([]);
+    const fill = (addr: string) =>
+      evaluate(doc, "f" as Id, 0, fakeEnv).layers.find((l) => l.addr === addr)?.style.fills[0];
+    expect(fill("b3/a/gp")).toMatchObject({ color: "#222222FF" });
+    expect(fill("b4/a/gp")).toMatchObject({ color: "#FFFFFFFF" });
+    expect(classes("b4/a/gp")).toContain("bg-[#FFFFFF]");
+    expect(compile(files)).toBe("");
+  }, 60_000);
+
+  test("an instance that overrides only a stroke's width says the hover's stroke colour is lost for it", () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 600, h: 100, layout: "row" },
+        [
+          [
+            "frame",
+            "btn",
+            {
+              component: true,
+              layout: "row",
+              axes: { state: ["default", "hover"] },
+              variants: { "state=hover": { "o:box:strokes": solid("#00AA00") } },
+            },
+            [
+              [
+                "rect",
+                "box",
+                { w: 24, h: 24, fills: solid("#FFFFFF"), strokes: solid("#FF0000"), strokeWidth: 1 },
+              ],
+            ],
+          ],
+          ["instance", "thick", { component: "btn", "o:box:strokeWidth": 3 }],
+        ],
+      ],
+    ]);
+    expect(gen(doc, "f", true).warnings).toContain(
+      '"thick" overrides "box", so code keeps its strokes as this instance shows them, in every state',
+    );
+  });
+
+  test("an instance that overrides only a nested layer's stroke width says the nested hover's colour is lost for it", () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 900, h: 100, layout: "row" },
+        [
+          [
+            "frame",
+            "gicon",
+            {
+              component: true,
+              layout: "row",
+              axes: { state: ["default", "hover"] },
+              variants: { "state=hover": { "o:gp:strokes": solid("#00AA00") } },
+            },
+            [
+              [
+                "rect",
+                "gp",
+                { w: 24, h: 24, fills: solid("#FFFFFF"), strokes: solid("#FF00FF"), strokeWidth: 1 },
+              ],
+            ],
+          ],
+          ["frame", "bbox", { component: true, layout: "row" }, [["instance", "a", { component: "gicon" }]]],
+          ["instance", "nested", { component: "bbox", "o:a/gp:strokeWidth": 3 }],
+        ],
+      ],
+    ]);
+    expect(gen(doc, "f", true).warnings).toContain(
+      '"nested" overrides "gp", so code keeps its strokes as this instance shows them, in every state',
+    );
+  });
+
+  test("an instance with a prototype link, or that only drops its height's binding, keeps its pressed look", async () => {
+    const doc = build(
+      [
+        [
+          "frame",
+          "f",
+          { w: 600, h: 100, layout: "row" },
+          [
+            [
+              "frame",
+              "btn",
+              {
+                component: true,
+                layout: "row",
+                w: 80,
+                h: 30,
+                fills: solid("#3358F0"),
+                bind: { h: "tall" },
+                axes: { state: ["default", "pressed"] },
+                variants: { "state=pressed": { fills: solid("#112288") } },
+              },
+              [],
+            ],
+            [
+              "instance",
+              "linked",
+              { component: "btn", link: { on: "click", to: "f", transition: "instant" } },
+            ],
+            ["instance", "loose", { component: "btn", bind: { h: null }, h: 48 }],
+            ["instance", "red", { component: "btn", fills: solid("#FF0000") }],
+            ["instance", "round", { component: "btn", radius: 8 }],
+          ],
+        ],
+      ],
+      [
+        ["collection", "theme", { modes: ["light"] }],
+        ["variable", "tall", { value: 30 }, "theme"],
+      ],
+    );
+    const { files, warnings } = gen(doc, "f", true);
+    const html = await render(files, "F");
+    const cls = (m: string) => shownAt(html).find((e) => e.mark === m)?.classes ?? [];
+    for (const m of ["linked", "loose"])
+      expect(cls(m)).toEqual(expect.arrayContaining(["bg-[#3358F0]", "active:bg-[#112288]"]));
+    expect(cls("red")).toContain("bg-[#FF0000]");
+    expect(warnings.filter((w) => /linked|loose/.test(w))).toEqual([]);
+    // one that overrides its own corners passes the whole slot, its fill as it shows it in every state, and says so
+    expect(warnings).toContain(
+      '"round" overrides its own look, so code keeps its fills as this instance shows them, in every state',
+    );
+  });
+
+  test("a nested layer a component passes on carries every group the slot it reaches replaces", async () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 900, h: 200, layout: "row" },
+        [
+          [
+            "frame",
+            "button",
+            { component: true, layout: "row", padding: [14, 24, 14, 24], fills: solid("#3358F0") },
+            [["text", "label", { content: "Go" }]],
+          ],
+          [
+            "frame",
+            "card",
+            { component: true, layout: "column", w: 200 },
+            [["instance", "cta", { component: "button" }]],
+          ],
+          ["instance", "big", { component: "button", padding: [16, 24, 16, 24] }],
+          ["instance", "plain", { component: "card", "o:cta:fills": solid("#FFFFFF") }],
+        ],
+      ],
+    ]);
+    const html = await render(gen(doc, "f", true).files, "F");
+    const cta = shownAt(html).find((e) => e.mark === "plain/cta")?.classes ?? [];
+    // the button's slot holds its padding too, which the big one overrides: the card's white one keeps its own
+    expect(cta).toEqual(expect.arrayContaining(["bg-[#FFFFFF]", "py-[14px]", "px-[24px]"]));
+  });
+
+  test("an instance that takes away strokes on some sides draws none, where they are inset shadows", async () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 600, h: 200, layout: "column" },
+        [
+          [
+            "frame",
+            "row",
+            {
+              component: true,
+              layout: "row",
+              w: 300,
+              h: 64,
+              strokes: solid("#E1E8DE"),
+              strokeWidths: [1, 0, 0, 0],
+            },
+            [],
+          ],
+          ["instance", "top", { component: "row" }],
+          ["instance", "bare", { component: "row", strokes: [] }],
+        ],
+      ],
+    ]);
+    const html = await render(gen(doc, "f", true).files, "F");
+    const shadows = (m: string) =>
+      (shownAt(html).find((e) => e.mark === m)?.classes ?? []).filter((c) => c.startsWith("shadow-"));
+    expect(shadows("top")).toEqual(["shadow-[inset_0_1px_0_0_#E1E8DE]"]);
+    expect(shadows("bare")).toEqual([]);
+  });
+
+  const theme = (
+    ...vars: [string, unknown][]
+  ): [Node["kind"], string, Record<string, unknown>, string?][] => [
+    ["collection", "theme", { modes: ["light"] }],
+    ...vars.map(([id, value]): [Node["kind"], string, Record<string, unknown>, string] => [
+      "variable",
+      id,
+      { value },
+      "theme",
+    ]),
+  ];
+
+  test("an instance that drops every binding draws the component's own values, not its variables", async () => {
+    const doc = build(
+      [
+        [
+          "frame",
+          "f",
+          { w: 600, h: 200, layout: "row", gap: 8 },
+          [
+            [
+              "frame",
+              "card",
+              {
+                component: true,
+                layout: "row",
+                w: 80,
+                h: 40,
+                fills: solid("#FF0000"),
+                radius: 4,
+                bind: { "fills[0].color": "ink", radius: "r" },
+              },
+              [["rect", "dot", { w: 20, h: 20, fills: solid("#00FF00"), bind: { "fills[0].color": "ink" } }]],
+            ],
+            ["instance", "a", { component: "card", bind: {} }],
+            ["instance", "b", { component: "card", "o:dot:bind": {} }],
+          ],
+        ],
+      ],
+      theme(["ink", "#111111"], ["r", 12]),
+    );
+    const html = await render(gen(doc, "f", true).files, "F");
+    const cls = (m: string) => shownAt(html).find((e) => e.mark === m)?.classes ?? [];
+    expect(cls("a")).toEqual(expect.arrayContaining(["bg-[#FF0000]", "rounded-[4px]"]));
+    expect(cls("b/dot")).toContain("bg-[#00FF00]");
+  });
+
+  test("an instance that binds part of a property says a state's change to the rest of it is lost", () => {
+    const doc = build(
+      [
+        [
+          "frame",
+          "f",
+          { w: 600, h: 100, layout: "row" },
+          [
+            [
+              "frame",
+              "btn",
+              {
+                component: true,
+                layout: "row",
+                w: 80,
+                h: 30,
+                padding: [2, 2, 2, 2],
+                axes: { state: ["default", "hover"] },
+                variants: { "state=hover": { padding: [10, 2, 10, 2] } },
+              },
+              [],
+            ],
+            ["instance", "a", { component: "btn", bind: { "padding[1]": "sp" } }],
+          ],
+        ],
+      ],
+      theme(["sp", 6]),
+    );
+    expect(gen(doc, "f", true).warnings).toContain(
+      '"a" overrides its own look, so code keeps its padding as this instance shows them, in every state',
+    );
+  });
+
+  test("a state that rebinds a fill is lost for an instance that passes the fill, and kept for one that binds it", () => {
+    const doc = build(
+      [
+        [
+          "frame",
+          "f",
+          { w: 600, h: 100, layout: "row" },
+          [
+            [
+              "frame",
+              "btn",
+              {
+                component: true,
+                layout: "row",
+                w: 80,
+                h: 30,
+                fills: solid("#3358F0"),
+                radius: 2,
+                axes: { state: ["default", "hover"] },
+                variants: { "state=hover": { bind: { "fills[0].color": "ink2" } } },
+              },
+              [],
+            ],
+            ["instance", "a", { component: "btn", bind: { radius: "r" } }],
+            ["instance", "b", { component: "btn", bind: { "fills[0].color": "ink" } }],
+          ],
+        ],
+      ],
+      theme(["ink", "#111111"], ["ink2", "#22AA22"], ["r", 12]),
+    );
+    // the slot holds the fill, which b binds, so a passes its own fill in every state
+    expect(gen(doc, "f", true).warnings.filter((w) => w.includes("keeps"))).toEqual([
+      '"a" overrides its own look, so code keeps its fills as this instance shows them, in every state',
+    ]);
+  });
+
+  test("a nested layer's lost state is found in the variant an instance around it picks", () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 900, h: 300, layout: "row", gap: 8 },
+        [
+          [
+            "frame",
+            "inner",
+            {
+              component: true,
+              layout: "row",
+              w: 60,
+              h: 40,
+              axes: { tone: ["a", "b"], state: ["default", "hover"] },
+              variants: { "tone=b,state=hover": { "o:dot:opacity": 0.3 } },
+            },
+            [["rect", "dot", { w: 20, h: 20, fills: solid("#FF0000") }]],
+          ],
+          [
+            "frame",
+            "mid",
+            { component: true, layout: "row", w: 70, h: 50 },
+            [["instance", "m1", { component: "inner", variant: { tone: "a" } }]],
+          ],
+          [
+            "instance",
+            "X",
+            { component: "mid", "o:m1:variant": { tone: "b" }, "o:m1/dot:fills": solid("#0000FF") },
+          ],
+          ["instance", "Y", { component: "mid", "o:m1/dot:opacity": 0.8 }],
+        ],
+      ],
+    ]);
+    expect(gen(doc, "f", true).warnings).toContain(
+      '"X" overrides "dot", so code keeps its opacity as this instance shows them, in every state',
+    );
+  });
+});

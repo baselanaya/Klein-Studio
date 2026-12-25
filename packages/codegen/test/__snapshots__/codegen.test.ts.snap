@@ -275,7 +275,7 @@ export function Settings() {
             <h2 className="whitespace-nowrap shrink-0 text-text-subtle font-hanken-grotesk text-[13px] font-[600] leading-[16.9px]">Account</h2>
           </div>
           <section className="self-stretch shrink-0 flex flex-col items-start overflow-hidden rounded-(--radius-card) bg-surface outline-solid outline-[1px] -outline-offset-[0.5px] outline-border shadow-[0px_1px_2px_#0000004D]">
-            <SettingRow className="self-stretch h-[52px] shrink-0" value="2.4 of 5 GB" label="Storage" glyphPath="M3 4.5 a5 2 0 0 0 10 0 a5 2 0 0 0 -10 0 V11.5 a5 2 0 0 0 10 0 V4.5 M3 8 a5 2 0 0 0 10 0" glyphClass="fill-none stroke-text-muted stroke-[1.5]" iconClass="bg-[#18191D]" />
+            <SettingRow className="self-stretch h-[52px] shrink-0" value="2.4 of 5 GB" label="Storage" glyphPath="M3 4.5 a5 2 0 0 0 10 0 a5 2 0 0 0 -10 0 V11.5 a5 2 0 0 0 10 0 V4.5 M3 8 a5 2 0 0 0 10 0" glyphClass="stroke-text-muted stroke-[1.5]" iconClass="bg-[#18191D]" />
             <div className="self-stretch h-[1px] shrink-0 flex pl-[52px] items-start">
               <div className="flex-1 basis-0 min-w-0 h-[1px] bg-border" />
             </div>
@@ -307,11 +307,11 @@ export function Settings() {
   iconClass?: string;
 };
 
-export function SettingRow({ className = "", value = "Dark", label = "Appearance", glyphPath = "M8 5 a3 3 0 1 0 0 6 a3 3 0 1 0 0 -6 Z M8 1 V2.5 M8 13.5 V15 M1 8 H2.5 M13.5 8 H15 M3 3 L4.1 4.1 M11.9 11.9 L13 13 M3 13 L4.1 11.9 M11.9 4.1 L13 3", glyphClass = "fill-none stroke-[#8AA2FF] stroke-[1.5]", iconClass = "bg-[#5B7CFF33]" }: SettingRowProps) {
+export function SettingRow({ className = "", value = "Dark", label = "Appearance", glyphPath = "M8 5 a3 3 0 1 0 0 6 a3 3 0 1 0 0 -6 Z M8 1 V2.5 M8 13.5 V15 M1 8 H2.5 M13.5 8 H15 M3 3 L4.1 4.1 M11.9 11.9 L13 13 M3 13 L4.1 11.9 M11.9 4.1 L13 3", glyphClass = "stroke-[#8AA2FF] stroke-[1.5]", iconClass = "bg-[#5B7CFF33]" }: SettingRowProps) {
   return (
     <div className={\`flex gap-(--row-gap) pr-[16px] pl-[12px] items-center \${className}\`}>
       <div className={\`w-[28px] h-[28px] shrink-0 flex justify-center items-center rounded-[8px] \${iconClass}\`}>
-        <svg className={\`w-[16px] h-[16px] shrink-0 \${glyphClass}\`} viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
+        <svg className={\`w-[16px] h-[16px] shrink-0 fill-none \${glyphClass}\`} viewBox="0 0 16 16" overflow="visible" aria-hidden="true">
           <path d={glyphPath} />
         </svg>
       </div>

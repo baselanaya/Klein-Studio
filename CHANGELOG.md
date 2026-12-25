@@ -69,5 +69,12 @@ After M20, from a hard test (one agent, one brief: a design system, pages, a pro
   there, and whether it shows. An instance is written once for each variant it picks, with what its slots hold. A
   component made in the page whose layers a breakpoint changes is drawn as at the widest breakpoint, and the export
   says so.
+- Code export: a layer that one instance overrides keeps its variants and its hover and pressed looks in every other
+  instance, also through a component that holds it. The instance that overrides it keeps its own look in every state,
+  as Klein draws it. When the override covers only part of what a state changes, such as a stroke's width but not its
+  colour, the export says the state's change is lost for that instance. A prototype link is not an override, and a
+  binding overrides only the properties it binds, so instances with either keep their pressed and disabled looks and
+  their variant's colours and sizes. A layer passed on into a nested instance keeps the rest of its look, such as its
+  padding, and strokes taken away on some sides are gone.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).
