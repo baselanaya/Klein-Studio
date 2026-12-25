@@ -7,6 +7,7 @@ import { stillEnv } from "@klein/host";
 import { expect, test } from "@playwright/test";
 import { docOf } from "../packages/core/test/env.ts";
 import { serveApp } from "./codegen-app.ts";
+import { pngRgb } from "./video.ts";
 
 let server: Awaited<ReturnType<typeof serveApp>> | undefined;
 test.afterEach(async () => server?.close());
@@ -155,6 +156,165 @@ test("an exported responsive page at 390 px has the 390 breakpoint's boxes, with
         Math.abs(b.h - l.rect.h),
       );
     expect(d, `${id}: Klein ${JSON.stringify(l.rect)}, Chrome ${JSON.stringify(b)}`).toBeLessThanOrEqual(2);
+  }
+});
+
+test("an exported responsive page swaps its nav for the narrow one, and shows each instance where Klein does", async ({
+  page,
+}) => {
+  const text = (id: string, content: string, props: Record<string, unknown> = {}) =>
+    ["text", id, { content, fills: solid("#ECEEF1"), ...props }] as never;
+  const doc: Doc = docOf(
+    [
+      "frame",
+      "nav",
+      {
+        component: true,
+        w: 1200,
+        h: 64,
+        layout: "row",
+        gap: 24,
+        padding: [20, 32, 20, 32],
+        fills: solid("#1E2024"),
+        axes: { width: ["1200", "390"] },
+        variants: {
+          "width=390": {
+            w: 390,
+            padding: [20, 16, 20, 16],
+            "o:links:visible": false,
+            "o:menu:visible": true,
+          },
+        },
+      },
+      [
+        ["frame", "holder", { slot: true, layout: "row", w: 40, h: 24 }],
+        text("links", "Features Pricing Docs"),
+        text("menu", "Menu", { visible: false }),
+      ],
+    ],
+    [
+      "frame",
+      "chip",
+      { component: true, layout: "row", padding: [4, 10, 4, 10], radius: 12, fills: solid("#3358F0") },
+      [text("chipt", "New")],
+    ],
+    [
+      "frame",
+      "landing",
+      {
+        component: true,
+        w: 1200,
+        h: "hug",
+        layout: "column",
+        gap: 16,
+        fills: solid("#16171B"),
+        axes: { width: ["1200", "390"] },
+        variants: {
+          "width=390": {
+            w: 390,
+            "o:bar:variant": { width: "390" },
+            "o:promo:visible": true,
+            "o:wide:visible": false,
+          },
+        },
+      },
+      [
+        [
+          "instance",
+          "bar",
+          { component: "nav" },
+          [
+            [
+              "path",
+              "logo",
+              {
+                w: 40,
+                h: 24,
+                d: "M0 0 L40 0 L40 24 L0 24 Z",
+                fills: [
+                  {
+                    kind: "linear",
+                    from: [0, 0],
+                    to: [1, 0],
+                    stops: [
+                      { at: 0, color: "#FF0000" },
+                      { at: 1, color: "#00FF00" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          ],
+        ],
+        ["instance", "promo", { component: "chip", visible: false }],
+        ["instance", "wide", { component: "chip" }],
+      ],
+    ],
+    ["instance", "mobile", { component: "landing", variant: { width: "390" }, x: 1300 }],
+  );
+  const env = await stillEnv(resolve("fixtures"));
+  server = await serve(generate(doc, "landing" as Id, env, { trace: true }), "Landing");
+  for (const [width, at] of [
+    [1200, "landing"],
+    [390, "mobile"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(server.url);
+    await page.locator("[data-klein]").first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    // the elements shown: a hidden call of the other variant has no boxes
+    const shown: Record<string, { x: number; y: number; w: number; h: number }> = await page.evaluate(() => {
+      const all = [...document.querySelectorAll<HTMLElement>("[data-klein]")].filter(
+        (el) => el.getClientRects().length > 0,
+      );
+      const origin = all[0]?.getBoundingClientRect() ?? new DOMRect();
+      return Object.fromEntries(
+        all.map((el) => {
+          const r = el.getBoundingClientRect();
+          return [el.dataset.klein, { x: r.x - origin.x, y: r.y - origin.y, w: r.width, h: r.height }];
+        }),
+      );
+    });
+    const layers = evaluate(doc, at as Id, 0, env).layers;
+    const mark = (addr: string) => (addr === at ? "landing" : addr.replace(/^mobile\//, ""));
+    expect(Object.keys(shown).sort(), `${width} px`).toEqual(layers.map((l) => mark(l.addr)).sort());
+    for (const l of layers) {
+      const b = shown[mark(l.addr)];
+      const d =
+        b &&
+        Math.max(
+          Math.abs(b.x - l.rect.x),
+          Math.abs(b.y - l.rect.y),
+          Math.abs(b.w - l.rect.w),
+          Math.abs(b.h - l.rect.h),
+        );
+      expect(
+        d,
+        `${width} px, ${l.addr}: Klein ${JSON.stringify(l.rect)}, Chrome ${JSON.stringify(b)}`,
+      ).toBeLessThanOrEqual(2);
+    }
+    // each breakpoint's copy of the nav draws the logo with a gradient of its own, so the one shown paints it
+    const logo = await page.evaluate(() => {
+      const el = [...document.querySelectorAll<HTMLElement>('[data-klein="logo"]')].find(
+        (e) => e.getClientRects().length > 0,
+      );
+      const r = el?.getBoundingClientRect();
+      return r && { x: Math.round(r.x), y: Math.round(r.y + r.height / 2), w: Math.round(r.width) };
+    });
+    if (!logo) throw new Error(`no logo shown at ${width} px`);
+    const png = pngRgb(await page.screenshot());
+    const tone = (x: number) => {
+      const [r = 0, g = 0, b = 0] = [0, 1, 2].map((k) => png[(logo.y * width + x) * 3 + k] as number);
+      return r > 200 && g < 60 && b < 60
+        ? "red"
+        : g > 200 && r < 60 && b < 60
+          ? "green"
+          : `rgb ${r} ${g} ${b}`;
+    };
+    expect([tone(logo.x + 2), tone(logo.x + logo.w - 3)], `${width} px, the logo's ends`).toEqual([
+      "red",
+      "green",
+    ]);
   }
 });
 

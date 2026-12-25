@@ -64,5 +64,10 @@ After M20, from a hard test (one agent, one brief: a design system, pages, a pro
 - Code export: a path filled with a gradient is drawn with it, as an SVG gradient. It was black. A solid fill that an
   instance or a state gives the path still wins. A gradient that a variant or a state gives a component's path, or in
   React an instance does, is not drawn, and the export says so.
+- Code export: a responsive page exported itself keeps each component in it at the component's own size, and each
+  instance in it follows the page at every breakpoint: the variant it picks there, what its overridden layers are
+  there, and whether it shows. An instance is written once for each variant it picks, with what its slots hold. A
+  component made in the page whose layers a breakpoint changes is drawn as at the widest breakpoint, and the export
+  says so.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).

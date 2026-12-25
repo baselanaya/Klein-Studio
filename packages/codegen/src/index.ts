@@ -24,6 +24,7 @@ import {
   resolveDoc,
   type Shadow,
   slotsOf,
+  variantOf,
 } from "@klein/core";
 import { type FontExt, fontFaces } from "./fonts.ts";
 import { type MotionTarget, motionCss, motionReact, sceneAsFrame, sceneMotion } from "./motion.ts";
@@ -976,10 +977,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
    * variant's) wins over it. Expanded, the id is the screen's and the path's address, unique in a page of several
    * screens; in React, a component draws many times, so the id starts with the drawing's useId.
    */
-  function gradientOf(n: Node, w: number, h: number, pad: string) {
+  function gradientOf(n: Node, w: number, h: number, pad: string, copy = "") {
     const f = gradientFill(n);
     if (!f) return;
-    const local = n.id.replace(/[^a-z0-9_]/g, "-");
+    const local = `${n.id}${copy}`.replace(/[^a-z0-9_]/g, "-");
     const at = `kg-${target.replace(/[^a-z0-9_]/g, "-")}-${local}`;
     const [id, fill] = expand
       ? [`id="${at}"`, ` fill="url(#${at})"`]
@@ -1010,8 +1011,20 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   }
 
   // --- elements -------------------------------------------------------------------------------------------
-  /** `ids`: the gradients drawn in it, each id made unique per drawing with React.useId (a component draws many times). */
-  type Scope = { comp?: Component; root: string; button: boolean; tables: string[]; ids: string[] };
+  /**
+   * `ids`: the gradients drawn in it, each id made unique per drawing with React.useId (a component draws many
+   * times). `stages`: in a breakpoint's copy of an instance, the stages (the base, then each breakpoint) it shows at,
+   * where what it holds is drawn; `copy` ends the ids of what it holds.
+   */
+  type Scope = {
+    comp?: Component;
+    root: string;
+    button: boolean;
+    tables: string[];
+    ids: string[];
+    stages?: boolean[];
+    copy?: string;
+  };
   const tagOf = (n: Node, scope: Scope) => {
     const p = propsOf(n);
     if (n.kind === "text") {
@@ -1152,11 +1165,13 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     if (comp && raw) return call(n, raw, comp, scope, depth, place);
     if (n.props.mask === true && n.kind !== "frame") return []; // a mask is drawn as its siblings' clip-path
     const variants = scope.comp?.combos ?? [];
+    // breakpoints are the exported page's: a component's own file has none, and its calls are sized by the page
+    const lv = scope.comp ? [] : levels;
     const shownSomewhere =
       p.visible ||
       !!scope.comp?.slots.get(n.id)?.some((s) => s.groups.has("visible")) ||
       variants.some((v) => vnode(v.inst, n, scope)?.props.visible !== false) ||
-      levels.some((l) => vnode(l.inst, n, scope)?.props.visible !== false);
+      lv.some((l) => vnode(l.inst, n, scope)?.props.visible !== false);
     if (!shownSomewhere) return [];
 
     const tag = tagOf(n, scope);
@@ -1221,7 +1236,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     }
     // a responsive set: each narrower breakpoint's differences under max-[width]:
     let previous = all;
-    for (const l of levels) {
+    for (const l of lv) {
       const m = vnode(l.inst, n, scope);
       if (!m) continue;
       const mine = classes(m, placeOf(m, l.inst));
@@ -1297,13 +1312,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         Array.isArray(p.strokeDash) && p.strokeDash.length
           ? ` strokeDasharray="${(p.strokeDash as number[]).map(num).join(" ")}"`
           : "";
-      const gradient = gradientOf(n, w, h, pad);
+      const gradient = gradientOf(n, w, h, pad, scope.copy);
       if (gradient) scope.ids.push(gradient.local);
       // a look that turns the path solid is drawn by its class; one with a gradient of its own is not
-      const looks = [
-        ...[...variants, ...levels].map((v) => vnode(v.inst, n, scope)),
-        ...copies.map((c) => c[2]),
-      ];
+      const looks = [...[...variants, ...lv].map((v) => vnode(v.inst, n, scope)), ...copies.map((c) => c[2])];
       if (looks.some((m) => m && gradientFill(m) && !sameGradient(m, n)))
         warn(
           `"${n.name}" is a path that a variant, a state or a width gives another gradient; code cannot draw it`,
@@ -1382,27 +1394,107 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     return values && tableOf(scope, values);
   }
 
-  /** An instance written as a call of its component, with its variant, properties, overrides and slot content. */
-  function call(n: Node, raw: Node, comp: Id, scope: Scope, depth: number, place: Place): string[] {
+  /**
+   * An instance written as a call of its component, with its variant, properties, overrides and slot content. In a
+   * responsive page, `shown` is where this call of it shows: one call for each variant it picks across breakpoints.
+   */
+  function call(
+    n: Node,
+    raw: Node,
+    comp: Id,
+    scope: Scope,
+    depth: number,
+    place: Place,
+    shown?: string,
+    from: Node = n,
+  ): string[] {
     const pad = "  ".repeat(depth);
     const p = propsOf(n);
     const c = componentOf(comp);
     const own = classes(n, place);
     let outer = pick(own, OUTER);
     // a responsive screen: where the call sits and how big it is, per breakpoint
+    const lv = scope.comp ? [] : levels;
     let previous = own;
-    for (const l of levels) {
+    for (const l of lv) {
       const m = vnode(l.inst, n, scope);
       if (!m) continue;
       const mine = classes(m, placeOf(m, l.inst));
       const d = diff(
-        new Map([...previous].filter(([g]) => OUTER.has(g) || g === "visible")),
-        new Map([...mine].filter(([g]) => OUTER.has(g) || g === "visible")),
+        new Map([...previous].filter(([g]) => OUTER.has(g))),
+        new Map([...mine].filter(([g]) => OUTER.has(g))),
         "block",
       );
       if (d) outer = `${outer} ${prefixed(`max-[${px(l.max)}]:`, d)}`.trim();
       previous = mine;
     }
+    if (lv.length && shown === undefined) {
+      // where it shows, and the variant it picks there: a breakpoint's layers may pick another, replacing it whole
+      const stages = [n, ...lv.map((l) => vnode(l.inst, n, scope))];
+      const page = topSource as Node; // levels exist only for a responsive set exported itself
+      const layers = lv.map((l) => layersOf(page, variantOf(page, { width: String(l.width) })));
+      const picks = [
+        raw.props.variant,
+        ...layers.map((ls) => ls.reduce<unknown>((v, l) => l[`o:${n.id}:variant`] ?? v, raw.props.variant)),
+      ];
+      const component = source.nodes.get(comp) as Node;
+      // what it shows at each stage: a variant, or nothing; where a copy holding it does not show, either will do
+      const keys = stages.map((m, i) =>
+        scope.stages?.[i] === false
+          ? null
+          : m && m.props.visible !== false
+            ? JSON.stringify(variantOf(component, picks[i]))
+            : undefined,
+      );
+      const carried = new Set(["variant", "x", "y", "w", "h", "absolute", "visible"]);
+      // a component made here: its own layers are the page's, which a breakpoint may change too
+      const within = (id: Id): Id[] =>
+        childrenOf(source, id).flatMap((k) => [k.id as Id, ...within(k.id as Id)]);
+      const made = raw.kind === "instance" ? [] : within(raw.id as Id);
+      lv.forEach((l, i) => {
+        const more = (layers[i] ?? []).some((layer) =>
+          Object.keys(layer).some(
+            (k) =>
+              k.startsWith(`o:${n.id}/`) ||
+              (k.startsWith(`o:${n.id}:`) && !carried.has(k.slice(`o:${n.id}:`.length))) ||
+              made.some((d) => k.startsWith(`o:${d}:`) || k.startsWith(`o:${d}/`)),
+          ),
+        );
+        if (more)
+          warn(
+            `"${page.name}" changes "${raw.name}" at ${l.width} px beyond its variant, place and size; code draws those changes as at the widest breakpoint`,
+          );
+      });
+      const cared = keys.flatMap((k, i) => (k === null ? [] : [i]));
+      const visibility = (key: string) => {
+        let on = keys[cared[0] as number] === key;
+        const out = on ? [] : ["hidden"];
+        for (const i of cared.slice(1)) {
+          const now = keys[i] === key;
+          if (now !== on)
+            out.push(`max-[${px((lv[i - 1] as Level).max)}]:${now ? display(stages[i] as Node) : "hidden"}`);
+          on = now;
+        }
+        return out.join(" ");
+      };
+      // a copy per variant it shows, each where it shows it, drawn as at the first of those stages
+      const distinct = [...new Set(keys.filter((k): k is string => typeof k === "string"))];
+      return distinct.flatMap((key, j) => {
+        const i = keys.indexOf(key);
+        const copy = `${scope.copy ?? ""}${distinct.length > 1 ? `-${j}` : ""}`;
+        return call(
+          n,
+          { ...raw, props: { ...raw.props, variant: picks[i] } },
+          comp,
+          { ...scope, stages: keys.map((k) => k === key), copy },
+          depth,
+          place,
+          visibility(key),
+          stages[i] as Node,
+        );
+      });
+    }
+    if (shown) outer = `${outer} ${shown}`.trim();
     const table = variantTable(n, scope);
     const args = [table ? `className={${table}[v] ?? ""}` : attr("className", outer)];
     if (trace) args.push(scope.comp ? `klein={k(${JSON.stringify(n.id)})}` : attr("klein", n.id));
@@ -1457,7 +1549,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     for (const [path, props] of overrides)
       for (const slot of c.slots.get(path) ?? []) {
         if (given.has(slot.prop)) continue;
-        const target = doc.nodes.get((path === comp ? n.id : `${n.id}/${path}`) as Id);
+        const target = doc.nodes.get((path === comp ? from.id : `${from.id}/${path}`) as Id);
         if (!target) continue;
         if (slot.kind === "content" && props.has("content"))
           args.push(attr(slot.prop, String(propsOf(target).content)));
@@ -1478,7 +1570,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
               `"${raw.name}" gives the path "${target.name}" a gradient; code cannot pass one into a component`,
             );
           // the whole slot, not only what this instance overrides: the slot replaces every group in it
-          const where = placeOf(target, path === comp ? n.id : "");
+          const where = placeOf(target, path === comp ? from.id : "");
           args.push(attr(slot.prop, pick(classes(target, where), slot.groups)));
         } else continue;
         given.add(slot.prop);
@@ -1525,7 +1617,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       warn(
         `"${raw.name}" picks the mode "${n.props.mode}": wrap the call in an element with data-mode="${n.props.mode}"`,
       );
-    if (!p.visible && !table) return [];
+    if (!p.visible && !table && shown === undefined) return [];
     // slot content: the instance's own children, by the slot each went into
     const bySlot = new Map<string, Node[]>();
     for (const k of raw.kind === "instance" ? childrenOf(source, raw.id) : []) {

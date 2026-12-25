@@ -549,22 +549,40 @@ test("fill items with different padding start from the same width, so they share
   ]);
 });
 
-/** The marks of the elements shown: no `hidden` class on them or on what holds them. */
-const shownMarks = (html: string) => {
-  const out: string[] = [];
+/**
+ * The elements shown at a viewport `width`, with their marks, classes and attributes: not hidden themselves or by
+ * what holds them. A class `max-[Npx]:hidden` (or `:flex`, `:block`) applies under N px, the narrowest last, as in CSS.
+ */
+const shownAt = (html: string, width = Number.POSITIVE_INFINITY) => {
+  const out: { mark: string | undefined; classes: string[]; attrs: string }[] = [];
   const hidden: boolean[] = [];
+  const shown = (classes: string[]) => {
+    let on = !classes.includes("hidden");
+    const under = classes
+      .map((c) => /^max-\[(\d+(?:\.\d+)?)px\]:(hidden|flex|block|inline)$/.exec(c))
+      .filter((m): m is RegExpExecArray => !!m && width < Number(m[1]))
+      .sort((a, b) => Number(b[1]) - Number(a[1]));
+    for (const m of under) on = m[2] !== "hidden";
+    return on;
+  };
   for (const [, close, tag = "", attrs = ""] of html.matchAll(/<(\/?)([a-zA-Z0-9]+)([^>]*)>/g)) {
     if (close) {
       hidden.pop();
       continue;
     }
-    const off = hidden.at(-1) === true || /\bclass="(?:[^"]*\s)?hidden(?:\s[^"]*)?"/.test(attrs);
+    const classes = (/\bclass="([^"]*)"/.exec(attrs)?.[1] ?? "").split(/\s+/);
+    const off = hidden.at(-1) === true || !shown(classes);
     const mark = /data-klein="([^"]+)"/.exec(attrs)?.[1];
-    if (mark && !off) out.push(mark);
+    if (!off) out.push({ mark, classes, attrs });
     if (!attrs.endsWith("/") && !["img", "input", "br", "hr"].includes(tag)) hidden.push(off);
   }
-  return out.sort();
+  return out;
 };
+/** The marks of the elements shown at a viewport `width`. */
+const shownMarks = (html: string, width?: number) =>
+  shownAt(html, width)
+    .flatMap((e) => (e.mark ? [e.mark] : []))
+    .sort();
 
 describe("M16 brief 1: a variant's shown badge and a swapped icon are in the export", () => {
   const doc = build([
@@ -922,5 +940,234 @@ describe("review of the gradient and width fixes", () => {
       ],
     ]);
     expect(gen(doc).text["F.tsx"]).toMatch(/<Tag [^>]*uid="A-17"/);
+  });
+});
+
+describe("a responsive set exported itself: each instance in it at each breakpoint", () => {
+  const nav: T = [
+    "frame",
+    "nav",
+    {
+      component: true,
+      w: 1440,
+      h: 64,
+      layout: "row",
+      axes: { width: ["1440", "390"] },
+      variants: { "width=390": { w: 390, "o:links:visible": false, "o:menu:visible": true } },
+    },
+    [
+      ["text", "links", { content: "Features" }],
+      ["text", "menu", { content: "Menu", visible: false }],
+    ],
+  ];
+  const chip: T = [
+    "frame",
+    "chip",
+    { component: true, layout: "row" },
+    [["text", "chipt", { content: "New" }]],
+  ];
+  const doc = build([
+    nav,
+    chip,
+    [
+      "frame",
+      "page",
+      {
+        component: true,
+        w: 1440,
+        h: "hug",
+        layout: "column",
+        axes: { width: ["1440", "390"] },
+        variants: {
+          "width=390": {
+            w: 390,
+            "o:bar:variant": { width: "390" },
+            "o:promo:visible": true,
+            "o:wide:visible": false,
+          },
+        },
+      },
+      [
+        ["instance", "bar", { component: "nav" }],
+        ["instance", "promo", { component: "chip", visible: false }],
+        ["instance", "wide", { component: "chip" }],
+      ],
+    ],
+    ["instance", "mobile", { component: "page", variant: { width: "390" } }],
+  ]);
+  const { files, text } = gen(doc, "page", true);
+  /** What Klein draws of the page at a width: the page itself, or its 390 instance, by the source node each shows. */
+  const drawn = (id: string) =>
+    evaluate(doc, id as Id, 0, fakeEnv)
+      .layers.map((l) => (l.addr === "mobile" ? "page" : l.addr.replace(/^mobile\//, "")))
+      .sort();
+
+  test("at each width the page shows what Klein draws there: the nav's own variant, and what shows only there", async () => {
+    expect(drawn("mobile")).toContain("bar/menu");
+    expect(drawn("mobile")).toContain("promo");
+    const html = await render(files, "Page");
+    expect(shownMarks(html, 1440)).toEqual(drawn("page"));
+    expect(shownMarks(html, 390)).toEqual(drawn("mobile"));
+    expect(compile(files)).toBe("");
+  }, 60_000);
+
+  test("a component's own file has no breakpoints: the page's size is not its root's", () => {
+    expect(text["components/Nav.tsx"]).not.toMatch(/max-\[/);
+    expect(text["components/Chip.tsx"]).not.toMatch(/max-\[/);
+  });
+});
+
+describe("a responsive set exported itself: what each breakpoint's copy of an instance draws", () => {
+  const solid = (color: string) => [{ kind: "solid", color }];
+  const widths = (narrow: Record<string, unknown>) => ({
+    axes: { width: ["1200", "390"] },
+    variants: { "width=390": { w: 390, ...narrow } },
+  });
+  /** A responsive page holding `kids`, its 390 layer `narrow`, beside its 390 instance "mobile". */
+  const page = (narrow: Record<string, unknown>, kids: T[]): T[] => [
+    ["frame", "landing", { component: true, w: 1200, h: "hug", layout: "column", ...widths(narrow) }, kids],
+    ["instance", "mobile", { component: "landing", variant: { width: "390" }, x: 1300 }],
+  ];
+  const nav: T = [
+    "frame",
+    "nav",
+    { component: true, w: 1200, h: 64, layout: "row", ...widths({}) },
+    [["frame", "holder", { slot: true, layout: "row", w: 100, h: 40 }]],
+  ];
+  /** Klein's layers of the page at a width, by the source node each shows. */
+  const drawn = (doc: Doc, id: string) =>
+    evaluate(doc, id as Id, 0, fakeEnv)
+      .layers.map((l) => (l.addr === "mobile" ? "landing" : l.addr.replace(/^mobile\//, "")))
+      .sort();
+
+  test("each breakpoint's copy of an instance draws its slot content with ids of its own, so the shown one paints", async () => {
+    const logo: T = [
+      "path",
+      "logo",
+      {
+        w: 40,
+        h: 40,
+        d: "M0 0 L40 0 L40 40 L0 40 Z",
+        fills: [
+          {
+            kind: "linear",
+            from: [0, 0],
+            to: [1, 0],
+            stops: [
+              { at: 0, color: "#FF0000" },
+              { at: 1, color: "#00FF00" },
+            ],
+          },
+        ],
+      },
+    ];
+    const doc = build([
+      nav,
+      ...page({ "o:bar:variant": { width: "390" } }, [["instance", "bar", { component: "nav" }, [logo]]]),
+    ]);
+    const html = await render(gen(doc, "landing", true).files, "Landing");
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size, "ids are unique").toBe(ids.length);
+    for (const w of [1200, 390]) {
+      const shown = shownAt(html, w);
+      const named = shown.map((e) => / id="([^"]+)"/.exec(e.attrs)?.[1]);
+      const refs = shown.flatMap((e) => [...e.attrs.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]));
+      expect(refs.length, `the logo at ${w} px paints a gradient`).toBe(1);
+      for (const r of refs) expect(named, `at ${w} px its gradient is shown`).toContain(r);
+    }
+  }, 60_000);
+
+  test("slot content in instances that each pick another variant at a breakpoint is drawn once per pick", async () => {
+    const box: T = [
+      "frame",
+      "box",
+      { component: true, layout: "row", w: 200, h: 100, ...widths({ w: 100 }) },
+      [["frame", "slotf", { slot: true, layout: "row", w: "hug", h: "hug" }]],
+    ];
+    const nest = (id: string, depth: number): T => [
+      "instance",
+      id,
+      { component: "box" },
+      depth ? [nest(`${id}x`, depth - 1)] : [["rect", `${id}r`, { w: 10, h: 10, fills: solid("#FF0000") }]],
+    ];
+    const narrow = Object.fromEntries(
+      ["a", "ax", "axx", "axxx"].map((id) => [`o:${id}:variant`, { width: "390" }]),
+    );
+    const doc = build([box, ...page(narrow, [nest("a", 3)])]);
+    const html = await render(gen(doc, "landing", true).files, "Landing");
+    expect(html.split('data-klein="axxxr"').length - 1, "copies of the innermost layer").toBe(2);
+    expect(shownMarks(html, 1200)).toEqual(drawn(doc, "landing"));
+    expect(shownMarks(html, 390)).toEqual(drawn(doc, "mobile"));
+  }, 60_000);
+
+  test("an instance shown only at a narrower breakpoint is drawn in the variant it picks there", async () => {
+    const chip: T = [
+      "frame",
+      "chip",
+      {
+        component: true,
+        layout: "row",
+        w: 80,
+        h: 30,
+        fills: solid("#3358F0"),
+        axes: { size: ["big", "small"] },
+        variants: { "size=small": { w: 40, fills: solid("#FF0000") } },
+      },
+      [],
+    ];
+    const doc = build([
+      chip,
+      ...page({ "o:promo:visible": true, "o:promo:variant": { size: "small" } }, [
+        ["instance", "promo", { component: "chip", visible: false }],
+      ]),
+    ]);
+    const html = await render(gen(doc, "landing", true).files, "Landing");
+    expect(shownMarks(html, 1200)).not.toContain("promo");
+    expect(shownAt(html, 390).find((e) => e.mark === "promo")?.classes).toContain("bg-[#FF0000]");
+    const klein = evaluate(doc, "mobile" as Id, 0, fakeEnv).layers.find((l) => l.addr === "mobile/promo");
+    expect(klein?.style.fills[0]).toMatchObject({ color: "#FF0000FF" });
+  }, 60_000);
+
+  test("each breakpoint's copy passes what its overridden layer is at that breakpoint", async () => {
+    const bar: T = [
+      "frame",
+      "nav",
+      { component: true, w: 1200, h: 64, layout: "row", ...widths({ "o:mark:strokes": solid("#0000FF") }) },
+      [
+        [
+          "rect",
+          "mark",
+          { w: 20, h: 20, fills: solid("#EEEEEE"), strokes: solid("#FF0000"), strokeWidth: 1 },
+        ],
+      ],
+    ];
+    const doc = build([
+      bar,
+      ...page({ "o:bar:variant": { width: "390" } }, [
+        ["instance", "bar", { component: "nav", "o:mark:strokeWidth": 4 }],
+      ]),
+    ]);
+    const html = await render(gen(doc, "landing", true).files, "Landing");
+    const mark = (w: number) => shownAt(html, w).find((e) => e.mark === "bar/mark")?.classes;
+    expect(mark(1200)).toEqual(expect.arrayContaining(["outline-[4px]", "outline-[#FF0000]"]));
+    expect(mark(390)).toEqual(expect.arrayContaining(["outline-[4px]", "outline-[#0000FF]"]));
+    const klein = evaluate(doc, "mobile" as Id, 0, fakeEnv).layers.find((l) => l.addr === "mobile/bar/mark");
+    expect(klein?.style).toMatchObject({ strokes: [{ color: "#0000FFFF" }], strokeWidth: 4 });
+  }, 60_000);
+
+  test("a component made in the page, whose layer a breakpoint changes, says code draws that as at the widest", () => {
+    const doc = build(
+      page({ "o:title:fills": solid("#FF0000"), "o:card:w": 300 }, [
+        [
+          "frame",
+          "card",
+          { component: true, w: 600, h: 100, layout: "row" },
+          [["text", "title", { content: "Hello", fills: solid("#000000") }]],
+        ],
+      ]),
+    );
+    expect(gen(doc, "landing").warnings).toContain(
+      '"landing" changes "card" at 390 px beyond its variant, place and size; code draws those changes as at the widest breakpoint',
+    );
   });
 });
