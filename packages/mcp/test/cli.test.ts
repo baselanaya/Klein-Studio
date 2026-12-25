@@ -105,28 +105,27 @@ test("serve refuses a certificate without its key: it would serve plain HTTP una
   expect(r.stderr).toMatch(/--cert and --key/);
 });
 
-test("usage errors exit 2", () => {
-  for (const args of [
-    [],
-    ["frobnicate"],
-    ["validate"],
-    ["validate", "a", "b"],
-    ["apply", "hello.klein"],
-    ["validate", "hello.klein", "--nope"],
-    ["export", "video", "hello.klein", "-o", "a.mp4"],
-    ["export", "audio", "hello.klein", "--scene", "s", "-o", "a.mp4"],
-    ["export", "video", "--scene", "s", "-o", "a.mp4"],
-    ["export", "code", "hello.klein", "--node", "n_home", "-o", "out"],
-    ["export", "code", "hello.klein", "--node", "n_home", "--format", "vue", "-o", "out"],
-    ["export", "code", "hello.klein", "--format", "html", "-o", "out"],
-    ["share"],
-    ["share", "hello.klein", "other.klein", "--listen", "127.0.0.1"],
-  ]) {
-    const r = run(args);
-    expect(r.status).toBe(2);
-    expect(r.stderr).toMatch(/usage/i);
-    noStack(r);
-  }
+// one test each: a CLI start takes over a second on a Windows runner, and fourteen in one test passed its limit
+test.each([
+  [],
+  ["frobnicate"],
+  ["validate"],
+  ["validate", "a", "b"],
+  ["apply", "hello.klein"],
+  ["validate", "hello.klein", "--nope"],
+  ["export", "video", "hello.klein", "-o", "a.mp4"],
+  ["export", "audio", "hello.klein", "--scene", "s", "-o", "a.mp4"],
+  ["export", "video", "--scene", "s", "-o", "a.mp4"],
+  ["export", "code", "hello.klein", "--node", "n_home", "-o", "out"],
+  ["export", "code", "hello.klein", "--node", "n_home", "--format", "vue", "-o", "out"],
+  ["export", "code", "hello.klein", "--format", "html", "-o", "out"],
+  ["share"],
+  ["share", "hello.klein", "other.klein", "--listen", "127.0.0.1"],
+] as string[][])("usage errors exit 2: klein %s", (...args) => {
+  const r = run(args);
+  expect(r.status).toBe(2);
+  expect(r.stderr).toMatch(/usage/i);
+  noStack(r);
 });
 
 test("export video of something that is not a scene exits 1 with the reason, through a daemon it starts", async () => {

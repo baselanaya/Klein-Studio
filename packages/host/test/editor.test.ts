@@ -1924,21 +1924,22 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     const t = await guestTab(s, cookie, key);
     const { hostname, port, host } = new URL(s.link);
     const started = Date.now();
-    /** How long the server kept it, or Infinity if it still had it after 12 s. */
+    /** How long the server kept it, or Infinity if it still had it after 16 s: 10 s, the 1 s check, and room for
+     * a slow runner's TLS handshakes. */
     const kept = (c: Socket) =>
       new Promise<number>((done) => {
         c.on("error", () => {});
         c.on("close", () => done(Date.now() - started));
-        setTimeout(() => done(Number.POSITIVE_INFINITY), 12_000);
+        setTimeout(() => done(Number.POSITIVE_INFINITY), 16_000);
       });
     const silent = connectNet(Number(port), hostname); // not even a TLS handshake
     const idle = socketTo(s);
     const half = socketTo(s);
     half.on("secureConnect", () => half.write(`GET / HTTP/1.1\r\nHost: ${host}\r\n`));
     const ends = await Promise.all([silent, idle, half].map(kept));
-    expect(ends.map((ms) => ms < 12_000)).toEqual([true, true, true]);
+    expect(ends.map((ms) => ms < 16_000)).toEqual([true, true, true]);
     expect(await t.ask({ type: "undo" })).toBeNull(); // the tab said nothing for as long
-  });
+  }, 40_000);
 
   /** Whether the listener closed `c` within a second. */
   const shutSoon = (c: Socket) =>
