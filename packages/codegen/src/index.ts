@@ -942,9 +942,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           const deg = (Math.atan2(f.to[0] - f.from[0], -(f.to[1] - f.from[1])) * 180) / Math.PI;
           return [`linear-gradient(${num(deg)}deg,${stops(f.stops)})`];
         }
+        // Klein's circle is in the unit box, scaled to the layer's: an ellipse of radius% of each side
         if (f.kind === "radial")
           return [
-            `radial-gradient(circle_at_${num(f.center[0] * 100)}%_${num(f.center[1] * 100)}%,${stops(f.stops)})`,
+            `radial-gradient(${num(f.radius * 100)}%_${num(f.radius * 100)}%_at_${num(f.center[0] * 100)}%_${num(f.center[1] * 100)}%,${stops(f.stops)})`,
           ];
         return [];
       })

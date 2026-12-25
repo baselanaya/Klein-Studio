@@ -55,4 +55,8 @@ In M20 (live collaboration):
 - Editor: a command chosen in the palette runs even when the palette is opened again at once, and what is typed
   then is kept. Settings, Present and Export open even when asked for again straight after they close.
 
+After M20, from a hard test (one agent, one brief: a design system, pages, a prototype, a video and code):
+
+- Code export: a radial gradient keeps its radius, so a glow is its own size, with a soft edge.
+
 What each milestone built before this release is in [docs/plans/](docs/plans).

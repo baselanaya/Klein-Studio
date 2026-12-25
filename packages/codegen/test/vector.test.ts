@@ -1,7 +1,7 @@
 // M13: blend modes, masks, italic, joins and fill rules in code.
 import type { Id } from "@klein/core";
 import { docOf, fakeEnv } from "../../core/test/env.ts";
-import { generate, moved } from "../src/index.ts";
+import { generate, generateHtml, moved } from "../src/index.ts";
 import { byPath, compile } from "./helpers.ts";
 
 const gen = (doc: ReturnType<typeof docOf>) => {
@@ -52,6 +52,29 @@ test("a mask is not drawn; the siblings after it carry its outline as a clip-pat
   expect(text).toContain("[clip-path:xywh(-10px_-10px_50px_50px_round_4px)]");
   expect(text).toContain("[clip-path:path('M-2_-3_L8_-3_L-2_7_Z')]");
   expect(warnings.some((w) => w.includes("masks"))).toBe(true);
+});
+
+test("a radial fill keeps its radius: an ellipse in the box, as Klein draws it (the hard test's glow)", () => {
+  const glow = {
+    w: 580,
+    h: 290,
+    fills: [
+      {
+        kind: "radial",
+        center: [0.5, 0.4],
+        radius: 0.35,
+        stops: [
+          { at: 0, color: "#3F8F7A66" },
+          { at: 1, color: "#3F8F7A00" },
+        ],
+      },
+    ],
+  };
+  const doc = docOf(["frame", "f", { w: 600, h: 400, layout: "row" }, [["ellipse", "glow", glow]]]);
+  expect(gen(doc).text).toContain("bg-[radial-gradient(35%_35%_at_50%_40%,#3F8F7A66_0%,#3F8F7A00_100%)]");
+  expect(byPath(generateHtml(doc, "f" as Id, fakeEnv))["styles.css"]).toContain(
+    "background-image: radial-gradient(35% 35% at 50% 40%,#3F8F7A66 0%,#3F8F7A00 100%);",
+  );
 });
 
 test("moving path data shifts absolute points only", () => {
