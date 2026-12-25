@@ -1,7 +1,7 @@
 // M12: variants, states, properties, slots, modes, tokens, layout primitives, runs and breakpoints in code.
 import { type Doc, evaluate, type Id, type Node } from "@klein/core";
 import { docOf, fakeEnv } from "../../core/test/env.ts";
-import { generate } from "../src/index.ts";
+import { generate, generateHtml } from "../src/index.ts";
 import { byPath, compile, render } from "./helpers.ts";
 
 type T = Parameters<typeof docOf>[0];
@@ -751,4 +751,66 @@ describe("the hard test's mobile page: an instance that picks a width of a respo
     expect(shownMarks(await render(files, "F"))).toEqual([...layers].sort());
     expect(compile(files)).toBe("");
   }, 60_000);
+});
+
+test("a path's gradient stop bound to a colour follows the mode, and a gradient a variant changes is said, not lost", () => {
+  const fills = (first: string) => [
+    {
+      kind: "linear",
+      from: [0, 0],
+      to: [0, 1],
+      stops: [
+        { at: 0, color: first },
+        { at: 1, color: "#111111" },
+      ],
+    },
+  ];
+  const doc = build(
+    [
+      [
+        "frame",
+        "f",
+        { w: 200, h: 100, layout: "row" },
+        [
+          [
+            "frame",
+            "icon",
+            {
+              component: true,
+              layout: "row",
+              axes: { tone: ["plain", "warm"] },
+              variants: { "tone=warm": { "o:ring:fills": fills("#FF6600") } },
+            },
+            [
+              [
+                "path",
+                "ring",
+                {
+                  w: 24,
+                  h: 24,
+                  d: "M0 0 L24 24",
+                  fills: fills("#FFFFFF"),
+                  bind: { "fills[0].stops[1].color": "ink" },
+                },
+              ],
+            ],
+          ],
+        ],
+      ],
+    ],
+    [
+      ["collection", "theme", { modes: ["light", "dark"] }],
+      ["variable", "ink", { value: "#111111", values: { dark: "#EEEEEE" } }, "theme"],
+    ],
+  );
+  const { text, warnings } = gen(doc);
+  expect(text["components/Icon.tsx"]).toContain(
+    '<stop offset="1" className="[stop-color:var(--color-ink)]" />',
+  );
+  expect(warnings).toContain(
+    '"ring" is a path whose gradient changes by variant or width; code keeps the one it has as drawn',
+  );
+  expect(byPath(generateHtml(doc, "f" as Id, fakeEnv))["styles.css"]).toContain(
+    "stop-color: var(--color-ink);",
+  );
 });

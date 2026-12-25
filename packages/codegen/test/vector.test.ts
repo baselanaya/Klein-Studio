@@ -2,7 +2,7 @@
 import type { Id } from "@klein/core";
 import { docOf, fakeEnv } from "../../core/test/env.ts";
 import { generate, generateHtml, moved } from "../src/index.ts";
-import { byPath, compile } from "./helpers.ts";
+import { byPath, compile, render } from "./helpers.ts";
 
 const gen = (doc: ReturnType<typeof docOf>) => {
   const warnings: string[] = [];
@@ -52,6 +52,112 @@ test("a mask is not drawn; the siblings after it carry its outline as a clip-pat
   expect(text).toContain("[clip-path:xywh(-10px_-10px_50px_50px_round_4px)]");
   expect(text).toContain("[clip-path:path('M-2_-3_L8_-3_L-2_7_Z')]");
   expect(warnings.some((w) => w.includes("masks"))).toBe(true);
+});
+
+describe("the hard test's ring: a path's gradient fill is an SVG gradient in the path's box, as Klein draws it", () => {
+  const ring = {
+    w: 120,
+    h: 80,
+    d: "M0 0 L120 0 L120 80 Z",
+    fills: [
+      {
+        kind: "linear",
+        from: [-0.222, 0],
+        to: [-0.222, 1],
+        stops: [
+          { at: 0, color: "#8E9B95" },
+          { at: 0.333, color: "#2B363280" },
+        ],
+      },
+    ],
+  };
+  const dot = {
+    w: 40,
+    h: 20,
+    d: "M0 0 L40 0 L40 20 Z",
+    fills: [
+      {
+        kind: "radial",
+        center: [0.5, 0.25],
+        radius: 0.5,
+        stops: [
+          { at: 0, color: "#FFFFFF" },
+          { at: 1, color: "#000000" },
+        ],
+      },
+    ],
+  };
+  // the component as drawn, two instances of it, and a path of the page's own
+  const doc = docOf([
+    "frame",
+    "f",
+    { w: 400, h: 100, layout: "row" },
+    [
+      ["frame", "art", { component: true, layout: "row" }, [["path", "ring", ring]]],
+      ["instance", "a", { component: "art" }],
+      ["instance", "b", { component: "art" }],
+      ["path", "dot", dot],
+    ],
+  ]);
+  const attrsOf = (s: string) =>
+    Object.fromEntries([...s.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k as string, v as string]));
+  /** Each path's fill in page order, and each gradient by id with its stops. */
+  const read = (html: string) => {
+    const gradients = new Map(
+      [...html.matchAll(/<(linearGradient|radialGradient)\b([^>]*)>(.*?)<\/\1>/gs)].map(
+        ([, tag, attrs, inner]) => {
+          const a = attrsOf(attrs as string);
+          const stops = [...(inner as string).matchAll(/<stop\b([^>]*?)\/?>/g)].map(([, s]) =>
+            attrsOf(s as string),
+          );
+          return [a.id, { tag, ...a, stops }] as const;
+        },
+      ),
+    );
+    const ids = [...html.matchAll(/<path\b([^>]*)>/g)].map(
+      ([, a]) => /^url\(#(.+)\)$/.exec(attrsOf(a as string).fill ?? "")?.[1],
+    );
+    return { gradients, ids };
+  };
+  const expectDrawn = (html: string) => {
+    const { gradients, ids } = read(html);
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4); // one gradient each: two copies of one id would draw from the first
+    for (const id of ids) expect(gradients.has(id)).toBe(true);
+    const [art, a, b, own] = ids.map((id) => gradients.get(id));
+    for (const g of [art, a, b])
+      expect(g).toMatchObject({
+        tag: "linearGradient",
+        gradientUnits: "userSpaceOnUse",
+        gradientTransform: "scale(120 80)",
+        x1: "-0.222",
+        y1: "0",
+        x2: "-0.222",
+        y2: "1",
+        stops: [
+          { offset: "0", "stop-color": "#8E9B95" },
+          { offset: "0.333", "stop-color": "#2B3632", "stop-opacity": "0.502" },
+        ],
+      });
+    expect(own).toMatchObject({
+      tag: "radialGradient",
+      gradientUnits: "userSpaceOnUse",
+      gradientTransform: "scale(40 20)",
+      cx: "0.5",
+      cy: "0.25",
+      r: "0.5",
+    });
+  };
+
+  test("in React, each path draws from a gradient of its own", async () => {
+    const files = generate(doc, "f" as Id, fakeEnv);
+    expect(compile(files)).toBe("");
+    expectDrawn(await render(files, "F"));
+  }, 60_000);
+
+  test("in HTML, the same", () => {
+    expectDrawn(byPath(generateHtml(doc, "f" as Id, fakeEnv))["index.html"] as string);
+  });
 });
 
 test("a radial fill keeps its radius: an ellipse in the box, as Klein draws it (the hard test's glow)", () => {

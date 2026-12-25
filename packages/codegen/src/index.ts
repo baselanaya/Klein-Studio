@@ -76,7 +76,7 @@ const RESERVED = new Set(
     "yield let static implements interface package private protected public await async of any boolean number " +
     "string symbol never unknown object undefined type from as is keyof readonly declare abstract namespace module " +
     "require global className klein key ref children props React Fragment Object Array String Number Boolean Symbol " +
-    "Map Set Promise Error Date Math JSON Function Infinity NaN ReactNode disabled v Motion"
+    "Map Set Promise Error Date Math JSON Function Infinity NaN ReactNode disabled v Motion uid useId"
   ).split(" "),
 );
 const words = (s: string) =>
@@ -113,6 +113,8 @@ const num = (n: number) => {
   return String(Math.round(n * 100) / 100 + 0);
 };
 const px = (n: number) => `${num(n)}px`;
+/** A number in the unit box (a gradient's points and stops), to the thousandth as render/src/svg.ts writes it. */
+const unit = (n: number) => (Number.isFinite(n) ? String(Math.round(n * 1000) / 1000 + 0) : "0");
 const HEX = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const hex = (c: unknown) => (typeof c === "string" && HEX.test(c) ? c.toUpperCase() : "#000000");
 const SAFE_FONT = /^[A-Za-z0-9 -]{1,64}$/;
@@ -953,8 +955,46 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       .flat()
       .join(",");
 
+  /**
+   * A path's gradient fill as an SVG gradient (a CSS fill cannot be one), in the path's box as Klein draws it
+   * (render/src/svg.ts). Expanded, the id is the path's address, unique in the page; in React, a component draws
+   * many times, so the id starts with the drawing's useId.
+   */
+  function gradientOf(n: Node, w: number, h: number, pad: string) {
+    const f = ((propsOf(n).fills ?? []) as Paint[])[0];
+    if (f?.kind !== "linear" && f?.kind !== "radial") return;
+    const local = n.id.replace(/[^a-z0-9_]/g, "-");
+    const [id, fill] = expand
+      ? [`id="kg-${local}"`, ` fill="url(#kg-${local})"`]
+      : [`id={\`\${uid}-${local}\`}`, ` fill={\`url(#\${uid}-${local})\`}`];
+    const tag = f.kind === "linear" ? "linearGradient" : "radialGradient";
+    const where =
+      f.kind === "linear"
+        ? `x1="${unit(f.from[0])}" y1="${unit(f.from[1])}" x2="${unit(f.to[0])}" y2="${unit(f.to[1])}"`
+        : `cx="${unit(f.center[0])}" cy="${unit(f.center[1])}" r="${unit(f.radius)}"`;
+    const stops = f.stops.map((s, j) => {
+      const v = variable(n, `fills[0].stops[${j}].color`, "color");
+      if (v) return `${pad}      <stop offset="${unit(s.at)}" className="[stop-color:var(--color-${v})]" />`;
+      const c = hex(s.color);
+      const alpha = Number.parseInt(c.slice(7, 9) || "FF", 16) / 255;
+      return `${pad}      <stop offset="${unit(s.at)}" stopColor="${c.slice(0, 7)}"${alpha < 1 ? ` stopOpacity="${unit(alpha)}"` : ""} />`;
+    });
+    return {
+      local,
+      fill,
+      defs: [
+        `${pad}  <defs>`,
+        `${pad}    <${tag} ${id} gradientUnits="userSpaceOnUse" gradientTransform="scale(${num(w || 1)} ${num(h || 1)})" ${where}>`,
+        ...stops,
+        `${pad}    </${tag}>`,
+        `${pad}  </defs>`,
+      ],
+    };
+  }
+
   // --- elements -------------------------------------------------------------------------------------------
-  type Scope = { comp?: Component; root: string; button: boolean; tables: string[] };
+  /** `ids`: the gradients drawn in it, each id made unique per drawing with useId (a component draws many times). */
+  type Scope = { comp?: Component; root: string; button: boolean; tables: string[]; ids: string[] };
   const tagOf = (n: Node, scope: Scope) => {
     const p = propsOf(n);
     if (n.kind === "text") {
@@ -1237,9 +1277,18 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         Array.isArray(p.strokeDash) && p.strokeDash.length
           ? ` strokeDasharray="${(p.strokeDash as number[]).map(num).join(" ")}"`
           : "";
+      const looks = [...variants, ...levels].map((v) => vnode(v.inst, n, scope));
+      const paint = (m: Node) => JSON.stringify(propsOf(m).fills);
+      const gradient = gradientOf(n, w, h, pad);
+      if (gradient) scope.ids.push(gradient.local);
+      if (looks.some((m) => m && paint(m) !== paint(n) && (gradient || gradientOf(m, w, h, pad))))
+        warn(
+          `"${n.name}" is a path whose gradient changes by variant or width; code keeps the one it has as drawn`,
+        );
       return [
         `${pad}<svg ${attrs.join(" ")} viewBox="0 0 ${num(w)} ${num(h)}" overflow="visible" aria-hidden="true">`,
-        `${pad}  <path ${d}${cap}${dash} />`,
+        ...(gradient?.defs ?? []),
+        `${pad}  <path ${d}${cap}${dash}${gradient?.fill ?? ""} />`,
         `${pad}</svg>`,
       ];
     }
@@ -1495,7 +1544,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       )
       .map((c) => `import { ${c.name} } from "${self ? "./" : "./components/"}${c.name}";`);
 
-  const screenScope: Scope = { root: top.id, button: false, tables: [] };
+  const screenScope: Scope = { root: top.id, button: false, tables: [], ids: [] };
   const screenLines = element(top, screenScope, 2);
   if (levels.length && top.props.component === true)
     warn(
@@ -1507,9 +1556,9 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     let changed = false;
     for (const c of [...components.values()]) {
       const node = doc.nodes.get(c.id) as Node;
-      const scope: Scope = { comp: c, root: c.id, button: false, tables: [] };
+      const scope: Scope = { comp: c, root: c.id, button: false, tables: [], ids: [] };
       const body = element(node, scope, 2);
-      const text = componentFile(c, body, scope.tables);
+      const text = componentFile(c, body, scope.tables, scope.ids.length > 0);
       if (written.get(c.id) !== text) {
         written.set(c.id, text);
         changed = true;
@@ -1525,7 +1574,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const v = record(leaf?.props.variant)[s.axis as string];
     return typeof v === "string" && s.values?.includes(v) ? v : (s.values?.[0] ?? "");
   }
-  function componentFile(c: Component, body: string[], tables: string[]): string {
+  function componentFile(c: Component, body: string[], tables: string[], ids: boolean): string {
     const props = [...c.props.values()];
     const defaults = props.map((s) => {
       const [path] = [...c.slots].find(([, list]) => list.includes(s)) ?? [];
@@ -1568,8 +1617,9 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       });
     const lines = [
       ...(usesNode ? ['import type { ReactNode } from "react";'] : []),
+      ...(ids ? ['import { useId } from "react";'] : []),
       ...imports,
-      ...(imports.length || usesNode ? [""] : []),
+      ...(imports.length || usesNode || ids ? [""] : []),
       `type ${typeName} = {`,
       "  className?: string;",
       ...(trace ? ["  klein?: string;"] : []),
@@ -1597,6 +1647,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       ...(trace
         ? [`  const k = (id: string) => (klein === ${JSON.stringify(c.id)} ? id : \`\${klein}/\${id}\`);`]
         : []),
+      ...(ids ? ["  const uid = useId();"] : []),
       ...(tables.length
         ? [`  const v = ${c.axes.length ? `[${c.axes.map((a) => a.prop).join(", ")}].join(" ")` : '""'};`]
         : []),
@@ -1612,9 +1663,11 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   files.unshift({
     path: `${screenName}.tsx`,
     text: [
+      ...(screenScope.ids.length ? ['import { useId } from "react";'] : []),
       ...importsOf(screenLines),
-      ...(importsOf(screenLines).length ? [""] : []),
+      ...(importsOf(screenLines).length || screenScope.ids.length ? [""] : []),
       `export function ${screenName}() {`,
+      ...(screenScope.ids.length ? ["  const uid = useId();"] : []),
       "  return (",
       ...screenLines,
       "  );",
