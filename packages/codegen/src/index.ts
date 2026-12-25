@@ -363,10 +363,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       combos: [],
     };
     components.set(id, c);
+    // a width axis is a prop too: an instance placed in a frame shows the width it picks (only the frame exported,
+    // when it is a responsive set, is written with breakpoints)
     for (const [axis, values] of axesOf(node)) {
       if (axis === "state") c.states = values.filter((v) => v !== values[0]);
-      else if (axis === "width")
-        continue; // a responsive set: breakpoint classes on the screen, not a prop
       else c.axes.push({ axis, prop: uniqueProp(c, axis), values });
     }
     for (const s of c.states)
@@ -561,7 +561,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   };
   for (const c of components.values()) {
     const node = source.nodes.get(c.id) as Node;
-    const axes = axesOf(node).filter(([a]) => a !== "width");
+    const axes = axesOf(node);
     // counted before anything is listed: the product of many axes is too big to list
     let count = 1;
     for (const [, values] of axes) count = Math.min(count * values.length, MAX_COMBOS + 1);

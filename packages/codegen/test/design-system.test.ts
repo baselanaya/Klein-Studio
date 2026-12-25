@@ -716,3 +716,39 @@ describe("M18 brief 1: what a variant shows of a component is in the export", ()
     );
   });
 });
+
+describe("the hard test's mobile page: an instance that picks a width of a responsive component is drawn at that width", () => {
+  const doc = build([
+    [
+      "frame",
+      "nav",
+      {
+        component: true,
+        w: 1440,
+        h: 64,
+        layout: "row",
+        axes: { width: ["1440", "390"] },
+        variants: { "width=390": { w: 390, "o:links:visible": false, "o:menu:visible": true } },
+      },
+      [
+        ["text", "links", { content: "Features" }],
+        ["text", "menu", { content: "Menu", visible: false }],
+      ],
+    ],
+    [
+      "frame",
+      "f",
+      { w: 390, h: "hug", layout: "column" },
+      [["instance", "phone", { component: "nav", variant: { width: "390" } }]],
+    ],
+  ]);
+  const { files, text } = gen(doc, "f", true);
+  test("the call passes the width, and every layer Klein draws has its element, the desktop links not among them", async () => {
+    expect(text["F.tsx"]).toMatch(/<Nav [^>]*width="390"/);
+    const layers = evaluate(doc, "f" as Id, 0, fakeEnv).layers.map((l) => l.addr);
+    expect(layers).toContain("phone/menu");
+    expect(layers).not.toContain("phone/links");
+    expect(shownMarks(await render(files, "F"))).toEqual([...layers].sort());
+    expect(compile(files)).toBe("");
+  }, 60_000);
+});
