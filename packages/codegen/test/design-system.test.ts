@@ -814,3 +814,43 @@ test("a path's gradient stop bound to a colour follows the mode, and a gradient 
     "stop-color: var(--color-ink);",
   );
 });
+
+describe("review of the gradient and width fixes", () => {
+  const solid = (color: string) => [{ kind: "solid", color }];
+  test("a component whose widths would take it past 64 variants keeps its other variants", async () => {
+    const doc = build([
+      [
+        "frame",
+        "f",
+        { w: 400, h: 200, layout: "row" },
+        [
+          [
+            "frame",
+            "nav",
+            {
+              component: true,
+              layout: "row",
+              fills: solid("#FFFFFF"),
+              axes: {
+                width: ["1440", "768", "390"],
+                size: ["md", "sm", "lg"],
+                tone: ["light", "dark", "brand", "muted"],
+                state: ["default", "hover", "pressed"],
+              },
+              variants: { "tone=dark": { fills: solid("#111111") }, "state=hover": { opacity: 0.8 } },
+            },
+            [["text", "t", { content: "Go" }]],
+          ],
+          ["instance", "d", { component: "nav", variant: { tone: "dark" } }],
+        ],
+      ],
+    ]);
+    const { files, warnings } = gen(doc);
+    expect(warnings).toContain(
+      '"nav" has more than 64 variants with its widths; code draws it at its first width',
+    );
+    expect(warnings.filter((w) => /only the base is written/.test(w))).toEqual([]);
+    expect(await render(files, "F")).toContain("bg-[#111111]");
+    expect(compile(files)).toBe("");
+  }, 60_000);
+});

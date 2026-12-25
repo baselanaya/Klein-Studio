@@ -561,13 +561,21 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     });
     return inst;
   };
+  /** How many variants the axes make, counted before anything is listed: the product of many is too big to list. */
+  const count = (axes: readonly [string, string[]][]) =>
+    axes.reduce((n, [, values]) => Math.min(n * values.length, MAX_COMBOS + 1), 1);
   for (const c of components.values()) {
     const node = source.nodes.get(c.id) as Node;
-    const axes = axesOf(node);
-    // counted before anything is listed: the product of many axes is too big to list
-    let count = 1;
-    for (const [, values] of axes) count = Math.min(count * values.length, MAX_COMBOS + 1);
-    if (count > MAX_COMBOS) {
+    let axes = axesOf(node);
+    const narrow = axes.filter(([a]) => a !== "width");
+    if (count(axes) > MAX_COMBOS && narrow.length < axes.length && count(narrow) <= MAX_COMBOS) {
+      axes = narrow;
+      c.axes = c.axes.filter((a) => a.axis !== "width");
+      warn(
+        `"${node.name}" has more than ${MAX_COMBOS} variants with its widths; code draws it at its first width`,
+      );
+    }
+    if (count(axes) > MAX_COMBOS) {
       warn(`"${node.name}" has more than ${MAX_COMBOS} variants; only the base is written`);
       continue;
     }

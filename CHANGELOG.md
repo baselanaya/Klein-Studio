@@ -59,7 +59,8 @@ After M20, from a hard test (one agent, one brief: a design system, pages, a pro
 
 - Code export: a radial gradient keeps its radius, so a glow is its own size, with a soft edge.
 - Code export: an instance that picks a width of a responsive component, as a mobile page's 390 px nav does, is
-  exported at that width.
+  exported at that width. A component whose widths would take it past 64 variants keeps its other variants, drawn at
+  its first width, and the export says so.
 - Code export: a path filled with a gradient is drawn with it, as an SVG gradient. It was black.
 
 What each milestone built before this release is in [docs/plans/](docs/plans).
