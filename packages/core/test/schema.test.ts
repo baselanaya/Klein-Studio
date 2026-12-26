@@ -88,7 +88,7 @@ test("defaults cover exactly the schema and are valid", () => {
       ...(kind === "device" ? ["screen", "scroll"] : []),
       ...(kind === "audio" || kind === "video" ? ["out"] : []),
       ...(kind === "font" ? ["family"] : []),
-      ...(kind === "comment" ? ["on", "author"] : []),
+      ...(kind === "comment" ? ["on", "author", "t"] : []), // absent t: about no moment
     ];
     const named = Object.keys(PROPS[kind].shape).filter((k) => !none.includes(k));
     expect(Object.keys(DEFAULTS[kind]).sort()).toEqual(named.sort());

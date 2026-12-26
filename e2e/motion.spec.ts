@@ -80,6 +80,36 @@ test("a scene is listed beside the pages and shown as it is at the start", async
   await expect(page.getByRole("treeitem", { name: "Title" })).toBeVisible();
 });
 
+test("a comment about a moment is a pin on the timeline at its time; pressing it moves the playhead there", async ({
+  page,
+}) => {
+  const agent = await klein.agent("claude-code");
+  const ids = await launch(agent);
+  await agent.apply(doc, "Notes", [
+    {
+      op: "create",
+      kind: "comment",
+      at: { parent: "doc" },
+      props: { text: "Lands late", on: ids.$title, t: 0.5 },
+    },
+    {
+      op: "create",
+      kind: "comment",
+      at: { parent: "doc" },
+      props: { text: "Done", on: ids.$title, t: 0.2, resolved: true },
+    },
+    { op: "create", kind: "comment", at: { parent: "doc" }, props: { text: "No time", on: ids.$title } },
+  ]);
+  await show(page, agent);
+  const pins = page.getByRole("button", { name: /^Comment at/ });
+  await expect(pins).toHaveCount(1);
+  await expect(pins).toHaveAccessibleName("Comment at 0.5 seconds: Lands late");
+  expect((await new AxeBuilder({ page }).include(".tl-row--notes").analyze()).violations).toEqual([]);
+  await pins.click();
+  await page.waitForFunction(() => window.__klein.t === 0.5);
+  expect(await titleY(page, ids.$title)).toBeLessThan(380);
+});
+
 for (const motion of ["no-preference", "reduce"] as const)
   test(`Space plays the scene to its end and stops there (prefers-reduced-motion: ${motion})`, async ({
     page,

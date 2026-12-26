@@ -22,6 +22,12 @@ test("a comment is a document's child with text, the node it is on, resolved and
   expect(validateProps("comment", { x: 4 }).ok).toBe(false);
 });
 
+test("a comment may name the moment it is about, in scene seconds", () => {
+  expect(validateProps("comment", { text: "Late", on: "n_card", t: 3.2 }).ok).toBe(true);
+  expect(validateProps("comment", { text: "Late", on: "n_card", t: -1 }).ok).toBe(false);
+  expect(validateProps("comment", { text: "Late", on: "n_card", t: "3s" }).ok).toBe(false);
+});
+
 test("the author is whoever wrote the comment, never what the op says", () => {
   const s = openSession(base());
   const r = s.apply(tx(ana, [note({ text: "Too tight", on: "n_card" })]));

@@ -63,6 +63,20 @@ export function Timeline({
   const media =
     scene && doc && page ? childrenOf(doc, page).filter((n) => n.kind === "audio" || n.kind === "video") : [];
 
+  // open comments about a moment of this scene: on the scene or on a layer inside it
+  const inScene = (id: unknown) => {
+    for (let n = doc?.nodes.get(id as Id); n; n = n.parent ? doc?.nodes.get(n.parent) : undefined)
+      if (n.id === page) return true;
+    return false;
+  };
+  const notes =
+    scene && doc
+      ? childrenOf(doc, doc.root).filter(
+          (n) =>
+            n.kind === "comment" && !n.props.resolved && typeof n.props.t === "number" && inScene(n.props.on),
+        )
+      : [];
+
   const ruler = useRef<HTMLInputElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
@@ -275,6 +289,28 @@ export function Timeline({
               Nothing moves yet. Turn on Record, move the playhead and change a layer; select layers and run
               Stagger in from the commands; or ask your agent to animate something.
             </p>
+          )}
+          {notes.length > 0 && (
+            <div className="tl-row tl-row--notes">
+              <span className="tl-label c-2">Comments</span>
+              <div className="tl-track">
+                {notes.map((n) => {
+                  const at = Math.min(Number(n.props.t), scene?.duration ?? 0);
+                  const text = String(n.props.text ?? "");
+                  return (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className="tl-note"
+                      style={{ left: `${(at / (scene?.duration ?? 1)) * 100}%` }}
+                      aria-label={`Comment at ${seconds(at)} seconds: ${text}`}
+                      title={text}
+                      onClick={() => seek(at)}
+                    />
+                  );
+                })}
+              </div>
+            </div>
           )}
           <div ref={tracks} className="tl-rows">
             {media.map((n) => (

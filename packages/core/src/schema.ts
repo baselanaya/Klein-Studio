@@ -300,11 +300,13 @@ const table = {
       licence: z.string().max(200),
     })
     .partial(),
-  // a note on a node (`on`), for whoever reads the file next: drawn nowhere. `author` is written by Klein (apply.ts)
+  // a note on a node (`on`), for whoever reads the file next: drawn nowhere. `author` is written by Klein (apply.ts).
+  // `t`: the moment it is about, in seconds of the scene `on` is in; the timeline marks it there
   comment: z
     .strictObject({
       text: z.string().max(10_000),
       on: id,
+      t: z.number().min(0).max(3600),
       resolved: z.boolean(),
       author: z.string().max(200),
     })

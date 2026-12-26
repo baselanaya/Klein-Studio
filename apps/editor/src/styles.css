@@ -1686,6 +1686,32 @@ dialog.k-cmd::backdrop {
   position: relative;
   margin: 0 var(--tl-pad);
 }
+/* a comment about a moment: a pin on its own row, at its time; pressing it moves the playhead there. The button is
+   24 px, a target a finger finds; the pin drawn in it is 12 */
+.tl-note {
+  position: absolute;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k-radius-sm);
+  background: none;
+  cursor: pointer;
+}
+.tl-note::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 2px solid var(--k-surface-sunken);
+  border-radius: 50% 50% 50% 0;
+  background: var(--k-focus-ring);
+}
+.tl-note:focus-visible {
+  outline: var(--k-focus-ring-width) solid var(--k-focus-ring);
+  outline-offset: 0;
+}
 /* minor ticks: --minor is one division as a share of the scene, set beside the labels it divides */
 .tl-ruler {
   background:
