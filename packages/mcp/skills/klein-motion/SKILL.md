@@ -105,6 +105,8 @@ edit to the page shows in the video.
 Sound: import the file with `klein_import_asset` (WAV, MP3, FLAC, OGG or M4A, up to 10 minutes; it answers
 `seconds`), then create an `audio` in the scene: `{ asset, start: 2, in: 0.5, gain: -6, fadeOut: 1 }`. `start` is
 where it plays in the scene, `in` and `out` trim the file. Every audio in the scene is mixed into the MP4.
+To time motion to music, `klein_check` the scene: it answers each sound's `bpm`, `beats` and `hits` in scene
+seconds, and `off_beat` lists blocks that start just off a beat. Start a block's `t0` on a beat or a hit.
 
 Footage: import an MP4, MOV or WebM the same way, then create a `video` in the scene:
 `{ asset, x: 0, y: 0, w: 1920, h: 1080, fit: "cover", start: 1, in: 4, out: 7 }` shows seconds 4 to 7 of the file

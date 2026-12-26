@@ -258,6 +258,9 @@ fn main() -> ExitCode {
     if argv.first().map(String::as_str) == Some("--audio-info") {
         return audio_info(argv.get(1));
     }
+    if argv.first().map(String::as_str) == Some("--audio-envelope") {
+        return audio_envelope(argv.get(1));
+    }
     if argv.first().map(String::as_str) == Some("--video-info") {
         return video_info(argv.get(1));
     }
@@ -345,9 +348,73 @@ fn audio_info(path: Option<&String>) -> ExitCode {
     }
 }
 
+/// A sound's loudness every 10 ms, for the daemon to find its beats: the RMS of the first difference of the mono mix
+/// (`hi`), which rises at a hit and much less under a held note. In thousandths, 0 to 1000.
+fn audio_envelope(path: Option<&String>) -> ExitCode {
+    let Some(path) = path else {
+        eprintln!("klein-encode: --audio-envelope needs a path");
+        return ExitCode::from(2);
+    };
+    let _ = ffmpeg_next::init();
+    ffmpeg_next::log::set_level(ffmpeg_next::log::Level::Quiet);
+    match audio::decode(path, 0.0, MAX_AUDIO_SECONDS) {
+        Ok(s) if s[0].is_empty() => {
+            eprintln!("klein-encode: {path}: no sound in it");
+            ExitCode::from(4)
+        }
+        Ok(s) => {
+            let hi: Vec<String> = envelope(&s).iter().map(u16::to_string).collect();
+            println!(
+                "{{\"seconds\":{:.4},\"hop\":{},\"hi\":[{}]}}",
+                s[0].len() as f64 / audio::RATE as f64,
+                ENVELOPE_HOP,
+                hi.join(",")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("klein-encode: {e}");
+            ExitCode::from(4)
+        }
+    }
+}
+
+/// Seconds per value of `--audio-envelope`.
+const ENVELOPE_HOP: f64 = 0.01;
+
+fn envelope(s: &[Vec<f32>; 2]) -> Vec<u16> {
+    let per = (audio::RATE as f64 * ENVELOPE_HOP) as usize;
+    let mono = |k: usize| (s[0][k] + s[1][k]) * 0.5;
+    let level = |sum: f64, n: usize| ((sum / n as f64).sqrt().min(1.0) * 1000.0).round() as u16;
+    let mut hi = Vec::new();
+    for at in (0..s[0].len()).step_by(per) {
+        let end = (at + per).min(s[0].len());
+        let mut d = 0f64;
+        for k in at..end {
+            let m = mono(k) as f64;
+            let diff = if k == 0 { 0.0 } else { m - mono(k - 1) as f64 };
+            d += diff * diff;
+        }
+        hi.push(level(d, end - at));
+    }
+    hi
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_envelope_has_a_value_every_10_ms_and_a_click_shows_in_hi() {
+        let n = audio::RATE as usize; // 1 s of silence with one click at 0.5 s
+        let mut l = vec![0f32; n];
+        l[n / 2] = 1.0;
+        let hi = envelope(&[l.clone(), l]);
+        assert_eq!(hi.len(), 100);
+        let loudest = (0..100).max_by_key(|&k| hi[k]).unwrap();
+        assert_eq!(loudest, 50);
+        assert_eq!(hi[10], 0);
+    }
 
     fn args(extra: &str) -> Vec<String> {
         format!("--width 64 --height 64 --fps 30 --frames 30 --out x.mp4 {extra}")

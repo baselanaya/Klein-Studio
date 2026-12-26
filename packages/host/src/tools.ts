@@ -83,6 +83,7 @@ import { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
 import { MAX_STEP, MIN_STEP, REPLAY_FPS, replayFrame, replayPlan, replayVtt } from "./replay.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
 import { saveFile } from "./save.ts";
+import { type Envelope, type Rhythm, rhythmOf, sceneSound } from "./sound.ts";
 import {
   drawing,
   facesOf,
@@ -2631,7 +2632,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
 
   klein_check: {
     title: "Check design",
-    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA; some advisory), brand rules. Can return boxes. ${DATA}`,
+    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA), brand rules. Can return boxes, and a scene's beats. ${DATA}`,
     input: {
       doc,
       target: z.string().describe("Page or node id"),
@@ -2674,6 +2675,22 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         )
         .optional()
         .describe("In the target's coordinates; lines for text"),
+      sound: z
+        .object({
+          sounds: z.array(
+            z.object({
+              id: z.string(),
+              bpm: z.number().nullable(),
+              beats: z.array(z.number()),
+              hits: z.array(z.number()),
+            }),
+          ),
+          off_beat: z.array(
+            z.object({ block: z.string(), t0: z.number(), beat: z.number(), off: z.number() }),
+          ),
+          unread: z.array(z.string()).optional(),
+        })
+        .optional(),
     },
     annotations: READ,
     async run(ctx, args: { doc: string; target: string; boxes_for?: string[] }) {
@@ -2702,7 +2719,16 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
               },
             ]),
         );
-        return { structured: { rev: o.session.rev, ...answer, ...(args.boxes_for ? { boxes } : {}) } };
+        const scene = d.nodes.get(target);
+        const sound = scene?.kind === "scene" ? await soundOf(ctx, o, scene) : undefined;
+        return {
+          structured: {
+            rev: o.session.rev,
+            ...answer,
+            ...(args.boxes_for ? { boxes } : {}),
+            ...(sound ? { sound } : {}),
+          },
+        };
       } catch (e) {
         throw new Refused("bad-value", (e as Error).message);
       }
@@ -3320,6 +3346,48 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
 };
 
 const run = promisify(execFile);
+
+/** Each sound file's rhythm, by its asset hash: a file never changes under its hash. */
+const rhythms = new Map<string, Rhythm>();
+const MAX_RHYTHMS = 64;
+
+/** A scene's sounds for klein_check, or undefined when it has none. */
+async function soundOf(ctx: Ctx, o: OpenDoc, scene: Node) {
+  const nodes: Node[] = [];
+  for (const stack = [...childrenOf(o.session.doc, scene.id)]; stack.length; ) {
+    const n = stack.pop() as Node;
+    nodes.push(n);
+    stack.push(...childrenOf(o.session.doc, n.id));
+  }
+  const audio = nodes.filter((n) => n.kind === "audio" && typeof n.props.asset === "string");
+  if (!audio.length) return undefined;
+  const encoder = ctx.video?.encoder;
+  const store = assetStore(o.assetsDir);
+  for (const a of audio) {
+    const hash = a.props.asset as string;
+    const file = store.pathOf(hash);
+    if (!encoder || !file || rhythms.has(hash)) continue;
+    try {
+      const { stdout } = await run(encoder, ["--audio-envelope", file], {
+        timeout: 60_000,
+        maxBuffer: 8 << 20,
+      });
+      if (rhythms.size >= MAX_RHYTHMS) rhythms.delete(rhythms.keys().next().value as string);
+      rhythms.set(hash, rhythmOf(JSON.parse(stdout) as Envelope));
+    } catch {
+      // left out of `sounds` and named in `unread`
+    }
+  }
+  const out = sceneSound(scene, nodes, (a) => rhythms.get(a.props.asset as string) ?? null);
+  return {
+    sounds: out.sounds,
+    off_beat: out.off_beat,
+    ...(out.unread.length
+      ? { unread: out.unread.map((n) => (encoder ? n : `${n}: no video encoder here`)) }
+      : {}),
+  };
+}
+
 /** A sound's or a clip's length in seconds (and a clip's size), as `klein-encode` decodes it; refused if it cannot. */
 async function mediaInfo(encoder: string, media: "audio" | "video", bytes: Uint8Array, ext: string) {
   // the encoder reads a private copy of the very bytes that are kept, not the workspace file, which may change meanwhile

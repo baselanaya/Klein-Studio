@@ -1497,6 +1497,75 @@ echo "klein-encode: $2: Invalid data found when processing input" >&2; exit 4
       expect(existsSync(join(root, "hello.klein.assets"))).toBe(false);
     });
 
+    test("check on a scene with sound: its beats and hits in scene seconds, and the blocks that start just off a beat", async () => {
+      const id = await scene();
+      const { c } = exporting();
+      // a click every 0.5 s in a 4 s file, as the encoder's envelope gives it
+      const hi = Array.from({ length: 400 }, (_, k) => (k % 50 === 0 ? 900 : 10));
+      writeFileSync(join(outside, "envelope.json"), JSON.stringify({ seconds: 4, hop: 0.01, hi }));
+      writeFileSync(
+        c.video?.encoder as string,
+        `#!/bin/sh
+[ "$1" = --audio-info ] && echo '{"seconds":4,"peaks":[]}' && exit 0
+[ "$1" = --audio-envelope ] && cat "${join(outside, "envelope.json")}" && exit 0
+exit 9
+`,
+        { mode: 0o700 },
+      );
+      writeFileSync(join(root, "beat.wav"), Buffer.from("RIFF\0\0\0\0WAVEfmt beat"));
+      const sound = await ok("klein_import_asset", { doc, path: "beat.wav" }, c);
+      expect((await ok("klein_check", { doc, target: id }, c)).sound).toBeUndefined();
+      await ok(
+        "klein_apply",
+        {
+          doc,
+          label: "music",
+          ops: [
+            {
+              op: "create",
+              kind: "audio",
+              name: "Music",
+              at: { parent: id },
+              props: { asset: sound.hash, start: 0.2, in: 1 },
+            },
+            { op: "create", ref: "$dot", kind: "rect", at: { parent: id }, props: { w: 10, h: 10 } },
+            {
+              op: "create",
+              kind: "block",
+              at: { parent: id },
+              props: { target: "$dot", prop: "y", from: 0, to: 100, t0: 1.25, t1: 1.5 },
+            },
+          ],
+        },
+        c,
+      );
+      const { sound: heard } = await ok("klein_check", { doc, target: id }, c);
+      // the file from 1 s plays from 0.2 s, so its beats at 1, 1.5, 2 and 2.5 s land at 0.2, 0.7, 1.2 and 1.7
+      expect(heard.sounds).toEqual([
+        {
+          id: expect.any(String),
+          bpm: 120,
+          beats: [0.2, 0.7, 1.2, 1.7],
+          hits: [0.2, 0.7, 1.2, 1.7],
+        },
+      ]);
+      // the box's own block starts at 0, a beat and more from 0.2; the new one 0.05 s after the beat at 1.2
+      expect(heard.off_beat).toEqual([{ block: expect.any(String), t0: 1.25, beat: 1.2, off: 0.05 }]);
+      // what was read once is kept by its file; a sound never read, with no encoder to read it, is named
+      writeFileSync(join(root, "voice.wav"), Buffer.from("RIFF\0\0\0\0WAVEfmt voice"));
+      const voice = await ok("klein_import_asset", { doc, path: "voice.wav" }, c);
+      await ok("klein_apply", {
+        doc,
+        label: "voice",
+        ops: [
+          { op: "create", kind: "audio", name: "Voice", at: { parent: id }, props: { asset: voice.hash } },
+        ],
+      });
+      const deaf = await ok("klein_check", { doc, target: id });
+      expect(deaf.sound.sounds).toHaveLength(1);
+      expect(deaf.sound.unread).toEqual(["Voice: no video encoder here"]);
+    });
+
     test("sound: imported only if the encoder decodes it; an export passes each audio to it, trimmed, by the kept file", async () => {
       const id = await scene();
       const { c } = exporting();

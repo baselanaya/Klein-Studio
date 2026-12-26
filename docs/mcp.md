@@ -934,3 +934,12 @@ answers that sent an agent the wrong way:
 |---|---|---|
 | A browser with no WebGL | A 3D still, filmstrip or png export whose render browser cannot start WebGL, or loses its context while it paints, is refused `no-webgl`. A lost context used to give a black stage and no error. The hint says the document is fine, not to change the scene for it, that 2D stills still paint, and to try again in a minute, smaller if the picture was large (`max_px` in `klein_render_image`, `scale` under 1 in `klein_export`), or tell the person. A video job that fails so ends `failed`, and its `error` says that the browser could not paint 3D and that the document is fine. `suggest_camera` without `frames` still returns its poses, with `render_error` | in one run, every 3D picture and video failed with `bad-value`, "THREE.WebGLRenderer: Error creating WebGL context.", and a hint to read the schema: 9 of its 64 calls were refused so. Between them the agent changed the scene's size, time, lights, bloom and shadows to get a picture |
 | A failed export | `klein_export` with `wait_seconds` carries the job's `error` when the job failed within the wait, as `klein_job` does | the agent needed one more call to learn why the export failed |
+
+## 26. After M20: sound and moments
+
+From a look at what other tools give agents (Raylight's `check_sync` and its comments pinned to a moment):
+
+| | As built | Why |
+|---|---|---|
+| `klein_check` on a scene with sound | adds `sound: { sounds, off_beat, unread? }`. Each sound: `id`, `bpm` (60 to 200, or null when nothing repeats), and at most 64 `beats` and 64 `hits` in scene seconds, only where it plays. `off_beat`: each block whose `t0` is within a quarter beat of a beat and more than a frame off it, with `off = t0 - beat`. The file is read by `klein-encode --audio-envelope` (the RMS of its first difference every 10 ms) and kept by its hash; a sound not read is named in `unread`, with the reason when there is no encoder | an agent could import music and place it but not hear it: it timed blocks by guess |
+| Comment `t` | a number of seconds, 0 to 3,600: the moment of the scene `on` is in that the comment is about. The editor's timeline shows each open comment with `t` on the scene or a layer in it as a pin at that time; pressing it moves the playhead there | a note about motion is about a moment, and the reader had to find it |

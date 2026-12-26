@@ -87,4 +87,12 @@ After M20, from a hard test (one agent, one brief: a design system, pages, a pro
   Markup import leaves the stroke SVG out.
 - Code export: an ellipse that is not a circle is drawn as an ellipse. It was a pill.
 
+After M20, from a look at what other tools give agents:
+
+- MCP: `klein_check` on a scene with sound gives each sound's tempo, its beats and its hits in scene seconds, and
+  lists the blocks that start just off a beat (within a quarter of a beat, more than a frame off), so an agent can
+  time a video to its music without hearing it. The sound is read by the video encoder (`--audio-envelope`).
+- Comments: a comment may name the moment it is about (`t`, in seconds of its scene). The editor's timeline shows
+  each open one as a pin at its time, and pressing the pin moves the playhead there.
+
 What each milestone built before this release is in [docs/plans/](docs/plans).
