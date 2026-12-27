@@ -23,6 +23,7 @@ import { lowerFor, lowerNow } from "./lower.ts";
 import "./lower-path.ts";
 import { presenceOf, presenceRelay } from "./peers.ts";
 import { Refused } from "./sandbox.ts";
+import { syncedMs } from "./save.ts";
 import {
   configDir,
   MAX_SETTINGS_BYTES,
@@ -257,6 +258,12 @@ const GUEST_PING_MS = 15_000;
 const GUEST_RATE = 30;
 const GUEST_BURST = 60;
 const GUEST_TOKEN_MS = 10;
+/**
+ * A message's wait on the disk to sync costs a token per this many ms, half the rate of the rest: on a disk that
+ * takes 150 ms to sync, a guest can still undo, and the refill (GUEST_RATE) still cannot keep the daemon syncing for
+ * more than 60% of the time.
+ */
+const GUEST_SYNC_TOKEN_MS = 2 * GUEST_TOKEN_MS;
 /** This many wrong invites within a window, and wrong ones are answered 429 for the next window. */
 const JOIN_LIMIT = 20;
 const JOIN_WINDOW_MS = 60_000;
@@ -398,9 +405,10 @@ export async function startEditorServer(opts: {
    * for a MiB of new layers on a 5,000-layer document, and each guest has an allowance of their own; make apply's
    * time grow no faster than its ops if guests come onto larger documents, or several at once.
    */
-  const charge = (s: Signed, ws: WebSocket, since: number, least: number) => {
+  const charge = (s: Signed, ws: WebSocket, since: number, least: number, synced = 0) => {
     const a = balance(s);
-    a.left -= Math.max(least, (performance.now() - since) / GUEST_TOKEN_MS);
+    const took = (performance.now() - since - synced) / GUEST_TOKEN_MS + synced / GUEST_SYNC_TOKEN_MS;
+    a.left -= Math.max(least, took);
     if (a.left < -GUEST_BURST) ws.terminate();
   };
   /** A new session, and the cookie value that names it: the one place sessions are made. */
@@ -1258,13 +1266,14 @@ export async function startEditorServer(opts: {
       // a message that throws closes its own tab's socket and nothing else
       ws.on("message", (data) => {
         const since = performance.now();
+        const synced = syncedMs();
         least = 0;
         try {
           heard(data);
         } catch {
           ws.close(1011, "internal error");
         }
-        if (tab.role === "guest") charge(signed, ws, since, least);
+        if (tab.role === "guest") charge(signed, ws, since, least, syncedMs() - synced);
       });
       if (tab.role === "guest") charge(signed, ws, since, 1);
     });

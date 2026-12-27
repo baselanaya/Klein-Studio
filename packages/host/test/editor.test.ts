@@ -28,6 +28,20 @@ import { lowerFor } from "../src/lower.ts";
 import { openWorkspace, type Workspace } from "../src/workspace.ts";
 import { selfSigned } from "./tls.ts";
 
+/** A disk whose sync takes this long, as on a slow runner: 0 is the real disk. */
+const disk = vi.hoisted(() => ({ syncMs: 0 }));
+vi.mock("node:fs", async (real) => {
+  const fs = await real<typeof import("node:fs")>();
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  return {
+    ...fs,
+    fsyncSync: (fd: number) => {
+      if (disk.syncMs) Atomics.wait(wait, 0, 0, disk.syncMs);
+      fs.fsyncSync(fd);
+    },
+  };
+});
+
 let dir: string;
 let file: string;
 let workspace: Workspace;
@@ -1602,6 +1616,24 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
     expect((await visit(s.link, "/assets/app.js", { cookie })).status).toBe(200);
     const hash = assetStore(`${file}.assets`).add(PNG_BYTES);
     expect((await visit(s.link, `/asset/${key}/${hash}`, { cookie })).status).toBe(200);
+  });
+
+  test("a slow disk is not the guest's: on a disk that takes 150 ms to sync, a guest edits, undoes and redoes", async () => {
+    const s = await share();
+    const { cookie, key } = await enter(s);
+    const t = await guestTab(s, cookie, key);
+    disk.syncMs = 150;
+    try {
+      const round = {
+        type: "apply",
+        label: "Round",
+        ops: [{ op: "set", id: "n_card", props: { radius: 9 } }],
+      };
+      for (const m of [round, { type: "undo" }, { type: "redo" }, { type: "undo" }, { type: "redo" }])
+        expect([m.type, await t.ask(m)]).toMatchObject([m.type, { ok: true }]);
+    } finally {
+      disk.syncMs = 0;
+    }
   });
 
   test("a guest's tab edits, undoes, reverts and looks back as the guest, and is refused the owner's messages", async () => {
