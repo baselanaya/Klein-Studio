@@ -23,6 +23,7 @@ export { brandLint, lint } from "./lint.ts";
 export type { Ease, Sampled, Span, Track } from "./motion.ts";
 export { blockName, ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
 export { orderBetween } from "./order.ts";
+export { pathScale, scalePath } from "./path.ts";
 export type { Keyframe, LinkMotion } from "./prototype.ts";
 export { BACK, easeCss, linkAt, linkedFrames, linkIssues, linkMotion, linksIn } from "./prototype.ts";
 export type { Replica, ReplicaMessage } from "./replica.ts";

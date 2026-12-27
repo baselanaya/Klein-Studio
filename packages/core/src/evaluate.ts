@@ -2,6 +2,7 @@ import { deepEqual } from "./apply.ts";
 import { childrenOf } from "./index-derived.ts";
 import { laidOut, type Rec, rgba, textRun } from "./layout.ts";
 import { sampleScene } from "./motion.ts";
+import { pathScale, scalePath } from "./path.ts";
 import { resolveDoc, sourceOf } from "./resolve.ts";
 import type {
   Clip,
@@ -82,6 +83,12 @@ function clipFrame(asset: string, p: ReturnType<typeof propsOf>, t: number): Pai
 }
 
 /** The clip a mask child makes, in the parent's space; undefined if the child is not a visible mask. */
+/** A path's outline in the box it is laid out in: scaled with it when a resize changed the box (path.ts). */
+const drawn = (p: { d?: string; w?: unknown; h?: unknown }, box: Rect): string | undefined => {
+  const s = p.d === undefined ? undefined : pathScale(p, box);
+  return s && p.d !== undefined ? scalePath(p.d, s.sx, s.sy) : p.d;
+};
+
 function maskOf(n: Node, box: Rect | undefined, parent: Mat2D): Clip | undefined {
   if (!propOf(n, "mask") || !box) return;
   if (n.kind !== "rect" && n.kind !== "ellipse" && n.kind !== "path") return;
@@ -93,7 +100,7 @@ function maskOf(n: Node, box: Rect | undefined, parent: Mat2D): Clip | undefined
   if (n.kind === "path")
     return {
       ...base,
-      shape: { kind: "path", d: p.d ?? "", ...(p.fillRule === "evenodd" ? { evenOdd: true } : {}) },
+      shape: { kind: "path", d: drawn(p, box) ?? "", ...(p.fillRule === "evenodd" ? { evenOdd: true } : {}) },
     };
   return base;
 }
@@ -301,7 +308,7 @@ export function evaluate(
           ...(n.kind === "text"
             ? { text: { ...textRun(p), lines: env.text.measure(textRun(p), w).lines } }
             : {}),
-          ...(n.kind === "path" ? { path: p.d } : {}),
+          ...(n.kind === "path" && p.d !== undefined ? { path: drawn(p, box) as string } : {}),
         });
       }
       const inside = n.kind === "frame" && p.clip ? [...clips, { transform, w, h, radius: p.radius }] : clips;

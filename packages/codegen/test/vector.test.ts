@@ -1007,3 +1007,24 @@ test("a path in a resized instance is drawn at its outline's own scale, as Klein
   expect(html).toContain('d="M0 0 H120 V60 Z"');
   expect(html).toContain('viewBox="0 0 120 60"');
 });
+
+test("a path that scales with a resized instance keeps its outline and stretches to its box, as a rect does", () => {
+  const doc = docOf(
+    [
+      "frame",
+      "lamp",
+      { w: 100, h: 50, component: true },
+      [
+        [
+          "path",
+          "shade",
+          { x: 10, y: 10, w: 60, h: 30, d: "M0 0 H60 V30 Z", constraints: { h: "scale", v: "scale" } },
+        ],
+      ],
+    ],
+    ["frame", "f", { w: 200, h: 100 }, [["instance", "i", { component: "lamp", w: 200, h: 100 }]]],
+  );
+  const html = byPath(generateHtml(doc, "f" as Id, fakeEnv))["index.html"] as string;
+  expect(html).toContain('d="M0 0 H60 V30 Z"');
+  expect(html).toContain('viewBox="0 0 60 30" preserveAspectRatio="none"');
+});

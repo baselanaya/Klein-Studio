@@ -20,6 +20,7 @@ import {
   type Node,
   OVERRIDE,
   type Paint,
+  pathScale,
   type Rect,
   resolveDoc,
   type Shadow,
@@ -1595,10 +1596,19 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       return [`${pad}<${tag} ${attrs.join(" ")}>${content}</${tag}>`];
     }
     if (n.kind === "path") {
-      // the outline is drawn in the box Klein lays it out in, unscaled: a resized instance's box, not the prop
+      // the outline's own units: its w and h when it scales with its box (a resized instance, a scale or stretch
+      // constraint), stretched to fill it; else the box it is laid out in, drawn as written (core's pathScale)
       const box = boxOf(n.id);
-      const w = box?.w ?? (typeof p.w === "number" ? p.w : 0);
-      const h = box?.h ?? (typeof p.h === "number" ? p.h : 0);
+      const c = record(p.constraints);
+      const stretches = [c.h, c.v].some((k) => k === "scale" || k === "stretch");
+      const scales = !!box && !!pathScale(p, box);
+      const own = typeof p.w === "number" && typeof p.h === "number" && (scales || (stretches && !box));
+      const w = own ? (p.w as number) : (box?.w ?? (typeof p.w === "number" ? p.w : 0));
+      const h = own ? (p.h as number) : (box?.h ?? (typeof p.h === "number" ? p.h : 0));
+      const fit =
+        own || (stretches && !scales && box?.w === p.w && box?.h === p.h)
+          ? ` preserveAspectRatio="none"`
+          : "";
       const slot = slots.find((s) => s.kind === "d");
       const d = slot ? `d={${slot.prop}}` : attr("d", PATH_DATA.test(String(p.d)) ? String(p.d) : "");
       const cap = capOf(p) + (p.fillRule === "evenodd" ? ` fillRule="evenodd"` : "");
@@ -1613,7 +1623,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
         defs.push(...g.defs);
         return ` ${prop}=${g.url}`;
       };
-      let own = "";
+      let paintOwn = "";
       let shapes = [`${pad}  <path ${d}${cap}${dash} />`];
       if (layered(n))
         shapes = [
@@ -1635,7 +1645,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
           strokes[0] && strokes[0].kind !== "solid"
             ? paint(strokes[0], "strokes[0]", `${n.id}-s0`, "stroke")
             : "";
-        own = f + s;
+        paintOwn = f + s;
       }
       const image = (m: Node | undefined) =>
         !!m && ((propsOf(m).fills ?? []) as Paint[]).some((f) => f.kind === "image");
@@ -1651,7 +1661,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
             : `"${n.name}" is a path that a variant, a state or a width gives another gradient; code cannot draw it`,
         );
       return [
-        `${pad}<svg ${attrs.join(" ")}${own} viewBox="0 0 ${num(w)} ${num(h)}" overflow="visible" aria-hidden="true">`,
+        `${pad}<svg ${attrs.join(" ")}${paintOwn} viewBox="0 0 ${num(w)} ${num(h)}"${fit} overflow="visible" aria-hidden="true">`,
         ...(defs.length ? [`${pad}  <defs>`, ...defs, `${pad}  </defs>`] : []),
         ...shapes,
         `${pad}</svg>`,
