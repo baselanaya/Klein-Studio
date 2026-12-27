@@ -55,7 +55,7 @@ import {
   type TxResult,
   withoutInternal,
 } from "@klein/core";
-import { FONTS } from "@klein/render";
+import { FONT_FILES, FONTS, fontUrl } from "@klein/render";
 import { z } from "zod";
 import { assetStore, MAX_IMAGE_BYTES, sniff, sniffFile } from "./assets.ts";
 import { COMMENT_NOTE, MOTION_NOTES, NOTES, SYSTEM_NOTES, TOPICS, type Topic } from "./docs.ts";
@@ -1312,9 +1312,11 @@ export async function codeFiles(
     const ext = store.read(hash)?.ext;
     return ext === "ttf" || ext === "otf" || ext === "woff2" ? ext : undefined;
   };
-  const opts = { warnings, fontExt, motion };
+  const opts = { warnings, fontExt, motion, bundled: FONT_FILES };
   const made = format === "html" ? generateHtml(doc, id, env, opts) : generate(doc, id, env, opts);
   const files = made.map((f) => {
+    if (f.bundled !== undefined)
+      return { path: f.path, bytes: new Uint8Array(readFileSync(fontUrl(f.bundled))) };
     const bytes = f.asset === undefined ? f.text : store.read(f.asset)?.bytes;
     if (bytes === undefined)
       throw new Refused("bad-asset", `the font file ${f.asset} is not beside the document`);

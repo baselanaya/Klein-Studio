@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Actor } from "@klein/core";
@@ -108,7 +108,7 @@ test("exports and code leave comments out", async () => {
   });
   const after = await call(fixer, "klein_export", { target: "n_home", format: "html", save_as: "after" });
   expect(after.files).toEqual(before.files);
-  for (const f of readdirSync(join(root, "klein-out/after")))
+  for (const f of after.files as string[])
     expect(readFileSync(join(root, "klein-out/after", f), "utf8")).toBe(
       readFileSync(join(root, "klein-out/before", f), "utf8"),
     );

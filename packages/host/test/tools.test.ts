@@ -2310,6 +2310,11 @@ describe("klein_export react", () => {
       "Settings.tsx",
       "components/SettingRow.tsx",
       "components/Toggle.tsx",
+      "fonts/CommitMono-400.otf",
+      "fonts/CommitMono-700.otf",
+      "fonts/CommitMono-OFL.txt",
+      "fonts/HankenGrotesk-OFL.txt",
+      "fonts/HankenGrotesk.ttf",
       "index.ts",
       "theme.css",
       "tokens.json",
@@ -2346,8 +2351,26 @@ describe("klein_export react", () => {
       format: "html",
       save_as: "page",
     });
-    expect(r).toMatchObject({ path: "klein-out/page", files: ["index.html", "styles.css"] });
+    expect(r).toMatchObject({
+      path: "klein-out/page",
+      files: [
+        "index.html",
+        "styles.css",
+        "fonts/CommitMono-400.otf",
+        "fonts/CommitMono-700.otf",
+        "fonts/CommitMono-OFL.txt",
+        "fonts/HankenGrotesk-OFL.txt",
+        "fonts/HankenGrotesk.ttf",
+      ],
+    });
     expect(r.warnings ?? []).toEqual([]);
+    // Klein's own font ships with the page, or a browser without it draws another face
+    expect(readFileSync(join(root, "klein-out/page/fonts/HankenGrotesk.ttf"))).toEqual(
+      readFileSync("packages/render/fonts/HankenGrotesk.ttf"),
+    );
+    expect(readFileSync(join(root, "klein-out/page/styles.css"), "utf8")).toContain(
+      'src: url("./fonts/HankenGrotesk.ttf") format("truetype");\n  font-weight: 100 900;',
+    );
     const html = readFileSync(join(root, "klein-out/page/index.html"), "utf8");
     expect(html).toContain("Language");
     expect(html).not.toContain("SettingRow");

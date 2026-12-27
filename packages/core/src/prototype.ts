@@ -6,6 +6,7 @@
 import { childrenOf } from "./index-derived.ts";
 import { layout } from "./layout.ts";
 import { ease } from "./motion.ts";
+import { resolveDoc } from "./resolve.ts";
 import type { Env, Rect } from "./scene.ts";
 import type { Ease, Link } from "./schema.ts";
 import type { Doc, Id, Node } from "./types.ts";
@@ -74,10 +75,11 @@ export function linkIssues(nodes: ReadonlyMap<Id, Node>, node: Node): { path: st
 /**
  * Every link in frame `target` whose frame exists, with its box in the frame's own units (from its top left), in
  * the order drawn: a later one is over an earlier one, so a link inside a linked card is over the card's.
- * shortcut: boxes are taken unrotated and nodes inside instances are not looked at; follow rotation and instance
- * layers if prototypes need either.
+ * A layer inside an instance plays its link too (a nav bar's links on every page), by its address.
+ * shortcut: boxes are taken unrotated; follow rotation if prototypes need it.
  */
-export function linksIn(doc: Doc, target: Id, env: Env): { id: Id; link: Link; box: Rect }[] {
+export function linksIn(source: Doc, target: Id, env: Env): { id: Id; link: Link; box: Rect }[] {
+  const doc = resolveDoc(source);
   const boxes = layout(doc, target, env);
   const found: { id: Id; link: Link; box: Rect }[] = [];
   const walk = (id: Id, ox: number, oy: number) => {
@@ -108,7 +110,8 @@ export function linkAt(
 }
 
 /** Frame `start` and every frame its links reach, in the order they are reached. */
-export function linkedFrames(doc: Doc, start: Id): Id[] {
+export function linkedFrames(source: Doc, start: Id): Id[] {
+  const doc = resolveDoc(source);
   const seen = [start];
   for (let i = 0; i < seen.length; i++) {
     const stack = [...childrenOf(doc, seen[i] as Id)];

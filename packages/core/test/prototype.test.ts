@@ -3,9 +3,9 @@ import { expect, test } from "vitest";
 import { applyBatch } from "../src/apply.ts";
 import { parse } from "../src/codec.ts";
 import { ease } from "../src/motion.ts";
-import { easeCss, linkAt, linkedFrames, linkMotion } from "../src/prototype.ts";
+import { easeCss, linkAt, linkedFrames, linkMotion, linksIn } from "../src/prototype.ts";
 import type { Doc, Id } from "../src/types.ts";
-import { fakeEnv } from "./env.ts";
+import { docOf, fakeEnv } from "./env.ts";
 
 let n = 0;
 const mint = () => `l${++n}` as Id;
@@ -102,4 +102,36 @@ test("each transition's keyframes; the easing is the ease, sampled", () => {
   expect(points[20]).toBeCloseTo(ease(spring, 0.5), 3);
   expect(Math.max(...points)).toBeGreaterThan(1); // the overshoot survives
   expect(easeCss("linear")).toBe("linear");
+});
+
+test("a link on a layer of a component plays in every instance, by its address; one on an instance plays too", () => {
+  const doc = docOf(
+    [
+      "frame",
+      "nav",
+      { w: 100, h: 20, component: true },
+      [["rect", "go", { w: 20, h: 20, link: { to: "b" } }]],
+    ],
+    [
+      "frame",
+      "f",
+      { w: 100, h: 100 },
+      [
+        ["instance", "i", { component: "nav", w: 100, h: 20 }],
+        [
+          "instance",
+          "j",
+          { component: "nav", y: 40, w: 100, h: 20, link: { to: "b" }, "o:go:link": { to: "f" } },
+        ],
+      ],
+    ],
+    ["frame", "b", { x: 300, w: 100, h: 100 }, []],
+  );
+  expect(linksIn(doc, "f" as Id, fakeEnv).map((l) => [l.id, l.link.to])).toEqual([
+    ["i/go", "b"],
+    ["j", "b"],
+    ["j/go", "f"],
+  ]);
+  expect(linkAt(doc, "f" as Id, fakeEnv, 5, 5)?.id).toBe("i/go");
+  expect(linkedFrames(doc, "i" as Id)).toEqual(["i", "b"]);
 });

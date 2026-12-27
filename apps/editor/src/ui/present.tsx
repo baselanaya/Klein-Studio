@@ -1,4 +1,4 @@
-import { DEFAULTS, type Doc, type Env, type Id, layout, linkMotion, linksIn } from "@klein/core";
+import { DEFAULTS, type Doc, type Env, type Id, layout, linkMotion, linksIn, resolveDoc } from "@klein/core";
 import type { Renderer } from "@klein/render";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { framePixels } from "../stage.ts";
@@ -116,7 +116,7 @@ export function Present({
   };
   const links = durationOf(doc, current) ? [] : linksIn(doc, current, env);
   const scale = live.current.scale;
-  const nameOf = (id: Id) => doc.nodes.get(id)?.name || id;
+  const nameOf = (id: Id) => resolveDoc(doc).nodes.get(id)?.name || id;
 
   return (
     <dialog ref={dialog} className="present" aria-label="Present" data-screen={current} onClose={onClose}>

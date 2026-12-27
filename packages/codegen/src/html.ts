@@ -1,4 +1,4 @@
-import { type Doc, type Env, type Id, type Link, linkedFrames, linkMotion } from "@klein/core";
+import { type Doc, type Env, type Id, type Link, linkedFrames, linkMotion, resolveDoc } from "@klein/core";
 import { cssRules } from "./css.ts";
 import { type CodeFile, generate, type Options } from "./index.ts";
 import { type MElement, type MNode, parseMarkup } from "./markup.ts";
@@ -91,7 +91,7 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
   const themes = new Set<string>(); // each screen's theme holds the variables and fonts it uses
   for (const [i, frame] of screens.entries()) {
     const files = generate(doc, frame, env, { ...opts, expand: true, trace: traced || prototype });
-    for (const f of files) if (f.asset !== undefined) assets.set(f.path, f);
+    for (const f of files) if (f.asset !== undefined || f.bundled !== undefined) assets.set(f.path, f);
     themes.add(files.find((f) => f.path === "theme.css")?.text ?? "");
     const screen = files.find((f) => f.path.endsWith(".tsx") && !f.path.includes("/")) as CodeFile;
     const parsed = parseMarkup(screen.text, "jsx", () => {}, OWN);
@@ -109,7 +109,7 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
     }
     // an element of a linked node plays the link; the trace that found it stays only if it was asked for
     const linked = prototype
-      ? (doc.nodes.get(node.attrs.get("data-klein") as Id)?.props.link as Link | undefined)
+      ? (resolveDoc(doc).nodes.get(node.attrs.get("data-klein") as Id)?.props.link as Link | undefined)
       : undefined;
     const attrs = [
       ...node.attrs,

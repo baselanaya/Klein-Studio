@@ -975,3 +975,35 @@ describe("every fill and every stroke is drawn, gradients included, in Klein's o
     );
   });
 });
+
+test("a path in a resized instance is drawn at its outline's own scale, as Klein draws it (an outline per size)", () => {
+  const doc = docOf(
+    [
+      "frame",
+      "lamp",
+      {
+        w: 100,
+        h: 50,
+        component: true,
+        axes: { size: ["100", "200"] },
+        variants: { "size=200": { w: 200, h: 100, "o:shade:d": "M0 0 H120 V60 Z" } },
+      },
+      [
+        [
+          "path",
+          "shade",
+          { x: 10, y: 10, w: 60, h: 30, d: "M0 0 H60 V30 Z", constraints: { h: "scale", v: "scale" } },
+        ],
+      ],
+    ],
+    [
+      "frame",
+      "f",
+      { w: 200, h: 100 },
+      [["instance", "i", { component: "lamp", w: 200, h: 100, variant: { size: "200" } }]],
+    ],
+  );
+  const html = byPath(generateHtml(doc, "f" as Id, fakeEnv))["index.html"] as string;
+  expect(html).toContain('d="M0 0 H120 V60 Z"');
+  expect(html).toContain('viewBox="0 0 120 60"');
+});

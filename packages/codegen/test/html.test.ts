@@ -145,3 +145,29 @@ test("a frame with links: every frame they reach, one screen each, the first sho
     "styles.css",
   ]);
 });
+
+test("an empty frame as a screen is its element alone, with none of the code around its JSX", () => {
+  const html = byPath(generateHtml(docOf(["frame", "b", { w: 100, h: 100 }, []]), "b" as Id, fakeEnv))[
+    "index.html"
+  ];
+  expect(html).toContain('<div class="w-[100px] h-[100px]"></div>\n</body>');
+});
+
+test("a link on a layer of a component is played by each instance's element (a nav bar's links on every page)", () => {
+  const doc = docOf(
+    [
+      "frame",
+      "nav",
+      { w: 100, h: 20, component: true },
+      [["rect", "go", { w: 20, h: 20, link: { to: "b" } }]],
+    ],
+    ["frame", "f", { w: 100, h: 100 }, [["instance", "i", { component: "nav", w: 100, h: 20 }]]],
+    ["frame", "b", { x: 300, w: 100, h: 100 }, []],
+  );
+  const files = byPath(generateHtml(doc, "f" as Id, fakeEnv));
+  expect(files["index.html"]).toContain('<section data-screen="b" hidden>');
+  expect(files["index.html"]).toMatch(
+    /<div class="[^"]*w-\[20px\][^"]*" data-link="\{&quot;to&quot;:&quot;b&quot;/,
+  );
+  expect(files["prototype.js"]).toBeDefined();
+});

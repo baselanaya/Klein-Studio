@@ -1,8 +1,13 @@
 /** The bundled fonts: files under `@klein/render/fonts/`. The first family is the default and the fallback. */
-export const FONT_FILES: readonly { family: string; file: string }[] = [
-  { family: "Hanken Grotesk", file: "HankenGrotesk.ttf" },
-  { family: "Commit Mono", file: "CommitMono-400.otf" },
-  { family: "Commit Mono", file: "CommitMono-700.otf" },
+export const FONT_FILES: readonly { family: string; file: string; weight: string; licence: string }[] = [
+  {
+    family: "Hanken Grotesk",
+    file: "HankenGrotesk.ttf",
+    weight: "100 900",
+    licence: "HankenGrotesk-OFL.txt",
+  },
+  { family: "Commit Mono", file: "CommitMono-400.otf", weight: "400", licence: "CommitMono-OFL.txt" },
+  { family: "Commit Mono", file: "CommitMono-700.otf", weight: "700", licence: "CommitMono-OFL.txt" },
 ];
 export type FontData = { family: string; data: ArrayBuffer };
 

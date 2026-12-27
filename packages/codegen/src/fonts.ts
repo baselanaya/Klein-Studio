@@ -9,6 +9,8 @@ export const canCopy = (licence: string | undefined): boolean => REDISTRIBUTABLE
 
 const FORMATS = { ttf: "truetype", otf: "opentype", woff2: "woff2" } as const;
 export type FontExt = keyof typeof FORMATS;
+/** A font file Klein ships: its family, file name, CSS weight (a range for a variable font) and licence file. */
+export type BundledFont = { family: string; file: string; weight: string; licence: string };
 const FAMILY = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -22,11 +24,14 @@ export function fontFaces(
   families: ReadonlySet<string>,
   ext: ((asset: string) => FontExt | undefined) | undefined,
   warn: (message: string) => void,
+  bundled: readonly BundledFont[] = [],
 ): { css: string[]; files: CodeFile[] } {
   const css: string[] = [];
   const files: CodeFile[] = [];
+  const own = new Set<unknown>();
   for (const n of childrenOf(doc, doc.root)) {
     if (n.kind !== "font") continue;
+    own.add(n.props.family);
     const { family, asset, weight, italic, licence } = { ...DEFAULTS.font, ...n.props } as {
       family?: unknown;
       asset?: unknown;
@@ -55,6 +60,22 @@ export function fontFaces(
       `  src: url("./${path}") format("${FORMATS[e]}");`,
       `  font-weight: ${Number(weight)};`,
       `  font-style: ${italic === true ? "italic" : "normal"};`,
+      "  font-display: swap;",
+      "}",
+    );
+  }
+  for (const f of bundled) {
+    if (!families.has(f.family) || own.has(f.family)) continue;
+    const ext = f.file.slice(f.file.lastIndexOf(".") + 1) as FontExt;
+    for (const name of [f.file, f.licence])
+      if (!files.some((x) => x.path === `fonts/${name}`))
+        files.push({ path: `fonts/${name}`, text: "", bundled: name });
+    css.push(
+      "@font-face {",
+      `  font-family: "${f.family}";`,
+      `  src: url("./fonts/${f.file}") format("${FORMATS[ext]}");`,
+      `  font-weight: ${f.weight};`,
+      "  font-style: normal;",
       "  font-display: swap;",
       "}",
     );

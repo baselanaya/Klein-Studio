@@ -352,7 +352,10 @@ export function parseMarkup(
           i = end < 0 ? n : end + 1;
           continue;
         }
-        if (tag.selfClosing || (!jsx && VOID.has(el.tag))) continue;
+        if (tag.selfClosing || (!jsx && VOID.has(el.tag))) {
+          if (jsx && stack.length === 1) break; // a root that closes itself ends the JSX, as its closing tag would
+          continue;
+        }
         if (stack.length > limits.depth) return { problem: `nested more than ${limits.depth} deep` };
         stack.push(el);
         continue;

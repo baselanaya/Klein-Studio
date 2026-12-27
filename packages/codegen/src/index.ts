@@ -26,7 +26,7 @@ import {
   slotsOf,
   variantOf,
 } from "@klein/core";
-import { type FontExt, fontFaces } from "./fonts.ts";
+import { type BundledFont, type FontExt, fontFaces } from "./fonts.ts";
 import { type MotionTarget, motionCss, motionReact, sceneAsFrame, sceneMotion } from "./motion.ts";
 
 export interface CodeFile {
@@ -34,6 +34,8 @@ export interface CodeFile {
   text: string;
   /** A file that is an asset's bytes (a font), by hash: the writer copies them in place of `text`. */
   asset?: string;
+  /** A file of a font Klein ships (a font file or its licence), by name: the writer copies it in place of `text`. */
+  bundled?: string;
 }
 export interface Options {
   /** Puts `data-klein="<NodeAddr>"` on every element, so a test can match each one to its layer. */
@@ -42,6 +44,8 @@ export interface Options {
   warnings?: string[];
   /** What kind of font file a document font's asset is; without it, document fonts are named but not copied. */
   fontExt?: (asset: string) => FontExt | undefined;
+  /** The fonts Klein ships; a family the code uses that no document font gives is copied from these, with its licence. */
+  bundled?: readonly BundledFont[];
   /**
    * Instances drawn as their layers and component frames as plain frames: one screen file, no components (HTML
    * export, and markup import's round trip). An instance with a state axis keeps its hover, pressed and focus looks.
@@ -1589,8 +1593,10 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
       return [`${pad}<${tag} ${attrs.join(" ")}>${content}</${tag}>`];
     }
     if (n.kind === "path") {
-      const w = typeof p.w === "number" ? p.w : (boxOf(n.id)?.w ?? 0);
-      const h = typeof p.h === "number" ? p.h : (boxOf(n.id)?.h ?? 0);
+      // the outline is drawn in the box Klein lays it out in, unscaled: a resized instance's box, not the prop
+      const box = boxOf(n.id);
+      const w = box?.w ?? (typeof p.w === "number" ? p.w : 0);
+      const h = box?.h ?? (typeof p.h === "number" ? p.h : 0);
       const slot = slots.find((s) => s.kind === "d");
       const d = slot ? `d={${slot.prop}}` : attr("d", PATH_DATA.test(String(p.d)) ? String(p.d) : "");
       const cap = capOf(p) + (p.fillRule === "evenodd" ? ` fillRule="evenodd"` : "");
@@ -2270,7 +2276,7 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
     const css = cssValue(v, value);
     return css ? [`  --${v.type === "color" ? "color-" : ""}${v.css}: ${css};`] : [];
   };
-  const faces = fontFaces(source, new Set(fonts.keys()), opts.fontExt, warn);
+  const faces = fontFaces(source, new Set(fonts.keys()), opts.fontExt, warn, opts.bundled);
   files.push(...faces.files);
   files.push({
     path: "theme.css",
