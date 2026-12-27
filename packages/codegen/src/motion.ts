@@ -99,26 +99,49 @@ export function sceneAsFrame(doc: Doc, scene: Id, warn: (message: string) => voi
   return { ...doc, nodes };
 }
 
-/** A scene's blocks as tracks of keyframes over the scene's duration, one per layer and property. */
+/** Every layer under `id`, instances expanded (a layer inside one by its address). */
+function within(laid: Doc, id: Id): Set<Id> {
+  const inside = new Set<Id>();
+  const stack = [...childrenOf(laid, id)];
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    inside.add(n.id);
+    stack.push(...childrenOf(laid, n.id));
+  }
+  return inside;
+}
+
+/**
+ * The scene whose blocks move layers of `frame` itself, not a copy of it: a page's load motion. The first such
+ * scene of the document; a frame no block moves has none.
+ */
+export function motionOf(doc: Doc, frame: Id): Id | undefined {
+  const laid = resolveDoc(doc);
+  const inside = within(laid, frame);
+  return childrenOf(doc, doc.root).find(
+    (s) => s.kind === "scene" && tracksOf(doc, s.id).some((t) => inside.has(t.target)),
+  )?.id;
+}
+
+/**
+ * A scene's blocks as tracks of keyframes over the scene's duration, one per layer and property. With `frame`,
+ * the blocks that move that frame's layers (its load motion, motionOf); the scene's others are not its.
+ */
 export function sceneMotion(
   doc: Doc,
   scene: Id,
   warn: (message: string) => void,
   target: MotionTarget,
+  frame?: Id,
 ): SceneMotion {
   const seconds = ({ ...DEFAULTS.scene, ...doc.nodes.get(scene)?.props } as { duration: number }).duration;
   // instances expanded: a block may move a layer inside one, which code finds by its address
   const laid = resolveDoc(doc);
-  const inside = new Set<Id>();
-  const stack = [...childrenOf(laid, scene)];
-  for (let n = stack.pop(); n; n = stack.pop()) {
-    inside.add(n.id);
-    stack.push(...childrenOf(laid, n.id));
-  }
+  const inside = within(laid, frame ?? scene);
   const tracks: Track[] = [];
   for (const { target: addr, prop, blocks } of tracksOf(doc, scene)) {
     const node = laid.nodes.get(addr);
     const map = node && CSS[prop];
+    if (frame && !inside.has(addr)) continue;
     if (!node || !inside.has(addr)) {
       warn(`a block on "${addr}" animates a layer outside the scene (a device's screen): it is left out`);
       continue;
@@ -129,16 +152,26 @@ export function sceneMotion(
       );
       continue;
     }
-    if ((prop === "x" || prop === "y") && !freeIn(laid, node)) {
-      warn(
-        `"${node.name}": ${prop} is laid out by its frame or pinned to another edge; its move is left out`,
-      );
+    // a move on a layer its frame lays out is an offset from where the layout puts it, as Klein draws it
+    const shifted = (prop === "x" || prop === "y") && !freeIn(laid, node);
+    if (shifted && !inFlow(laid, node)) {
+      warn(`"${node.name}": ${prop} is pinned to another edge; its move is left out`);
       continue;
     }
     const spans = blocks.map((b) => ({ ...DEFAULTS.block, ...b.props }) as unknown as Span);
     const rest = { ...DEFAULTS[node.kind], ...node.props }[prop];
-    const { css, key, value } =
-      prop === "rotation" && target === "framer-motion"
+    const { css, key, value } = shifted
+      ? {
+          css: `--klein-${prop}`,
+          key: target === "framer-motion" ? prop : `--klein-${prop}`,
+          value: (v: unknown) =>
+            typeof v === "number"
+              ? target === "framer-motion"
+                ? round(v - (rest as number), 3)
+                : `${round(v - (rest as number), 3)}px`
+              : undefined,
+        }
+      : prop === "rotation" && target === "framer-motion"
         ? // Framer Motion turns with transform, which adds to the CSS rotate the layer already has
           {
             css: "rotate",
@@ -156,6 +189,13 @@ export function sceneMotion(
 }
 
 type Span = { from?: unknown; to: unknown; t0: number; t1: number; ease: Ease };
+
+/** Whether an auto-layout frame places the layer: its x and y moves are offsets, written as a translate. */
+function inFlow(doc: Doc, n: Node): boolean {
+  const parent = n.parent ? doc.nodes.get(n.parent) : undefined;
+  const layout = parent?.props.layout;
+  return parent?.kind === "frame" && (layout === "row" || layout === "column") && n.props.absolute !== true;
+}
 
 /** x and y become left and top only on a layer placed by its own x and y against its parent's top left. */
 function freeIn(doc: Doc, n: Node): boolean {
@@ -247,9 +287,29 @@ export function motionCss(m: SceneMotion): string {
     out.push("}");
     byLayer.set(t.addr, [...(byLayer.get(t.addr) ?? []), `${name(t)} ${m.seconds}s linear both`]);
   }
-  for (const [addr, list] of byLayer) out.push(`${selector(addr)} { animation: ${list.join(", ")}; }`);
-  return out.join("\n");
+  const moved = new Set(m.tracks.filter((t) => t.css.startsWith("--klein-")).map((t) => t.addr));
+  for (const [addr, list] of byLayer)
+    out.push(`${selector(addr)} { animation: ${list.join(", ")};${moved.has(addr) ? ` ${SHIFT};` : ""} }`);
+  return [...(moved.size ? SHIFT_PROPERTIES : []), ...out].join("\n");
 }
+
+/** A laid-out layer's move: two lengths that animate (registered, or a browser would jump), applied as translate. */
+const SHIFT = "translate: var(--klein-x) var(--klein-y)";
+const SHIFT_PROPERTIES = ["x", "y"].map(
+  (a) => `@property --klein-${a} { syntax: "<length>"; inherits: false; initial-value: 0px; }`,
+);
+/** The same for a script: registers the two lengths once, and gives each moved element its translate. */
+const shiftScript = (m: SceneMotion) =>
+  m.tracks.some((t) => t.css.startsWith("--klein-"))
+    ? `for (const a of ["x", "y"])
+  try {
+    CSS.registerProperty({ name: \`--klein-\${a}\`, syntax: "<length>", inherits: false, initialValue: "0px" });
+  } catch {} // registered already
+for (const { selector, keyframes } of MOTION)
+  if (Object.keys(keyframes[0] ?? {}).some((k) => k.startsWith("--klein-")))
+    for (const el of document.querySelectorAll(selector)) el.style.translate = "var(--klein-x) var(--klein-y)";
+`
+    : "";
 
 /** The tracks as Web Animations keyframes: per keyframe its offset, easing and value. */
 const waapi = (m: SceneMotion) =>
@@ -263,7 +323,7 @@ export function motionScript(m: SceneMotion): string {
   return `// Klein motion: the scene's blocks as Web Animations, played once and held at both ends.
 // document.getAnimations() lists them: pause() and currentTime seek, as with any animation.
 const MOTION = ${JSON.stringify(waapi(m))};
-for (const { selector, keyframes } of MOTION)
+${shiftScript(m)}for (const { selector, keyframes } of MOTION)
   document.querySelector(selector)?.animate(keyframes, { duration: ${Math.round(m.seconds * 1000)}, fill: "both" });
 `;
 }
@@ -284,9 +344,20 @@ export function Motion({ children, onReady }: { children: ReactNode; onReady?: (
   const root = useRef<HTMLDivElement>(null);
   const ready = useRef(onReady); // the latest callback, so a new one each render does not restart the motion
   ready.current = onReady;
-  useEffect(() => {
+  useEffect(() => {${
+    m.tracks.some((t) => t.css.startsWith("--klein-"))
+      ? `
+    // a laid-out layer's move: two registered lengths, so they animate, applied as its translate
+    for (const a of ["x", "y"])
+      try {
+        CSS.registerProperty({ name: \`--klein-\${a}\`, syntax: "<length>", inherits: false, initialValue: "0px" });
+      } catch {} // registered already`
+      : ""
+  }
     const animations = MOTION.flatMap(({ selector, keyframes }) => {
-      const el = root.current?.querySelector(selector);
+      const el = root.current?.querySelector<HTMLElement>(selector);
+      if (el && Object.keys(keyframes[0] ?? {}).some((k) => k.startsWith("--klein-")))
+        el.style.translate = "var(--klein-x) var(--klein-y)";
       return el ? [el.animate(keyframes, { duration: ${Math.round(m.seconds * 1000)}, fill: "both" })] : [];
     });
     ready.current?.(animations);

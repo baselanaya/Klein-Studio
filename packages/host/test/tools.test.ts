@@ -2405,7 +2405,10 @@ describe("klein_export react", () => {
       await codes("klein_export", { ...args, format: "html", save_as: "d", motion: "framer-motion" }),
     ).toEqual(["bad-value"]);
     const frame = { doc: "settings.klein", target: "n_6lxnp4", format: "react", save_as: "e", motion: "css" };
-    expect(await codes("klein_export", frame)).toEqual(["bad-value"]);
+    // a frame no scene moves is written still, and says so
+    expect((await ok("klein_export", frame)).warnings).toContainEqual(
+      expect.stringContaining("no scene's blocks move a layer of"),
+    );
   });
   test("lottie: a scene as .json; each feature Lottie cannot hold is one warning, none dropped silently", async () => {
     const asset = "ab".repeat(32);

@@ -1343,8 +1343,6 @@ async function exportCode(
       "bad-value",
       `"${node.id}" is a ${node.kind}; export a frame, an instance or a scene as ${format}`,
     );
-  if (motion !== "none" && node.kind !== "scene")
-    throw new Refused("bad-value", "motion comes from a scene's blocks: give the scene as target");
   if (motion === "framer-motion" && format === "html")
     throw new Refused("bad-value", "framer-motion is React: use format react, or motion css or waapi");
   const { files, warnings } = await codeFiles(d, node.id, o.assetsDir, format, motion);

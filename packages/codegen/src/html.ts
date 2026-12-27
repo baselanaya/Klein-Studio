@@ -11,7 +11,7 @@ import {
 import { cssRules } from "./css.ts";
 import { type CodeFile, generate, type Options } from "./index.ts";
 import { type MElement, type MNode, parseMarkup } from "./markup.ts";
-import { motionCss, motionScript, sceneMotion } from "./motion.ts";
+import { motionCss, motionOf, motionScript, sceneMotion } from "./motion.ts";
 
 /** JSX attribute names that are spelt otherwise in HTML. */
 const HTML_NAMES: Record<string, string> = {
@@ -96,19 +96,29 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
   const motion = opts.motion && opts.motion !== "none" ? opts.motion : undefined;
   if (motion === "framer-motion")
     throw new Error("framer-motion is React: export react, or html with css or waapi");
-  const scene = doc.nodes.get(target)?.kind === "scene";
-  const traced = opts.trace || (scene && !!motion); // the motion finds its layers by data-klein
+  // each screen's motion: a scene's own blocks, or a frame's load motion (motionOf); a screen plays it when shown
+  const warn = (w: string) => opts.warnings?.push(w);
+  const motions = motion
+    ? screens.flatMap((id) => {
+        if (doc.nodes.get(id)?.kind === "scene") return [sceneMotion(doc, id, warn, motion)];
+        const from = motionOf(doc, id);
+        return from ? [sceneMotion(doc, from, warn, motion, id)] : [];
+      })
+    : [];
+  if (motion && !motions.length)
+    warn(`no scene's blocks move a layer of "${doc.nodes.get(target)?.name}": it is written still`);
+  const traced = opts.trace || motions.length > 0; // the motion finds its layers by data-klein
   const classes: string[] = [];
   const lines: string[] = [];
   const assets = new Map<string, CodeFile>(); // the font files of every screen
   const themes = new Set<string>(); // each screen's theme holds the variables and fonts it uses
   for (const [i, frame] of screens.entries()) {
-    // the screens a scene links to carry no motion of their own: only the target is told so
+    // the motion is written here, per screen, so a screen's own export does not add it again
     const files = generate(doc, frame, env, {
       ...opts,
       expand: true,
       trace: traced || prototype,
-      ...(frame === target ? {} : { motion: "none" as const }),
+      motion: "none" as const,
     });
     for (const f of files) if (f.asset !== undefined || f.bundled !== undefined) assets.set(f.path, f);
     themes.add(files.find((f) => f.path === "theme.css")?.text ?? "");
@@ -171,8 +181,14 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
     .replaceAll("@theme {", ":root {")
     .trim();
   const title = escapeText(doc.nodes.get(target)?.name ?? "Klein");
-  const moving =
-    scene && motion ? sceneMotion(doc, target, (w) => opts.warnings?.push(w), motion) : undefined;
+  const moving = motions.length > 0;
+  // a hidden screen's CSS animations start when it is shown; its @property rules are said once
+  const said = new Set<string>();
+  const motionStyles = motions
+    .flatMap((m) => motionCss(m).split("\n"))
+    .filter((l) => !l.startsWith("@property") || (!said.has(l) && !!said.add(l)))
+    .join("\n");
+  const motionScripts = motions.map((m) => `{\n${motionScript(m)}}`).join("\n");
   return [
     {
       path: "index.html",
@@ -191,9 +207,9 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
     },
     {
       path: "styles.css",
-      text: `${RESET}\n\n${variables}\n\n${css}\n${prototype ? `\n${SCREENS_CSS}\n` : ""}${moving && motion === "css" ? `\n${motionCss(moving)}\n` : ""}`,
+      text: `${RESET}\n\n${variables}\n\n${css}\n${prototype ? `\n${SCREENS_CSS}\n` : ""}${moving && motion === "css" ? `\n${motionStyles}\n` : ""}`,
     },
-    ...(moving && motion === "waapi" ? [{ path: "motion.js", text: motionScript(moving) }] : []),
+    ...(moving && motion === "waapi" ? [{ path: "motion.js", text: motionScripts }] : []),
     ...(prototype ? [{ path: "prototype.js", text: PROTOTYPE_JS }] : []),
     // the document's font files codegen may copy, named by the @font-face rules in styles.css
     ...assets.values(),

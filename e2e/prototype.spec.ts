@@ -184,3 +184,54 @@ test('a link to "back" closes an overlay onto the screen that opened it, in Pres
   await page.locator(menu).click();
   await expect(shown).toHaveAttribute("data-screen", ids.$detail);
 });
+
+test("a page's load motion plays in the exported HTML on load, and a linked page's when a click shows it", async ({
+  page,
+}) => {
+  const agent = await klein.agent();
+  const made = await agent.apply(doc, "Two pages that move in", [
+    { op: "create", ref: "$flow", kind: "page", name: "Flow", at: { parent: "doc" } },
+    screen("$home", "Home", 0, "#2B50E0"),
+    screen("$about", "About", 500, "#E0402B"),
+    button("$home", "Open", { to: "$about", transition: "instant" }),
+    {
+      op: "create",
+      ref: "$card",
+      kind: "rect",
+      name: "Card",
+      at: { parent: "$about" },
+      props: { x: 45, y: 100, w: 300, h: 200, fills: solid("#FFFFFF") },
+    },
+    { op: "create", ref: "$s", kind: "scene", name: "Load", at: { parent: "doc" }, props: { duration: 2 } },
+    { op: "create", ref: "$st", kind: "stage", at: { parent: "$s" } },
+    { op: "create", kind: "device", at: { parent: "$st" }, props: { model: "phone", screen: "$home" } },
+    {
+      op: "create",
+      kind: "device",
+      at: { parent: "$st" },
+      props: { model: "phone", screen: "$about", position: [2, 0, 0] },
+    },
+    {
+      op: "create",
+      kind: "block",
+      at: { parent: "$s" },
+      props: { target: "$card", prop: "opacity", from: 0, to: 1, t0: 0, t1: 2 },
+    },
+  ]);
+  const ids = made.refs as Record<string, string>;
+  const r = await agent.call("klein_export", {
+    doc,
+    target: ids.$home,
+    format: "html",
+    save_as: "load",
+    motion: "css",
+  });
+  expect(r.warnings ?? []).not.toContainEqual(expect.stringContaining("no scene"));
+  await page.goto(pathToFileURL(join(klein.root, "klein-out", "load", "index.html")).href);
+  const card = page.locator(`[data-klein="${ids.$card}"]`);
+  await page.waitForTimeout(2500); // longer than the motion: a hidden screen's has not started
+  await page.locator(`[data-screen="${ids.$home}"] [data-link]`).click();
+  const opacity = () => card.evaluate((el) => Number(getComputedStyle(el).opacity));
+  expect(await opacity()).toBeLessThan(0.5); // it starts as the screen is shown
+  await expect.poll(opacity).toBe(1);
+});

@@ -27,7 +27,7 @@ import {
   variantOf,
 } from "@klein/core";
 import { type BundledFont, type FontExt, fontFaces } from "./fonts.ts";
-import { type MotionTarget, motionCss, motionReact, sceneAsFrame, sceneMotion } from "./motion.ts";
+import { type MotionTarget, motionCss, motionOf, motionReact, sceneAsFrame, sceneMotion } from "./motion.ts";
 
 export interface CodeFile {
   path: string;
@@ -209,16 +209,18 @@ export function generate(source: Doc, target: Id, env: Env, opts: Options = {}):
     const list = opts.warnings;
     if (list && list.length < MAX_WARNINGS && !list.includes(message)) list.push(message);
   };
-  if (source.nodes.get(target)?.kind !== "scene") {
-    if (motion) warn("motion comes from a scene's blocks: export the scene to carry it");
-    return generateFrame(source, target, env, opts);
-  }
-  const files = generateFrame(sceneAsFrame(source, target, warn), target, env, {
+  const isScene = source.nodes.get(target)?.kind === "scene";
+  // a frame's motion: the scene whose blocks move its own layers (its load motion)
+  const from = isScene ? target : motion && !opts.expand ? motionOf(source, target) : undefined;
+  if (!isScene && motion && !opts.expand && !from)
+    warn(`no scene's blocks move a layer of "${source.nodes.get(target)?.name}": it is written still`);
+  if (!from) return generateFrame(source, target, env, opts);
+  const files = generateFrame(isScene ? sceneAsFrame(source, target, warn) : source, target, env, {
     ...opts,
     trace: opts.trace || !!motion, // the motion finds its layers by data-klein
   });
   if (!motion || opts.expand) return files;
-  const m = sceneMotion(source, target, warn, motion);
+  const m = sceneMotion(source, from, warn, motion, isScene ? undefined : target);
   if (motion !== "css") return [...files, { path: "Motion.tsx", text: motionReact(m, motion) }];
   return files.map((f) => (f.path === "theme.css" ? { ...f, text: `${f.text}\n${motionCss(m)}\n` } : f));
 }
