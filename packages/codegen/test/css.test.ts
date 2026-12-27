@@ -73,6 +73,11 @@ test("codegen's classes, as CSS", () => {
     ["--tw-leading", "19.5px"],
     ["line-height", "19.5px"],
   ]);
+  // a size a mode changes: each line rounded to a whole pixel, as Klein lays it out
+  expect(decls("leading-[round(calc(var(--size-body)*1.6),1px)]")).toEqual([
+    ["--tw-leading", "round(calc(var(--size-body)*1.6),1px)"],
+    ["line-height", "round(calc(var(--size-body)*1.6),1px)"],
+  ]);
   expect(decls("-outline-offset-[1px]")).toEqual([["outline-offset", "-1px"]]);
   expect(decls("outline-[2px]")).toEqual([["outline-width", "2px"]]);
   expect(decls("outline-[#FFFFFF]")).toEqual([["outline-color", "#FFFFFF"]]);

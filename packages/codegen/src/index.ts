@@ -986,10 +986,12 @@ function generateFrame(source: Doc, target: Id, env: Env, opts: Options): CodeFi
   };
   /**
    * The line height each line is laid out at, in pixels: Skia rounds every line's height to a whole pixel, so a
-   * multiple (1.3 of 15 px is 19.5) drifts half a pixel a line from what Klein draws. A bound size keeps the multiple.
+   * multiple (1.3 of 15 px is 19.5) drifts half a pixel a line from what Klein draws.
    */
   function leading(n: Node, p: Props): string {
-    if (variable(n, "size", "number")) return num(p.lineHeight as number);
+    // a size a mode changes: CSS rounds each line to a whole pixel as Skia does (12.5 to 13, as round() does)
+    const bound = variable(n, "size", "number");
+    if (bound) return `round(calc(var(--${bound})*${num(p.lineHeight as number)}),1px)`;
     const run = {
       content: String(p.content),
       font: String(p.font),
