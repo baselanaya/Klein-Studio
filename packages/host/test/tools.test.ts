@@ -201,6 +201,7 @@ describe("read tools", () => {
     expect(await codes("klein_find_nodes", { doc, where: { within: "nope" } })).toEqual(["unknown-node"]);
     // a filter it does not know is refused, not dropped: dropped, it would match every node
     expect(await codes("klein_find_nodes", { doc, where: { is_component: true } })).toEqual(["bad-value"]);
+    expect(await codes("klein_find_nodes", { doc, where: { kind: "bogus" } })).toEqual(["bad-value"]);
   });
 
   test("get_schema comes from the property table", async () => {

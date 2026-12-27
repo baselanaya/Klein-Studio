@@ -2178,6 +2178,9 @@ export const TOOLS: Record<string, Tool> = {
         prop?: { name: string; equals?: unknown };
       };
       const kinds = w.kind === undefined ? undefined : [w.kind].flat();
+      const unknown = kinds?.find((k) => !Object.hasOwn(DEFAULTS, k));
+      if (unknown)
+        throw new Refused("bad-value", `there is no kind "${unknown}": ${Object.keys(DEFAULTS).join(", ")}`);
       const has = (value: unknown, part: string) =>
         typeof value === "string" && value.toLowerCase().includes(part.toLowerCase());
       const from = nodeIn(d, w.within ?? d.root, "where.within");
