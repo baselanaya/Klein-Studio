@@ -426,7 +426,10 @@ test("the export dialog: the person exports on this computer, watches the gold p
   expect(probe(join(klein.root, "klein-out", "stage.mp4"), "stream=width,height,nb_read_frames")).toBe(
     "640,360,60",
   );
-  await dialog.getByRole("button", { name: "Done" }).click();
+  await dialog.getByRole("button", { name: "Export again" }).click();
+  await expect(dialog.getByLabel("Save as")).toBeVisible(); // back to the setup, not closed
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
 });
 

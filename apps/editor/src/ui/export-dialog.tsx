@@ -311,7 +311,7 @@ export function ExportDialog({
           </button>
         ) : run.state === "setup" ? (
           <>
-            <button type="submit" className="k-btn k-btn--secondary k-btn--lg">
+            <button key="close" type="submit" className="k-btn k-btn--secondary k-btn--lg">
               Close
             </button>
             <button
@@ -326,6 +326,7 @@ export function ExportDialog({
         ) : (
           <>
             <button
+              key="again"
               type="button"
               className="k-btn k-btn--secondary k-btn--lg"
               onClick={() => setRun({ state: "setup" })}
