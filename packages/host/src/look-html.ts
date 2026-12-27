@@ -35,10 +35,11 @@ const CSP =
 
 /** The bytes of `path` in `dir`, or undefined: a regular file, reached through no link, inside the folder. */
 function served(dir: string, path: string): Uint8Array | undefined {
-  const file = join(dir, ...decodeURIComponent(path).split("/").filter(Boolean));
-  const rel = relative(dir, file);
-  if (!rel || rel.startsWith("..") || rel.split(sep).includes("..")) return;
   try {
+    // a malformed escape throws here, and is refused like any other request
+    const file = join(dir, ...decodeURIComponent(path).split("/").filter(Boolean));
+    const rel = relative(dir, file);
+    if (!rel || rel.startsWith("..") || rel.split(sep).includes("..")) return;
     // every step below the folder is a real folder or the file itself, never a link
     let at = dir;
     for (const part of rel.split(sep)) {
@@ -95,8 +96,11 @@ export async function lookHtml(
     });
   // each request the page makes: the export's own file from its folder, or refused
   const answer = (sessionId: string, p: { requestId: string; request: { url: string } }) => {
-    const url = new URL(p.request.url);
-    const bytes = url.origin === ORIGIN ? served(root, url.pathname) : undefined;
+    let url: URL | undefined;
+    try {
+      url = new URL(p.request.url);
+    } catch {}
+    const bytes = url?.origin === ORIGIN ? served(root, url.pathname) : undefined;
     if (!bytes)
       return void send(
         "Fetch.failRequest",
@@ -111,7 +115,7 @@ export async function lookHtml(
         responseHeaders: [
           {
             name: "Content-Type",
-            value: TYPES[extname(url.pathname).toLowerCase()] ?? "application/octet-stream",
+            value: TYPES[extname(url?.pathname ?? "").toLowerCase()] ?? "application/octet-stream",
           },
           { name: "Content-Security-Policy", value: CSP },
         ],
@@ -123,7 +127,9 @@ export async function lookHtml(
   back.on("data", (chunk: Buffer) => {
     buffer += chunk.toString("utf8");
     for (let end = buffer.indexOf("\0"); end >= 0; end = buffer.indexOf("\0")) {
-      const message = JSON.parse(buffer.slice(0, end)) as {
+      const text = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      let message: {
         id?: number;
         method?: string;
         params?: { requestId: string; request: { url: string } };
@@ -131,7 +137,11 @@ export async function lookHtml(
         result?: object;
         error?: { message: string };
       };
-      buffer = buffer.slice(end + 1);
+      try {
+        message = JSON.parse(text);
+      } catch {
+        continue;
+      }
       if (message.method === "Fetch.requestPaused" && message.params && message.sessionId) {
         answer(message.sessionId, message.params);
         continue;

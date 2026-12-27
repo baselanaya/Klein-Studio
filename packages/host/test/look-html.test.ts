@@ -45,3 +45,16 @@ describe.skipIf(!findChrome())("looking at an html export", () => {
     expect(pixel(shot, 100, 100)).not.toEqual([255, 0, 0]);
   }, 30_000);
 });
+
+describe.skipIf(!findChrome())("a page that asks for a malformed path", () => {
+  test("is refused that file, and the picture is still taken", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "klein-look-bad-"));
+    writeFileSync(join(dir, "index.html"), page('<img src="/%E0%A4%A.png"><img src="/%zz.png">'));
+    writeFileSync(join(dir, "styles.css"), "body { background: #00ff00; height: 100px; }");
+    try {
+      expect(pixel(await lookHtml(dir, { width: 100, wait: 300 }), 50, 50)).toEqual([0, 255, 0]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  }, 30_000);
+});
