@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { generate } from "@klein/codegen";
 import { type Id, orderBetween, parse } from "@klein/core";
 import { stillEnv } from "@klein/host";
-import { aggregate, digest, type RunScore, readStream, scoreRun, shape, spacers } from "./score.ts";
+import { aggregate, digest, type RunScore, readStream, scoreRun, shape, spacers, twoRoles } from "./score.ts";
 
 // a spy that still runs: which assets folder the scorer reads leaves no other mark on its answer
 vi.mock("@klein/host", async (importOriginal) => {
@@ -359,11 +359,10 @@ describe("brief 3: launch video", () => {
 });
 
 describe("brief 4: design-system sheet", () => {
-  it("needs a component with two axes, and counts resolved reads", async () => {
+  it("needs a component with two axes", async () => {
     const calls = [{ name: k("klein_get_nodes"), input: { ids: ["a"], resolved: true } }];
     const none = await scoreRun(run(4, calls, ["system.klein", klein([])]));
     expect(crit(none, "a variant set")).toMatchObject({ pass: false, detail: "none" });
-    expect(crit(none, "checks with resolved")?.pass).toBe(true);
     const set = klein([
       { id: "p1", kind: "page", parent: "doc" },
       {
@@ -376,6 +375,53 @@ describe("brief 4: design-system sheet", () => {
     ]);
     const r = await scoreRun(run(4, calls, ["system.klein", set]));
     expect(crit(r, "a variant set")).toMatchObject({ pass: true, detail: "Button" });
+  });
+
+  // the brief: every colour and spacing in the components bound, then a still after the brand colour changes
+  const sheet = (bound: boolean) =>
+    klein([
+      { id: "p1", kind: "page", parent: "doc" },
+      { id: "brand", kind: "variable", parent: "doc", props: { value: "#0055FF" } },
+      { id: "gap", kind: "variable", parent: "doc", props: { value: 8 } },
+      {
+        id: "btn",
+        kind: "frame",
+        parent: "p1",
+        props: {
+          component: true,
+          fills: [{ kind: "solid", color: "#0055FF" }],
+          padding: [8, 8, 0, 8],
+          bind: bound ? { "fills[0].color": "brand", padding: "gap" } : { "fills[0].color": "brand" },
+        },
+      },
+      {
+        id: "label",
+        kind: "text",
+        parent: "btn",
+        props: {
+          fills: [{ kind: "solid", color: "#FFFFFF" }],
+          bind: bound ? { "fills[0].color": "brand" } : {},
+        },
+      },
+      // outside the components: not judged
+      { id: "loose", kind: "rect", parent: "p1", props: { fills: [{ kind: "solid", color: "#123456" }] } },
+    ]);
+  const brand = {
+    name: k("klein_apply"),
+    input: { ops: [{ op: "set", id: "brand", props: { value: "#00AA88" } }] },
+  };
+  const still = { name: k("klein_render_image"), input: { target: "p1" } };
+
+  it("reads the bindings in the file and wants a still after the brand change", async () => {
+    const good = await scoreRun(run(4, [brand, still], ["system.klein", sheet(true)]));
+    expect(crit(good, "components bound")).toMatchObject({ pass: true, detail: "5 of 5 bound" });
+    const r = await scoreRun(run(4, [still, brand], ["system.klein", sheet(true)]));
+    expect(crit(r, "a still after the brand change")).toMatchObject({ pass: false });
+    expect(crit(good, "a still after the brand change")?.pass).toBe(true);
+    const loose = await scoreRun(run(4, [brand, still], ["system.klein", sheet(false)]));
+    expect(crit(loose, "components bound")?.detail).toBe(
+      "unbound: btn padding[0], btn padding[1], btn padding[3], label fills[0]",
+    );
   });
 });
 
@@ -466,9 +512,25 @@ describe("brief 5: edit someone's file", () => {
       { op: "set", id: "m", props: { mode: "dusk" } },
     ];
     expect(await score([...theme, ...mobile, ...dusk])).toMatchObject({
-      pass: false,
+      pass: true,
       detail: "mode set: true; 21 ops",
     });
+    const more = Array.from({ length: 10 }, () => ({ op: "bind", from: "white", to: "card", kind: "fill" }));
+    expect(await score([...theme, ...mobile, ...dusk, ...more])).toMatchObject({
+      name: "dark theme through a mode in ≤ 30 ops",
+      pass: false,
+      detail: "mode set: true; 31 ops",
+    });
+  });
+
+  it("gives 2 ops more for each variable of the page that colours both text and surfaces", () => {
+    expect(twoRoles("docs/evaluation/samples/run1-landing.klein").sort()).toEqual([
+      "ink",
+      "mist",
+      "sea",
+      "sea_dark",
+      "white",
+    ]);
   });
 
   it("fails a device that shows a copy inside the scene", async () => {

@@ -224,6 +224,14 @@ once, at the end.
   (every colour and spacing in the components bound, which the scorer can read in the file, and a still after the
   brand change) in place of a `resolved` read? Should brief 5 count new variables, or allow more than 20 ops for
   this page? Until the owner decides, both criteria stay as they are.
+
+  Decided after M20, by the owner. Brief 4 now judges what the brief asks: every solid colour, padding and gap in
+  the components bound to a variable, read in the file, and a still made after the last change to a colour
+  variable, read in the transcript. The `resolved` read is no longer asked for. Brief 5's limit is 20 ops and 2
+  more for each variable of the page that colours both text and surfaces, since splitting one takes a new
+  variable and a `bind` move: 5 variables on this page, so 30. The M20 runs, rescored offline with `--boxes`:
+  brief 4 goes from 1 of 3 to 3 of 3, and brief 5 from 0 of 3 to 2 of 3 (30, 33 and 24 ops). Every brief now
+  passes, and the benchmark still fails on one pass of 179 calls, over the limit of 170.
 - **After the benchmark.** Two fixes the run found, measured by tests, not by a paid run:
   - The answer to a change now counts what follows it as drawn: through every variable that aliases a changed
     one, in any mode, and into the layers of instances, named by the instance. A variant that drops the binding

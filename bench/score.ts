@@ -321,8 +321,8 @@ function brief3(x: Ctx): Criterion[] {
 }
 
 function brief4(x: Ctx): Criterion[] {
-  const resolved = kleinCalls(x.calls, "klein_get_nodes").filter((c) => c.input.resolved === true).length;
-  const sets = [...(x.doc?.nodes.values() ?? [])].filter(
+  const nodes = [...(x.doc?.nodes.values() ?? [])];
+  const sets = nodes.filter(
     (n) =>
       n.props.component === true &&
       typeof n.props.axes === "object" &&
@@ -334,7 +334,77 @@ function brief4(x: Ctx): Criterion[] {
     "a variant set with ≥ 2 axes",
     sets.map((n) => n.name).join(", ") || "none",
   );
-  return [variants, has(resolved > 0, "checks with resolved reads", `${resolved} resolved klein_get_nodes`)];
+  // "every colour and spacing in the components must be bound to variables": solid paints, padding and gap
+  const inComponent = (n: Node) => {
+    for (let up: Node | undefined = n; up; up = up.parent ? x.doc?.nodes.get(up.parent) : undefined)
+      if (up.props.component === true) return true;
+    return false;
+  };
+  let total = 0;
+  const unbound: string[] = [];
+  for (const n of nodes.filter(inComponent)) {
+    const bind = (n.props.bind ?? {}) as Record<string, unknown>;
+    const check = (path: string, ...paths: string[]) => {
+      total++;
+      if (![path, ...paths].some((p) => bind[p])) unbound.push(`${n.name} ${path}`);
+    };
+    for (const k of ["fills", "strokes"])
+      for (const [i, f] of (Array.isArray(n.props[k]) ? (n.props[k] as { kind?: string }[]) : []).entries())
+        if (f?.kind === "solid") check(`${k}[${i}]`, `${k}[${i}].color`);
+    for (const k of ["padding", "gap"]) {
+      const v = n.props[k];
+      if (Array.isArray(v)) v.forEach((s, i) => s && check(`${k}[${i}]`, k));
+      else if (typeof v === "number" && v) check(k);
+    }
+  }
+  const bound = has(
+    unbound.length === 0,
+    "components bound to variables",
+    unbound.length ? `unbound: ${unbound.slice(0, 8).join(", ")}` : `${total} of ${total} bound`,
+  );
+  // "change the brand colour variable once and confirm with a still": a still after the last colour variable change
+  const colour = (id: unknown) => {
+    const n = x.doc?.nodes.get(id as Id);
+    const values = [n?.props.value, ...Object.values((n?.props.values ?? {}) as object)];
+    return n?.kind === "variable" && values.some((v) => typeof v === "string" && v.startsWith("#"));
+  };
+  const ok = x.calls.map((c, i) => ({ c, i })).filter(({ c }) => !c.isError);
+  const changed = ok
+    .filter(({ c }) => c.name === `${KLEIN}klein_apply` && c.input.dry_run !== true)
+    .filter(({ c }) =>
+      ((c.input.ops ?? []) as Op[]).some(
+        (o) => o.op === "set" && colour(o.id) && ("value" in (o.props ?? {}) || "values" in (o.props ?? {})),
+      ),
+    )
+    .at(-1)?.i;
+  const still = ok.some(
+    ({ c, i }) =>
+      changed !== undefined &&
+      i > changed &&
+      (c.name === `${KLEIN}klein_render_image` ||
+        (c.name === `${KLEIN}klein_export` && ["png", "svg"].includes(c.input.format as string))),
+  );
+  return [
+    variants,
+    bound,
+    has(
+      still,
+      "a still after the brand change",
+      changed === undefined ? "no colour variable was changed" : still ? "yes" : "no still after it",
+    ),
+  ];
+}
+
+const LANDING = resolve(import.meta.dirname, "../docs/evaluation/samples/run1-landing.klein");
+/** The colour variables of a file that some text and some surface are bound to, by name. */
+export function twoRoles(path: string): string[] {
+  const nodes = JSON.parse(readFileSync(path, "utf8")).nodes as Node[];
+  const roles = new Map<string, Set<string>>();
+  for (const n of nodes)
+    for (const [p, v] of Object.entries((n.props?.bind ?? {}) as Record<string, string | null>))
+      if (v && p.startsWith("fills"))
+        roles.set(v, (roles.get(v) ?? new Set()).add(n.kind === "text" ? "text" : "surface"));
+  return nodes.filter((n) => roles.get(n.id)?.size === 2).map((n) => n.name);
 }
 
 function brief5(x: Ctx): Criterion[] {
@@ -370,10 +440,12 @@ function brief5(x: Ctx): Criterion[] {
   const scripts = sent.filter((o) => o.op === "script").length;
   const unseen = scripts ? `, and ${scripts} script${scripts === 1 ? "" : "s"} whose ops are not seen` : "";
   const moded = [...(x.doc?.nodes.values() ?? [])].some((n) => typeof n.props.mode === "string");
+  // a variable that colours both text and surfaces has no one dark value: splitting it is a variable and a bind move
+  const limit = 20 + 2 * twoRoles(LANDING).length;
   out.push(
     has(
-      moded && ops <= 20,
-      "dark theme through a mode in ≤ 20 ops",
+      moded && ops <= limit,
+      `dark theme through a mode in ≤ ${limit} ops`,
       `mode set: ${moded}; ${ops} ops${unseen}`,
     ),
   );
