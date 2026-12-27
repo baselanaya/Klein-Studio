@@ -335,7 +335,7 @@ in:  { doc; target: Id /* a page or a node; "doc" checks every page and scene */
 out: { rev;
        issues: { code: "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan"
                        | "export-limit" | "spacer" | "contrast" | "target-size" | "small-text" | "flashing"
-                       | "reduced-motion"
+                       | "reduced-motion" | "framing" /* a scene: a device the camera cuts, text the edge cuts, an empty picture */
                        | "brand-colour" | "brand-type" | "brand-grid" | "brand-contrast" /* with brand rules, §20 */;
                  id; name; message; hint; advisory?: true;
                  count?: number; ids?: Id[] /* a group of advisories: how many, and the first 5 */ }[];
@@ -360,7 +360,9 @@ connection was not given before, by a check or an apply (same node, code and mes
 
 **`klein_render_image`**: a picture the agent can look at. Read-only: it writes nothing (exports are `klein_export`).
 ```ts
-in:  { doc; target: Id | Id[] /* node, frame, page or scene; a list (at most 8): a PNG each */;
+in:  { doc; target: Id | Id[] /* node, frame, page or scene; a list (at most 8): a PNG each;
+               or the path klein_export gave for html ("klein-out/site/home"): the page as headless Chrome shows
+               it once its load motion has played, whole, at its first screen's width */;
        t?: number /* seconds, scenes only; with a list, every target at t */;
        scale?: number; max_px?: number /* the long edge, at most 2,576; default: what the model keeps (below) */;
        frames?: number | number[] /* a filmstrip of the scene: n frames start to end, or these seconds (max 24) */;
@@ -405,13 +407,15 @@ in:  { doc; target: Id | Id[] /* at most 50 */;
        t?: number | number[] /* png, svg: seconds in a scene; replay: seconds per step */;
        revs?: [from, to] /* replay */; scale?: number | number[] /* 0.1 to 4; at most 4 */;
        codec?: "h264" | "hevc" | "av1" | "vp9" /* mp4: h264 (default), hevc, av1; webm: vp9 (default), av1 */;
-       motion?: "css" | "waapi" | "framer-motion" /* react, html of a scene */;
+       motion?: "css" | "waapi" | "framer-motion" /* react, html: a scene's blocks, or a frame's load motion */;
        wait_seconds?: number /* jobs: wait for the end, at most 45 */ }
 out: { path; width?; height?; rev?; files?; warnings?; job?; state?; frames?; bytes?; duration?; error? }
 ```
 `png` and `svg` write a still. Lists of `target`, `scale` and `t` are one call: a file each in the folder
 `save_as`, named after its layer (`hero.png`; with several scales `hero@2x.png`; with several times `hero-1.5s.png`).
-`react` writes a frame as React + Tailwind files and `html` as HTML and CSS (each replacing the folder). Both add or
+`react` writes a frame as React + Tailwind files and `html` as HTML and CSS (each replacing the folder); a list of
+frames is one call, a folder each inside `save_as` named after its frame, with warnings that differ only by the
+layer said once with the names. Both add or
 update the frame's entry in the document's `code` manifest, which `klein pack` reads (§21). `lottie` writes a 2D scene
 as one `.json` file. `mp4`, `webm` (transparent with VP9 when the scene's background is), `gif`, `png-seq` and
 `replay` start a job and return at once unless `wait_seconds` is given. `gif` and `png-seq` refuse a scene with sound.

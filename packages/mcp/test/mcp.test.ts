@@ -307,9 +307,18 @@ test.each([
   const { resources } = await client.listResources();
   const uris = resources.map((r) => r.uri);
   expect(uris).toEqual([
-    ...["ops", "motion", "components", "variables", "layout", "export", "camera", "devices", "icons"].map(
-      (t) => `klein://docs/${t}`,
-    ),
+    ...[
+      "ops",
+      "motion",
+      "taste",
+      "components",
+      "variables",
+      "layout",
+      "export",
+      "camera",
+      "devices",
+      "icons",
+    ].map((t) => `klein://docs/${t}`),
     "klein://schema/document.json",
     "klein://schema/tools.json",
     "ui://klein/preview",

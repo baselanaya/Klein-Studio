@@ -383,10 +383,9 @@ describe("a script's answer (M19)", () => {
     expect(r.summary.created).toBe(95);
     expect(r.changes).toHaveLength(50);
     expect(r.changes_truncated).toBe(true);
-    const section0 = r.changes[2]?.id;
-    expect(r.changes.slice(0, 6)).toEqual([
-      { id: r.refs.$sheet, name: "Sheet", change: "created" },
-      { id: r.refs.$hero, name: "Hero", change: "created" },
+    // what a ref names is in refs; the rest say their parent
+    const section0 = r.changes[0]?.id;
+    expect(r.changes.slice(0, 4)).toEqual([
       ...[0, 1, 2].map((s) => ({
         id: expect.any(String),
         name: `Section ${s}`,

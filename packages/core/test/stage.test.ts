@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { applyBatch, type Op } from "../src/apply.ts";
 import { parse } from "../src/codec.ts";
 import { evaluate } from "../src/evaluate.ts";
+import { lint } from "../src/lint.ts";
 import { deviceSize, suggestCamera } from "../src/stage.ts";
 import type { Doc, Id } from "../src/types.ts";
 import { fakeEnv } from "./env.ts";
@@ -250,4 +251,29 @@ test("through-points: the camera passes each one, and starts and ends where the 
       },
     ]),
   ).toEqual([["bad-value", "props.through"]]);
+});
+
+test("check: a device slipping off the picture's edge for a while is named with when; whole or close up is not", () => {
+  const { doc, scene, cam, phone } = built();
+  const framing = (d: Doc) => lint(d, scene, fakeEnv, { advisory: true }).filter((i) => i.code === "framing");
+  // a phone at 50 cm, face on: whole in the picture
+  expect(framing(doc)).toEqual([]);
+  // the camera pans right over 2 s and stays: the phone is left half out past the left edge
+  const panned = apply(
+    [
+      {
+        op: "create",
+        kind: "block",
+        at: { parent: scene },
+        props: { target: cam, prop: "lookAt", from: [0, 0, 0], to: [28, 0, 0], t0: 0, t1: 2 },
+      },
+    ],
+    doc,
+  ).doc;
+  const [cut] = framing(panned);
+  expect(cut?.id).toBe(phone);
+  expect(cut?.message).toMatch(/out of the picture at 2–5 s/);
+  // so close that the phone is taller than the picture: a close-up, meant
+  const close = apply([{ op: "set", id: cam, props: { position: [0, 0, 12] } }], doc).doc;
+  expect(framing(close)).toEqual([]);
 });

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   type Dirent,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -79,6 +80,7 @@ import "./lower-markup.ts";
 import "./lower-path.ts";
 import "./lower-stagger.ts";
 import "./lower-theme.ts";
+import { lookHtml } from "./look-html.ts";
 import { MAX_LOTTIE_FRAMES, sceneLottie } from "./lottie.ts";
 import { MAX_STEP, MIN_STEP, REPLAY_FPS, replayFrame, replayPlan, replayVtt } from "./replay.ts";
 import { exportPath, Refused, resolveInside } from "./sandbox.ts";
@@ -1157,6 +1159,45 @@ async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | numbe
   );
 }
 
+/**
+ * An html export as Chrome shows it once its load motion has played, the whole page: what klein_export wrote, seen
+ * as a visitor sees it. At the frame's width, scaled to fit what a picture in the answer keeps.
+ */
+async function lookExport(o: OpenDoc & { root: string }, path: string, maxPx?: number): Promise<ToolResult> {
+  const name = path.replace(/^klein-out\//, "").replace(/\/(index\.html)?$/, "");
+  const file = join(exportPath(o.root, name), "index.html");
+  if (!existsSync(file))
+    throw new Refused(
+      "bad-path",
+      `${path} holds no index.html: give the path klein_export returned for html`,
+    );
+  const html = readFileSync(file, "utf8");
+  // the page is shown at its first screen's width: the frame its first element traces, or that element's width
+  const top =
+    /<body>\s*(?:<script[^>]*><\/script>\s*)?(?:<main[^>]*>\s*<section[^>]*>\s*)?(<[a-z]+[^>]*>)/.exec(
+      html,
+    )?.[1] ?? "";
+  const traced = /data-klein="([^"]+)"/.exec(top)?.[1];
+  const w = traced
+    ? o.session.doc.nodes.get(traced as Id)?.props.w
+    : Number(/\bw-\[(\d+)px\]/.exec(top)?.[1] ?? Number.NaN);
+  let bytes: Uint8Array;
+  try {
+    bytes = await lookHtml(file, {
+      width: typeof w === "number" && w >= 200 && w <= 4000 ? w : 1440,
+      wait: 2500,
+      fit: { edge: maxPx ?? KEPT.edge, patches: KEPT.patches },
+    });
+  } catch (e) {
+    throw new Refused("bad-value", (e as Error).message);
+  }
+  const size = sniff(bytes);
+  return {
+    structured: { width: size?.w ?? 0, height: size?.h ?? 0, rev: o.session.rev },
+    images: [image(bytes)],
+  };
+}
+
 async function stagePicture(ctx: Ctx, o: Opened, req: RenderRequest) {
   // shortcut: a browser paints main's live document only; send a branch's document to the render tab if wanted
   if (o.branch !== undefined)
@@ -1322,7 +1363,32 @@ export async function codeFiles(
       throw new Refused("bad-asset", `the font file ${f.asset} is not beside the document`);
     return { path: f.path, bytes };
   });
-  return { files, warnings };
+  return { files, warnings: grouped(warnings) };
+}
+/**
+ * Warnings that differ only by the layer they name, said once with the names (benchmark: "has no auto layout",
+ * one per illustration, was 80 % of export answers' text).
+ */
+export function grouped(warnings: readonly string[]): string[] {
+  const by = new Map<string, string[]>();
+  const out: (string | { rest: string })[] = [];
+  for (const w of new Set(warnings)) {
+    const m = /^("[^"]*") (.+)$/.exec(w);
+    if (!m) {
+      out.push(w);
+      continue;
+    }
+    const rest = m[2] as string;
+    if (!by.has(rest)) out.push({ rest });
+    by.set(rest, [...(by.get(rest) ?? []), m[1] as string]);
+  }
+  return out.map((w) => {
+    if (typeof w === "string") return w;
+    const names = by.get(w.rest) as string[];
+    if (names.length === 1) return `${names[0]} ${w.rest}`;
+    const shown = names.slice(0, 8).join(", ");
+    return `${shown}${names.length > 8 ? ` and ${names.length - 8} more` : ""}: ${w.rest.replace(/^(has|is) /, (v) => (v === "has " ? "have " : "are "))}`;
+  });
 }
 
 /**
@@ -1382,6 +1448,14 @@ async function exportCode(
     },
   };
 }
+
+/** A file or folder name from a layer's name: "Home / Mobile" is home-mobile. */
+const stemOf = (n: Node) =>
+  n.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60) || n.id;
 
 /** `klein_export` to Lottie: a 2D scene as one JSON file, with what Lottie cannot hold in warnings. */
 async function exportLottie(
@@ -2561,7 +2635,13 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         return d;
       };
       const named = new Set(Object.values(refs));
-      const changes = [...per]
+      // a node made under a $ref the answer gives is named there already: refs carry its id (benchmark: a
+      // line per made node was most of an apply's answer)
+      const lines = [...per].filter(
+        ([id, c]) => !(c.change === "created" && named.has(id) && !r.copied?.[id]),
+      );
+      const listed = lines.length;
+      const changes = lines
         .map(([id, c]) => ({ id, c, depth: c.change === "created" ? depth(id) : 0 }))
         .sort((a, b) => a.depth - b.depth)
         .slice(0, 50)
@@ -2620,7 +2700,8 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
             deleted: count("deleted"),
           },
           changes,
-          changes_truncated: per.size > 50,
+          changes_truncated:
+            [...per].filter(([id, c]) => !(c.change === "created" && named.has(id))).length > 50,
           issues: issuesOut(after, said.fresh),
           ...(said.repeated ? { issues_repeated: said.repeated } : {}),
           ...(warnings.length ? { warnings } : {}),
@@ -2635,7 +2716,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
 
   klein_check: {
     title: "Check design",
-    description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA), brand rules. Can return boxes, and a scene's beats. ${DATA}`,
+    description: `Lint without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA), brand rules, a film's framing. Can return boxes, a scene's beats. ${DATA}`,
     input: {
       doc,
       target: z.string().describe("Page, node or doc"),
@@ -2750,12 +2831,12 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
 
   klein_render_image: {
     title: "Render image",
-    description: `A PNG of a page, scene or node to look at; a list of targets gives a PNG each. On a scene: frames gives a filmstrip, to see motion; suggest_camera, camera poses per view. ${DATA}`,
+    description: `A PNG of a page, scene, node or html export (as Chrome shows it); a list gives a PNG each. On a scene: frames, a filmstrip; suggest_camera, camera poses per view. ${DATA}`,
     input: {
       doc,
       target: z
         .union([z.string(), z.array(z.string()).min(1).max(MAX_LOOKS)])
-        .describe("Page, scene or node id"),
+        .describe("Node id, or an html export's path"),
       t: z.number().min(0).optional().describe("Seconds, in a scene"),
       ...stillIn,
       frames: z
@@ -2811,6 +2892,8 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
     ) {
       const o = openDoc(ctx, args.doc);
       const d = o.session.doc;
+      if (typeof args.target === "string" && args.target.startsWith("klein-out/"))
+        return lookExport(o, args.target, args.max_px);
       const ids = [args.target].flat();
       const nodes = ids
         .map((id, i) => nodeIn(d, id, typeof args.target === "string" ? "target" : `target.${i}`))
@@ -2915,7 +2998,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
   klein_export: {
     title: "Export",
     description:
-      "To klein-out/: png, svg: a still of a node (lists of target, scale, t: a file each in folder save_as, named after the layer); react, html: a frame or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job: wait_seconds, then klein_job; replay: a node over revs [from, to], t s each: .mp4 + .vtt.",
+      "To klein-out/: png, svg: a still of a node (lists of target, scale, t: a file each in folder save_as, named by layer); react, html: frames (a folder each) or a scene (motion) as React + Tailwind or HTML in folder save_as; lottie: a 2D scene (.json); mp4, webm (alpha), gif, png-seq: a scene, a job: wait_seconds, then klein_job; replay: a node over revs [from, to], t s each: .mp4 + .vtt.",
     input: {
       doc,
       target: z.union([z.string(), z.array(z.string()).min(1).max(50)]),
@@ -2976,10 +3059,38 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       // png, svg: one still per time, each beside the others; replay's t is the seconds of a step, one number
       const times = args.t === undefined ? [undefined] : [...new Set([args.t].flat())];
       const set = nodes.length > 1 || scales.length > 1 || times.length > 1;
+      const code = args.format === "react" || args.format === "html";
+      // several frames as code: a folder each in save_as, named after the frame (one call for a site's pages)
+      if (code && nodes.length > 1 && scales.length === 1 && times.length === 1) {
+        const taken = new Set<string>();
+        const parts: { path: string; files: string[]; warnings: string[] }[] = [];
+        for (const n of nodes) {
+          let stem = stemOf(n);
+          for (let i = 2; taken.has(stem); i++) stem = `${stemOf(n)}-${i}`;
+          taken.add(stem);
+          const r = await exportCode(
+            ctx,
+            o,
+            n,
+            `${args.save_as}/${stem}`,
+            args.format as "react",
+            args.motion,
+          );
+          parts.push(r.structured as { path: string; files: string[]; warnings: string[] });
+        }
+        const warnings = grouped(parts.flatMap((p) => p.warnings ?? []));
+        return {
+          structured: {
+            path: posix(relative(o.root, exportPath(o.root, args.save_as))),
+            files: parts.map((p) => `${p.path.split("/").at(-1)}/ (${p.files.length} files)`),
+            ...(warnings.length ? { warnings } : {}),
+          },
+        };
+      }
       if (set && args.format !== "png" && args.format !== "svg")
         throw new Refused(
           "bad-value",
-          "several targets, scales or times are for png and svg; give one target and one t",
+          "several targets, scales or times are for png, svg, react and html (one each); give one target and one t",
         );
       const t = times[0];
       // the first wait in the call that starts the job: a short export is one call, a long one saves one
@@ -3036,12 +3147,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
         const taken = new Set<string>();
         const made: { name: string; data: Uint8Array | string }[] = [];
         for (const n of nodes) {
-          let stem =
-            n.name
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, "-")
-              .replace(/^-+|-+$/g, "")
-              .slice(0, 60) || n.id;
+          let stem = stemOf(n);
           const plain = stem;
           for (let k = 1; taken.has(stem); k++) stem = `${plain}-${n.id}${k === 1 ? "" : `-${k}`}`;
           taken.add(stem);
@@ -3125,7 +3231,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
 
   klein_get_editor_state: {
     title: "Get editor state",
-    description: `What the person sees in the editor: page, selection, visible part ([x, y, w, h]). Use it for "this" and "make it bigger". ${DATA}`,
+    description: `What the person sees in the editor: page, selection, visible part ([x, y, w, h]). For "this", "make it bigger". ${DATA}`,
     input: { doc },
     output: {
       attached: z.boolean().describe("A browser tab shows this document"),

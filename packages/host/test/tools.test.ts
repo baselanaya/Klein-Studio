@@ -17,6 +17,7 @@ import { type Actor, lint, parse } from "@klein/core";
 import { z } from "zod";
 import { sniff } from "../src/assets.ts";
 import type { Verdict } from "../src/editor.ts";
+import { findChrome } from "../src/headless.ts";
 import { createJobs } from "../src/jobs.ts";
 import { PERSONAS, type Persona } from "../src/personas.ts";
 import { stillEnv } from "../src/still.ts";
@@ -405,9 +406,8 @@ describe("write tools", () => {
       issues: [],
     });
     expect(r.refs.$c).toMatch(/^n_/);
-    // what it made comes top levels first; the node no ref names says its parent
+    // a node made under a ref is in refs, not changes; the node no ref names says its parent
     expect(r.changes).toEqual([
-      { id: r.refs.$c, name: "Plan", change: "created" },
       { id: "n_card", name: "Old card", change: "renamed", props: ["x", "y"] },
       { id: "n_title", name: "Title", change: "moved" },
       { id: expect.any(String), name: "Price", change: "created", parent: r.refs.$c },
@@ -2524,3 +2524,59 @@ describe("klein_export react", () => {
     expect(readdirSync(outside).filter((f) => !f.startsWith("journal"))).toEqual([]);
   });
 });
+
+test("grouped: warnings that differ only by the layer are said once with the names", async () => {
+  const { grouped } = await import("../src/tools.ts");
+  const w = [1, 2, 3].map((i) => `"L${i}" has no auto layout: its children are placed absolutely`);
+  expect(grouped([...w, "other", w[0] as string])).toEqual([
+    '"L1", "L2", "L3": have no auto layout: its children are placed absolutely',
+    "other",
+  ]);
+  expect(grouped([w[0] as string])).toEqual([w[0]]);
+});
+
+test("export: several frames as html, one call, a folder each named after the frame", async () => {
+  cpSync("fixtures/settings-system.klein", join(root, "settings.klein"));
+  const { refs } = await ok("klein_apply", {
+    doc: "settings.klein",
+    label: "A second screen",
+    ops: [{ op: "copy", id: "n_6lxnp4", ref: "$two", at: { parent: "p1" } }],
+  });
+  await ok("klein_apply", {
+    doc: "settings.klein",
+    label: "Name",
+    ops: [{ op: "set", id: refs.$two, name: "Settings / Dark" }],
+  });
+  const r = await ok("klein_export", {
+    doc: "settings.klein",
+    target: ["n_6lxnp4", refs.$two],
+    format: "html",
+    save_as: "site",
+  });
+  expect(r.path).toBe("klein-out/site");
+  expect(r.files).toEqual([
+    expect.stringMatching(/^settings\/ \(\d+ files\)$/),
+    expect.stringMatching(/^settings-dark\//),
+  ]);
+  for (const f of ["settings", "settings-dark"])
+    expect(readFileSync(join(root, "klein-out/site", f, "index.html"), "utf8")).toContain("<!doctype html>");
+});
+
+test.skipIf(!findChrome())(
+  "render_image of an html export: the page as Chrome shows it, at its frame's width",
+  async () => {
+    cpSync("fixtures/settings-system.klein", join(root, "settings.klein"));
+    const at = { doc: "settings.klein", target: "n_6lxnp4" };
+    const { path } = await ok("klein_export", { ...at, format: "html", save_as: "look" });
+    const r = await ok("klein_render_image", { doc: "settings.klein", target: path });
+    const width = (await ok("klein_get_nodes", { doc: "settings.klein", ids: ["n_6lxnp4"] })).nodes[0].props
+      .w;
+    expect(r.width).toBe(width);
+    expect(r.height).toBeGreaterThan(100);
+    expect(r.image).toBeDefined();
+    expect(await codes("klein_render_image", { doc: "settings.klein", target: "klein-out/nothing" })).toEqual(
+      ["bad-path"],
+    );
+  },
+  60_000,
+);

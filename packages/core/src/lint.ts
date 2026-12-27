@@ -7,6 +7,7 @@ import { tracksOf } from "./motion.ts";
 import { orphansOf, resolveDoc } from "./resolve.ts";
 import type { Env, Rect, ResolvedLayer } from "./scene.ts";
 import { type Brand, DEFAULTS } from "./schema.ts";
+import { outOfPicture } from "./stage.ts";
 import type { Doc, Id, Node } from "./types.ts";
 
 export type LintCode =
@@ -18,6 +19,7 @@ export type LintCode =
   | "orphan"
   | "export-limit"
   | "spacer"
+  | "framing"
   | A11yCode
   | BrandCode;
 /** `advisory`: worth a look, not a failure (a 44 px target, text under 12 px, no reduced-motion scene). */
@@ -106,8 +108,19 @@ export function lint(
   // in a scene, overflow and overlap are judged between layers seen at the same moment (eval friction 12), each
   // where it rests: one a block is moving, or that is in something a block is moving, is on its way (M19)
   const tracks = scene ? tracksOf(doc, scene.id) : [];
+  // the film's framing: how much of each device the camera leaves out, and moments the picture shows nothing
+  const framed = scene?.id === target ? new Map<string, [number, number, boolean][]>() : undefined;
+  const empty: number[] = [];
+  const cutText = new Map<string, number[]>();
   for (const t of scene ? momentsOf(doc, scene, duration) : [0]) {
-    const now = t === 0 ? layers : evaluate(doc, target, t, env).layers;
+    const at = t === 0 ? first : evaluate(doc, target, t, env);
+    const now = at.layers;
+    if (framed && at.stage) {
+      const outs = outOfPicture(at.stage, first.size.w / first.size.h);
+      for (const { addr, out, spans } of outs)
+        framed.set(addr, [...(framed.get(addr) ?? []), [t, out, spans]]);
+      if (outs.every((o) => o.out > 0.98) && !now.some((l) => l.opacity > SHOWN)) empty.push(t);
+    }
     const moving = new Set<string>();
     for (const { target: on, blocks } of tracks)
       for (const b of blocks) {
@@ -121,6 +134,53 @@ export function lint(
       return true;
     };
     placement(now, (l) => (!scene || l.opacity > SHOWN) && rests(l.addr as Id));
+    // a text the scene's edge cuts while it rests: a headline half out of the picture
+    if (framed)
+      for (const l of now) {
+        const r = l.rect;
+        const { w, h } = first.size;
+        const inside = r.x >= -SLACK && r.y >= -SLACK && r.x + r.w <= w + SLACK && r.y + r.h <= h + SLACK;
+        const gone = r.x >= w || r.y >= h || r.x + r.w <= 0 || r.y + r.h <= 0;
+        if (l.text && l.opacity > SHOWN && !inside && !gone && rests(l.addr as Id))
+          cutText.set(l.addr, [...(cutText.get(l.addr) ?? []), t]);
+      }
+  }
+
+  if (framed && opts.advisory) {
+    const whole = { x: 0, y: 0, w: first.size.w, h: first.size.h };
+    const sec = (t: number) => Math.round(t * 10) / 10;
+    const span = (ts: number[]) => `${sec(ts[0] as number)}–${sec(ts.at(-1) as number)} s`;
+    for (const [addr, outs] of framed) {
+      // slipping off an edge for a second or more reads as a mistake; a close-up (it spans the picture) is meant
+      const off = outs.filter(([, out, spans]) => out > 0.1 && out <= 0.98 && !spans);
+      const cut = off.map(([t]) => t);
+      if (cut.length && (cut.at(-1) as number) - (cut[0] as number) >= 1) {
+        const most = Math.round(100 * Math.max(...off.map(([, out]) => out)));
+        issues.push({
+          code: "framing",
+          id: addr as Id,
+          advisory: true,
+          message: `the camera leaves up to ${most}% of it out of the picture at ${span(cut)}; frame it whole (suggest_camera) or close in until it fills the picture`,
+          rect: whole,
+        });
+      }
+    }
+    for (const [addr, ts] of cutText)
+      issues.push({
+        code: "framing",
+        id: addr as Id,
+        advisory: true,
+        message: `the edge of the picture cuts this text at ${span(ts)}`,
+        rect: whole,
+      });
+    if (empty.length)
+      issues.push({
+        code: "framing",
+        id: target,
+        advisory: true,
+        message: `the picture shows nothing at ${span(empty)}: no device in view and no layer`,
+        rect: whole,
+      });
   }
 
   /**

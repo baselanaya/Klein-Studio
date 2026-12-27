@@ -250,3 +250,36 @@ export function suggestCamera(
   const round = (p: Vec3) => p.map((n) => Math.round(n * 100) / 100 + 0) as unknown as Vec3;
   return { position: round(position), lookAt: round(lookAt), fov };
 }
+
+/**
+ * How much of each device the camera leaves out of a picture `aspect` wide per high: the share of its drawn box
+ * (its hull's corners, projected) outside the picture, 0 when all of it shows and 1 when none does or it is behind.
+ * `spans`: the box is as wide or as high as the picture, a close-up rather than a device slipping off an edge.
+ */
+export function outOfPicture(
+  stage: ResolvedStage,
+  aspect: number,
+): { addr: Id; out: number; spans: boolean }[] {
+  const { position, lookAt, fov } = stage.camera;
+  const ahead = unit(sub(lookAt, position));
+  const right = unit(cross(ahead, Math.abs(ahead[1]) > 0.999 ? [0, 0, -1] : [0, 1, 0]));
+  const up = cross(right, ahead);
+  const tanV = Math.tan(rad(fov / 2));
+  const tanH = tanV * aspect;
+  return stage.devices.map((d) => {
+    const seen = pointsOf(d, "body").map((p) => {
+      const v = sub(p, position);
+      const deep = dot(v, ahead);
+      return deep > 0.01 ? [dot(v, right) / (deep * tanH), dot(v, up) / (deep * tanV)] : undefined;
+    });
+    if (seen.some((s) => !s)) return { addr: d.addr, out: 1, spans: false };
+    const xs = seen.map((s) => (s as number[])[0] as number);
+    const ys = seen.map((s) => (s as number[])[1] as number);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const area = (x1 - x0) * (y1 - y0);
+    const inside =
+      Math.max(0, Math.min(x1, 1) - Math.max(x0, -1)) * Math.max(0, Math.min(y1, 1) - Math.max(y0, -1));
+    const spans = (x0 <= -1 && x1 >= 1) || (y0 <= -1 && y1 >= 1);
+    return { addr: d.addr, out: area > 0 ? 1 - inside / area : 1, spans };
+  });
+}
