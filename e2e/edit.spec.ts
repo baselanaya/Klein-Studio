@@ -211,6 +211,20 @@ test("Escape in the middle of a drag puts everything back and writes nothing", a
   expect(await history("blank.klein")).toHaveLength(made);
 });
 
+test("a tool picked straight after drawing is kept when the drawing is saved", async ({ page }) => {
+  await open(page, "blank.klein");
+  await tool(page, "f");
+  await drag(page, [300, 200], [700, 500]);
+  await page.keyboard.press("r"); // before the daemon answers the frame
+  await expect(page.getByRole("treeitem", { name: "Frame 1" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Rectangle", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await drag(page, [340, 240], [440, 300]);
+  await expect(page.getByRole("treeitem", { name: "Rectangle 1" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("an image is stored with the document by its hash and drawn on the canvas", async ({ page }) => {
   await open(page, "blank.klein");
   const hash = "74493b3d379970fe2c8d5ef0ba89ad506244c97a8d62f19e3304453237790dcb";

@@ -2174,19 +2174,27 @@ export function createCanvas(
   /** A new text reads on what it is drawn on (manip.ts textFill). */
   const inkFor = (kind: CreateKind, parent: Id) =>
     kind === "text" && doc ? { fills: textFill(doc, parent) } : {};
-  /** What was drawn or placed becomes the selection, and the Move tool comes back. */
-  const drawn = (r: { ok: boolean; refs?: Record<string, Id>; message?: string }) => {
+  type Drawn = { ok: boolean; refs?: Record<string, Id>; message?: string };
+  /** What was drawn or placed becomes the selection, and the Move tool comes back unless another was picked since. */
+  const drawn = (r: Drawn, tool: string) => {
     said(r);
     const id = r.refs?.$new;
-    store.set({ tool: "move", ...(r.ok && id ? { selection: [id] } : {}) });
+    store.set({
+      ...(store.get().tool === tool ? { tool: "move" } : {}),
+      ...(r.ok && id ? { selection: [id] } : {}),
+    });
   };
   /** A new text layer is typed into at once: its placeholder is selected, so the first key replaces it. */
-  const drawnText = (r: { ok: boolean; refs?: Record<string, Id>; message?: string }) => {
-    drawn(r);
+  const drawnText = (r: Drawn, tool: string) => {
+    drawn(r, tool);
     const id = r.refs?.$new;
     if (r.ok && id) api.editText(id, { all: true, fresh: true });
   };
-  const after = (kind: CreateKind) => (kind === "text" ? drawnText : drawn);
+  /** The answer to a draw, as the tool that drew it sees it once the daemon answers. */
+  const after = (kind: CreateKind | "path") => {
+    const tool = store.get().tool;
+    return (r: Drawn) => (kind === "text" ? drawnText : drawn)(r, tool);
+  };
 
   // --- the pen, and editing a path's points ----------------------------------------------------------
   const IDENTITY: Mat2D = [1, 0, 0, 1, 0, 0];
@@ -2217,7 +2225,7 @@ export function createCanvas(
     if (p.points.length < 2) p.gesture.cancel();
     else {
       p.gesture.preview(penOps(p, closed));
-      p.gesture.commit().then(drawn);
+      p.gesture.commit().then(after("path"));
     }
     invalidate();
   };
@@ -2531,6 +2539,7 @@ export function createCanvas(
 
   async function placeImage(file: File, at?: { clientX: number; clientY: number }) {
     if (!doc || !page) return;
+    const tool = store.get().tool;
     try {
       const image = await deps.assets.upload(file);
       const s = at ? local(at) : { x: size.w / 2, y: size.h / 2 };
@@ -2544,6 +2553,7 @@ export function createCanvas(
         await client.apply("Place image", [
           createOp("image", parent, corner, corner, name, { asset: image.hash, w, h }),
         ]),
+        tool,
       );
     } catch (err) {
       api.onError((err as Error).message);
