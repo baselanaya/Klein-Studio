@@ -1779,17 +1779,18 @@ describe.skipIf(!pem)("a guest, let in by klein share (M20)", () => {
   });
 
   test("past 20 wrong invites in a minute, wrong ones are answered 429 for a minute; a right one still joins", async () => {
-    await restart({ joinWindowMs: 300 });
+    // long enough that 21 TLS requests fit in it on a loaded machine (300 ms did not, at load 20)
+    await restart({ joinWindowMs: 3000 });
     const s = await share();
     const wrong = `/join?invite=${"0".repeat(64)}`;
     for (let i = 0; i < 20; i++) expect((await visit(s.link, wrong)).status).toBe(401);
     const shut = await visit(s.link, wrong);
-    expect([shut.status, shut.headers["retry-after"]]).toEqual([429, "1"]);
+    expect([shut.status, shut.headers["retry-after"]]).toEqual([429, "3"]);
     expect(shut.body).toContain("too many wrong invites");
     // whoever floods the listener with wrong invites does not lock the guest out
     expect((await enter(s)).r.status).toBe(200);
     expect((await visit(s.link, wrong)).status).toBe(429);
-    await new Promise((r) => setTimeout(r, 350));
+    await new Promise((r) => setTimeout(r, 3050));
     expect((await visit(s.link, wrong)).status).toBe(401);
   });
 
