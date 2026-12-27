@@ -146,13 +146,13 @@ out: { rev; nodes: { id; name; kind; parent; props: Record<string, unknown>; box
 Defaults are omitted from `props` in concise format.
 
 **`klein_find_nodes`**: search instead of walking the tree. Also how variables and components are listed
-(`where: { kind: "variable" }`, `where: { is_component: true }`).
+(`where: { kind: "variable" }`, `where: { prop: { name: "component", equals: true } }`). A key it does not know
+is refused.
 ```ts
-in:  { doc; where: { kind?: Kind | Kind[]; name?: string /* substring or /regex/ */; text?: string;
-                     within?: Id; is_component?: boolean; instance_of?: Id; bound_to?: Id /* variable */;
-                     prop?: { name: string; equals?: unknown } };
+in:  { doc; where: { kind?: Kind | Kind[]; name?: string /* substring, case-insensitive */; text?: string;
+                     within?: Id; prop?: { name: string; equals?: unknown } };
        limit?; cursor? }
-out: { rev; matches: { id; name; kind; path: string /* "Screens / Settings / Header" */; uses?: number }[];
+out: { rev; matches: { id; name; kind; path: string /* "Screens / Settings / Header" */ }[];
        next_cursor?; has_more; total }
 ```
 

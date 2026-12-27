@@ -199,6 +199,8 @@ describe("read tools", () => {
     const r = await ok("klein_find_nodes", { doc, where: { kind: "text" } });
     expect(r.matches[0]).toMatchObject({ path: "Screens / Home / Title", kind: "text" });
     expect(await codes("klein_find_nodes", { doc, where: { within: "nope" } })).toEqual(["unknown-node"]);
+    // a filter it does not know is refused, not dropped: dropped, it would match every node
+    expect(await codes("klein_find_nodes", { doc, where: { is_component: true } })).toEqual(["bad-value"]);
   });
 
   test("get_schema comes from the property table", async () => {

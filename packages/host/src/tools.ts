@@ -2142,7 +2142,7 @@ export const TOOLS: Record<string, Tool> = {
     description: `Search nodes instead of walking the tree. All conditions must hold. ${DATA}`,
     input: {
       doc,
-      where: z.object({
+      where: z.strictObject({
         kind: z.union([z.string(), z.array(z.string())]).optional(),
         name: z.string().optional().describe("Substring, case-insensitive"),
         text: z.string().optional().describe("Substring of text content"),
