@@ -20,9 +20,9 @@ claude mcp add klein -- npx -y klein-studio@1 mcp
 
 ## Video
 
-On Linux x64, macOS and Windows x64, npm also installs `klein-encode`, the video encoder, as an optional package
-(`@klein-studio/encode-<platform>`). If it is missing, video export in the editor uses the browser's WebCodecs
-encoder, and `klein doctor` says so.
+On Linux x64 and macOS, npm also installs `klein-encode`, the video encoder, as an optional package
+(`@klein-studio/encode-<platform>`). There is no Windows package. Without the encoder, video export in the editor
+uses the browser's WebCodecs encoder, and `klein doctor` says so.
 
 ## More
 

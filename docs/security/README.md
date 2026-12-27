@@ -32,8 +32,9 @@ items from the last audit are in [audit-2026-12.md](../audit-2026-12.md).
   directory); a front end and the daemon prove to each other that they know its secret without sending it.
 - `klein serve --http` answers only on `127.0.0.1` unless `--listen` names an address, which needs TLS. Every
   request needs the token (compared in constant time), must name `127.0.0.1` or `localhost` as its host (so a DNS
-  name that resolves to your machine is refused), and must not come from a web page of another origin; a body over
-  256 kB is refused. The token names the persona: whoever holds the reviewer's token is a reviewer. Every client
+  name that resolves to your machine is refused), and must not come from a web page of another origin; a request
+  body over 512,000 bytes is refused, and a call's arguments are at most 256 kB (the rest is room for JSON
+  escaping). The token names the persona: whoever holds the reviewer's token is a reviewer. Every client
   of one server is one agent to the daemon, so they share its leases and undo history.
 - The editor is served by the daemon on `127.0.0.1` only. A browser tab gets in with a one-time code (30 seconds,
   one use) that it trades for an `HttpOnly`, `SameSite=Strict` session cookie; the agent never sees the code or

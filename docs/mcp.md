@@ -107,11 +107,12 @@ the three exports into `klein_export`. Schemas are sketched in TypeScript notati
 
 ### 5.1 Find and read
 
-**`klein_list_documents`**: documents in the workspace and whether each is open in an editor.
+**`klein_list_documents`**: documents in the workspace.
 ```ts
 in:  { limit?, cursor? }
-out: { documents: { doc: string; name: string; pages: number; scenes: number; nodes: number;
-                    open_in_editor: boolean; modified: string }[]; next_cursor?; has_more; total }
+out: { documents: { doc: string; name?: string; pages?: number; nodes?: number; modified: string;
+                    invalid?: boolean /* the file does not parse */; branches?: string[] }[];
+       next_cursor?; has_more; total }
 ```
 
 **`klein_create_document`**: create a `.klein` file with one page, from a brand kit, or from a template.
@@ -128,7 +129,8 @@ Fails if the file exists. `from` and `template` are §20; giving both is `bad-va
 in:  { doc; root?: Id /* default: document */; depth?: number /* default 2, max 6 */; limit?; cursor? }
 out: { rev: number;
        nodes: { id; name; kind; parent: Id | null; children: number;       // count, even when not expanded
-                box?: [x, y, w, h]; component?: Id; text?: string /* first 60 chars */ }[];
+                box?: [x, y, w, h]; text?: string /* first 60 chars */ }[];
+       comments?: number /* open comments, which `nodes` leaves out: klein_find_nodes kind comment */;
        next_cursor?; has_more; total }
 ```
 Budget about 40 tokens per node, so the default page of 50 nodes is about 2,000 tokens. Measured in M2 and the
@@ -159,8 +161,7 @@ out: { rev; matches: { id; name; kind; path: string /* "Screens / Settings / Hea
 **`klein_get_editor_state`**: what the person is looking at. Lets "make this bigger" work.
 ```ts
 in:  { doc }
-out: { attached: boolean; visible?: boolean; page?: Id; selection?: { id; name; kind }[]; viewport?: [x, y, w, h];
-       scene?: Id; playhead?: number; agent_permission?: "auto" | "ask" }
+out: { attached: boolean; visible?: boolean; page?: Id; selection?: { id; name; kind }[]; viewport?: [x, y, w, h] }
 ```
 
 **`klein_get_schema`**: reference for one or more kinds, generated from the core table, plus available fonts. One call takes kinds,
@@ -296,11 +297,12 @@ deleted page or scene, lint. Leases are held per document and branch, so a frame
 the branch's copy. `klein_render_image compare_to: "branch:<name>"` draws the call's document against that branch;
 `klein_list_documents` lists each document's `branches`. Personas: one with op rules may not remove a branch.
 
-**`klein_import_asset`**: register an image or font from the workspace so nodes can reference it. The file type is
-checked by signature; anything else is refused.
+**`klein_import_asset`**: register an image, SVG, font, sound or clip from the workspace so nodes can reference it.
+The file type is checked by signature; anything else is refused.
 ```ts
 in:  { doc; path: string }
-out: { hash: string; kind: "image" | "font"; width?: number; height?: number; family?: string }
+out: { hash: string; kind: "image" | "svg" | "font" | "audio" | "video"; width: number; height: number /* 0 for fonts and sounds */;
+       seconds?: number /* audio, video */; family?: string; licence?: string /* fonts */; warnings?: string[] }
 ```
 
 **`klein_insert_markup`** (v1, not counted above): convert a restricted JSX + Tailwind subset into nodes through the
@@ -329,9 +331,11 @@ Every `klein_apply` result carries its `rev`, so any earlier result is a checkpo
 
 **`klein_check`**: lint and measurements without pixels.
 ```ts
-in:  { doc; target: Id /* page, frame or scene */; t?: number; boxes_for?: Id[] }
-out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | "missing-font" | "orphan-override"
-                       | "orphan-block" | "low-contrast" | "unbound-color"
+in:  { doc; target: Id /* a page or a node */; boxes_for?: Id[] /* max 50 */ }
+out: { rev;
+       issues: { code: "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan"
+                       | "export-limit" | "spacer" | "contrast" | "target-size" | "small-text" | "flashing"
+                       | "reduced-motion"
                        | "brand-colour" | "brand-type" | "brand-grid" | "brand-contrast" /* with brand rules, §20 */;
                  id; name; message; hint; advisory?: true;
                  count?: number; ids?: Id[] /* a group of advisories: how many, and the first 5 */ }[];
@@ -340,7 +344,9 @@ out: { issues: { code: "overflow" | "clipped-text" | "overlap" | "off-canvas" | 
                   left_out /* advisories counted but not listed */;
                   repeated?: number /* advisories given before, counted but not listed (§24.1) */ };
        more?: string /* what was not listed, and how to see it */;
-       boxes?: Record<Id, { x; y; w; h; lines?: number }> }
+       boxes?: Record<Id, { x; y; w; h; lines?: number }>;
+       sound?: { sounds: { id; bpm: number | null; beats: number[]; hits: number[] }[];
+                 off_beat: { block: Id; t0; beat; off }[]; unread?: string[] } /* a scene with sound, §26 */ }
 ```
 The answer stays near the 2,000-token default (architecture §11) on any document. Every error is listed, one
 entry each, so the check passes exactly when `summary.errors` is 0 and no listed issue lacks `advisory`. Then
@@ -393,17 +399,23 @@ All exports write under the export directory (default `klein-out/` in the worksp
 
 **`klein_export`**: one tool for every file Klein writes besides documents.
 ```ts
-in:  { doc; target: Id; format: "png" | "svg" | "react" | "mp4" | "png-seq";
-       save_as: string /* a file name, or for react and png-seq a folder name, inside the export directory */;
-       t?: number /* png, svg */; scale?: number; codec?: "h264" | "hevc" | "av1" /* mp4 */ }
-out: { path; width?; height?; rev?; files?; warnings?; job?; state?; frames? }
+in:  { doc; target: Id | Id[] /* at most 50 */;
+       format: "png" | "svg" | "react" | "html" | "mp4" | "webm" | "gif" | "png-seq" | "lottie" | "replay";
+       save_as: string /* a file name, or a folder name (react, html, png-seq, lists), inside the export directory */;
+       t?: number | number[] /* png, svg: seconds in a scene; replay: seconds per step */;
+       revs?: [from, to] /* replay */; scale?: number | number[] /* 0.1 to 4; at most 4 */;
+       codec?: "h264" | "hevc" | "av1" | "vp9" /* mp4: h264 (default), hevc, av1; webm: vp9 (default), av1 */;
+       motion?: "css" | "waapi" | "framer-motion" /* react, html of a scene */;
+       wait_seconds?: number /* jobs: wait for the end, at most 45 */ }
+out: { path; width?; height?; rev?; files?; warnings?; job?; state?; frames?; bytes?; duration?; error? }
 ```
 `png` and `svg` write a still. Lists of `target`, `scale` and `t` are one call: a file each in the folder
 `save_as`, named after its layer (`hero.png`; with several scales `hero@2x.png`; with several times `hero-1.5s.png`).
-`react` writes a frame as React + Tailwind files (replacing the folder); `mp4` and
-`png-seq` start a job and return at once. `react` and `html` also add or update the frame's entry in the document's `code`
-manifest, which `klein pack` reads (§21). Not built: `webm`, `gif` (the sidecar encodes H.264, HEVC and AV1
-only) and `html` (codegen writes React).
+`react` writes a frame as React + Tailwind files and `html` as HTML and CSS (each replacing the folder). Both add or
+update the frame's entry in the document's `code` manifest, which `klein pack` reads (§21). `lottie` writes a 2D scene
+as one `.json` file. `mp4`, `webm` (transparent with VP9 when the scene's background is), `gif`, `png-seq` and
+`replay` start a job and return at once unless `wait_seconds` is given. `gif` and `png-seq` refuse a scene with sound.
+`gif` takes no codec. `replay` films a frame over the session's revisions as an `.mp4` with `.vtt` captions.
 
 **`klein_job`**: status or cancellation of a job.
 ```ts
@@ -418,7 +430,7 @@ a task: `tasks/get` reports `running: frame n of N` and, once it ends, `klein_jo
 
 **`klein_open_in_editor`**: open the document in the browser so a person can watch and review. The daemon launches
 the browser itself with a one-time code; no URL or secret is returned.
-`in: { doc; node?: Id }`, `out: { opened: boolean; attached: boolean }`
+`in: { doc }`, `out: { opened: boolean; attached: boolean }`
 
 ### 5.6 Annotations
 
@@ -449,7 +461,7 @@ Nothing in this section depends on a field the agent sets. There is no "confirm"
 | Restore | The document can be returned to any of the last 500 revisions; git covers the rest |
 | Stale check | `base_rev` rejects an edit built on an out-of-date read |
 | External changes | The daemon never overwrites a file something else changed (architecture §7) |
-| Limits | 500 ops and 256 kB per call; 50 ids per read; renders capped at 2048 px; one video job per document |
+| Limits | 500 ops and 256 kB of arguments per call; a request body of at most 512,000 bytes, which leaves room for JSON escaping; 50 ids per read; renders capped at 2,576 px; one video job per document |
 
 **Destructive transactions** are defined structurally, not by size (a size threshold can be dodged by splitting):
 deleting a page, a scene or a component that has instances; `klein_revert` with `to_rev`; and removing a branch
@@ -788,7 +800,7 @@ The server moves to the v2 SDK and the tool list is restructured to make room
 | Jobs | `klein_job wait_seconds` (≤ 25, inside common client tool timeouts) answers when the job ends or the wait runs out; while it waits, a call with a progress token gets one progress notification per new frame count (polled each 500 ms). `klein_export` returns a task to a client whose request declares the Tasks extension: the front end follows the daemon's job with `klein_job` long-polls and completes, fails or cancels the task; without the extension the answer is the job id as before. A `png-seq` job's `bytes` is left out (a folder) | jobs without busy polling; the 2026-07-28 way where the client has it |
 | Resources and prompts | §7: seven guides, the document and tool schemas, an outline template; four prompts. The guides moved the notes `klein_get_schema` returned into one place, and `klein_get_schema` takes `topic` (and `kinds` became optional). The outline template has no list callback, so listing resources does not start the daemon. Subscriptions are pushed for this session's own changes only: the front end does not hear the daemon's other edits | reference read once, not in every description |
 | Skills | `klein-design`, `klein-motion` and `klein-review` (Agent Skills, `packages/mcp/skills/`, shipped in the npm package): the loop and the recipes the eval's agents rediscovered (bind paths, `path` icons, the laptop crop, camera moves from `suggest_camera`, export and `wait_seconds`, checking with `resolved` and `compare_to`), pointing at `klein://docs/*` for the reference. `klein skill install [--dir] [--force]` copies them into `~/.claude/skills/`. `klein mcp` serves them through the SDK's Skills extension (SEP-2640: `skills/list`, `skills/get`, verified reads); the three `skill://<name>/SKILL.md` are also in `resources/list` for clients without it. Nothing is added to `tools/list`. A unit test checks every `klein_*` tool, every argument of a `klein_x { … }` call and every `klein://docs/` topic a skill names against the tool table | the recipes agents spent calls finding, without spending tool-list tokens |
-| Not built | `klein_export` formats `webm`, `gif` (the sidecar encodes H.264, HEVC, AV1) and `html` (codegen writes React) | sidecar and codegen work |
+| Not built in M11 | `klein_export` formats `webm`, `gif` and `html`. All three were added later (§5.5) | sidecar and codegen work |
 
 ## 19. As built in M13
 
@@ -808,7 +820,7 @@ new ops go through `klein_apply` and new formats through `klein_export` and `kle
 | `klein_export` | `target` and `scale` may be lists: an export set in one folder `save_as`, files `<name>[@Nx].<ext>`. `format: "html"`: `index.html` + `styles.css`, no build step, variables per `[data-mode]`, states as `:hover`/`:active`/`:focus-visible`, breakpoints as media queries. SVG styles each text run | M11 deferred `html` |
 | CLI | `klein export code <file> --node <id> --format react|html -o <dir>`: the same files as the tool, into a new or empty folder | code without an agent |
 | Figma plugin | `plugins/figma`: exports the selection as SVG that carries a JSON hint of its auto layout (inside the SVG, at most 256 KiB, checked against a strict schema; a bad hint is warned about and skipped). SVG import turns hinted groups into auto-layout frames. Built and unit-tested, not run inside Figma, not published | moving in from Figma |
-| Not built | live booleans; `<style>` blocks, grid, margins in markup import; webm and gif | see the plan's Deviations |
+| Not built | live booleans; `<style>` blocks, grid, margins in markup import | see the plan's Deviations |
 
 ## 20. As built in M16
 

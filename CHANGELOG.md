@@ -8,8 +8,8 @@ The first public release.
 
 - `klein-studio`: the `klein` CLI, the MCP server, the browser editor and the Klein skills.
 - `@klein-studio/core`: the document model as a library, with types.
-- `@klein-studio/encode-<platform>`: the video encoder for Linux x64, macOS (arm64 and x64) and Windows x64,
-  installed by `klein-studio` as an optional dependency.
+- `@klein-studio/encode-<platform>`: the video encoder for Linux x64 and macOS (arm64 and x64),
+  installed by `klein-studio` as an optional dependency. Windows uses the browser's WebCodecs encoder.
 - The MCP Registry entry `io.github.baselanaya/klein-studio` (`server.json`), a Claude Desktop bundle
   (`klein-studio-1.0.0.mcpb`, a release asset) and a GitHub Action that posts `klein diff` pictures on pull requests.
 

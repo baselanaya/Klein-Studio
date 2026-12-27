@@ -161,7 +161,7 @@ Run `klein --help` for the full list with every flag.
 | `klein open <file>` | Shows the document in the browser, live |
 | `klein share <file> --listen <addr> --cert <cert.pem> --key <key.pem>` | Lets one guest edit the document with you over TLS, while it runs. Prints a link that works once, for 15 minutes ([the guest's limits](docs/security/README.md#a-guest-let-in-by-klein-share)) |
 | `klein validate <file>` | Checks a file against the format and lists every problem with its path |
-| `klein check <file> [--node <id>]` | Lint: overflow, clipped text, overlapping text, missing fonts and assets |
+| `klein check <file> [--node <id>]` | Lint: overflow, clipped text, overlapping text, missing fonts and images (not sound or video files) |
 | `klein render <file> --node <id> -o out.png` | Draws a page or a node to PNG or SVG, with no browser |
 | `klein diff a.klein b.klein [-o diff.png]` | Compares the pictures of a node. Exits 1 when they differ, for CI |
 | `klein apply <file> <tx.json> [--dry-run]` | Applies one transaction of ops |

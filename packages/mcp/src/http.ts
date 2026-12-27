@@ -8,7 +8,7 @@ const REASONS: Record<number, string> = {
   401: "Send the token of klein serve as Authorization: Bearer <token>.",
   403: "Refused: requests from web pages are not served.",
   404: "Not found: the MCP endpoint is /mcp.",
-  413: "Refused: a call is at most 256 kB.",
+  413: "Refused: a request body is at most 512,000 bytes, and a call's arguments at most 256 kB.",
   421: "Refused: this server answers only as 127.0.0.1 or localhost.",
 };
 
