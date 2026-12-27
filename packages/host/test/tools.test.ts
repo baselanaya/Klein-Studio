@@ -250,7 +250,9 @@ describe("read tools", () => {
     });
     expect(r.boxes[frame.id]).toMatchObject({ x: 0, y: 0 });
     expect((await ok("klein_check", { doc, target: "n_home" })).issues).toEqual([]);
-    expect(await codes("klein_check", { doc, target: "doc" })).toEqual(["bad-value"]);
+    // the document is every page and scene in it, in one call
+    const whole = await ok("klein_check", { doc: "overflow.klein", target: "doc" });
+    expect(whole.issues).toContainEqual(expect.objectContaining({ code: "overflow", id: r.issues[0].id }));
   });
 
   test("check: the first answer is whole; a later one counts the advisories given before and lists the new", async () => {

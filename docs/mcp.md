@@ -331,7 +331,7 @@ Every `klein_apply` result carries its `rev`, so any earlier result is a checkpo
 
 **`klein_check`**: lint and measurements without pixels.
 ```ts
-in:  { doc; target: Id /* a page or a node */; boxes_for?: Id[] /* max 50 */ }
+in:  { doc; target: Id /* a page or a node; "doc" checks every page and scene */; boxes_for?: Id[] /* max 50 */ }
 out: { rev;
        issues: { code: "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan"
                        | "export-limit" | "spacer" | "contrast" | "target-size" | "small-text" | "flashing"

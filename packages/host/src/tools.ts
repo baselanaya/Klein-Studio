@@ -2640,7 +2640,7 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
     description: `Lint a page or node without pixels: overflow, clipped or overlapping text, missing fonts and assets, contrast and target size (WCAG AA), brand rules. Can return boxes, and a scene's beats. ${DATA}`,
     input: {
       doc,
-      target: z.string().describe("Page or node id"),
+      target: z.string().describe("Page, node or doc"),
       boxes_for: z.array(z.string()).max(50).optional().describe("Also return these nodes' boxes"),
     },
     output: {
@@ -2705,11 +2705,21 @@ Fix the lint issues it returns. klein_revert undoes deletes; deleting a page or 
       const env = await stillEnv(o.assetsDir, d);
       try {
         const told = toldOf(ctx, o);
-        const all = issuesOut(d, lint(d, target, env, { advisory: true }));
+        // the document: every page and scene in it, as one check
+        const targets =
+          target === d.root
+            ? childrenOf(d, d.root)
+                .filter((n) => n.kind === "page" || n.kind === "scene")
+                .map((n) => n.id)
+            : [target];
+        const all = issuesOut(
+          d,
+          targets.flatMap((t) => lint(d, t, env, { advisory: true })),
+        );
         const { given, ...answer } = checked(all, told.checked ? told.names : undefined);
         for (const name of given) told.names.add(name);
         told.checked = true;
-        const layers = args.boxes_for ? evaluate(d, target, 0, env).layers : [];
+        const layers = args.boxes_for && target !== d.root ? evaluate(d, target, 0, env).layers : [];
         const boxes = Object.fromEntries(
           layers
             .filter((l) => args.boxes_for?.includes(l.source))
