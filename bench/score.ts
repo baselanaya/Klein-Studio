@@ -353,8 +353,10 @@ function brief4(x: Ctx): Criterion[] {
         if (f?.kind === "solid") check(`${k}[${i}]`, `${k}[${i}].color`);
     for (const k of ["padding", "gap"]) {
       const v = n.props[k];
-      if (Array.isArray(v)) v.forEach((s, i) => s && check(`${k}[${i}]`, k));
-      else if (typeof v === "number" && v) check(k);
+      if (Array.isArray(v))
+        for (const [i, s] of v.entries())
+          if (s) check(`${k}[${i}]`, k);
+          else if (typeof v === "number" && v) check(k);
     }
   }
   const bound = has(
