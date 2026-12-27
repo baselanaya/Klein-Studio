@@ -3,7 +3,7 @@
  * its hits, in scene seconds, and the blocks that start just off a beat. The loudness curve comes from
  * `klein-encode --audio-envelope`, one value every 10 ms; everything here is arithmetic on it.
  */
-import type { Node } from "@klein/core";
+import { DEFAULTS, type Node } from "@klein/core";
 
 export type Envelope = { seconds: number; hop: number; hi: number[] };
 export type Rhythm = {
@@ -48,10 +48,12 @@ export function rhythmOf(e: Envelope): Rhythm {
   // the tempo: the lag, 60 to 200 bpm, at which the rises best repeat themselves
   const lo = Math.ceil(60 / MAX_BPM / e.hop);
   const hi = Math.floor(60 / MIN_BPM / e.hop);
-  const zero = s.reduce((a, v) => a + v * v, 0);
+  // blurred by a step either way, so a beat that falls between steps still meets itself
+  const blur = s.map((v, k) => v + 0.5 * ((s[k - 1] ?? 0) + (s[k + 1] ?? 0)));
+  const zero = blur.reduce((a, v) => a + v * v, 0);
   const corr = (lag: number) => {
     let c = 0;
-    for (let k = lag; k < n; k++) c += (s[k] as number) * (s[k - lag] as number);
+    for (let k = lag; k < n; k++) c += (blur[k] as number) * (blur[k - lag] as number);
     return c;
   };
   let best = 0;
@@ -63,6 +65,33 @@ export function rhythmOf(e: Envelope): Rhythm {
       best = c[l] as number;
       lag = l;
     }
+  // a beat also repeats at two and three beats: the shortest lag that repeats nearly as well is the beat, weighed by
+  // loudness so quieter hits between the beats (hats, an offbeat snare) do not count as beats of their own
+  const loud = e.hi.map((v, k) => Math.max(0, v - (e.hi[k - 1] ?? 0)));
+  const wide = loud.map((v, k) => v + 0.5 * ((loud[k - 1] ?? 0) + (loud[k + 1] ?? 0)));
+  const heard = (l: number) => {
+    let c = 0;
+    for (let k = l; k < n; k++) c += (wide[k] as number) * (wide[k - l] as number);
+    return c;
+  };
+  const peak = (k: number) => {
+    const near = [k - 1, k, k + 1].filter((l) => l >= lo && l <= hi);
+    return near.length ? near.reduce((x, l) => ((c[l] as number) > (c[x] as number) ? l : x)) : undefined;
+  };
+  for (const m of [3, 2]) {
+    const top = peak(Math.round(lag / m));
+    if (
+      top !== undefined &&
+      (c[top] as number) >= 0.8 * (c[lag] as number) &&
+      heard(top) >= 0.8 * heard(lag)
+    ) {
+      lag = top;
+      break;
+    }
+  }
+  const twice = peak(2 * lag); // the beat found is the off-beat too, and the real beat is the louder half
+  if (twice !== undefined && heard(lag) < 0.8 * heard(twice)) lag = twice;
+  best = c[lag] as number;
   // too weak a repeat, or too few hits to repeat at all, is no beat
   if (!zero || best < 0.2 * zero || hits.length < 4)
     return { seconds: e.seconds, bpm: null, beats: [], hits: hits.map(ms) };
@@ -127,8 +156,7 @@ export function sceneSound(
   nodes: readonly Node[],
   rhythm: (audio: Node) => Rhythm | null,
 ): { sounds: SceneSound[]; off_beat: OffBeat[]; unread: string[] } {
-  const duration = Number(scene.props.duration ?? 0);
-  const fps = Number(scene.props.fps ?? 30);
+  const { duration, fps } = { ...DEFAULTS.scene, ...scene.props } as { duration: number; fps: number };
   const sounds: SceneSound[] = [];
   const unread: string[] = [];
   const grids: { beats: number[]; period: number }[] = [];
@@ -138,8 +166,7 @@ export function sceneSound(
       unread.push(a.name);
       continue;
     }
-    const start = Number(a.props.start ?? 0);
-    const trimIn = Number(a.props.in ?? 0);
+    const { start, in: trimIn } = { ...DEFAULTS.audio, ...a.props } as { start: number; in: number };
     const out = a.props.out === undefined ? Number.POSITIVE_INFINITY : Number(a.props.out);
     const from = start;
     const to = Math.min(duration, start + Math.max(0, Math.min(out, r.seconds) - trimIn));
