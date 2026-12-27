@@ -91,7 +91,12 @@ export function openBranches(
       const log: Logged[] = [];
       for (const line of rest) {
         if (!line) continue;
-        const e = JSON.parse(line) as Logged;
+        let e: Logged;
+        try {
+          e = JSON.parse(line);
+        } catch {
+          break;
+        }
         if (e.rev !== header.fork + log.length + 1) break;
         log.push(e);
       }

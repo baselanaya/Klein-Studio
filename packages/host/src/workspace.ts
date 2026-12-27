@@ -284,10 +284,15 @@ export function openWorkspace(opts: { journalDir: string }): Workspace {
     const journal = journalPath(opts.journalDir, real);
     if (!existsSync(journal)) return { doc, hash };
     try {
-      const lines = readFileSync(journal, "utf8").split("\n").filter(Boolean);
-      const entries = lines.map(
-        (line) => JSON.parse(line) as { base: string; ops: ResolvedOp[]; event?: Logged },
-      );
+      const entries: { base: string; ops: ResolvedOp[]; event?: Logged }[] = [];
+      for (const line of readFileSync(journal, "utf8").split("\n")) {
+        if (!line) continue;
+        try {
+          entries.push(JSON.parse(line));
+        } catch {
+          break; // a crash cut this append short: the whole lines before it still count
+        }
+      }
       if (entries[0]?.base !== hash) return { doc, hash };
       const text = serialize(entries.reduce((d, entry) => applyResolved(d, entry.ops), doc));
       const recovered = load(real, text); // a journal is not trusted more than a file

@@ -170,6 +170,16 @@ describe("crash journal", () => {
     expect(existsSync(journal)).toBe(false);
   });
 
+  test("a journal whose last line a crash cut short still replays the whole lines before it", () => {
+    const journal = journalPath(journalDir, file);
+    cpSync(file, join(root, "copy.klein"));
+    ws.use(join(root, "copy.klein"));
+    const base = sha(disk());
+    writeFileSync(journal, `${JSON.stringify({ base, ops: committed() })}\n{"base":"${base.slice(0, 10)}`);
+    expect(names(serialize(ws.use(file).session.doc))).toContain("Added");
+    expect(existsSync(journal)).toBe(false);
+  });
+
   test("a journal for a file that has moved on is dropped", () => {
     const journal = journalPath(journalDir, file);
     ws.create(join(root, "other.klein"), "x");

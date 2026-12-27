@@ -52,6 +52,24 @@ test("a branch forks main, takes its own transactions one line each, and leaves 
   expect(ws.branches(file).list()).toMatchObject([{ name: "dark", fork: 1, rev: 3 }]);
 });
 
+test("a branch whose last line a crash cut short keeps its whole transactions", () => {
+  ws.branches(file).create("dark");
+  const dark = ws.branches(file).session("dark");
+  dark.apply(tx([set("n_card", { x: 2 })]));
+  dark.apply(tx([set("n_card", { x: 3 })]));
+  const path = join(branchesDir(journalDir, file), "dark.jsonl");
+  writeFileSync(path, `${readFileSync(path, "utf8")}{"rev":3,"actor":{"ki`);
+  const again = openWorkspace({ journalDir });
+  again.use(file);
+  expect(again.branches(file).list()).toMatchObject([{ name: "dark", rev: 2 }]);
+  expect(
+    again
+      .branches(file)
+      .session("dark")
+      .doc.nodes.get("n_card" as Id)?.props.x,
+  ).toBe(3);
+});
+
 test("a branch survives a restart: its document, its revisions and its undo", () => {
   ws.use(file).session.apply(tx([set("n_card", { x: 1 })]));
   ws.branches(file).create("dark");
