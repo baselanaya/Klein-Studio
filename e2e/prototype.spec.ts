@@ -118,3 +118,69 @@ test("the exported HTML plays the same flow: click through three screens, the pu
   await page.locator(`[data-screen="${ids.$settings}"] [data-link]`).click();
   await showing(ids.$home);
 });
+
+/** Home and Detail each open one Menu; the menu's Close goes back to whichever screen opened it. */
+async function menuFlow(klein: Klein) {
+  const agent = await klein.agent();
+  const made = await agent.apply(doc, "One menu over two pages", [
+    { op: "create", ref: "$flow", kind: "page", name: "Flow", at: { parent: "doc" } },
+    screen("$home", "Home", 0, "#2B50E0"),
+    screen("$detail", "Detail", 500, "#E0402B"),
+    screen("$menu", "Menu", 1000, "#111111"),
+    button("$home", "Open", { to: "$detail", transition: "instant" }),
+    {
+      ...button("$home", "Menu", { to: "$menu", transition: "instant" }),
+      props: {
+        x: 45,
+        y: 40,
+        w: 80,
+        h: 80,
+        fills: solid("#FFFFFF"),
+        link: { to: "$menu", transition: "instant" },
+      },
+    },
+    {
+      ...button("$detail", "Menu", { to: "$menu", transition: "instant" }),
+      props: {
+        x: 45,
+        y: 40,
+        w: 80,
+        h: 80,
+        fills: solid("#FFFFFF"),
+        link: { to: "$menu", transition: "instant" },
+      },
+    },
+    button("$menu", "Close", { to: "back", transition: "instant" }),
+  ]);
+  return { agent, ...(made.refs as Record<"$home" | "$detail" | "$menu", string>) };
+}
+
+test('a link to "back" closes an overlay onto the screen that opened it, in Present and in the HTML', async ({
+  page,
+}) => {
+  const { agent, ...ids } = await menuFlow(klein);
+  await page.goto(await agent.open(doc));
+  await page.waitForFunction(ready);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Flow/ }).click();
+  await page.getByRole("button", { name: "Present" }).click();
+  const present = page.getByRole("dialog", { name: "Present" });
+  await present.getByRole("button", { name: "Open: go to Detail" }).click();
+  await present.getByRole("button", { name: "Menu: go to Menu" }).click();
+  await expect(present).toHaveAttribute("data-screen", ids.$menu);
+  await present.getByRole("button", { name: "Close: go back" }).click();
+  await expect(present).toHaveAttribute("data-screen", ids.$detail);
+  await page.keyboard.press("Escape");
+
+  await agent.call("klein_export", { doc, target: ids.$home, format: "html", save_as: "menu" });
+  await page.goto(pathToFileURL(join(klein.root, "klein-out", "menu", "index.html")).href);
+  const shown = page.locator("[data-screen]:not([hidden])");
+  const menu = `[data-screen="${ids.$menu}"] [data-link]`;
+  await page.locator(`[data-screen="${ids.$home}"] [data-link]`).nth(1).click();
+  await expect(shown).toHaveAttribute("data-screen", ids.$menu);
+  await page.locator(menu).click();
+  await expect(shown).toHaveAttribute("data-screen", ids.$home);
+  await page.locator(`[data-screen="${ids.$home}"] [data-link]`).first().click();
+  await page.locator(`[data-screen="${ids.$detail}"] [data-link]`).click();
+  await page.locator(menu).click();
+  await expect(shown).toHaveAttribute("data-screen", ids.$detail);
+});

@@ -24,7 +24,7 @@ export type { Ease, Sampled, Span, Track } from "./motion.ts";
 export { blockName, ease, sampleScene, tracksOf, valueAt } from "./motion.ts";
 export { orderBetween } from "./order.ts";
 export type { Keyframe, LinkMotion } from "./prototype.ts";
-export { easeCss, linkAt, linkedFrames, linkIssues, linkMotion, linksIn } from "./prototype.ts";
+export { BACK, easeCss, linkAt, linkedFrames, linkIssues, linkMotion, linksIn } from "./prototype.ts";
 export type { Replica, ReplicaMessage } from "./replica.ts";
 export { openReplica, snapshotOf, txOf } from "./replica.ts";
 export type { Orphan } from "./resolve.ts";

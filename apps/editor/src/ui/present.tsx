@@ -1,4 +1,14 @@
-import { DEFAULTS, type Doc, type Env, type Id, layout, linkMotion, linksIn, resolveDoc } from "@klein/core";
+import {
+  BACK,
+  DEFAULTS,
+  type Doc,
+  type Env,
+  type Id,
+  layout,
+  linkMotion,
+  linksIn,
+  resolveDoc,
+} from "@klein/core";
 import type { Renderer } from "@klein/render";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { framePixels } from "../stage.ts";
@@ -89,10 +99,15 @@ export function Present({
     return () => d?.close();
   }, []);
 
-  const go = async (link: Parameters<typeof linkMotion>[0]) => {
+  const before = useRef<Id[]>([]); // the screens shown before, for a link to "back"
+  const go = async (asked: Parameters<typeof linkMotion>[0]) => {
     const box = stage.current;
     const s = live.current;
+    const back = asked.to === BACK;
+    const link = back ? { ...asked, to: before.current.at(-1) ?? s.current } : asked;
     if (!box || s.moving || link.to === s.current || !doc.nodes.has(link.to as Id)) return;
+    if (back) before.current.pop();
+    else before.current.push(s.current);
     s.moving = true;
     const motion = linkMotion(link);
     const from = box.querySelector("canvas");
@@ -128,7 +143,9 @@ export function Present({
             key={id}
             type="button"
             className="present-link"
-            aria-label={`${nameOf(id)}: go to ${nameOf(link.to as Id)}`}
+            aria-label={
+              link.to === BACK ? `${nameOf(id)}: go back` : `${nameOf(id)}: go to ${nameOf(link.to as Id)}`
+            }
             style={{ left: box.x * scale, top: box.y * scale, width: box.w * scale, height: box.h * scale }}
             onClick={(e) => {
               e.stopPropagation();

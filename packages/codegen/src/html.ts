@@ -1,4 +1,13 @@
-import { type Doc, type Env, type Id, type Link, linkedFrames, linkMotion, resolveDoc } from "@klein/core";
+import {
+  BACK,
+  type Doc,
+  type Env,
+  type Id,
+  type Link,
+  linkedFrames,
+  linkMotion,
+  resolveDoc,
+} from "@klein/core";
 import { cssRules } from "./css.ts";
 import { type CodeFile, generate, type Options } from "./index.ts";
 import { type MElement, type MNode, parseMarkup } from "./markup.ts";
@@ -38,9 +47,13 @@ const PROTOTYPE_JS = `// Klein prototype: an element with data-link shows anothe
 const screens = new Map([...document.querySelectorAll("[data-screen]")].map((s) => [s.dataset.screen, s]));
 let current = document.querySelector("[data-screen]:not([hidden])");
 let moving = false;
+const before = []; // the screens shown before, for a link to "back"
 function go(link) {
-  const next = screens.get(link.to);
+  const back = link.to === "back";
+  const next = back ? before.at(-1) : screens.get(link.to);
   if (!next || next === current || moving) return;
+  if (back) before.pop();
+  else before.push(current);
   const from = current;
   current = next;
   next.hidden = false;
@@ -119,7 +132,7 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
       : undefined;
     const attrs = [
       ...node.attrs,
-      ...(linked && screens.includes(linked.to as Id)
+      ...(linked && (linked.to === BACK || screens.includes(linked.to as Id))
         ? [["data-link", JSON.stringify(linkMotion(linked))] as const]
         : []),
     ]

@@ -46,6 +46,9 @@ export function easeCss(e: Ease): string {
   return `linear(${at.join(", ")})`;
 }
 
+/** A link's `to` that goes back to the screen shown before this one (an overlay's close, a back arrow). */
+export const BACK = "back";
+
 export function linkMotion(link: Link): LinkMotion {
   const transition = link.transition ?? "dissolve";
   const side = link.from ?? "right";
@@ -67,9 +70,14 @@ export function linkMotion(link: Link): LinkMotion {
 export function linkIssues(nodes: ReadonlyMap<Id, Node>, node: Node): { path: string; message: string }[] {
   const link = node.props.link as Link | undefined;
   if (!link) return [];
-  return nodes.get(link.to as Id)?.kind === "frame"
+  return link.to === BACK || nodes.get(link.to as Id)?.kind === "frame"
     ? []
-    : [{ path: "link.to", message: `"${link.to}" is not a frame: a link shows a frame` }];
+    : [
+        {
+          path: "link.to",
+          message: `"${link.to}" is not a frame: a link shows a frame, or "back" goes to the screen before`,
+        },
+      ];
 }
 
 /**
@@ -88,7 +96,8 @@ export function linksIn(source: Doc, target: Id, env: Env): { id: Id; link: Link
       if (!b || n.props.visible === false) continue;
       const box = { x: ox + b.x, y: oy + b.y, w: b.w, h: b.h };
       const link = n.props.link as Link | undefined;
-      if (link && doc.nodes.get(link.to as Id)?.kind === "frame") found.push({ id: n.id, link, box });
+      if (link && (link.to === BACK || doc.nodes.get(link.to as Id)?.kind === "frame"))
+        found.push({ id: n.id, link, box });
       walk(n.id, box.x, box.y);
     }
   };
