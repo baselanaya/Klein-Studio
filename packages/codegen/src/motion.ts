@@ -14,6 +14,7 @@ import {
   type Id,
   type Node,
   PROPS,
+  resolveDoc,
   tracksOf,
   valueAt,
 } from "@klein/core";
@@ -106,15 +107,17 @@ export function sceneMotion(
   target: MotionTarget,
 ): SceneMotion {
   const seconds = ({ ...DEFAULTS.scene, ...doc.nodes.get(scene)?.props } as { duration: number }).duration;
+  // instances expanded: a block may move a layer inside one, which code finds by its address
+  const laid = resolveDoc(doc);
   const inside = new Set<Id>();
-  const stack = [...childrenOf(doc, scene)];
+  const stack = [...childrenOf(laid, scene)];
   for (let n = stack.pop(); n; n = stack.pop()) {
     inside.add(n.id);
-    stack.push(...childrenOf(doc, n.id));
+    stack.push(...childrenOf(laid, n.id));
   }
   const tracks: Track[] = [];
   for (const { target: addr, prop, blocks } of tracksOf(doc, scene)) {
-    const node = doc.nodes.get(addr);
+    const node = laid.nodes.get(addr);
     const map = node && CSS[prop];
     if (!node || !inside.has(addr)) {
       warn(`a block on "${addr}" animates a layer outside the scene (a device's screen): it is left out`);
@@ -126,7 +129,7 @@ export function sceneMotion(
       );
       continue;
     }
-    if ((prop === "x" || prop === "y") && !freeIn(doc, node)) {
+    if ((prop === "x" || prop === "y") && !freeIn(laid, node)) {
       warn(
         `"${node.name}": ${prop} is laid out by its frame or pinned to another edge; its move is left out`,
       );

@@ -67,3 +67,19 @@ test("a scene named Motion does not take the motion file's name", () => {
   const paths = generate(doc, S1, fakeEnv, { motion: "waapi" }).map((f) => f.path);
   expect(new Set(paths).size).toBe(paths.length);
 });
+
+test("a block on a layer inside an instance plays in code, found by its address", () => {
+  const doc = sceneOf(
+    { duration: 1 },
+    ["frame", "card", { x: 300, w: 40, h: 40, component: true }, [["rect", "dot", { w: 10, h: 10 }]]],
+    ["instance", "i", { component: "card", w: 40, h: 40 }],
+    ["block", "b", { target: "i/dot", prop: "opacity", from: 0, to: 1, t0: 0, t1: 1 }],
+  );
+  const warnings: string[] = [];
+  const files = byPath(generateHtml(doc, S1, fakeEnv, { motion: "css", warnings }));
+  expect(warnings.filter((w) => w.includes("outside the scene"))).toEqual([]);
+  expect(files["styles.css"]).toContain(
+    '[data-klein="i/dot"] { animation: k-i-dot-opacity 1s linear both; }',
+  );
+  expect(files["index.html"]).toContain('data-klein="i/dot"');
+});

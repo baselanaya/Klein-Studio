@@ -326,7 +326,19 @@ function splitVariants(cls: string): string[] {
 }
 
 /** The text of an arbitrary value: `_` is a space, `\_` an underscore. */
-const arbitrary = (v: string) => v.replace(/\\_|_/g, (m) => (m === "_" ? " " : "_"));
+const arbitrary = (v: string) => spaced(v.replace(/\\_|_/g, (m) => (m === "_" ? " " : "_")));
+/**
+ * A calc() needs spaces around + and -, which Tailwind adds to an arbitrary value: `calc(50%+-72px)` is invalid
+ * CSS, so a browser drops the property (a centred layer then sat at its parent's left).
+ */
+const spaced = (v: string) => {
+  if (!v.includes("calc(")) return v;
+  const vars: string[] = [];
+  const held = v.replace(/var\([^)]*\)/g, (m) => `\uE000${vars.push(m) - 1}\uE000`);
+  return held
+    .replace(/(?<=[\d%)a-z\uE000])([+-])(?=[-+]?[\d.(\uE000])/gi, " $1 ")
+    .replace(/\uE000(\d+)\uE000/g, (_, k) => vars[Number(k)] as string);
+};
 
 /** A length from the spacing scale (`4` → 16px), a fraction, or a named size; undefined if it is none. */
 function spacing(v: string, root: string): string | undefined {

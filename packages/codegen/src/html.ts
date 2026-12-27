@@ -90,7 +90,13 @@ export function generateHtml(doc: Doc, target: Id, env: Env, opts: Options = {})
   const assets = new Map<string, CodeFile>(); // the font files of every screen
   const themes = new Set<string>(); // each screen's theme holds the variables and fonts it uses
   for (const [i, frame] of screens.entries()) {
-    const files = generate(doc, frame, env, { ...opts, expand: true, trace: traced || prototype });
+    // the screens a scene links to carry no motion of their own: only the target is told so
+    const files = generate(doc, frame, env, {
+      ...opts,
+      expand: true,
+      trace: traced || prototype,
+      ...(frame === target ? {} : { motion: "none" as const }),
+    });
     for (const f of files) if (f.asset !== undefined || f.bundled !== undefined) assets.set(f.path, f);
     themes.add(files.find((f) => f.path === "theme.css")?.text ?? "");
     const screen = files.find((f) => f.path.endsWith(".tsx") && !f.path.includes("/")) as CodeFile;

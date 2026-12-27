@@ -80,7 +80,7 @@ test("codegen's classes, as CSS", () => {
   expect(decls("[clip-path:ellipse(10px_10px_at_5px_5px)]")).toEqual([
     ["clip-path", "ellipse(10px 10px at 5px 5px)"],
   ]);
-  expect(decls("left-[calc(50%+4px)]")).toEqual([["left", "calc(50%+4px)"]]);
+  expect(decls("left-[calc(50%+4px)]")).toEqual([["left", "calc(50% + 4px)"]]);
   expect(decls("-translate-x-1/2")?.[0]).toEqual(["--tw-translate-x", "-50%"]);
   expect(decls("rotate-[45deg]")).toEqual([["rotate", "45deg"]]);
   expect(decls("mix-blend-multiply")).toEqual([["mix-blend-mode", "multiply"]]);
@@ -176,4 +176,11 @@ test("CSS values read back", () => {
     ["background", "url('a;b')"],
     ["--x", "1"],
   ]);
+});
+
+test("a calc in an arbitrary value gets the spaces CSS needs around + and -, as Tailwind gives it", () => {
+  expect(decls("left-[calc(50%+-72px)]")).toEqual([["left", "calc(50% + -72px)"]]);
+  expect(decls("top-[calc(50%+16px)]")).toEqual([["top", "calc(50% + 16px)"]]);
+  expect(decls("w-[calc(100%-var(--space-8))]")).toEqual([["width", "calc(100% - var(--space-8))"]]);
+  expect(decls("w-[calc(var(--a)+4px)]")).toEqual([["width", "calc(var(--a) + 4px)"]]);
 });
