@@ -291,3 +291,22 @@ test("spacer: an empty frame with an auto layout of its own is a cell or a conta
   const found = lint(docOf(rota), "f" as Id, fakeEnv).filter((i) => i.code === "spacer");
   expect(found.map((i) => i.id)).toEqual(["pad"]);
 });
+
+test("a centred column whose left-aligned texts start at three places is named; a start-aligned one is not", () => {
+  const text = (id: string, w: number): T => ["text", id, { content: "Words", w }];
+  const column = (crossAlign: string) =>
+    docOf([
+      "frame",
+      "f",
+      { w: 1000, h: 400, layout: "column", crossAlign },
+      [text("a", 800), text("b", 600), text("c", 400)],
+    ]);
+  const ragged = (d: ReturnType<typeof docOf>) =>
+    lint(d, "f" as Id, fakeEnv, { advisory: true }).filter((i) => i.code === "ragged-edge");
+  expect(ragged(column("center")).map((i) => i.message)).toEqual([
+    expect.stringMatching(/start at 3 places \(100px, 200px, 300px\)/),
+  ]);
+  expect(ragged(column("start"))).toEqual([]);
+  // not asked for advisories: not reported
+  expect(lint(column("center"), "f" as Id, fakeEnv).some((i) => i.code === "ragged-edge")).toBe(false);
+});

@@ -20,6 +20,7 @@ export type LintCode =
   | "export-limit"
   | "spacer"
   | "framing"
+  | "ragged-edge"
   | A11yCode
   | BrandCode;
 /** `advisory`: worth a look, not a failure (a 44 px target, text under 12 px, no reduced-motion scene). */
@@ -344,6 +345,7 @@ export function lint(
       ...(a.advisory ? { advisory: true as const } : {}),
     });
   }
+  if (opts.advisory && !scene) issues.push(...raggedEdges(doc, target, layers));
   // a code a node lists in intended is its design, not a mistake (M19); a component's mark holds for its instances
   const kept = issues.filter((i) => {
     const meant = doc.nodes.get(i.id)?.props.intended;
@@ -512,5 +514,59 @@ function brandOfLayers(
   });
   passes.set(target, { layers, ups, found });
   ofLayers.set(input, (ofLayers.get(input) ?? new Map<Id, readonly LintIssue[]>()).set(target, out));
+  return out;
+}
+
+/**
+ * A centred column whose left-aligned texts start at three or more places: children of different widths, each
+ * centred, so the reading edge zigzags (the production benchmark's Journal page). Centred text is a centred
+ * composition, not this; nor is a column whose children share a left edge.
+ */
+function raggedEdges(doc: Doc, target: Id, layers: readonly ResolvedLayer[]): LintIssue[] {
+  const byAddr = new Map(layers.map((l) => [l.addr, l]));
+  const out: LintIssue[] = [];
+  const leftOf = (id: Id): number | undefined => {
+    let left: number | undefined;
+    const stack = [id];
+    for (let at = stack.pop(); at; at = stack.pop()) {
+      const n = doc.nodes.get(at);
+      const l = byAddr.get(at);
+      if (n?.kind === "text" && l?.text && (n.props.align ?? "left") === "left")
+        left = Math.min(left ?? l.rect.x, l.rect.x);
+      stack.push(...childrenOf(doc, at).map((c) => c.id));
+    }
+    return left;
+  };
+  const walk = (id: Id) => {
+    const n = doc.nodes.get(id);
+    if (!n) return;
+    const kids = childrenOf(doc, id);
+    if (
+      n.kind === "frame" &&
+      n.props.layout === "column" &&
+      n.props.crossAlign === "center" &&
+      kids.length >= 3
+    ) {
+      const lefts: number[] = [];
+      for (const k of kids) {
+        const x = leftOf(k.id);
+        if (x !== undefined && !lefts.some((v) => Math.abs(v - x) <= 2)) lefts.push(x);
+      }
+      const box = byAddr.get(id)?.rect ?? layers.find((l) => l.addr === kids[0]?.id)?.rect;
+      if (lefts.length >= 3 && box)
+        out.push({
+          code: "ragged-edge",
+          id,
+          advisory: true,
+          message: `its left-aligned texts start at ${lefts.length} places (${lefts
+            .sort((a, b) => a - b)
+            .map((x) => `${Math.round(x)}px`)
+            .join(", ")}): give them one width, or start-align the column (crossAlign start)`,
+          rect: box,
+        });
+    }
+    for (const k of kids) walk(k.id);
+  };
+  walk(target);
   return out;
 }

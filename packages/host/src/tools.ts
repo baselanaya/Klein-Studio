@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   type Dirent,
-  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -1165,8 +1164,9 @@ async function poses(o: OpenDoc, scene: Node, named: Node, fill: boolean | numbe
  */
 async function lookExport(o: OpenDoc & { root: string }, path: string, maxPx?: number): Promise<ToolResult> {
   const name = path.replace(/^klein-out\//, "").replace(/\/(index\.html)?$/, "");
-  const file = join(exportPath(o.root, name), "index.html");
-  if (!existsSync(file))
+  // exportPath refuses a link at any step, index.html included
+  const file = exportPath(o.root, `${name}/index.html`);
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile())
     throw new Refused(
       "bad-path",
       `${path} holds no index.html: give the path klein_export returned for html`,
@@ -1183,7 +1183,7 @@ async function lookExport(o: OpenDoc & { root: string }, path: string, maxPx?: n
     : Number(/\bw-\[(\d+)px\]/.exec(top)?.[1] ?? Number.NaN);
   let bytes: Uint8Array;
   try {
-    bytes = await lookHtml(file, {
+    bytes = await lookHtml(dirname(file), {
       width: typeof w === "number" && w >= 200 && w <= 4000 ? w : 1440,
       wait: 2500,
       fit: { edge: maxPx ?? KEPT.edge, patches: KEPT.patches },

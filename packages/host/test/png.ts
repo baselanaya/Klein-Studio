@@ -46,12 +46,14 @@ export function solidPng(w: number, h: number, [r, g, b]: [number, number, numbe
     chunk("IEND", new Uint8Array()),
   ]);
 }
-/** RGBA of an 8-bit RGBA, non-interlaced PNG (what Skia writes), every row filter undone. */
+/** RGBA of an 8-bit RGBA or RGB (what Chrome writes), non-interlaced PNG, every row filter undone. */
 export function decodePng(bytes: Uint8Array): { w: number; h: number; rgba: Uint8Array } {
   const buf = Buffer.from(bytes);
   const w = buf.readUInt32BE(16);
   const h = buf.readUInt32BE(20);
-  if (buf[24] !== 8 || buf[25] !== 6 || buf[28] !== 0) throw new Error("not 8-bit RGBA, non-interlaced");
+  if (buf[24] !== 8 || (buf[25] !== 6 && buf[25] !== 2) || buf[28] !== 0)
+    throw new Error("not 8-bit RGBA or RGB, non-interlaced");
+  const n = buf[25] === 6 ? 4 : 3;
   const idat: Buffer[] = [];
   for (let at = 8; at < buf.length; ) {
     const len = buf.readUInt32BE(at);
@@ -59,21 +61,24 @@ export function decodePng(bytes: Uint8Array): { w: number; h: number; rgba: Uint
     at += 12 + len;
   }
   const raw = inflateSync(Buffer.concat(idat));
-  const stride = w * 4;
-  const rgba = new Uint8Array(w * h * 4);
+  const stride = w * n;
+  const px = new Uint8Array(w * h * n);
   for (let y = 0; y < h; y++) {
     const filter = raw[y * (stride + 1)];
     for (let i = 0; i < stride; i++) {
       const x = raw[y * (stride + 1) + 1 + i] as number;
-      const a = i >= 4 ? (rgba[y * stride + i - 4] as number) : 0;
-      const b = y ? (rgba[(y - 1) * stride + i] as number) : 0;
-      const c = y && i >= 4 ? (rgba[(y - 1) * stride + i - 4] as number) : 0;
+      const a = i >= n ? (px[y * stride + i - n] as number) : 0;
+      const b = y ? (px[(y - 1) * stride + i] as number) : 0;
+      const c = y && i >= n ? (px[(y - 1) * stride + i - n] as number) : 0;
       const p = a + b - c;
       const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
       const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
       const add = [0, a, b, (a + b) >> 1, paeth][filter as number] as number;
-      rgba[y * stride + i] = (x + add) & 0xff;
+      px[y * stride + i] = (x + add) & 0xff;
     }
   }
+  if (n === 4) return { w, h, rgba: px };
+  const rgba = new Uint8Array(w * h * 4).fill(255);
+  for (let i = 0; i < w * h; i++) rgba.set(px.subarray(i * 3, i * 3 + 3), i * 4);
   return { w, h, rgba };
 }

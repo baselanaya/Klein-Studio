@@ -336,6 +336,7 @@ out: { rev;
        issues: { code: "overflow" | "clipped-text" | "overlap" | "missing-font" | "missing-asset" | "orphan"
                        | "export-limit" | "spacer" | "contrast" | "target-size" | "small-text" | "flashing"
                        | "reduced-motion" | "framing" /* a scene: a device the camera cuts, text the edge cuts, an empty picture */
+                       | "ragged-edge" /* a centred column whose left-aligned texts start at 3+ places */
                        | "brand-colour" | "brand-type" | "brand-grid" | "brand-contrast" /* with brand rules, §20 */;
                  id; name; message; hint; advisory?: true;
                  count?: number; ids?: Id[] /* a group of advisories: how many, and the first 5 */ }[];
